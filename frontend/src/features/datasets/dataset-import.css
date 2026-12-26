@@ -1,0 +1,188 @@
+/* 基本信息与目录入口共用表单网格，仅正文滚动。 */
+.dataset-import-dialog[open] {
+  display: grid;
+  width: min(calc(100% - 2rem), 35rem);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow: hidden;
+}
+.dataset-import-dialog > .modal-body {
+  overflow-y: auto;
+}
+.dataset-import-form,
+.dataset-import-field,
+.dataset-import-folder-field {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.dataset-import-form {
+  gap: 1.15rem;
+}
+.dataset-import-form fieldset {
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+.dataset-import-field {
+  font-weight: 600;
+}
+.dataset-import-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+.dataset-folder-card {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--control-radius);
+  padding: 0.6rem 0.75rem;
+}
+.dataset-import-skip,
+.dataset-directory-entry {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.dataset-import-skip input {
+  width: 1rem;
+  height: 1rem;
+  min-height: 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
+.dataset-directory-entry button {
+  flex: none;
+}
+.dataset-import-hint a {
+  margin-inline-start: 0.35rem;
+}
+.dataset-import-field :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.5rem;
+  font-weight: 400;
+}
+.dataset-import-full,
+.dataset-import-fields > .feedback,
+.dataset-import-fields > .dataset-import-hint,
+.dataset-import-folder-field {
+  grid-column: 1 / -1;
+}
+.dataset-import-field small,
+.dataset-import-hint,
+.dataset-folder-copy span {
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 400;
+}
+.dataset-import-hint {
+  margin: 0;
+  line-height: 1.5;
+}
+.dataset-upload-guide {
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.dataset-upload-guide summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.dataset-upload-guide ol {
+  padding-inline-start: 1.4rem;
+}
+.dataset-folder-card {
+  min-width: 0;
+  background: var(--ground);
+}
+.dataset-folder-card > svg {
+  flex: none;
+  color: var(--accent);
+}
+.dataset-folder-copy {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 0.15rem;
+  overflow-wrap: anywhere;
+}
+.dataset-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+@media (max-width: 560px) {
+  .dataset-import-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dataset-folder-card {
+    flex-wrap: wrap;
+  }
+}
+
+/* 目录浏览用独立滚动区域；打开后仍能看到新增弹窗的操作栏。 */
+.dataset-import-modes svg {
+  flex: none;
+}
+.dataset-directory-browser {
+  min-width: 0;
+  padding: 0.65rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--control-radius);
+  display: grid;
+  gap: 0.55rem;
+}
+.dataset-directory-breadcrumbs,
+.dataset-directory-check {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  min-width: 0;
+}
+.dataset-directory-breadcrumbs button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.dataset-directory-breadcrumbs [aria-current] {
+  font-weight: 600;
+  color: var(--accent);
+}
+.dataset-directory-children {
+  list-style: none;
+  padding: 0.2rem;
+  margin: 0;
+  max-height: 10rem;
+  overflow-y: auto;
+}
+.dataset-directory-children button {
+  width: 100%;
+  justify-content: start;
+  text-align: start;
+  border: 0;
+  overflow-wrap: anywhere;
+}
+.dataset-directory-children button svg {
+  flex: none;
+}
+.dataset-directory-children button svg:last-child {
+  margin-inline-start: auto;
+}
+.dataset-directory-actions {
+  justify-self: end;
+}
+.dataset-directory-check {
+  grid-column: 1 / -1;
+  justify-content: space-between;
+  font-weight: 600;
+  color: var(--accent);
+}
+@media (max-width: 560px) {
+  .dataset-import-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

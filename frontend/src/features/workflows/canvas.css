@@ -1,0 +1,659 @@
+/* 全屏画布使用本地色板，工作台表单与其它路由保持原样。 */
+.editor {
+  color-scheme: dark;
+  --ground: #101010;
+  --danger: #ffadaf;
+  --danger-soft: #38232e;
+  --danger-border: #693946;
+  --success: #84e0bd;
+  --success-soft: #15362f;
+  --surface: #171717;
+  --surface-raised: #232323;
+  --control: #202020;
+  --text: #f1f1f1;
+  --muted: #aaa;
+  --border: #323232;
+  --border-strong: #474747;
+  --accent: #73b6ff;
+  --accent-fill: #ededed;
+  --accent-hover: #fff;
+  --on-accent: #161616;
+  --soft: #293746;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: #0d0d0d;
+  color: var(--text);
+}
+.editor-header {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.55rem 0.85rem;
+  background: var(--surface);
+  border-bottom: 1px solid #232323;
+  min-height: 54px;
+}
+.canvas-identity,
+.canvas-actions,
+.canvas-title-form {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+.canvas-identity {
+  flex: 1;
+}
+.canvas-identity h1 {
+  margin: 0;
+  font-size: 0.95rem;
+  min-width: 0;
+}
+.canvas-title {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  gap: 0.45rem;
+  padding-inline: 0.45rem;
+  background: transparent;
+  border-color: transparent;
+  font-weight: 600;
+}
+.canvas-title span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.canvas-title svg {
+  flex: none;
+  color: var(--muted);
+}
+.canvas-title-form input {
+  width: min(22vw, 16rem);
+  min-width: 0;
+}
+.canvas-title-error {
+  font-size: 0.75rem;
+  color: #ffadad;
+}
+.canvas-sync {
+  flex: none;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+.canvas-actions button {
+  white-space: nowrap;
+  border-radius: 999px;
+  min-height: 2rem;
+  padding: 0.35rem 0.85rem;
+}
+.canvas-actions .canvas-run-toggle,
+.canvas-actions .canvas-run-history {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.canvas-actions .canvas-run-toggle {
+  background: var(--accent-fill);
+  color: var(--on-accent);
+}
+.canvas-actions .canvas-run-toggle:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+.canvas-assistant-toggle {
+  position: absolute;
+  z-index: 12;
+  right: 0.8rem;
+  bottom: 0.8rem;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2.55rem;
+  border-radius: 999px;
+  background: var(--surface-raised);
+  box-shadow: 0 6px 22px #0008;
+}
+.editor-alert {
+  padding: 0.55rem 0.85rem;
+}
+.editor-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  position: relative;
+}
+.canvas-workspace {
+  min-width: 0;
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+}
+.flow-stage {
+  position: absolute;
+  inset: 0;
+}
+.flow-stage .react-flow {
+  --xy-background-color: #0d0d0d;
+  --xy-background-pattern-dots-color: #424242;
+  --xy-edge-stroke: #a9a9ad;
+  --xy-edge-stroke-selected: #5aa9ff;
+}
+.empty-canvas {
+  pointer-events: none;
+  position: absolute;
+  top: 42%;
+  width: 100%;
+  text-align: center;
+  color: var(--muted);
+}
+.canvas-layout-warning {
+  position: absolute;
+  left: 0.8rem;
+  bottom: 0.25rem;
+  background: var(--surface);
+  padding: 0.3rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.canvas-node {
+  background: #232323;
+  width: 14rem;
+  min-height: 8rem;
+  border: 1px solid #333;
+  border-radius: 0.7rem;
+  padding: 0.75rem;
+}
+.canvas-node.selected {
+  border-color: #3295ff;
+  outline: 1px solid #3295ff;
+  background: #292929;
+}
+.canvas-node-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.7rem;
+}
+.canvas-node-heading strong {
+  flex: 1;
+  overflow-wrap: anywhere;
+  font-size: 0.88rem;
+}
+.canvas-node-heading svg {
+  flex: none;
+  color: #bcbcbc;
+}
+.port-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.3rem;
+}
+.port {
+  position: relative;
+  min-height: 1.6rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.output-port {
+  text-align: right;
+}
+.port .react-flow__handle {
+  width: 11px;
+  height: 11px;
+  background: #171717;
+  border: 1.5px solid #b5b5b5;
+}
+.input-port .react-flow__handle {
+  left: -0.78rem;
+}
+.output-port .react-flow__handle {
+  right: -0.78rem;
+}
+.canvas-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 2.1rem;
+  min-height: 2.1rem;
+  padding: 0;
+  border-radius: 0.5rem;
+  border: 1px solid transparent;
+  color: #d2d2d2;
+  background: transparent;
+}
+.canvas-icon:hover:not(:disabled) {
+  background: #333;
+  border-color: transparent;
+}
+.canvas-icon:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.canvas-dock.react-flow__panel {
+  margin-bottom: 0.8rem;
+  z-index: 10;
+}
+.canvas-dock-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+  background: #232323;
+  border: 1px solid #373737;
+  border-radius: 2rem;
+  padding: 0.25rem 0.55rem;
+  box-shadow: 0 6px 22px #0008;
+}
+.canvas-zoom {
+  min-width: 2.6rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.canvas-dock-divider {
+  width: 1px;
+  height: 1rem;
+  background: #444;
+  margin: 0 0.15rem;
+}
+.canvas-inspect {
+  position: absolute;
+  top: 0.8rem;
+  left: 0.8rem;
+  background: #232323;
+}
+.node-editor-anchor {
+  position: absolute;
+  z-index: 8;
+}
+.inspector-fields {
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.node-editor {
+  width: 100%;
+  max-height: min(43dvh, 24rem);
+  overflow: auto;
+  display: grid;
+  gap: 0.65rem;
+  padding: 0.75rem;
+  border: 1px solid #373737;
+  border-radius: 0.75rem;
+  background: #212121;
+  box-shadow: 0 12px 32px #000a;
+}
+.node-editor-header,
+.node-editor-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+.node-editor-header small {
+  display: block;
+  font-size: 0.74rem;
+  margin-top: 0.15rem;
+}
+.node-editor textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 4rem;
+  font: inherit;
+  color: var(--text);
+  background: #181818;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.45rem;
+  padding: 0.55rem;
+}
+.node-editor-settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
+  gap: 0.45rem;
+}
+.node-editor-settings :is(input, select) {
+  width: 100%;
+  min-width: 0;
+}
+.node-editor-references {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.node-editor-footer button {
+  min-height: 1.85rem;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.75rem;
+}
+.canvas-assistant {
+  flex: none;
+  width: clamp(18rem, 27vw, 28rem);
+  margin: clamp(0.6rem, 4vh, 2.8rem) 0.6rem 0.45rem 0;
+  padding: 0.8rem;
+  border: 1px solid #232323;
+  border-radius: 1.15rem;
+  background: #101010;
+  box-shadow: 0 12px 32px #0009;
+  display: flex;
+  flex-direction: column;
+}
+.canvas-assistant[hidden] {
+  display: none;
+}
+.canvas-assistant header strong,
+.assistant-reference {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.assistant-reference {
+  max-width: 100%;
+  margin-bottom: 0.35rem;
+  padding: 0.25rem 0.55rem;
+  min-height: 1.8rem;
+  font-size: 0.8rem;
+}
+.assistant-reference span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.assistant-reference svg {
+  flex: none;
+}
+.canvas-assistant header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid #292929;
+  padding-bottom: 0.35rem;
+}
+.assistant-messages {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0.65rem 0;
+}
+.assistant-message {
+  padding: 0.65rem 0.85rem;
+  margin: 0.45rem 0;
+  border-radius: 0.85rem;
+  background: #1a1a1a;
+  overflow-wrap: anywhere;
+}
+.assistant-message p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.assistant-message-user {
+  width: fit-content;
+  max-width: 90%;
+  margin-left: auto;
+  background: #272727;
+}
+.assistant-message-preview {
+  border: 1px dashed #5f788e;
+}
+.assistant-message-preview p {
+  margin: 0.35rem 0;
+}
+.assistant-compose {
+  background: #1c1c1c;
+  border: 1px solid #292929;
+  border-radius: 0.85rem;
+  padding: 0.55rem;
+}
+.assistant-compose textarea {
+  width: 100%;
+  resize: vertical;
+}
+.assistant-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+.assistant-compose .assistant-actions {
+  justify-content: space-between;
+}
+/* 算子库与视图菜单锚定到底栏，不随节点缩放。 */
+.canvas-palette-anchor,
+.canvas-view-menu {
+  position: absolute;
+  bottom: calc(100% + 0.45rem);
+  z-index: 1;
+  padding: 0.65rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.8rem;
+  background: var(--surface-raised);
+  box-shadow: 0 12px 32px #000a;
+}
+.canvas-palette-anchor {
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(23rem, calc(100vw - 1.25rem));
+}
+.canvas-add-menu {
+  position: absolute;
+  z-index: 12;
+  width: min(23rem, calc(100% - 1rem));
+  max-height: calc(100% - 1rem);
+  overflow: auto;
+  padding: 0.65rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.8rem;
+  background: var(--surface-raised);
+  box-shadow: 0 12px 32px #000a;
+}
+.node-palette {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.45rem;
+}
+.node-palette header,
+.canvas-view-menu button {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  text-align: left;
+}
+.node-palette header {
+  justify-content: space-between;
+  padding-left: 0.4rem;
+  font-size: 0.94rem;
+}
+.node-palette-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.node-palette-search svg {
+  position: absolute;
+  left: 0.7rem;
+  color: var(--muted);
+  pointer-events: none;
+}
+.node-palette-search input {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.25rem;
+  padding: 0.45rem 0.7rem 0.45rem 2.15rem;
+  background: var(--surface);
+  font-size: 0.875rem;
+}
+.node-palette-search input:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+/* 列表按内容撑高每行，只滚动结果，避免短窗口压缩多行端口信息。 */
+.node-palette-list {
+  --option-height: 2.5rem;
+  --list-limit: min(20rem, 42dvh, max(3rem, 100dvh - 17rem));
+  overflow: auto;
+  overscroll-behavior: contain;
+  max-height: round(down, var(--list-limit), var(--option-height));
+}
+.node-palette-group-label {
+  margin: 0;
+  padding: 0.3rem 0.65rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.node-palette-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 3.5rem 2.75rem 1rem;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: var(--option-height);
+  padding: 0.55rem 0.65rem;
+  border: 0;
+  border-radius: 0.45rem;
+  background: transparent;
+  text-align: left;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.node-palette-option:hover:not(:disabled),
+.node-palette-option:focus-visible {
+  background: var(--soft);
+  outline-offset: -2px;
+}
+.node-palette-option svg,
+.node-palette-category,
+.node-palette-version,
+.node-palette-name small {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.node-palette-option:is(:hover, :focus-visible) svg {
+  color: var(--accent);
+}
+.node-palette-version {
+  justify-self: center;
+  max-width: 100%;
+  padding: 0.05rem 0.4rem;
+  border-radius: 0.35rem;
+  background: #ffffff0d;
+  font-variant-numeric: tabular-nums;
+}
+.node-palette-name small {
+  display: block;
+  margin-top: 0.15rem;
+}
+.canvas-view-tools summary {
+  cursor: pointer;
+  list-style: none;
+}
+.canvas-view-tools summary::-webkit-details-marker {
+  display: none;
+}
+.canvas-view-menu {
+  right: 0;
+  display: grid;
+  gap: 0.35rem;
+  min-width: 9rem;
+}
+.canvas-icon[aria-pressed="true"],
+.canvas-view-menu [aria-pressed="true"] {
+  background: var(--soft);
+  color: var(--accent);
+}
+.canvas-pan-mode .react-flow__pane,
+.canvas-pan-mode .react-flow__node {
+  cursor: grab;
+}
+.canvas-pan-mode .react-flow__pane.dragging {
+  cursor: grabbing;
+}
+.prompt-field {
+  position: relative;
+}
+.prompt-field .prompt-expand {
+  position: absolute;
+  top: -0.2rem;
+  right: 0;
+  min-height: 1.45rem;
+}
+.prompt-field label > span {
+  padding-right: 2.25rem;
+}
+.expanded-prompt {
+  display: grid;
+  gap: 0.7rem;
+}
+.expanded-prompt textarea {
+  width: 100%;
+  max-height: 55dvh;
+  line-height: 1.55;
+  resize: vertical;
+}
+@media (max-width: 880px) {
+  .canvas-assistant {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 20;
+    width: min(25rem, calc(100% - 1rem));
+    margin: 0.5rem;
+  }
+}
+@media (max-width: 600px) {
+  .editor-header {
+    flex-wrap: wrap;
+    gap: 0.45rem;
+  }
+  .canvas-identity {
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+  }
+  .canvas-title-form input {
+    width: min(52vw, 15rem);
+  }
+  .canvas-dock.react-flow__panel {
+    margin-bottom: 3.65rem;
+  }
+  .canvas-dock-actions {
+    gap: 0;
+    padding-inline: 0.25rem;
+  }
+  .canvas-dock-actions .canvas-icon {
+    width: 1.8rem;
+  }
+  .canvas-dock-actions .canvas-zoom {
+    min-width: 2.35rem;
+  }
+}
+
+.workflow-run-form,
+.workflow-run-form label {
+  display: grid;
+  gap: 0.55rem;
+}
+.workflow-run-form {
+  gap: 0.85rem;
+}
+.workflow-run-form > .primary {
+  justify-self: start;
+}
+.workflow-run-form .workflow-run-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+}
+
+.workflow-run-notice,
+.workflow-run-output {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.55rem;
+  background: var(--soft);
+}

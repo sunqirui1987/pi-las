@@ -1,0 +1,70 @@
+/** ApiError 只保留允许展示的 HTTP 状态和后端诊断。 */
+export class ApiError extends Error {
+  /** 构造可用于区分权限、冲突和传输中断的错误。 */
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** 发起同源请求；重放策略由业务层决定。 */
+export async function request<T>(
+  path: string,
+  options?: RequestInit,
+): Promise<T> {
+  const response = await send(path, options);
+  return response.json() as Promise<T>;
+}
+
+/** 执行无响应体写操作，保留同源 Cookie 和错误处理策略。 */
+export async function requestWithoutBody(path: string, options: RequestInit) {
+  await send(path, options);
+}
+
+/** 统一请求凭证和错误映射，不要求成功响应一定有 JSON。 */
+export async function send(
+  path: string,
+  options?: RequestInit,
+): Promise<Response> {
+  const response = await fetch(path, {
+    ...options,
+    cache: "no-store",
+    credentials: "same-origin",
+  });
+  if (!response.ok) {
+    const detail: { message?: string } | null = await response
+      .json()
+      .catch(() => null);
+    throw new ApiError(
+      response.status,
+      detail?.message ?? "请求失败，请重试。",
+    );
+  }
+  return response;
+}
+
+/** 为一次逻辑编辑生成幂等参数，重试时复用调用方保存的键。 */
+export function jsonWrite(
+  method: "POST" | "PUT" | "PATCH",
+  key: string,
+  payload: unknown,
+): RequestInit {
+  const options = jsonBody(method, payload);
+  const headers = new Headers(options.headers);
+  headers.set("Idempotency-Key", key);
+  return { ...options, headers };
+}
+
+/** 编码普通 JSON 表单，避免把幂等策略混入管理接口。 */
+export function jsonBody(
+  method: "POST" | "PUT" | "PATCH",
+  payload: unknown,
+): RequestInit {
+  return {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  };
+}

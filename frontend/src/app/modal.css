@@ -1,0 +1,89 @@
+/* 模态与工作台共享色板；小屏由弹窗内部滚动，避免页面移位。 */
+html:has(.modal[open]) {
+  overflow: hidden;
+}
+.modal {
+  width: min(calc(100% - 2rem), 33rem);
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--card-radius);
+  background: var(--surface-raised);
+  color: var(--text);
+  box-shadow: 0 16px 48px #12192224;
+  overscroll-behavior: contain;
+}
+.modal-wide {
+  width: min(calc(100% - 2rem), 52rem);
+}
+.modal::backdrop {
+  background: #10192159;
+}
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 1rem;
+  padding: 1.25rem;
+  border-bottom: 1px solid var(--border);
+}
+.modal-header h2 {
+  margin: 0;
+  font-size: 1.2rem;
+  overflow-wrap: anywhere;
+}
+.modal-header p,
+.modal-body {
+  overflow-wrap: anywhere;
+}
+.modal-header p {
+  margin: 0.45rem 0 0;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.modal-close {
+  flex: none;
+  min-height: 2.15rem;
+  padding: 0.45rem;
+}
+.modal-body,
+.modal-form {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.modal-body {
+  padding: 1.25rem;
+}
+.modal-body > p {
+  margin: 0;
+}
+.token-form fieldset {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+}
+.token-result code {
+  display: block;
+  padding: 0.75rem;
+  background: var(--ground);
+  border-radius: 0.5rem;
+  overflow-wrap: anywhere;
+}
+.modal-form :is(input:not([type="checkbox"]), select) {
+  width: 100%;
+  min-width: 0;
+}
+.modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  justify-content: flex-end;
+}
+.modal-footer {
+  border-top: 1px solid var(--border);
+  padding: 0.75rem 1.25rem;
+  background: var(--surface-raised);
+}

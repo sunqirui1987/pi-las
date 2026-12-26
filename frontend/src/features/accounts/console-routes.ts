@@ -1,0 +1,34 @@
+import type { Account } from "../../adapters/accounts/accounts";
+
+/** 所有角色登录后默认进入工作流。 */
+export function consoleHome() {
+  return "/workflows";
+}
+
+/** 匹配第一个路由段，识别需要平台角色的管理区。 */
+export function isAdminPath(pathname: string) {
+  return (
+    pathname === "/api-keys" ||
+    pathname === "/admin" ||
+    pathname.startsWith("/admin/")
+  );
+}
+
+/** 登录后只恢复当前角色可访问的同源业务路径。 */
+export function loginDestination(role: Account["role"], currentURL: string) {
+  const loginURL = new URL(currentURL);
+  const next = loginURL.searchParams.get("next");
+  const fallback = consoleHome();
+  if (!next?.startsWith("/") || next.startsWith("//")) {
+    return fallback;
+  }
+  const target = new URL(next, loginURL);
+  if (target.origin !== loginURL.origin) {
+    return fallback;
+  }
+  const section = target.pathname.split("/")[1];
+  const permitted =
+    (role === "platform_admin" && isAdminPath(target.pathname)) ||
+    ["workflows", "operators", "datasets", "storage"].includes(section);
+  return permitted ? target.pathname + target.search + target.hash : fallback;
+}

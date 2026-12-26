@@ -1,0 +1,7 @@
+---
+description: PI-LAS 全仓库强制编码要求
+alwaysApply: true
+---
+每次编写和审查代码前，读取并遵守仓库根目录的 @AGENTS.md。
+技术选型、模块边界、GORM 存储、中文注释、代码排版及交付检查均以该文件为准。
+涉及启动入口、数据库迁移或跨模块架构时，先核对 AGENTS.md 与 prd/technical-prd.md；处于设计评审时只修改文档。

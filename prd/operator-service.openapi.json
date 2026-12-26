@@ -1,0 +1,142 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "PI-LAS 普通 API 算子服务协议",
+    "version": "1.0.0",
+    "description": "网关把已冻结的 LeRobot V3 数据集目录以内联 Base64 文件同步发送给普通 API 算子。请求和响应不得携带 URL、凭证或存储授权。"
+  },
+  "paths": {
+    "/healthz": {
+      "get": {
+        "operationId": "checkOperatorHealth",
+        "summary": "登记时执行无凭证健康探测",
+        "responses": {
+          "200": { "description": "服务可达；网关不读取响应体" },
+          "204": { "description": "服务可达且无响应体" }
+        }
+      }
+    },
+    "/invoke": {
+      "post": {
+        "operationId": "invokeOperator",
+        "summary": "同步处理一个固定算子版本的数据集",
+        "description": "服务必须在本次 HTTP 请求内完成处理并返回 200。网关不会接受异步任务、查单地址或重定向，也不会自动重放无法确认结果的请求。请求和响应的 JSON 信封均不得超过 48 MiB，其中所有文件解码后的正文总和不得超过 32 MiB。",
+        "x-pilas-max-bundle-bytes": 33554432,
+        "x-pilas-max-envelope-bytes": 50331648,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/Invocation" },
+              "example": {
+                "request_id": "run_17.clean.part_01.a1",
+                "operator_id": "acme.clean",
+                "operator_version": "1",
+                "input": {
+                  "dataset_id": "dataset_raw_01",
+                  "snapshot_id": "snapshot_raw_17",
+                  "format": "LEROBOT_V3",
+                  "episode_count": 1,
+                  "files": [{ "path": "meta/info.json", "content": "e30=" }]
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "同步处理完成；网关验证文件包后自行保存并分配结果数据集引用",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/InvocationResult" },
+                "example": {
+                  "request_id": "run_17.clean.part_01.a1",
+                  "output": {
+                    "files": [{ "path": "meta/info.json", "content": "e30=" }]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "File": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "数据集根目录下的安全相对路径"
+          },
+          "content": {
+            "type": "string",
+            "contentEncoding": "base64",
+            "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$",
+            "maxLength": 44739244,
+            "description": "文件完整正文的标准 Base64 编码；所有文件解码后的总大小仍受 32 MiB 文件包上限约束"
+          }
+        },
+        "required": ["path", "content"],
+        "additionalProperties": false
+      },
+      "InputDataset": {
+        "type": "object",
+        "properties": {
+          "dataset_id": { "type": "string", "minLength": 1 },
+          "snapshot_id": { "type": "string", "minLength": 1 },
+          "format": { "const": "LEROBOT_V3" },
+          "episode_count": { "type": "integer", "minimum": 0 },
+          "files": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "$ref": "#/components/schemas/File" }
+          }
+        },
+        "required": [
+          "dataset_id",
+          "snapshot_id",
+          "format",
+          "episode_count",
+          "files"
+        ],
+        "additionalProperties": false
+      },
+      "Invocation": {
+        "type": "object",
+        "properties": {
+          "request_id": { "type": "string", "minLength": 1 },
+          "operator_id": { "type": "string", "minLength": 1 },
+          "operator_version": { "type": "string", "minLength": 1 },
+          "input": { "$ref": "#/components/schemas/InputDataset" }
+        },
+        "required": ["request_id", "operator_id", "operator_version", "input"],
+        "additionalProperties": false
+      },
+      "OutputDataset": {
+        "type": "object",
+        "properties": {
+          "files": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "$ref": "#/components/schemas/File" }
+          }
+        },
+        "required": ["files"],
+        "additionalProperties": false
+      },
+      "InvocationResult": {
+        "type": "object",
+        "properties": {
+          "request_id": { "type": "string", "minLength": 1 },
+          "output": { "$ref": "#/components/schemas/OutputDataset" }
+        },
+        "required": ["request_id", "output"],
+        "additionalProperties": false
+      }
+    }
+  }
+}

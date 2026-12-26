@@ -1,0 +1,27 @@
+{
+  "name": "pi-las-console",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "format:check": "prettier --check src e2e next.config.ts playwright.config.ts tsconfig.json package.json",
+    "typecheck": "tsc --noEmit",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@xyflow/react": "12.10.2",
+    "lucide-react": "0.562.0",
+    "next": "16.5.2",
+    "react": "19.2.4",
+    "react-dom": "19.2.4"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.58.0",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "prettier": "3.10.3",
+    "typescript": "5.9.3"
+  }
+}

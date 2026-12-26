@@ -1,0 +1,46 @@
+// Package migration 管理同一 PostgreSQL 库的显式结构同步。
+package migration
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"gorm.io/gorm"
+)
+
+// migrationLockID 在同一数据库内串行化同步，事务结束时由 PostgreSQL 释放。
+const migrationLockID int64 = 189721441
+
+// Apply 在同一事务内补齐结构并复查；任何冲突都回滚本次变更。
+func Apply(ctx context.Context, db *gorm.DB) error {
+	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// GORM 不提供 PostgreSQL 事务级锁；检查和 DDL 必须共用同一个事务。
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(?)", migrationLockID).Error; err != nil {
+			return migrationError("领取数据库迁移锁", err)
+		}
+		if err := reconcile(tx, true); err != nil {
+			return err
+		}
+		return reconcile(tx, false)
+	})
+}
+
+// migrationError 仅保留操作与 PostgreSQL 错误分类，不输出驱动原始详情。
+func migrationError(operation string, err error) error {
+	if err == nil {
+		return nil
+	}
+	// state 只匹配驱动错误的分类能力，避免读取详情。
+	var state interface {
+		// SQLState 返回可安全报告的 PostgreSQL 错误分类，不含原始错误详情。
+		SQLState() string
+	}
+	if errors.As(err, &state) {
+		return fmt.Errorf("%s: PostgreSQL SQLSTATE %s", operation, state.SQLState())
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("%s: %w", operation, err)
+	}
+	return fmt.Errorf("%s: 数据库操作失败", operation)
+}

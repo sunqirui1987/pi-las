@@ -1,0 +1,19 @@
+# PI-LAS 专用本地数据库；只开放到回环地址，保留独立数据卷。
+name: pilas-local
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: pilas
+      POSTGRES_DB: pilas
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      # 初始化时临时实例只用 Unix socket；TCP 成功才表示正式服务可用。
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "pilas", "-d", "pilas"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  postgres-data:

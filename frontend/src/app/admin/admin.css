@@ -1,0 +1,263 @@
+/* 管理区复用工作台控件，只定义表单与账号设置的排列。 */
+.admin-workspace,
+.admin-directory,
+.admin-workspace label,
+.admin-workspace form,
+.admin-settings {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.admin-directory,
+.admin-settings > section {
+  padding: 1rem;
+}
+.admin-workspace label {
+  gap: 0.375rem;
+}
+.admin-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  align-items: end;
+}
+.admin-workspace button {
+  justify-self: start;
+}
+.admin-settings {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.admin-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  border: 1px solid var(--border);
+}
+.admin-choices label {
+  display: flex;
+  align-items: center;
+}
+.admin-settings ul {
+  list-style: none;
+  padding: 0;
+}
+.admin-settings li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--border);
+}
+.admin-settings li span {
+  flex: 1 1 14rem;
+  overflow-wrap: anywhere;
+}
+.admin-settings code {
+  overflow-wrap: anywhere;
+}
+
+.admin-workspace > form.card,
+.admin-workspace > section.card {
+  padding: 1rem;
+}
+
+.admin-grid > :is(.admin-form-actions, .feedback, fieldset) {
+  grid-column: 1 / -1;
+}
+
+/* 存储弹窗为字段留出说明空间；窄屏依填写顺序堆叠。 */
+.modal:has(.storage-form) {
+  width: min(calc(100% - 2rem), 42rem);
+}
+
+.modal:has(.storage-form) > :is(.modal-header, .modal-body) {
+  padding: clamp(1rem, 4vw, 1.75rem);
+}
+
+.storage-form {
+  gap: 1.5rem;
+}
+
+.storage-form > .storage-section {
+  display: grid;
+  gap: 0.875rem;
+  padding: 0;
+}
+
+.storage-section-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.375rem 1rem;
+}
+
+.storage-section-heading h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.storage-section-heading a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.8125rem;
+  text-underline-offset: 0.2em;
+}
+
+.storage-section-heading a:hover {
+  text-decoration: underline;
+}
+
+.storage-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.125rem 1.25rem;
+}
+
+.storage-field-wide {
+  grid-column: 1 / -1;
+}
+
+.storage-fields label > span {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.storage-fields :is(input, select) {
+  width: 100%;
+  min-width: 0;
+}
+
+.storage-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.55;
+}
+
+.storage-field > .storage-hint {
+  margin-top: 0.375rem;
+}
+
+.storage-form > .storage-form-divider {
+  border-top: 1px solid var(--border);
+  padding-top: 1.25rem;
+}
+
+@media (max-width: 540px) {
+  .storage-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.operator-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 0.875rem 1rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 0.9rem;
+}
+
+.operator-form :is(input:not([type="radio"]), select, textarea) {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.operator-form textarea {
+  padding: 0.55rem 0.8rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--control-radius);
+  background: var(--control);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+
+.operator-kind,
+.operator-form-wide {
+  grid-column: 1 / -1;
+}
+
+.operator-kind {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 1.5rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0 0 0.625rem;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.operator-kind legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+.operator-kind label {
+  display: flex;
+  align-items: center;
+  min-height: 2.25rem;
+  cursor: pointer;
+}
+
+.operator-kind input {
+  min-height: auto;
+  margin: 0;
+  accent-color: var(--accent-fill);
+}
+
+.operator-form-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.operator-section {
+  margin: 0;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.875rem;
+}
+
+.operator-port,
+.operator-port > span {
+  display: grid;
+  gap: 0.375rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.operator-prompt {
+  display: grid;
+  gap: 0.5rem;
+}
+
+@media (max-width: 600px) {
+  .operator-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.membership-list ul {
+  list-style: none;
+  padding: 0;
+}
+
+.membership-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  border-top: 1px solid var(--border);
+  padding-block: 0.65rem;
+}

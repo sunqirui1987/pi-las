@@ -1,0 +1,83 @@
+// Package account 管理账号及控制台会话，不处理客户 API 令牌。
+package account
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/sunqirui1987/pi-las/api/model/entity"
+)
+
+const (
+	// PlatformAdmin 是统一控制台的平台管理员，工作台资源仍按账号隔离。
+	PlatformAdmin = "platform_admin"
+	// User 是无平台管理权限的账号。
+	User = "user"
+	// SessionLifetime 是登录会话的绝对有效期。
+	SessionLifetime = 12 * time.Hour
+)
+
+// ErrMissing 表示账号或会话不存在，不包含查询条件。
+var ErrMissing = errors.New("账号或会话不存在")
+
+// Repository 持久化账号及会话，覆盖发放、停用与撤销的事务边界。
+type Repository interface {
+	// InsertUser 保存新账号，由唯一约束裁决并发创建冲突。
+	InsertUser(context.Context, *entity.User) error
+	// HasPlatformAdmin 检查平台管理员是否已初始化，不读取账号资料。
+	HasPlatformAdmin(context.Context) (bool, error)
+	// UserByEmail 按邮箱读取登录所需的账号状态和密码摘要。
+	UserByEmail(context.Context, string) (entity.User, error)
+	// IssueSession 为仍启用的账号原子替换旧会话摘要和到期时间。
+	IssueSession(ctx context.Context, userID, digest string, expiresAt time.Time) error
+	// SessionUser 按摘要读取当前未过期会话的启用账号，不返回密码摘要。
+	SessionUser(context.Context, string, time.Time) (entity.User, error)
+	// RevokeSession 只撤销匹配摘要的会话，旧 Cookie 的退出不影响较新的登录。
+	RevokeSession(context.Context, string) error
+	// ListUsers 读取平台成员管理所需的非凭证资料。
+	ListUsers(context.Context) ([]entity.User, error)
+	// SetUserDisabled 只修改普通账号；停用时在同一次更新中清除会话。
+	SetUserDisabled(context.Context, string, bool) error
+	// UserByID 按标识读取公开账号资料及启停状态，供后台重新授权。
+	UserByID(context.Context, string) (entity.User, error)
+	// InsertInvitation 只保存一次性邀请的摘要、归属与期限，不接收明文令牌。
+	InsertInvitation(context.Context, *entity.Invitation) error
+	// PendingInvitation 无锁查询指定摘要对应的有效邀请，不能据此跳过提交时的复核。
+	PendingInvitation(context.Context, string, time.Time) (entity.Invitation, error)
+	// AcceptInvitation 原子消费未过期邀请并创建账号；账号写入失败时回滚消费。
+	AcceptInvitation(context.Context, string, *entity.User, time.Time) error
+}
+
+// Profile 是浏览器可见的账号信息，不包含密码或会话摘要。
+type Profile struct {
+	ID        string    `json:"id"`
+	Email     string    `json:"email"`
+	Name      string    `json:"name"`
+	Role      string    `json:"role"`
+	Disabled  bool      `json:"disabled"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// AccountService 通过仓储查询控制台身份并控制登录散列的并发量。
+type AccountService struct {
+	repository    Repository
+	passwordSlots chan struct{}
+}
+
+// NewAccountService 装配账号服务，不创建默认用户。
+func NewAccountService(repository Repository) *AccountService {
+	const parallelPasswordChecks = 4
+	return &AccountService{
+		repository:    repository,
+		passwordSlots: make(chan struct{}, parallelPasswordChecks),
+	}
+}
+
+// profile 投影公开字段，避免直接把数据库记录交给 Handler。
+func profile(user entity.User) Profile {
+	return Profile{
+		ID: user.ID, Email: user.Email, Name: user.Name,
+		Role: user.Role, Disabled: user.Disabled, CreatedAt: user.CreatedAt,
+	}
+}

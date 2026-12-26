@@ -1,0 +1,209 @@
+/* 工作台的页面、画布和基本交互样式；坐标由 React Flow 管理。 */
+:root {
+  color-scheme: light;
+  --ground: #f6f7f8;
+  --surface: #fff;
+  --surface-raised: #fff;
+  --control: #fff;
+  --text: #202529;
+  --muted: #626b73;
+  --border: #e5e8ea;
+  --border-strong: #d1d6d9;
+  --accent: #116959;
+  --accent-fill: #126c5b;
+  --accent-hover: #095648;
+  --on-accent: #fff;
+  --soft: #e2f0eb;
+  --danger: #ae312d;
+  --danger-soft: #fff4f2;
+  --danger-border: #f3c6c2;
+  --success: #237342;
+  --success-soft: #edf8ef;
+  --control-radius: 0.375rem;
+  --card-radius: 0.5rem;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  color: var(--text);
+  background: var(--surface);
+  font-family: system-ui, sans-serif;
+}
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+h1 {
+  margin: 0;
+  font-size: 2rem;
+}
+h2 {
+  margin: 0.4rem 0;
+  font-size: 1.1rem;
+}
+button,
+input,
+select,
+a.primary {
+  font: inherit;
+  min-height: 2.5rem;
+  padding: 0.55rem 0.8rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--control-radius);
+  background: var(--control);
+  color: var(--text);
+}
+button {
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+label {
+  display: grid;
+  gap: 0.45rem;
+}
+button.primary,
+a.primary {
+  color: var(--on-accent);
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
+  font-weight: 600;
+}
+button.primary:hover:not(:disabled),
+a.primary:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+.danger {
+  color: var(--danger);
+}
+.muted {
+  color: var(--muted);
+}
+.eyebrow {
+  margin-bottom: 0.55rem;
+  font-size: 0.75rem;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+  font-weight: 700;
+}
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--card-radius);
+  padding: 1.15rem;
+}
+button.danger {
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
+}
+input[type="checkbox"] {
+  min-height: auto;
+  accent-color: var(--accent-fill);
+}
+/* 数据集表单和有界样本详情；搜索和表格由集合容器统一。 */
+.dataset-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+}
+.dataset-preview,
+.dataset-summary {
+  overflow-wrap: anywhere;
+}
+.release-panel {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.release-panel :is(h2, p) {
+  margin: 0;
+}
+.release-panel .dataset-actions > .primary {
+  margin-left: auto;
+}
+.release-panel code {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.review-form article {
+  border-top: 1px solid var(--border);
+  padding: 1rem 0;
+  overflow-wrap: anywhere;
+}
+.review-frames {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 10px 0;
+}
+.review-frames figure {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.review-frames img {
+  max-width: 100%;
+  border-radius: 6px;
+}
+.release-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+  gap: 0.5rem;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.release-steps li {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  border-top: 3px solid var(--border-strong);
+  padding: 0.65rem 0.1rem 0.15rem;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+.release-steps [data-state="完成"] {
+  border-color: currentColor;
+  color: var(--success);
+}
+.release-steps [aria-current="step"] {
+  border-color: currentColor;
+  color: var(--accent);
+}
+.release-steps [data-state="失败"] {
+  border-color: currentColor;
+  color: var(--danger);
+}
+.release-metrics {
+  max-height: 18rem;
+  overflow: auto;
+}
+.dataset-preview li {
+  margin-top: 0.65rem;
+}
+.dataset-preview dl div {
+  display: flex;
+  gap: 0.6rem;
+}
+.dataset-preview dd {
+  margin: 0;
+  color: var(--muted);
+}
+.pill {
+  border-radius: 1rem;
+  padding: 0.2rem 0.55rem;
+  background: var(--soft);
+  color: var(--accent);
+  font-size: 0.78rem;
+  white-space: nowrap;
+}

@@ -1,0 +1,7 @@
+# 用 make pg 时复制为 configs/postgres.yaml。密码与 database_url 中一致。
+services:
+  postgres:
+    environment:
+      POSTGRES_PASSWORD: "REPLACE_WITH_LOCAL_PASSWORD"
+    ports:
+      - "127.0.0.1:54110:5432"

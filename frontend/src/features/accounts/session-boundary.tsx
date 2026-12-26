@@ -1,0 +1,104 @@
+"use client";
+
+import { usePathname, useRouter } from "next/navigation";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from "react";
+import { currentAccount, type Account } from "../../adapters/accounts/accounts";
+import { ApiError } from "../../adapters/shared/http";
+import { Brand } from "../../components/brand";
+import { Feedback } from "../../components/feedback";
+
+import { consoleHome, isAdminPath } from "./console-routes";
+
+/** 共享已登录账号。 */
+const AccountContext = createContext<Account | null>(null);
+
+/** 只在已通过会话校验的功能区读取账号。 */
+export function useAccount(): Account {
+  const account = useContext(AccountContext);
+  if (!account) throw new Error("账号上下文仅在已登录工作台可用");
+  return account;
+}
+
+/** 登录及邀请兑换是公共入口；其余页面使用同一会话门。 */
+export function SessionBoundary({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  if (pathname === "/login" || pathname === "/invite") return children;
+  return (
+    <ProtectedWorkspace pathname={pathname}>{children}</ProtectedWorkspace>
+  );
+}
+
+/** 校验完成前不挂载业务组件；网络故障允许重试，不误导用户重登。 */
+function ProtectedWorkspace({
+  children,
+  pathname,
+}: {
+  children: ReactNode;
+  pathname: string;
+}) {
+  const router = useRouter();
+  const [account, setAccount] = useState<Account | null>(null);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    currentAccount(controller.signal).then(
+      (result) => {
+        if (!controller.signal.aborted) setAccount(result);
+      },
+      (failure: unknown) => {
+        if (controller.signal.aborted) return;
+        if (failure instanceof ApiError && failure.status === 401) {
+          const next = window.location.pathname + window.location.search;
+          router.replace("/login?next=" + encodeURIComponent(next));
+          return;
+        }
+        setError("暂时无法连接控制台，请重试。");
+      },
+    );
+    return () => controller.abort();
+  }, [attempt, router]);
+
+  /** 只重试身份查询，不重放业务写请求。 */
+  function retry() {
+    setError("");
+    setAttempt((value) => value + 1);
+  }
+
+  const landing = account && consoleHome();
+  const wrongSection =
+    account &&
+    (pathname === "/" ||
+      (account.role !== "platform_admin" && isAdminPath(pathname)));
+  useEffect(() => {
+    if (landing && wrongSection) {
+      router.replace(landing);
+    }
+  }, [landing, wrongSection, router]);
+
+  if (account && !wrongSection)
+    return (
+      <AccountContext.Provider value={account}>
+        {children}
+      </AccountContext.Provider>
+    );
+  return (
+    <main className="session-status">
+      <Brand />
+      {error ? (
+        <Feedback kind="error" action={<button onClick={retry}>重试</button>}>
+          {error}
+        </Feedback>
+      ) : (
+        <Feedback kind="loading">正在确认登录状态…</Feedback>
+      )}
+    </main>
+  );
+}
