@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
+	"github.com/sunqirui1987/pi-las/api/service/operator"
 )
 
 // TestModelTestSession 验证固定版本、能力清空、单次消息与分页读取原会话。
@@ -49,7 +50,7 @@ func TestModelTestSession(t *testing.T) {
 				return
 			}
 			event := body.Events[0]
-			if event.Type != "user.message" || len(event.Content) != 2 || event.Content[0].Type != "text" || event.Content[1].Type != "image" {
+			if event.Type != "user.message" || len(event.Content) != 2 || event.Content[0].Type != "text" || event.Content[0].Text != operator.ModelEpisodePrompt("固定指令").Evidence || event.Content[1].Type != "image" {
 				t.Error("测试消息应包含固定说明和单张抽样画面")
 			}
 			fmt.Fprint(w, `{"data":[{"type":"user.message","id":"evt_user"}]}`)
@@ -186,7 +187,7 @@ func TestModelTestEvidenceWire(t *testing.T) {
 		}
 		event := request.Events[0]
 		image := event.Content[1]
-		if event.Type != "user.message" || event.Content[0].Type != "text" || image.Type != "image" || image.Source.Type != "base64" || image.Source.MediaType != "image/jpeg" || image.Source.Data != "/9j/" {
+		if event.Type != "user.message" || event.Content[0].Type != "text" || event.Content[0].Text != operator.ModelEpisodePrompt("固定指令").Evidence || image.Type != "image" || image.Source.Type != "base64" || image.Source.MediaType != "image/jpeg" || image.Source.Data != "/9j/" {
 			t.Errorf("证据必须序列化为 JPEG 内联图像块：事件=%q，指令=%q，图像=%q，来源=%q，媒体=%q，长度=%d", event.Type, event.Content[0].Type, image.Type, image.Source.Type, image.Source.MediaType, len(image.Source.Data))
 		}
 		fmt.Fprintf(w, `{"data":[%s]}`, echo)

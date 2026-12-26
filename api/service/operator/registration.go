@@ -36,12 +36,18 @@ type InvocationConfig struct {
 	EnvironmentID string `json:"environment_id,omitempty"`
 }
 
-// RegistrationRepository 必须原子保存公开声明与私有配置。
+// RegistrationRepository 原子维护公开声明、私有配置和版本生命周期。
 type RegistrationRepository interface {
 	// RegisterVersion 原子写入公开声明和私有调用配置，初始版本保持不可执行。
 	RegisterVersion(context.Context, string, string, Version, InvocationConfig) error
 	// ProjectVersions 查询该范围内公开登记声明，可选择全部版本或每个算子的最新版本。
 	ProjectVersions(context.Context, string, bool) ([]Version, error)
+	// Invocation 读取后台指定版本的声明及绑定，调用方只投影编辑所需字段。
+	Invocation(context.Context, string, string, string) (Version, InvocationConfig, error)
+	// EditAPIVersion 保存名称或地址变更，基准检查和版本写入在同一事务内完成。
+	EditAPIVersion(context.Context, string, string, string, string, Registration) (Version, error)
+	// DeleteOperator 在确认基准版本与引用后撤下登记，保留历史记录。
+	DeleteOperator(context.Context, string, string, string) error
 	// ReserveAgentVersion 分配登记标识，或读取同一登记请求的可恢复检查点。
 	ReserveAgentVersion(context.Context, AgentRegistration) (AgentReservation, error)
 	// SaveAgentReceipt 持久化已创建的 Agent 回执，环境阶段只能在此后领取。
@@ -73,7 +79,7 @@ func (s *Registry) List(ctx context.Context) ([]Version, error) {
 	if _, err := PlatformIdentity(ctx); err != nil {
 		return nil, err
 	}
-	return s.repository.ProjectVersions(ctx, domain.WorkspaceID, true)
+	return s.repository.ProjectVersions(ctx, domain.WorkspaceID, false)
 }
 
 // PlatformIdentity 确认是平台管理员会话；普通账号和客户令牌不能登记版本。

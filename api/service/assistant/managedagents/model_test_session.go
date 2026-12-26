@@ -11,6 +11,7 @@ import (
 
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/sunqirui1987/pi-las/api/domain"
+	"github.com/sunqirui1987/pi-las/api/service/operator"
 )
 
 // testEvidenceEventKey 只用于画面派发与测试事件回查，回包可能包含内联画面。
@@ -20,7 +21,6 @@ const testImageBytes = 8 << 20
 const testEventResponseLimit = 12 << 20
 const testOutputBytes = 256
 
-const testOutputContract = "输出约定优先于任务判据中有关格式的要求。仅根据本条 Episode 的画面判断；只返回一个 JSON 对象，例如 {\"label\":\"unknown\"}。label 只能是 success、failure 或 unknown。证据不足时使用 unknown。不要输出解释、Markdown 或其他字段，也不要调用工具。"
 
 // CreateTest 使用登记版本的提示词与最小输出约定，显式清空继承工具、技能和 MCP。
 func (c *Client) CreateTest(ctx context.Context, prompt string) (string, error) {

@@ -32,11 +32,14 @@ type ManagedRegistration struct {
 // AgentRegistration 记录远端创建的重放身份，不保存提示词或密钥。
 type AgentRegistration struct {
 	Project, Author, Key, Digest string
+	OperatorID, BaseVersion string
+	Settings ManagedRegistration
 }
 
 // AgentReservation 返回标识和可继续的 Agent 回执，或已结算版本。
 type AgentReservation struct {
 	OperatorID string
+	Version string
 	Agent      *AgentReceipt
 	Completed  *Version
 }
@@ -75,6 +78,11 @@ func (s *Registry) ManagedModels(ctx context.Context) ([]string, error) {
 
 // RegisterManaged 只在预约成功后创建远端配置；重复请求不得重复创建。
 func (s *Registry) RegisterManaged(ctx context.Context, input ManagedRegistration, key string) (Version, error) {
+	return s.registerManaged(ctx, "", "", input, key)
+}
+
+// registerManaged 复用初始登记和编辑的校验、预约与外部派发。
+func (s *Registry) registerManaged(ctx context.Context, id, base string, input ManagedRegistration, key string) (Version, error) {
 	identity, err := PlatformIdentity(ctx)
 	if err != nil {
 		return Version{}, err
@@ -89,14 +97,17 @@ func (s *Registry) RegisterManaged(ctx context.Context, input ManagedRegistratio
 		return Version{}, domain.Problem("INVALID_INPUT", "model_id", "请选择有效的 Modelink 模型")
 	}
 	if input.Prompt == "" || len(input.Prompt) > 16000 || strings.ContainsFunc(input.Prompt, unsafePromptCharacter) {
-		return Version{}, domain.Problem("INVALID_INPUT", "prompt", "请输入不超过 16000 字节的系统提示词")
+		return Version{}, domain.Problem("INVALID_INPUT", "prompt", "请输入不超过 16000 字节的任务提示词")
 	}
-	encoded, err := json.Marshal(input)
+	encoded, err := json.Marshal([]any{id, base, input})
 	if err != nil {
 		return Version{}, err
 	}
 	digest := sha256.Sum256(encoded)
-	request := AgentRegistration{Project: domain.WorkspaceID, Author: identity.Subject, Key: key, Digest: hex.EncodeToString(digest[:])}
+	request := AgentRegistration{
+		Project: domain.WorkspaceID, Author: identity.Subject, Key: key, Digest: hex.EncodeToString(digest[:]),
+		OperatorID: id, BaseVersion: base, Settings: input,
+	}
 	reservation, err := s.repository.ReserveAgentVersion(ctx, request)
 	if err != nil {
 		return Version{}, err
@@ -132,7 +143,7 @@ func (s *Registry) provision(ctx context.Context, request AgentRegistration, res
 			return Version{}, err
 		}
 	}
-	return s.createEnvironment(ctx, request, reservation.OperatorID, input, connection, *receipt)
+	return s.createEnvironment(ctx, request, reservation, input, connection, *receipt)
 }
 
 // createAgent 在环境派发前保存已验证的 Agent 回执。
@@ -164,14 +175,14 @@ func (s *Registry) createAgent(ctx context.Context, request AgentRegistration, i
 }
 
 // createEnvironment 原子结算环境和版本；只能在确认未写时继续环境阶段。
-func (s *Registry) createEnvironment(ctx context.Context, request AgentRegistration, id string, input ManagedRegistration, connection AgentConnection, receipt AgentReceipt) (Version, error) {
+func (s *Registry) createEnvironment(ctx context.Context, request AgentRegistration, reservation AgentReservation, input ManagedRegistration, connection AgentConnection, receipt AgentReceipt) (Version, error) {
 	if err := ctx.Err(); err != nil {
 		return Version{}, err
 	}
 	if err := s.repository.DispatchEnvironment(ctx, request); err != nil {
 		return Version{}, err
 	}
-	environmentID, err := connection.CreateEnvironment(ctx, id)
+	environmentID, err := connection.CreateEnvironment(ctx, reservation.OperatorID)
 	if errors.Is(err, ErrProvisionRejected) {
 		problem := domain.Problem("INVALID_INPUT", "environment", "七牛拒绝创建云环境；检查配置后在本弹窗重试，不会重复创建 Agent")
 		return Version{}, s.releaseProvisionPhase(ctx, request, true, problem)
@@ -180,11 +191,12 @@ func (s *Registry) createEnvironment(ctx context.Context, request AgentRegistrat
 		return Version{}, AgentCreationUnknown()
 	}
 	declaration := Registration{Name: input.Name}
-	version, err := declaration.declaration(id)
+	version, err := declaration.declaration(reservation.OperatorID)
 	if err != nil {
 		return Version{}, AgentCreationUnknown()
 	}
 	version.Category = ManagedAgentCategory
+	version.Version = reservation.Version
 	private := InvocationConfig{
 		Kind: ManagedAgentKind, BaseURL: receipt.BaseURL, ModelID: receipt.ModelID,
 		Prompt: input.Prompt, AgentID: receipt.ID, AgentVersion: receipt.Version, EnvironmentID: environmentID,
