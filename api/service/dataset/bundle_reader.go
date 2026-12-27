@@ -52,8 +52,8 @@ func (r *bundleReader) Verify(ctx context.Context, _ string, location kodo.Locat
 }
 
 // ReadSmall 返回固定对象正文，上限以字节计；调用方只读正文。
-func (r *bundleReader) ReadSmall(ctx context.Context, project string, location kodo.Location, object kodo.Object, maxBytes int64) ([]byte, error) {
-	if err := r.Verify(ctx, project, location, object); err != nil {
+func (r *bundleReader) ReadSmall(ctx context.Context, workspaceID string, location kodo.Location, object kodo.Object, maxBytes int64) ([]byte, error) {
+	if err := r.Verify(ctx, workspaceID, location, object); err != nil {
 		return nil, err
 	}
 	if object.Size > maxBytes {

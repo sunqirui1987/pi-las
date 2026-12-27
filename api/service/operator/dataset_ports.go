@@ -20,7 +20,7 @@ func DatasetPort() Port {
 	}
 }
 
-// HasDatasetPorts 检查登记版本是否采用当前数据集契约；旧声明不会重新解释。
+// HasDatasetPorts 检查算子版本是否声明数据集执行端口。
 func (v Version) HasDatasetPorts() bool {
 	in, input := v.Inputs["input"]
 	out, output := v.Outputs["output"]

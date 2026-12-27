@@ -2,7 +2,7 @@
 
 import { Braces, Cpu, Database } from "lucide-react";
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
-import { isPrompt } from "./node-parameter";
+import { isPrompt } from "../operators/operator-parameter";
 import type { Operator } from "../../adapters/operators/catalog";
 
 /** 算子节点展示公开端口及版本，不持有运行配置。 */
@@ -22,7 +22,7 @@ export function OperatorNode({ data, selected }: NodeProps<CanvasNode>) {
   const model =
     data.definition?.category === "大模型" ||
     Object.entries(data.definition?.parameters_schema.properties ?? {}).some(
-      ([name, spec]) => isPrompt(name, spec),
+      ([, spec]) => isPrompt(spec),
     );
   const datasetInput = data.definition?.operator_id === "pi.dataset_read";
   const Icon = datasetInput ? Database : model ? Cpu : Braces;

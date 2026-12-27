@@ -12,9 +12,9 @@ import (
 )
 
 const (
-	kodoKeyFile        = "kodo.key"
-	agentKeyFile       = "managed-agents.key"
-	credentialKeyBytes = 32
+	kodoKeyFile            = "kodo.key"
+	modelConnectionKeyFile = "model-connection.key"
+	credentialKeyBytes     = 32
 )
 
 // credentialKey 并发首启时只安装一把完整密钥；重启不会覆盖已存在的材料。

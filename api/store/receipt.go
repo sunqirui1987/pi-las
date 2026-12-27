@@ -16,7 +16,7 @@ import (
 const receiptLifetime = 24 * time.Hour
 
 // receiptKeyCondition 对应回执复合主键。
-const receiptKeyCondition = "project = ? AND subject = ? AND operation = ? AND key = ?"
+const receiptKeyCondition = "workspace_id = ? AND subject = ? AND operation = ? AND key = ?"
 
 // ReceiptRepository 将操作结果和业务写入提交在同一个事务中。
 type ReceiptRepository struct {
@@ -29,9 +29,9 @@ func NewReceiptRepository(database *Database) *ReceiptRepository {
 }
 
 // Replay 只读取已提交的成功回执。尚未提交或已过期时返回 nil，不创建记录。
-func (r *ReceiptRepository) Replay(ctx context.Context, project, subject, operation, key, digest string) (json.RawMessage, error) {
+func (r *ReceiptRepository) Replay(ctx context.Context, workspaceID, subject, operation, key, digest string) (json.RawMessage, error) {
 	var saved entity.Receipt
-	err := r.database.Session(ctx).Where(receiptKeyCondition, project, subject, operation, key).
+	err := r.database.Session(ctx).Where(receiptKeyCondition, workspaceID, subject, operation, key).
 		Where("expires_at > ?", time.Now()).Take(&saved).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
@@ -51,8 +51,8 @@ func replayResponse(saved entity.Receipt, digest string) (json.RawMessage, error
 }
 
 // Once 串行化同范围的写入；回调只做本地业务写入，不得等待外部服务。
-func (r *ReceiptRepository) Once(ctx context.Context, project, subject, operation, key, digest string, work func(context.Context) (json.RawMessage, error)) (json.RawMessage, error) {
-	identity := entity.Receipt{Project: project, Subject: subject, Operation: operation, Key: key}
+func (r *ReceiptRepository) Once(ctx context.Context, workspaceID, subject, operation, key, digest string, work func(context.Context) (json.RawMessage, error)) (json.RawMessage, error) {
+	identity := entity.Receipt{WorkspaceID: workspaceID, Subject: subject, Operation: operation, Key: key}
 	var response json.RawMessage
 	err := r.database.Transaction(ctx, func(ctx context.Context) error {
 		tx := r.database.Session(ctx)
@@ -60,7 +60,7 @@ func (r *ReceiptRepository) Once(ctx context.Context, project, subject, operatio
 			return databaseError("预约幂等键", err)
 		}
 		var saved entity.Receipt
-		err := tx.Where(receiptKeyCondition, project, subject, operation, key).
+		err := tx.Where(receiptKeyCondition, workspaceID, subject, operation, key).
 			Clauses(clause.Locking{Strength: "UPDATE"}).Take(&saved).Error
 		if err != nil {
 			return databaseError("锁定幂等回执", err)
@@ -74,7 +74,7 @@ func (r *ReceiptRepository) Once(ctx context.Context, project, subject, operatio
 			return err
 		}
 		update := entity.Receipt{Digest: digest, Response: response, ExpiresAt: time.Now().Add(receiptLifetime)}
-		result := tx.Model(&entity.Receipt{}).Where(receiptKeyCondition, project, subject, operation, key).
+		result := tx.Model(&entity.Receipt{}).Where(receiptKeyCondition, workspaceID, subject, operation, key).
 			Select("digest", "response", "expires_at").Updates(update)
 		if result.Error != nil {
 			return databaseError("完成幂等回执", result.Error)

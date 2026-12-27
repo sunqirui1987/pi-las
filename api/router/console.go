@@ -11,7 +11,6 @@ func registerConsole(mux *http.ServeMux, origin string, handlers Handlers) {
 	accounts := handlers.Accounts
 	workflows := handlers.Workflows
 	datasets := handlers.Datasets
-	releases := handlers.Releases
 
 	// 登录与退出同样校验原点；退出允许已过期或已被替换的 Cookie。
 	mux.Handle("POST /internal/auth/login", consoleOrigin(origin, accounts.Login))
@@ -29,13 +28,6 @@ func registerConsole(mux *http.ServeMux, origin string, handlers Handlers) {
 	operatorVersion := "/internal/admin/operators/{operator_id}/versions/{operator_version}"
 	mux.Handle("POST "+operatorVersion+"/runs", platform(handlers.Runs.SubmitTest))
 	mux.Handle("GET "+operatorVersion+"/runs/{run_id}", platform(handlers.Runs.GetTest))
-	mux.Handle("GET "+operatorVersion, platform(handlers.ModelTests.Detail))
-	mux.Handle("POST "+operatorVersion+"/tests", platform(handlers.ModelTests.SubmitDataset))
-	mux.Handle("GET "+operatorVersion+"/tests/{test_id}", platform(handlers.ModelTests.Get))
-	mux.Handle("GET /internal/admin/operator-test-sources", platform(handlers.ModelTests.Sources))
-	mux.Handle("GET /internal/admin/operator-test-sources/{dataset_id}", platform(handlers.ModelTests.Preview))
-	admin.RegisterAssistant(mux, handlers.AssistantSettings, platform)
-	registerCanvasAssistant(mux, handlers.Assistant, protected)
 	mux.Handle("GET /internal/operators", protected(handlers.Operators.List))
 	mux.Handle("GET /internal/operators/{operator_id}/versions/{operator_version}", protected(handlers.Operators.Version))
 	mux.Handle("GET /internal/admin/tokens", platform(handlers.Tokens.List))
@@ -55,10 +47,6 @@ func registerConsole(mux *http.ServeMux, origin string, handlers Handlers) {
 	mux.Handle("GET /internal/workflows/{workflow_id}/runs/{run_id}", protected(handlers.Runs.GetWorkflow))
 	mux.Handle("GET /internal/operators/canvas", protected(handlers.Operators.Canvas))
 
-	mux.Handle("GET /internal/datasets/{dataset_id}/release", protected(releases.Status))
-	mux.Handle("POST /internal/datasets/{dataset_id}/release/review", protected(releases.Decide))
-	mux.Handle("POST /internal/datasets/{dataset_id}/release/freeze", protected(releases.Freeze))
-	mux.Handle("GET /internal/datasets/{dataset_id}/release/download", protected(releases.Download))
 	mux.Handle("GET /internal/datasets", protected(datasets.List))
 	mux.Handle("POST /internal/datasets", protected(datasets.ImportDirectory))
 	mux.Handle("GET /internal/datasets/locations", protected(datasets.Locations))
@@ -72,4 +60,5 @@ func registerConsole(mux *http.ServeMux, origin string, handlers Handlers) {
 	mux.Handle("DELETE /internal/datasets/{dataset_id}", protected(datasets.Delete))
 	mux.Handle("POST /internal/datasets/{dataset_id}/binding", protected(datasets.BindDirectory))
 	mux.Handle("GET /internal/datasets/{dataset_id}/preview", protected(datasets.PreviewDataset))
+	mux.Handle("GET /internal/datasets/{dataset_id}/preview/video", protected(datasets.PreviewVideo))
 }

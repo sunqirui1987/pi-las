@@ -4,6 +4,7 @@ package kodo
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io/fs"
 	"regexp"
 	"sort"
@@ -72,7 +73,7 @@ func (s *RunStorage) ListSource(ctx context.Context, workspace string, location 
 			break
 		}
 		if seenMarkers[next] {
-			return nil, storageError()
+			return nil, storageReadError("下载数据包对象", 0)
 		}
 		seenMarkers[next] = true
 		marker = next
@@ -127,7 +128,7 @@ func (s *RunStorage) WriteAttempt(ctx context.Context, workspace string, targetR
 		}
 		confirmed, err := client.ReadSmall(ctx, workspace, location, object, int64(len(file.Content)))
 		if err != nil {
-			return Location{}, nil, err
+			return Location{}, nil, resultReadError(err)
 		}
 		if !bytes.Equal(confirmed, file.Content) {
 			return Location{}, nil, revisionChanged()
@@ -147,7 +148,22 @@ func (s *RunStorage) ReadAttempt(ctx context.Context, workspace string, targetRo
 	if err != nil {
 		return nil, err
 	}
-	return readRunFiles(ctx, clientForConnection(grant), workspace, location, objects, maxBytes)
+	files, err := readRunFiles(ctx, clientForConnection(grant), workspace, location, objects, maxBytes)
+	if err != nil {
+		return nil, resultReadError(err)
+	}
+	return files, nil
+}
+
+// resultReadError 将读取故障定位到所选结果区，保留已有修订和授权错误。
+func resultReadError(err error) error {
+	var problem *domain.Error
+	if !errors.As(err, &problem) || problem.Code != "STORAGE_UNAVAILABLE" {
+		return err
+	}
+	result := *problem
+	result.Message = "结果区回读失败。" + problem.Message
+	return &result
 }
 
 // AttemptLocation 只根据固定 TARGET 和服务端标识生成隔离暂存目录。
@@ -193,8 +209,8 @@ func (g fixedGrants) ReadLocations(context.Context, string) ([]Location, error) 
 	return nil, NoReadRoute()
 }
 
-func (g fixedGrants) ReadConnection(_ context.Context, project string, location Location) (Connection, error) {
-	if project != g.connection.Project || location.ConnectionID != g.connection.ConnectionID || location.Bucket != g.connection.Bucket || !strings.HasPrefix(location.Prefix, g.connection.Prefix) {
+func (g fixedGrants) ReadConnection(_ context.Context, workspaceID string, location Location) (Connection, error) {
+	if workspaceID != g.connection.WorkspaceID || location.ConnectionID != g.connection.ConnectionID || location.Bucket != g.connection.Bucket || !strings.HasPrefix(location.Prefix, g.connection.Prefix) {
 		return Connection{}, NoReadRoute()
 	}
 	return g.connection, nil

@@ -18,11 +18,11 @@ type DirectoryPage struct {
 }
 
 // ListDirectories 使用七牛的分隔符列举，拒绝越界响应及无效游标。
-func (c *Client) ListDirectories(ctx context.Context, project string, location Location, marker string) (DirectoryPage, error) {
+func (c *Client) ListDirectories(ctx context.Context, workspaceID string, location Location, marker string) (DirectoryPage, error) {
 	if !validDirectoryMarker(marker) {
 		return DirectoryPage{}, domain.Problem("INVALID_INPUT", "marker", "目录翻页游标无效")
 	}
-	grant, err := c.connection(ctx, project, location)
+	grant, err := c.connection(ctx, workspaceID, location)
 	if err != nil {
 		return DirectoryPage{}, err
 	}
@@ -31,11 +31,11 @@ func (c *Client) ListDirectories(ctx context.Context, project string, location L
 		Prefixes []string `json:"commonPrefixes"`
 		Marker   string   `json:"marker"`
 	}
-	if err := c.manage(ctx, grant, grant.ListOrigin, "/list?"+query.Encode(), &response); err != nil {
+	if err := c.manage(ctx, grant, grant.ListOrigin, "列出目录", "/list?"+query.Encode(), &response); err != nil {
 		return DirectoryPage{}, err
 	}
 	if !validDirectoryMarker(response.Marker) || (response.Marker != "" && response.Marker == marker) || len(response.Prefixes) > 100 {
-		return DirectoryPage{}, storageError()
+		return DirectoryPage{}, storageReadError("校验目录列表", 0)
 	}
 	page := DirectoryPage{Prefixes: []string{}, Marker: response.Marker}
 	seen := make(map[string]bool)
@@ -43,7 +43,7 @@ func (c *Client) ListDirectories(ctx context.Context, project string, location L
 		relative, within := strings.CutPrefix(prefix, location.Prefix)
 		child := strings.TrimSuffix(relative, "/")
 		if !within || !strings.HasSuffix(relative, "/") || strings.Contains(child, "/") {
-			return DirectoryPage{}, storageError()
+			return DirectoryPage{}, storageReadError("校验目录列表", 0)
 		}
 		// 七牛允许不规范的对象键，但这些键不能作为目录选择。
 		loc := location

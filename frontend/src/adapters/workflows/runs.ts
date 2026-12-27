@@ -6,7 +6,7 @@ export type RunInput = {
   workflow_version: number;
   dataset_id: string;
   result_connection_id: string;
-  confirm_external: true;
+  confirm_external: boolean;
 };
 
 /** 运行只公开可用于控制台展示的错误信息。 */

@@ -71,7 +71,7 @@ func (s *DatasetService) episodeInput(ctx context.Context, snapshotID, sampleID 
 	if err != nil {
 		return episodeInput{}, err
 	}
-	snapshot, err := s.repository.Snapshot(ctx, identity.ProjectID, snapshotID)
+	snapshot, err := s.repository.Snapshot(ctx, identity.WorkspaceID, snapshotID)
 	if err != nil {
 		return episodeInput{}, err
 	}
@@ -82,7 +82,7 @@ func (s *DatasetService) episodeInput(ctx context.Context, snapshotID, sampleID 
 	if index < 0 {
 		return episodeInput{}, domain.Problem("NO_READABLE_SAMPLE", "sample_id", "快照中没有指定的 Episode")
 	}
-	return episodeInput{account: identity.ProjectID, location: snapshot.Location, sample: snapshot.Members[index]}, nil
+	return episodeInput{account: identity.WorkspaceID, location: snapshot.Location, sample: snapshot.Members[index]}, nil
 }
 
 // parseTrajectory 验证行归属及索引，保留时序和任务检查所需的最小信息。

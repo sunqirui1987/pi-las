@@ -1,14 +1,53 @@
 // 本文件提供已入库数据集的有界预览。
 package handler
 
-import "net/http"
+import (
+	"bytes"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/sunqirui1987/pi-las/api/domain"
+	"github.com/sunqirui1987/pi-las/api/service/dataset"
+)
 
 // PreviewDataset 返回登记目录的当前预览，不修改既有快照。
 func (h *DatasetHandler) PreviewDataset(w http.ResponseWriter, r *http.Request) {
-	preview, err := h.service.PreviewDataset(r.Context(), r.PathValue("dataset_id"))
+	page := 1
+	if raw := r.URL.Query().Get("page"); raw != "" {
+		var err error
+		page, err = strconv.Atoi(raw)
+		if err != nil || page < 1 {
+			Error(w, domain.Problem("INVALID_INPUT", "page", "页码必须是正整数"))
+			return
+		}
+	}
+	preview, err := h.service.PreviewDataset(r.Context(), r.PathValue("dataset_id"), page)
 	if err != nil {
 		Error(w, err)
 		return
 	}
 	Respond(w, http.StatusOK, preview)
+}
+
+// PreviewVideo 返回同源 MP4；播放时不复用浏览器缓存中的旧授权响应。
+func (h *DatasetHandler) PreviewVideo(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	episode, err := strconv.Atoi(query.Get("episode"))
+	if err != nil || episode < 0 {
+		Error(w, domain.Problem("INVALID_INPUT", "episode", "Episode 编号必须是非负整数"))
+		return
+	}
+	clip, err := h.service.PreviewVideo(r.Context(), r.PathValue("dataset_id"), dataset.VideoSelection{
+		Episode: episode, Camera: query.Get("camera_key"), Revision: query.Get("input_revision"),
+	})
+	if err != nil {
+		Error(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "video/mp4")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	http.ServeContent(w, r, "episode.mp4", time.Time{}, bytes.NewReader(clip))
 }

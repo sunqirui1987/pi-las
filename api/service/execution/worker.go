@@ -54,11 +54,14 @@ func (s *Service) execute(work, settle context.Context, run entity.ExecutionRun)
 	if err != nil {
 		return err
 	}
-	// 先确认有没有未结算的派发。无论当前配置如何，都不能重发这个节点。
+	// 未结算的步骤不重新执行；只有已标记派发的步骤可能有未知模型结果。
 	for _, step := range steps {
 		if step.Status == Running {
-			return s.fail(settle, run, step, unknownResult(step))
+			return s.fail(settle, run, step, interruptedStep(step))
 		}
+	}
+	if err := s.testPhase(work, run, EventCheckingAccess); err != nil {
+		return err
 	}
 	ctx, err := s.authorizedContext(work, run)
 	if err != nil {
@@ -93,6 +96,9 @@ func (s *Service) execute(work, settle context.Context, run entity.ExecutionRun)
 		}
 		stage = next
 	}
+	if err := s.testPhase(ctx, run, EventVerifyingOutput); err != nil {
+		return err
+	}
 	if err := check(ctx); err != nil {
 		return s.fail(settle, run, entity.ExecutionStep{}, err)
 	}
@@ -102,19 +108,25 @@ func (s *Service) execute(work, settle context.Context, run entity.ExecutionRun)
 	}
 	// 发布使用刚从原尝试目录回读验证的快照，数据库不负责补齐位置。
 	stage.Snapshot = snapshot
-	return s.finish(ctx, settle, run, stage)
+	if err := s.testPhase(ctx, run, EventCompletingTest); err != nil {
+		return err
+	}
+	return s.finish(ctx, settle, run, stage, steps[len(steps)-1])
 }
 
-// executeStep 先校验输入与目标，再记录外发标记并调用固定服务。
+// executeStep 先校验输入与目标，再运行固定实现；外发边界由单独能力记录。
 // 业务错误由调用方结算；检查点错误保留原状态，交由租约恢复。
 func (s *Service) executeStep(ctx context.Context, run entity.ExecutionRun, target dataset.TargetPin, step entity.ExecutionStep, stage dataset.RunOutput, check func(context.Context) error) (dataset.RunOutput, error, error) {
 	var config operator.InvocationConfig
-	if err := json.Unmarshal(step.Config, &config); err != nil {
+	if err := json.Unmarshal(step.Config, &config); err != nil || !config.Valid() {
 		return dataset.RunOutput{}, domain.Problem("INTERNAL_ERROR", "", "固定算子配置无效"), nil
 	}
-	executor, err := s.executor(config.Kind)
+	executor, err := s.directory.Executor(run.WorkspaceID, step.OperatorID, step.Version, config.Dependency)
 	if err != nil {
 		return dataset.RunOutput{}, err, nil
+	}
+	if err := s.testPhase(ctx, run, EventReadingInput); err != nil {
+		return dataset.RunOutput{}, nil, err
 	}
 	snapshot, bundle, err := s.readInput(ctx, run.SnapshotID, stage)
 	if err != nil {
@@ -126,20 +138,38 @@ func (s *Service) executeStep(ctx context.Context, run entity.ExecutionRun, targ
 	if err := s.repository.MoveStep(ctx, run, step.Position, Queued, Running, nil); err != nil {
 		return dataset.RunOutput{}, nil, err
 	}
-	output, err := executor.ExecuteOperator(ctx, OperatorCall{
+	if err := s.testPhase(ctx, run, EventExecuting); err != nil {
+		return dataset.RunOutput{}, nil, err
+	}
+	call := operator.Call{
+		Workspace:  run.WorkspaceID,
 		RequestID:  step.RequestID,
 		OperatorID: step.OperatorID,
 		Version:    step.Version,
 		Config:     config,
 		Snapshot:   snapshot,
 		Input:      bundle,
-		Recheck:    check,
-	})
+	}
+	if config.Dependency == operator.ModelConnection {
+		call.BeforeDispatch = func(ctx context.Context, episode *int64) error {
+			if err := check(ctx); err != nil {
+				return err
+			}
+			return s.repository.MarkDispatch(ctx, run, step.Position, config.ConnectionRevision, episode)
+		}
+	}
+	if run.Kind == TestKind {
+		call.RecordDiagnostic = s.testDiagnostic(run, config.Dependency)
+	}
+	output, err := executor.ExecuteOperator(ctx, call)
 	if err != nil {
 		return dataset.RunOutput{}, err, nil
 	}
 	if err := check(ctx); err != nil {
 		return dataset.RunOutput{}, err, nil
+	}
+	if err := s.testPhase(ctx, run, EventSavingOutput); err != nil {
+		return dataset.RunOutput{}, nil, err
 	}
 	next, err := s.data.Write(ctx, target, domain.ID("out_"), *run.LeaseToken, output)
 	if err != nil {
@@ -168,10 +198,10 @@ func (s *Service) authorizedContext(ctx context.Context, run entity.ExecutionRun
 	var identity auth.Identity
 	var err error
 	switch auth.Kind(run.Source) {
-	case auth.ProjectToken:
-		identity, err = s.tokens.ResolveToken(ctx, run.CreatedBy, run.Project)
+	case auth.ClientToken:
+		identity, err = s.tokens.ResolveToken(ctx, run.CreatedBy, run.WorkspaceID)
 	case auth.ConsoleSession:
-		identity, err = s.workspace.ResolveWorkspace(ctx, run.CreatedBy, run.Project)
+		identity, err = s.workspace.ResolveWorkspace(ctx, run.CreatedBy, run.WorkspaceID)
 	default:
 		return ctx, domain.Problem("FORBIDDEN", "", "运行身份无效")
 	}
@@ -201,7 +231,7 @@ func (s *Service) checkAccess(ctx context.Context, run entity.ExecutionRun, targ
 }
 
 // finish 只在持有原租约时发布最后一份结果；对象操作已在事务外结束。
-func (s *Service) finish(ctx, settle context.Context, run entity.ExecutionRun, stage dataset.RunOutput) error {
+func (s *Service) finish(ctx, settle context.Context, run entity.ExecutionRun, stage dataset.RunOutput, last entity.ExecutionStep) error {
 	reference := dataset.DatasetReference{DatasetID: stage.Dataset.ID, SnapshotID: stage.Snapshot.ID, Format: stage.Dataset.Format, EpisodeCount: len(stage.Snapshot.Members)}
 	encoded, err := json.Marshal(reference)
 	if err != nil {
@@ -219,7 +249,11 @@ func (s *Service) finish(ctx, settle context.Context, run entity.ExecutionRun, s
 			if err := s.data.ConfirmTarget(authorized, stage.Target); err != nil {
 				return err
 			}
-			return s.directory.Activate(authorized, run.Project, run.OperatorID, run.OperatorVersion)
+			var config operator.InvocationConfig
+			if err := json.Unmarshal(last.Config, &config); err != nil {
+				return domain.Problem("INTERNAL_ERROR", "", "固定测试配置无效")
+			}
+			return s.directory.CompleteTest(authorized, run.WorkspaceID, run.OperatorID, run.OperatorVersion, config)
 		}
 		return s.data.Publish(authorized, stage)
 	})
@@ -254,11 +288,10 @@ func (s *Service) fail(ctx context.Context, run entity.ExecutionRun, step entity
 	return s.repository.Finish(ctx, run, nil, encoded, nil)
 }
 
-// unknownResult 区分两种外部服务，避免恢复时将外部调用误判为未执行。
-func unknownResult(step entity.ExecutionStep) error {
-	var config operator.InvocationConfig
-	if json.Unmarshal(step.Config, &config) == nil && config.Kind == operator.ManagedAgentKind {
+// interruptedStep 依据已提交的派发标记区分外发结果未知与处理未完成。
+func interruptedStep(step entity.ExecutionStep) error {
+	if step.DispatchStarted {
 		return domain.Problem("MODEL_RESULT_UNKNOWN", "", "无法确认模型结果，未重新发送")
 	}
-	return domain.Problem("OPERATOR_RESULT_UNKNOWN", "", "无法确认算子结果，未重新发送")
+	return domain.Problem("OPERATOR_INTERRUPTED", "", "算子处理已中断，未自动重新执行")
 }

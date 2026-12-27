@@ -2,21 +2,19 @@
 "use client";
 
 import { useState } from "react";
-import { PanelRight, SlidersHorizontal } from "lucide-react";
+import { SlidersHorizontal } from "lucide-react";
 import { useRouter } from "next/navigation";
 import type { Operator } from "../../adapters/operators/catalog";
 import { ConfirmDialog } from "../../components/confirm-dialog";
 import { Feedback } from "../../components/feedback";
 import { CanvasHeader } from "./canvas-header";
 import { NodePalette } from "./node-palette";
-import { CanvasAssistant } from "./canvas-assistant";
 import { WorkflowRun } from "./workflow-run";
 import { RunHistory } from "./run-history";
 import { GraphCanvas } from "./graph-canvas";
 import { definition, nodeOf } from "./graph-connections";
 import { NodeDetails } from "./node-details";
 import { useDraftEditor } from "./use-draft-editor";
-import { useCanvasAssistant } from "./use-canvas-assistant";
 import { useWorkflowRun } from "./use-workflow-run";
 import { useCanvasCatalog } from "./use-canvas-catalog";
 import { useGraphHistory } from "./use-graph-history";
@@ -27,8 +25,6 @@ export function WorkflowEditor({ id }: { id: string }) {
   const { nodeCatalog, definitions } = useCanvasCatalog();
   const router = useRouter();
   const [selected, setSelected] = useState("");
-  const [assistantOpen, setAssistantOpen] = useState(false);
-  const assistant = useCanvasAssistant(id);
   const [runPanel, setRunPanel] = useState<"submit" | "history">();
   const runOpen = runPanel === "submit";
   const run = useWorkflowRun(id, runOpen);
@@ -59,7 +55,7 @@ export function WorkflowEditor({ id }: { id: string }) {
   const node = graph.nodes.find((item) => item.id === selected);
   const entry = definition(graph, definitions, selected);
   const back = "/workflows";
-  const editable = !editor.loading && !editor.applying;
+  const editable = !editor.loading;
   const draftReady =
     editable &&
     !editor.dirty &&
@@ -145,15 +141,6 @@ export function WorkflowEditor({ id }: { id: string }) {
   function closeInspector() {
     history.finishField();
     setInspecting(false);
-  }
-
-  /** 提交候选后记下应用前的草稿，让用户仍可在画布撤销。 */
-  async function applySuggestion(candidate: string, revision: number) {
-    if (!graph) return;
-    await editor.applyCandidate(revision, () =>
-      assistant.api.apply(candidate, revision),
-    );
-    history.record(graph);
   }
 
   /** 主动重新加载时不允许使用基于旧服务器图的撤销历史。 */
@@ -324,35 +311,10 @@ export function WorkflowEditor({ id }: { id: string }) {
             </button>
           )}
         </section>
-        {!assistantOpen && (
-          <button
-            className="canvas-assistant-toggle"
-            type="button"
-            aria-label="画布助手"
-            aria-expanded={false}
-            onClick={() => {
-              assistant.status.retry();
-              setAssistantOpen(true);
-            }}
-          >
-            <PanelRight size={17} aria-hidden />
-            <span>画布助手</span>
-          </button>
-        )}
-        <CanvasAssistant
-          open={assistantOpen}
-          assistant={assistant}
-          revision={confirmed.revision}
-          selection={
-            node && { id: node.id, title: entry?.name ?? node.operator_id }
-          }
-          draftReady={draftReady}
-          onApply={applySuggestion}
-          onClose={() => setAssistantOpen(false)}
-        />
       </div>
       {runOpen && (
         <WorkflowRun
+          workflowID={id}
           state={run}
           latest={confirmed.latest_version}
           onClose={() => setRunPanel(undefined)}

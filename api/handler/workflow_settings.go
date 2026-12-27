@@ -12,7 +12,7 @@ type workflowSettings struct {
 	Name string `json:"name"`
 }
 
-// Rename 以项目内的工作流 ID 更新名称，同一请求可安全重试。
+// Rename 以工作台内的工作流 ID 更新名称，同一请求可安全重试。
 func (h *WorkflowHandler) Rename(w http.ResponseWriter, r *http.Request) {
 	var input workflowSettings
 	if err := ReadForm(w, r, &input); err != nil {

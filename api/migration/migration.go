@@ -1,4 +1,4 @@
-// Package migration 管理同一 PostgreSQL 库的显式结构同步。
+// Package migration 初始化并核验当前 PostgreSQL 工作台结构。
 package migration
 
 import (
@@ -9,20 +9,29 @@ import (
 	"gorm.io/gorm"
 )
 
-// migrationLockID 在同一数据库内串行化同步，事务结束时由 PostgreSQL 释放。
+// migrationLockID 在同一数据库内串行化初始化，事务结束时由 PostgreSQL 释放。
 const migrationLockID int64 = 189721441
 
-// Apply 在同一事务内补齐结构并复查；任何冲突都回滚本次变更。
+// Apply 只从空工作台结构建表；已有结构时只读验证，建表失败则整体回滚。
 func Apply(ctx context.Context, db *gorm.DB) error {
 	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// GORM 不提供 PostgreSQL 事务级锁；检查和 DDL 必须共用同一个事务。
 		if err := tx.Exec("SELECT pg_advisory_xact_lock(?)", migrationLockID).Error; err != nil {
 			return migrationError("领取数据库迁移锁", err)
 		}
-		if err := reconcile(tx, true); err != nil {
+		tables, err := inspect(tx)
+		if err != nil {
 			return err
 		}
-		return reconcile(tx, false)
+		if len(tables) != 0 {
+			return checkSchema(tx, tables)
+		}
+		for _, model := range schemaModels() {
+			if err := tx.Migrator().CreateTable(model); err != nil {
+				return migrationError("创建工作台表", err)
+			}
+		}
+		return Check(ctx, tx)
 	})
 }
 

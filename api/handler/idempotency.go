@@ -16,9 +16,9 @@ import (
 // Receipts 为 HTTP 写操作提供原子业务提交与结果重放。
 type Receipts interface {
 	// Replay 按范围、调用者、操作和键查找成功回执；过期或不存在时返回空，同键异参报冲突。
-	Replay(ctx context.Context, project, subject, operation, key, digest string) (json.RawMessage, error)
+	Replay(ctx context.Context, workspaceID, subject, operation, key, digest string) (json.RawMessage, error)
 	// Once 将业务写入与成功回执原子提交；同键重放不会再次调用 work，回调内禁止外部 I/O。
-	Once(ctx context.Context, project, subject, operation, key, digest string, work func(context.Context) (json.RawMessage, error)) (json.RawMessage, error)
+	Once(ctx context.Context, workspaceID, subject, operation, key, digest string, work func(context.Context) (json.RawMessage, error)) (json.RawMessage, error)
 }
 
 // writeOnce 先验证当下权限，再从规范化正文和资源 ID 计算摘要并提交写入。
@@ -34,11 +34,6 @@ func writeOncePrepared[T any](w http.ResponseWriter, r *http.Request, receipts R
 		return
 	}
 	writeForIdentity(w, r, receipts, identity, operation, resourceID, status, request, prepare, work)
-}
-
-// WriteOnceFor 提交已由调用方授权的写入；平台管理使用显式选择并检查过的目标项目。
-func WriteOnceFor[T any](w http.ResponseWriter, r *http.Request, receipts Receipts, identity auth.Identity, operation string, status int, request any, work func(context.Context) (T, error)) {
-	writeForIdentity(w, r, receipts, identity, operation, "", status, request, nil, work)
 }
 
 // IdempotencyKey 校验写请求的幂等键；各业务自行确定持久化范围。
@@ -65,7 +60,7 @@ func writeForIdentity[T any](w http.ResponseWriter, r *http.Request, receipts Re
 	digest := sha256.Sum256(encoded)
 	signature := hex.EncodeToString(digest[:])
 	if prepare != nil {
-		saved, err := receipts.Replay(r.Context(), identity.ProjectID, identity.Subject, operation, key, signature)
+		saved, err := receipts.Replay(r.Context(), identity.WorkspaceID, identity.Subject, operation, key, signature)
 		if err != nil {
 			Error(w, err)
 			return
@@ -79,7 +74,7 @@ func writeForIdentity[T any](w http.ResponseWriter, r *http.Request, receipts Re
 			return
 		}
 	}
-	body, err := receipts.Once(r.Context(), identity.ProjectID, identity.Subject, operation, key, signature, func(ctx context.Context) (json.RawMessage, error) {
+	body, err := receipts.Once(r.Context(), identity.WorkspaceID, identity.Subject, operation, key, signature, func(ctx context.Context) (json.RawMessage, error) {
 		result, err := work(ctx)
 		if err != nil {
 			return nil, err

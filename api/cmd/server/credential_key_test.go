@@ -25,7 +25,7 @@ func keyTestConfig(t *testing.T) string {
 	return path
 }
 
-// TestCredentialKeyConcurrent 验证并发首启只安装一把 Kodo 密钥，且与 Agent 材料独立。
+// TestCredentialKeyConcurrent 验证并发首启只安装一把 Kodo 密钥，且与模型连接的密钥独立。
 func TestCredentialKeyConcurrent(t *testing.T) {
 	configPath := keyTestConfig(t)
 	type result struct {
@@ -57,9 +57,9 @@ func TestCredentialKeyConcurrent(t *testing.T) {
 			t.Error("并发启动读取到不同密钥")
 		}
 	}
-	agent, err := credentialKey(configPath, agentKeyFile)
-	if err != nil || bytes.Equal(first, agent) {
-		t.Fatalf("AI智能体未获得独立密钥: %v", err)
+	modelKey, err := credentialKey(configPath, modelConnectionKeyFile)
+	if err != nil || bytes.Equal(first, modelKey) {
+		t.Fatalf("模型连接未获得独立密钥: %v", err)
 	}
 }
 
@@ -103,7 +103,7 @@ func TestCredentialKeyRefusesUnsafeFile(t *testing.T) {
 func TestKodoCredentialsAfterRestart(t *testing.T) {
 	db := testdb.Open(t)
 	ctx := auth.WithIdentity(t.Context(), auth.Identity{
-		Subject: "test-member", ProjectID: domain.WorkspaceID, Kind: auth.ConsoleSession,
+		Subject: "test-member", WorkspaceID: domain.WorkspaceID, Kind: auth.ConsoleSession,
 	})
 	if err := migration.Apply(ctx, db); err != nil {
 		t.Fatal(err)
@@ -118,10 +118,10 @@ func TestKodoCredentialsAfterRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	grant := kodo.Connection{
-		Project:    domain.WorkspaceID,
-		Location:   kodo.Location{ConnectionID: "kodo_restart", Bucket: "samples", Prefix: "input/"},
-		ListOrigin: "https://list.example.test", StatOrigin: "https://stat.example.test",
-		DownloadOrigin: "https://download.example.test",
+		WorkspaceID: domain.WorkspaceID,
+		Location:    kodo.Location{ConnectionID: "kodo_restart", Bucket: "samples", Prefix: "input/"},
+		ListOrigin:  "https://list.example.test", StatOrigin: "https://stat.example.test",
+		DownloadDomain: "https://download.example.test",
 		AccessKey:      "fixture-access-key", SecretKey: "fixture-secret-key",
 	}
 	if err := repository.Save(ctx, grant, true); err != nil {
@@ -135,7 +135,7 @@ func TestKodoCredentialsAfterRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	connection, err := reopened.ReadConnection(ctx, grant.Project, grant.Location)
+	connection, err := reopened.ReadConnection(ctx, grant.WorkspaceID, grant.Location)
 	if err != nil || connection.AccessKey != grant.AccessKey || connection.SecretKey != grant.SecretKey {
 		t.Fatalf("重新读取凭证失败: %v", err)
 	}

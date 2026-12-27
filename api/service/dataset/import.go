@@ -103,11 +103,11 @@ func (s *DatasetService) CheckDirectory(ctx context.Context, input Registration)
 	}
 	read, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
-	objects, err := s.listObjects(read, identity.ProjectID, *input.Location)
+	objects, err := s.listObjects(read, identity.WorkspaceID, *input.Location)
 	if err != nil {
 		return DirectoryCheck{}, err
 	}
-	return s.checkImportMembers(read, identity.ProjectID, *input.Location, objects)
+	return s.checkImportMembers(read, identity.WorkspaceID, *input.Location, objects)
 }
 
 // PrepareDirectory 复核所选目录，拒绝预检后已变化的录制。
@@ -132,7 +132,7 @@ func (s *DatasetService) prepareSelection(ctx context.Context, registration Regi
 }
 
 // checkImportMembers 校验录制结构，并固定正式运行会读取的全部对象。
-func (s *DatasetService) checkImportMembers(ctx context.Context, project string, location kodo.Location, objects []kodo.Object) (DirectoryCheck, error) {
+func (s *DatasetService) checkImportMembers(ctx context.Context, workspaceID string, location kodo.Location, objects []kodo.Object) (DirectoryCheck, error) {
 	for _, object := range objects {
 		path, ok := strings.CutPrefix(object.Key, location.Prefix)
 		if !ok || !safeBundlePath(path) {
@@ -142,7 +142,7 @@ func (s *DatasetService) checkImportMembers(ctx context.Context, project string,
 			return DirectoryCheck{}, domain.Problem("INVALID_INPUT", "location", "所选目录包含嵌套录制，请选择单份录制的根目录")
 		}
 	}
-	members, err := scanEpisodes(ctx, s.storage, project, location, objects)
+	members, err := scanEpisodes(ctx, s.storage, workspaceID, location, objects)
 	if err != nil {
 		return DirectoryCheck{}, err
 	}
@@ -165,7 +165,7 @@ func (s *DatasetService) checkImportMembers(ctx context.Context, project string,
 	remaining := MaxBundleBytes
 	// 列举结果已按键排序；每个对象都复查修订，包括非 Episode 对象。
 	for _, object := range objects {
-		if err := s.storage.Verify(ctx, project, location, object); err != nil {
+		if err := s.storage.Verify(ctx, workspaceID, location, object); err != nil {
 			return DirectoryCheck{}, err
 		}
 		if object.Size > remaining {
@@ -197,7 +197,7 @@ func (s *DatasetService) CommitImport(ctx context.Context, prepared PreparedImpo
 		item.Source = SourceKodo
 		item.Episodes = &prepared.episodes
 	}
-	if err := s.repository.InsertDataset(ctx, identity.ProjectID, item); err != nil {
+	if err := s.repository.InsertDataset(ctx, identity.WorkspaceID, item); err != nil {
 		return "", err
 	}
 	return item.ID, nil

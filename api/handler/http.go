@@ -110,15 +110,15 @@ func errorStatus(code string) int {
 		return http.StatusForbidden
 	case "NOT_FOUND":
 		return http.StatusNotFound
-	case "CONFLICT", "INPUT_REVISION_CHANGED", "AGENT_CREATION_UNKNOWN":
+	case "CONFLICT", "INPUT_REVISION_CHANGED":
 		return http.StatusConflict
-	case "LOGIN_BUSY", "ASSISTANT_BUSY":
+	case "LOGIN_BUSY", "VIDEO_BUSY":
 		return http.StatusTooManyRequests
-	case "INVALID_GRAPH", "INVALID_PARAMETER", "DATASET_LIMIT", "UNSUPPORTED_FORMAT", "NO_READABLE_SAMPLE":
+	case "INVALID_GRAPH", "INVALID_PARAMETER", "DATASET_LIMIT", "UNSUPPORTED_FORMAT", "NO_READABLE_SAMPLE", "VIDEO_INVALID", "VIDEO_TOO_LONG", "VIDEO_TOO_LARGE":
 		return http.StatusUnprocessableEntity
-	case "ASSISTANT_UNAVAILABLE":
+	case "VIDEO_UNAVAILABLE":
 		return http.StatusServiceUnavailable
-	case "STORAGE_UNAVAILABLE", "OPERATOR_UNREACHABLE", "MANAGED_AGENTS_UNAVAILABLE":
+	case "STORAGE_UNAVAILABLE", "OPERATOR_UNREACHABLE":
 		return http.StatusBadGateway
 	default:
 		return http.StatusInternalServerError

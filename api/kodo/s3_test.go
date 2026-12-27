@@ -3,13 +3,17 @@ package kodo
 
 import (
 	"bytes"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/sunqirui1987/pi-las/api/domain"
 )
 
 // s3TestTransport 在原始请求离开进程前返回测试响应。
@@ -18,6 +22,23 @@ type s3TestTransport func(*http.Request) (*http.Response, error)
 // RoundTrip 将请求交给测试断言，不修改签名使用的主机或路径。
 func (transport s3TestTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return transport(r)
+}
+
+// TestS3CertificateError 验证只配置 S3 端点时，证书诊断定位到端点字段。
+func TestS3CertificateError(t *testing.T) {
+	location := Location{ConnectionID: "test", Bucket: "samples", Prefix: "raw/"}
+	client := NewClient(fixtureGrant{Connection{
+		WorkspaceID: "workspace", Location: location, S3Endpoint: "https://s3.cn-south-1.qiniucs.com",
+		AccessKey: "fixture-ak", SecretKey: "fixture-sk",
+	}})
+	client.http.Transport = s3TestTransport(func(_ *http.Request) (*http.Response, error) {
+		return nil, &tls.CertificateVerificationError{Err: errors.New("fixture certificate error")}
+	})
+	_, _, err := client.download(t.Context(), "workspace", location, Object{Key: "raw/sample.mp4"}, http.MethodGet)
+	var problem *domain.Error
+	if !errors.As(err, &problem) || problem.Code != "STORAGE_UNAVAILABLE" || problem.Field != "s3_endpoint" || !strings.Contains(problem.Message, "检查「S3 区域端点」") {
+		t.Fatal("证书诊断应定位到实际使用的 S3 区域端点")
+	}
 }
 
 // TestReadS3Object 验证两种寻址均按授权下载，正文和下载后修订必须与快照一致。
@@ -49,8 +70,8 @@ func TestReadS3Object(t *testing.T) {
 			location := Location{ConnectionID: "test", Bucket: bucket, Prefix: "raw/"}
 			object := Object{Key: "raw/样本 +%.json", Hash: "FpLiADEaVoALPkdb8tJEJyRTXoe_", Size: 4, PutTime: 10}
 			grant := Connection{
-				Project: "workspace", Location: location,
-				StatOrigin: "https://rs.example.test", DownloadOrigin: "https://" + test.host,
+				WorkspaceID: "workspace", Location: location,
+				StatOrigin: "https://rs.example.test", S3Endpoint: "https://" + test.host,
 				AccessKey: "fixture-ak", SecretKey: "fixture-sk",
 			}
 			client := NewClient(fixtureGrant{grant})
@@ -98,7 +119,7 @@ func TestReadS3Object(t *testing.T) {
 			if stats != 0 || downloads != 0 {
 				t.Fatal("越权读取不得发起管理或下载请求")
 			}
-			body, err := client.ReadSmall(t.Context(), grant.Project, location, object, 1024)
+			body, err := client.ReadSmall(t.Context(), grant.WorkspaceID, location, object, 1024)
 			if test.wantCode != "" {
 				requireCode(t, err, test.wantCode)
 				if len(body) != 0 {

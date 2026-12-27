@@ -15,11 +15,6 @@ func PublicSchema(name string) (*jsonschema.Schema, error) {
 	return openAPIAt(spec.Public, "components", "schemas", name)
 }
 
-// ServiceSchema 编译算子服务协议中的具名组件。
-func ServiceSchema(name string) (*jsonschema.Schema, error) {
-	return openAPIAt(spec.Service, "components", "schemas", name)
-}
-
 // PublicRequest 编译已声明的客户 POST 请求体。
 func PublicRequest(path string) (*jsonschema.Schema, error) {
 	return openAPIAt(spec.Public, "paths", path, "post", "requestBody", "content", "application/json", "schema")

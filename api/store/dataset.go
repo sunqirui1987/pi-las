@@ -10,7 +10,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// DatasetRepository 将项目内的登记与不可变快照保存到独立表中。
+// DatasetRepository 将工作台内的登记与不可变快照保存到独立表中。
 type DatasetRepository struct {
 	database *Database
 }
@@ -22,10 +22,10 @@ func NewDatasetRepository(database *Database) *DatasetRepository {
 	return &DatasetRepository{database: database}
 }
 
-// InsertDataset 在当前事务登记目录；项目重名由数据库唯一索引裁决。
-func (r *DatasetRepository) InsertDataset(ctx context.Context, projectID string, item dataset.Dataset) error {
+// InsertDataset 在当前事务登记目录；工作台重名由数据库唯一索引裁决。
+func (r *DatasetRepository) InsertDataset(ctx context.Context, workspaceID string, item dataset.Dataset) error {
 	row := entity.Dataset{
-		Project:             projectID,
+		WorkspaceID:         workspaceID,
 		Source:              string(item.Source),
 		Episodes:            item.Episodes,
 		ID:                  item.ID,
@@ -44,9 +44,9 @@ func (r *DatasetRepository) InsertDataset(ctx context.Context, projectID string,
 }
 
 // BindDataset 只替换未绑定记录的来源；并发请求最多一个提交成功。
-func (r *DatasetRepository) BindDataset(ctx context.Context, projectID, datasetID string, format dataset.Format, location kodo.Location, episodes int) error {
+func (r *DatasetRepository) BindDataset(ctx context.Context, workspaceID, datasetID string, format dataset.Format, location kodo.Location, episodes int) error {
 	result := r.database.Session(ctx).Model(&entity.Dataset{}).
-		Where("project = ? AND id = ? AND format = ? AND source = ?", projectID, datasetID, format, dataset.SourceUnbound).
+		Where("workspace_id = ? AND id = ? AND format = ? AND source = ?", workspaceID, datasetID, format, dataset.SourceUnbound).
 		Updates(map[string]any{
 			"source":        string(dataset.SourceKodo),
 			"episodes":      episodes,
@@ -64,9 +64,9 @@ func (r *DatasetRepository) BindDataset(ctx context.Context, projectID, datasetI
 }
 
 // Dataset 查找共享登记；内部预留目标只允许通过 PinTarget 读取。
-func (r *DatasetRepository) Dataset(ctx context.Context, projectID, datasetID string) (dataset.Dataset, error) {
+func (r *DatasetRepository) Dataset(ctx context.Context, workspaceID, datasetID string) (dataset.Dataset, error) {
 	var row entity.Dataset
-	err := r.datasetDirectory(ctx, projectID).Where("id = ?", datasetID).Take(&row).Error
+	err := r.datasetDirectory(ctx, workspaceID).Where("id = ?", datasetID).Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return dataset.Dataset{}, notFound("dataset_id")
 	}
@@ -76,9 +76,9 @@ func (r *DatasetRepository) Dataset(ctx context.Context, projectID, datasetID st
 	return datasetFromEntity(row), nil
 }
 
-// Datasets 按名称和格式筛选当前项目，搜索中的下划线按字面匹配。
-func (r *DatasetRepository) Datasets(ctx context.Context, projectID, query string, format dataset.Format) ([]dataset.Dataset, error) {
-	statement := r.datasetDirectory(ctx, projectID)
+// Datasets 按名称和格式筛选当前工作台，搜索中的下划线按字面匹配。
+func (r *DatasetRepository) Datasets(ctx context.Context, workspaceID, query string, format dataset.Format) ([]dataset.Dataset, error) {
+	statement := r.datasetDirectory(ctx, workspaceID)
 	if query != "" {
 		statement = statement.Where("(strpos(lower(name), lower(?)) > 0 OR strpos(lower(display_name), lower(?)) > 0)", query, query)
 	}
@@ -96,9 +96,11 @@ func (r *DatasetRepository) Datasets(ctx context.Context, projectID, query strin
 	return items, nil
 }
 
-// datasetDirectory 限定可列出、读取和编辑的登记范围，排除运行内部目标。
-func (r *DatasetRepository) datasetDirectory(ctx context.Context, projectID string) *gorm.DB {
-	return r.database.Session(ctx).Where("project = ? AND strpos(id, ?) <> 1", projectID, dataset.RunTargetIDPrefix)
+// datasetDirectory 只向目录公开当前登记类型，排除运行内部目标。
+func (r *DatasetRepository) datasetDirectory(ctx context.Context, workspaceID string) *gorm.DB {
+	return r.database.Session(ctx).
+		Where("workspace_id = ? AND strpos(id, ?) <> 1", workspaceID, dataset.RunTargetIDPrefix).
+		Where("source IN ?", []dataset.Source{dataset.SourceKodo, dataset.SourceTarget, dataset.SourceUnbound})
 }
 
 // datasetFromEntity 只投影可供业务使用的目录引用，不返回数据库行。

@@ -8,15 +8,21 @@ import (
 	"github.com/sunqirui1987/pi-las/api/kodo"
 )
 
-// Grant 是管理站可查看的连接范围和路由，不含凭证。
+// Grant 是管理列表可查看的连接范围、用途和状态，不含凭证。
 type Grant struct {
-	AutomationRead bool   `json:"automation_read"`
-	ResultOnly     bool   `json:"result_only"`
-	ID             string `json:"id"`
-	Bucket         string `json:"bucket"`
-	Prefix         string `json:"prefix"`
-	DownloadOrigin string `json:"download_origin"`
-	Disabled       bool   `json:"disabled"`
+	ResultOnly bool   `json:"result_only"`
+	ID         string `json:"id"`
+	Bucket     string `json:"bucket"`
+	Prefix     string `json:"prefix"`
+	Disabled   bool   `json:"disabled"`
+}
+
+// grantSettings 仅供管理员配置弹窗回填当前地址和密钥对。
+type grantSettings struct {
+	S3Endpoint     string `json:"s3_endpoint"`
+	DownloadDomain string `json:"download_domain"`
+	AccessKey      string `json:"access_key"`
+	SecretKey      string `json:"secret_key"`
 }
 
 // grantInput 仅在创建或替换连接时接收凭证。
@@ -24,14 +30,15 @@ type grantInput struct {
 	ResultOnly     bool   `json:"result_only"`
 	Bucket         string `json:"bucket"`
 	Prefix         string `json:"prefix"`
-	DownloadOrigin string `json:"download_origin"`
+	S3Endpoint     string `json:"s3_endpoint"`
+	DownloadDomain string `json:"download_domain"`
 	AccessKey      string `json:"access_key"`
 	SecretKey      string `json:"secret_key"`
 }
 
 // listGrants 读取管理数据，不读取密文。
-func (s *Service) listGrants(ctx context.Context, project string) ([]Grant, error) {
-	rows, err := s.grants.List(ctx, project)
+func (s *Service) listGrants(ctx context.Context, workspaceID string) ([]Grant, error) {
+	rows, err := s.grants.List(ctx, workspaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -39,23 +46,23 @@ func (s *Service) listGrants(ctx context.Context, project string) ([]Grant, erro
 	for _, row := range rows {
 		result = append(result, Grant{
 			ID: row.ID, Bucket: row.Bucket, Prefix: row.Prefix,
-			DownloadOrigin: row.DownloadOrigin,
-			Disabled:       row.Disabled, AutomationRead: row.AutomationRead, ResultOnly: row.ResultOnly,
+			Disabled: row.Disabled, ResultOnly: row.ResultOnly,
 		})
 	}
 	return result, nil
 }
 
-// saveGrant 验证显式授权范围与 HTTPS 路由，替换凭证时保留启停状态。
-func (s *Service) saveGrant(ctx context.Context, project, id string, input grantInput) error {
+// saveGrant 验证显式授权范围与各类存储路由，替换凭证时保留启停状态。
+func (s *Service) saveGrant(ctx context.Context, workspaceID, id string, input grantInput) error {
 	create := id == ""
 	if create {
 		id = domain.ID("kodo_")
 	}
 	grant := kodo.Connection{
-		Project:        project,
+		WorkspaceID:    workspaceID,
 		Location:       kodo.Location{ConnectionID: id, Bucket: input.Bucket, Prefix: input.Prefix},
-		DownloadOrigin: input.DownloadOrigin,
+		S3Endpoint:     input.S3Endpoint,
+		DownloadDomain: input.DownloadDomain,
 		AccessKey:      input.AccessKey, SecretKey: input.SecretKey,
 		ResultOnly: input.ResultOnly,
 	}
@@ -73,10 +80,22 @@ func (s *Service) saveGrant(ctx context.Context, project, id string, input grant
 	return s.grants.Save(ctx, grant, create)
 }
 
-// listGrants 返回可编辑的连接元数据。
+// listGrants 返回管理列表所需的连接元数据，不包含凭证。
 func (h *settingsHandler) listGrants(w http.ResponseWriter, r *http.Request) {
 	result, err := h.service.listGrants(r.Context(), domain.WorkspaceID)
 	respond(w, http.StatusOK, result, err)
+}
+
+// grantSettings 只回填当前管理员打开的连接，响应沿用统一的禁止缓存策略。
+func (h *settingsHandler) grantSettings(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+	settings, err := h.service.grants.Settings(r.Context(), domain.WorkspaceID, r.PathValue("id"))
+	respond(w, http.StatusOK, grantSettings{
+		S3Endpoint:     settings.S3Endpoint,
+		DownloadDomain: settings.DownloadDomain,
+		AccessKey:      settings.AccessKey,
+		SecretKey:      settings.SecretKey,
+	}, err)
 }
 
 // saveGrant 保存新连接或替换指定连接，凭证不回显。
@@ -96,21 +115,5 @@ func (h *settingsHandler) grantStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := h.service.grants.UpdateStatus(r.Context(), domain.WorkspaceID, r.PathValue("id"), disabled)
-	respond(w, http.StatusNoContent, nil, err)
-}
-
-// automationRead 设置客户 API 独立读取权限。
-func (h *settingsHandler) automationRead(w http.ResponseWriter, r *http.Request) {
-	var input struct {
-		Read *bool `json:"can_read"`
-	}
-	if !readForm(w, r, &input) {
-		return
-	}
-	if input.Read == nil {
-		respond(w, http.StatusNoContent, nil, domain.Problem("INVALID_INPUT", "can_read", "请选择是否允许自动化读取"))
-		return
-	}
-	err := h.service.grants.SetAutomationRead(r.Context(), domain.WorkspaceID, r.PathValue("id"), *input.Read)
 	respond(w, http.StatusNoContent, nil, err)
 }

@@ -25,7 +25,6 @@ export function useDraftEditor(id: string) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
-  const [applying, setApplying] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const renameAttempt = useRef<{ name: string; key: string }>(null);
   const [error, setError] = useState("");
@@ -162,34 +161,6 @@ export function useDraftEditor(id: string) {
     }
   }
 
-  /** 与手动保存共用提交锁；只在干净的基准稿上接收助手结果。 */
-  async function applyCandidate(
-    revision: number,
-    submit: () => Promise<Draft>,
-  ) {
-    if (
-      !confirmed ||
-      confirmed.revision !== revision ||
-      dirty ||
-      busy.current ||
-      pending.current ||
-      loading ||
-      conflict
-    ) {
-      throw new Error("请先保存当前草稿，并基于最新修订重新生成建议。");
-    }
-    busy.current = true;
-    setApplying(true);
-    try {
-      const updated = await submit();
-      setConfirmed(updated);
-      setGraph((local) => (local === confirmed.graph ? updated.graph : local));
-    } finally {
-      busy.current = false;
-      setApplying(false);
-    }
-  }
-
   /** 等待当前图写入结束后更新名称；只合并名称，不替换本地草稿。 */
   async function rename(name: string) {
     if (busy.current || loading) throw new Error("草稿正在保存，请稍后重试。");
@@ -220,8 +191,6 @@ export function useDraftEditor(id: string) {
     loading,
     saving,
     publishing,
-    applying,
-    applyCandidate,
     rename,
     renaming,
     retry: flush,

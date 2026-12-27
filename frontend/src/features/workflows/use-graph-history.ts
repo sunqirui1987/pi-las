@@ -13,7 +13,7 @@ export function useGraphHistory(
   });
   const lastField = useRef("");
 
-  /** 记录操作前的图；服务端已提交的候选可直接用它撤销。 */
+  /** 记录手动编辑前的图，并清空重做记录。 */
   function record(previous: Graph) {
     setHistory(({ past }) => ({
       past: [...past.slice(-39), previous],
@@ -71,7 +71,6 @@ export function useGraphHistory(
 
   return {
     edit,
-    record,
     undo,
     redo,
     finishField,

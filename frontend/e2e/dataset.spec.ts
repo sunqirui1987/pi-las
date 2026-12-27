@@ -10,6 +10,9 @@ test.beforeEach(({ page }) => loginAsMember(page));
 const datasetPath = "**/internal/datasets";
 const root = { connection_id: "test-kodo", bucket: "samples", prefix: "lab/" };
 const preview: DatasetPreview = {
+  page: 1,
+  page_size: 20,
+  total: 1,
   samples: [
     {
       sample_id: "sample-1",
@@ -63,7 +66,7 @@ async function routeDetail(page: Page, id: string, input: DirectoryImport) {
       },
     }),
   );
-  await page.route(path + "/preview", (route) =>
+  await page.route(path + "/preview?**", (route) =>
     route.fulfill({ json: preview }),
   );
 }
@@ -258,7 +261,7 @@ test("先创建待绑定数据集，再从共享目录绑定同一条记录", as
       },
     }),
   );
-  await page.route(path + "/preview", (route) => {
+  await page.route(path + "/preview?**", (route) => {
     previewRequests++;
     return route.fulfill({ json: preview });
   });
@@ -367,7 +370,7 @@ test("在结果保存区创建待写入数据集", async ({ page }) => {
   await page.route(datasetPath + "/" + id, (route) =>
     route.fulfill({ json: item }),
   );
-  await page.route(datasetPath + "/" + id + "/preview", (route) => {
+  await page.route(datasetPath + "/" + id + "/preview?**", (route) => {
     previewRequests++;
     return route.fulfill({ status: 409, json: { message: "待写入" } });
   });

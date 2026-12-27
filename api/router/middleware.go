@@ -11,8 +11,8 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/account"
 )
 
-// projectIdentity 只从唯一 Authorization 请求头绑定客户令牌身份。
-func projectIdentity(authenticator *auth.ProjectAuthenticator, next http.HandlerFunc) http.Handler {
+// clientIdentity 只从唯一 Authorization 请求头绑定客户令牌身份。
+func clientIdentity(authenticator *auth.ClientAuthenticator, next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		identity, err := authenticator.Authenticate(r.Context(), bearerToken(r))
 		if err != nil {

@@ -20,7 +20,7 @@ function galleryOperator(index: number): Operator {
     version: "2",
     name: "广场测试算子 " + index,
     description: "用于验证从广场添加节点",
-    source: "PLATFORM",
+    source: "BUILTIN",
     availability: "AVAILABLE",
     category: "处理",
     inputs: {
@@ -109,7 +109,7 @@ async function addNode(page: Page, name: RegExp) {
 
 test.beforeEach(({ page }) => loginAsMember(page));
 
-/** 广场没有登记版本时，画布目录中的诊断和交付节点不能从菜单添加。 */
+/** 广场没有登记版本时，画布菜单只提供数据集输入。 */
 test("广场为空时只能添加数据集输入", async ({ page }) => {
   await page.route("**/internal/operators?limit=*", (route) =>
     route.fulfill({ json: { items: [] } }),
@@ -129,6 +129,11 @@ test("广场为空时只能添加数据集输入", async ({ page }) => {
   await menu.getByRole("textbox").clear();
   await rows.first().click();
   await expect(nodes).toHaveCount(1);
+  await expect(nodes.first()).toContainText("数据集输入");
+  await expect(
+    page.getByText("草稿已保存 · 修订 2", { exact: true }),
+  ).toBeVisible();
+  await page.reload();
   await expect(nodes.first()).toContainText("数据集输入");
 });
 
@@ -180,7 +185,7 @@ test("新增菜单显示当前算子，退役节点不可解析", async ({ page 
     .getByRole("dialog", { name: "添加节点" })
     .getByRole("button", { name: /数据集输入/ });
   await expect(reader).toHaveCount(1);
-  await expect(reader).toContainText("v2");
+  await expect(reader.locator(".node-palette-version")).toHaveText("2");
 });
 
 /** 短窗口和窄屏下，算子内容不得越过行边界，滚动时搜索框保持可见。 */
@@ -331,6 +336,7 @@ async function mockWorkflowStorage(
   let revision = 1;
   let latestVersion = 0;
   let graph: Graph = { nodes: [], edges: [] };
+  const versions = new Map<number, Graph>();
   const workflowID = path.split("/").at(-1);
   await target.route("**/internal" + path, async (route) => {
     if (route.request().method() !== "GET") {
@@ -372,10 +378,24 @@ async function mockWorkflowStorage(
     });
   });
   await target.route("**/internal" + path + "/versions", async (route) => {
-    latestVersion = 1;
+    latestVersion++;
+    versions.set(latestVersion, graph);
     await route.fulfill({
       status: 201,
-      json: { workflow_id: workflowID, version: 1, graph },
+      json: { workflow_id: workflowID, version: latestVersion, graph },
+    });
+  });
+  await target.route("**/internal" + path + "/versions/*", async (route) => {
+    const version = Number(
+      new URL(route.request().url()).pathname.split("/").at(-1),
+    );
+    const saved = versions.get(version);
+    if (!saved) {
+      await route.fulfill({ status: 404, json: { message: "版本不存在" } });
+      return;
+    }
+    await route.fulfill({
+      json: { workflow_id: workflowID, version, graph: saved },
     });
   });
 }
@@ -647,109 +667,23 @@ test("并发保存冲突和重读失败均保留本地编辑", async ({ page, co
   await expect(other.getByLabel("处理模式")).toHaveValue("second");
 });
 
-/** 用显式模拟的助手协议验证面板续读，真实画布仍保存手动编辑。 */
-test("关闭重开画布助手，续读候选并拒绝过期建议", async ({ page }) => {
-  await createWorkflow(page);
-  const endpoint = "**/internal" + new URL(page.url()).pathname + "/assistant";
-  let sent = 0;
-  let reads = 0;
-  let resume = () => {};
-  const paused = new Promise<void>((resolve) => {
-    resume = resolve;
-  });
-  await page.route(endpoint + "/status", (route) =>
-    route.fulfill({ json: { ready: true } }),
-  );
-  await page.route(endpoint + "/turns", async (route) => {
-    sent++;
-    expect(route.request().postDataJSON()).toMatchObject({
-      text: "添加数据集输入节点",
-      base_revision: 1,
-    });
-    await route.fulfill({
-      status: 202,
-      json: { turn_id: "turn_fixture", conversation_id: "chat_fixture" },
-    });
-  });
-  await page.route(endpoint + "/turns/turn_fixture/events?*", async (route) => {
-    reads++;
-    const after = new URL(route.request().url()).searchParams.get("after");
-    const headers = { "Content-Type": "text/event-stream" };
-    if (after === "0") {
-      await route.fulfill({
-        headers,
-        body: 'id: 1\ndata: {"kind":"message","text":"已找到可用算子"}\n\n',
-      });
-      return;
-    }
-    expect(after).toBe("1");
-    await paused;
-    await route.fulfill({
-      headers,
-      body: [
-        'id: 2\ndata: {"kind":"preview","candidate_id":"first","base_revision":1,"text":"添加读取节点"}',
-        'id: 3\ndata: {"kind":"preview","candidate_id":"second","base_revision":1,"text":"其他读取建议"}',
-        'id: 4\ndata: {"kind":"done"}',
-        "",
-      ].join("\n\n"),
-    });
-  });
-  await page.route(endpoint + "/candidates/first/apply", async (route) => {
-    expect(route.request().postDataJSON()).toEqual({ expected_revision: 1 });
-    // 用真实草稿接口提交等价图；真实候选事务由 Go 集成测试覆盖。
-    const path = new URL(page.url()).pathname;
-    const response = await page.request.put("/internal" + path + "/draft", {
-      headers: {
-        Origin: new URL(page.url()).origin,
-        "Idempotency-Key": crypto.randomUUID(),
-      },
-      data: {
-        revision: 1,
-        graph: {
-          nodes: [
-            { id: "reading", operator_id: "pi.dataset_read", version: "2" },
-          ],
-          edges: [],
-        },
-      },
-    });
-    expect(response.ok()).toBeTruthy();
-    await route.fulfill({ response });
-  });
-
-  const toggle = page.getByRole("button", { name: "画布助手", exact: true });
-  const panel = page.getByRole("complementary", { name: "画布助手" });
-  await toggle.click();
-  await panel.getByLabel("助手消息").fill("添加数据集输入节点");
-  await panel.getByRole("button", { name: "发送消息" }).click();
-  await expect(panel.getByText("已找到可用算子")).toBeVisible();
-  await panel.getByRole("button", { name: "关闭画布助手" }).click();
-  await expect(panel).toBeHidden();
-  try {
-    await toggle.click();
-    await expect(panel.getByText("已找到可用算子")).toBeVisible();
-    await expect.poll(() => reads).toBe(2);
-  } finally {
-    resume();
-  }
-  await expect(panel.getByText("添加读取节点", { exact: true })).toBeVisible();
-  await expect(page.locator(".react-flow__node")).toHaveCount(0);
-  await panel.getByRole("button", { name: "应用建议" }).first().click();
-  await expect(panel.getByText("已应用")).toBeVisible();
-  await expect(panel.getByText("草稿已变化，请重新生成。")).toBeVisible();
-  await expect(panel.getByRole("button", { name: "应用建议" })).toBeDisabled();
-  await expect(page.locator(".react-flow__node")).toHaveCount(1);
-  expect(sent).toBe(1);
-  await page.reload();
-  await expect(page.locator(".react-flow__node")).toHaveCount(1);
-});
-
 /** 模拟正式运行已受理但响应丢失，重试须沿用幂等键。 */
 test("正式运行选择完整输入和目标并恢复状态查询", async ({ page }) => {
-  const operator = galleryOperator(50);
+  const operator: Operator = {
+    ...galleryOperator(50),
+    external_data: "将派生视频发给测试模型",
+  };
   await page.route("**/internal/operators?limit=*", (route) =>
     route.fulfill({ json: { items: [operator] } }),
   );
+  await page.route("**/internal/operators/canvas?limit=*", async (route) => {
+    const response = await route.fetch();
+    const catalog = (await response.json()) as { items: Operator[] };
+    await route.fulfill({
+      response,
+      json: { ...catalog, items: [...catalog.items, operator] },
+    });
+  });
   await createWorkflow(page);
   await mockWorkflowStorage(page, new URL(page.url()).pathname);
   await seedDraft(page, {
@@ -855,6 +789,8 @@ test("正式运行选择完整输入和目标并恢复状态查询", async ({ pa
   await expect(panel.getByText(/处理全部 Episode/)).toBeVisible();
   await panel.getByLabel("输入数据集").selectOption("source_fixture");
   await expect(panel.getByLabel("结果保存区")).toHaveValue("result_fixture");
+  await expect(panel.getByText(/将派生视频发给测试模型/)).toBeVisible();
+  await expect(panel.getByRole("button", { name: "开始运行" })).toBeDisabled();
   await panel.getByRole("checkbox", { name: /确认运行完整输入/ }).check();
   await panel.getByRole("button", { name: "开始运行" }).click();
   await panel.getByRole("button", { name: "重试提交" }).click();

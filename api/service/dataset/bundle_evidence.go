@@ -40,21 +40,3 @@ func NewBundleEvidenceReader(ctx context.Context, snapshot Snapshot, bundle Bund
 	}
 	return &BundleEvidenceReader{reader: reader, inputs: inputs}, nil
 }
-
-// ReadTrajectory 从同一快照的数据包读取指定 Episode 的轨迹。
-func (r *BundleEvidenceReader) ReadTrajectory(ctx context.Context, sampleID string) (Trajectory, error) {
-	input, ok := r.inputs[sampleID]
-	if !ok {
-		return Trajectory{}, domain.Problem("NO_READABLE_SAMPLE", "sample_id", "暂存数据中没有指定的 Episode")
-	}
-	return readTrajectory(ctx, r.reader, input)
-}
-
-// ReadVideoEvidence 从同一数据包抽取有限 JPEG，并与已读取轨迹对齐。
-func (r *BundleEvidenceReader) ReadVideoEvidence(ctx context.Context, trajectory Trajectory, camera string) (VideoEvidence, error) {
-	input, ok := r.inputs[trajectory.Sample.ID]
-	if !ok || input.sample.Revision != trajectory.Sample.Revision {
-		return VideoEvidence{}, domain.Problem("INPUT_REVISION_CHANGED", "input_revision", "轨迹与暂存 Episode 不一致")
-	}
-	return readVideoEvidence(ctx, r.reader, input, trajectory, camera)
-}

@@ -21,7 +21,7 @@ func NewWorkflowHandler(service *workflow.WorkflowService, receipts Receipts) *W
 	return &WorkflowHandler{service: service, receipts: receipts}
 }
 
-// List 返回当前项目的工作流列表。
+// List 返回当前工作台的工作流列表。
 func (h *WorkflowHandler) List(w http.ResponseWriter, r *http.Request) {
 	drafts, err := h.service.List(r.Context())
 	if err != nil {

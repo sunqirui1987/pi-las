@@ -18,7 +18,7 @@ type Version struct {
 	Graph  Graph  `json:"graph"`
 }
 
-// Repository 以明确项目范围读写工作流，版本分配和修订更新由持久化层保证原子性。
+// Repository 以明确工作台范围读写工作流，版本分配和修订更新由持久化层保证原子性。
 type Repository interface {
 	// InsertWorkflow 在指定范围创建工作流和初始草稿。
 	InsertWorkflow(context.Context, string, Draft) error

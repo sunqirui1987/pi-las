@@ -43,8 +43,10 @@ type datasetConsole interface {
 	UpdateMetadata(context.Context, string, dataset.Metadata) error
 	// Delete 删除未被引用的共享登记，不删除存储中的对象。
 	Delete(context.Context, string) error
-	// PreviewDataset 读取目录预览；已发布结果按固定清单展示，不更新快照。
-	PreviewDataset(context.Context, string) (dataset.Preview, error)
+	// PreviewDataset 读取一页 Episode；已发布结果按固定清单展示，不更新快照。
+	PreviewDataset(context.Context, string, int) (dataset.Preview, error)
+	// PreviewVideo 只返回指定修订中某个 Episode 的机位片段。
+	PreviewVideo(context.Context, string, dataset.VideoSelection) ([]byte, error)
 }
 
 // datasetTargets 只提供预留输出目录所需的能力，不开放运行写回。
@@ -79,7 +81,7 @@ type datasetRegistered struct {
 	ID string `json:"dataset_id"`
 }
 
-// List 返回当前项目中匹配中英文名称及格式的登记。
+// List 返回当前工作台中匹配中英文名称及格式的登记。
 func (h *DatasetHandler) List(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	items, err := h.service.List(r.Context(), strings.TrimSpace(query.Get("q")), dataset.Format(query.Get("format")))

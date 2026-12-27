@@ -51,7 +51,7 @@ func (s *DatasetService) UpdateMetadata(ctx context.Context, id string, input Me
 	if err := validateMetadata(input); err != nil {
 		return err
 	}
-	return s.repository.UpdateDatasetMetadata(ctx, identity.ProjectID, id, input)
+	return s.repository.UpdateDatasetMetadata(ctx, identity.WorkspaceID, id, input)
 }
 
 // validateMetadata 对重命名与目录编辑应用相同的名称约束。
@@ -104,7 +104,7 @@ func (s *DatasetService) CommitEditDirectory(ctx context.Context, id string, inp
 	if err != nil {
 		return err
 	}
-	return s.repository.UpdateRecording(ctx, identity.ProjectID, id, input)
+	return s.repository.UpdateRecording(ctx, identity.WorkspaceID, id, input)
 }
 
 // DirectoryEditConflict 表示登记不支持换绑，或打开弹窗后的原目录已变化。
@@ -118,5 +118,5 @@ func (s *DatasetService) Delete(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	return s.repository.DeleteDataset(ctx, identity.ProjectID, id)
+	return s.repository.DeleteDataset(ctx, identity.WorkspaceID, id)
 }

@@ -31,7 +31,7 @@ func (s *WorkflowService) publish(ctx context.Context, workflowID string, graph 
 	if _, err := Validate(ctx, graph, s.catalog, true); err != nil {
 		return Version{}, err
 	}
-	return s.repository.InsertVersion(ctx, identity.ProjectID, workflowID, graph, revision)
+	return s.repository.InsertVersion(ctx, identity.WorkspaceID, workflowID, graph, revision)
 }
 
 // Version 读取指定的不可变版本，不用草稿替代。
@@ -40,5 +40,5 @@ func (s *WorkflowService) Version(ctx context.Context, workflowID string, number
 	if err != nil {
 		return Version{}, err
 	}
-	return s.repository.WorkflowVersion(ctx, identity.ProjectID, workflowID, number)
+	return s.repository.WorkflowVersion(ctx, identity.WorkspaceID, workflowID, number)
 }

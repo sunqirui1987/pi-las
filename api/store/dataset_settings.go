@@ -14,8 +14,8 @@ import (
 )
 
 // UpdateDatasetMetadata 只更新名称列，不影响同时进行的绑定或结果发布。
-func (r *DatasetRepository) UpdateDatasetMetadata(ctx context.Context, projectID, datasetID string, input dataset.Metadata) error {
-	result := r.datasetDirectory(ctx, projectID).Model(&entity.Dataset{}).
+func (r *DatasetRepository) UpdateDatasetMetadata(ctx context.Context, workspaceID, datasetID string, input dataset.Metadata) error {
+	result := r.datasetDirectory(ctx, workspaceID).Model(&entity.Dataset{}).
 		Where("id = ?", datasetID).
 		Select("name", "display_name").Updates(entity.Dataset{Name: input.Name, DisplayName: input.DisplayName})
 	if result.Error != nil {
@@ -28,22 +28,18 @@ func (r *DatasetRepository) UpdateDatasetMetadata(ctx context.Context, projectID
 }
 
 // UpdateRecording 锁定新源授权，再按原位置原子更新名称、目录和 Episode 数。
-func (r *DatasetRepository) UpdateRecording(ctx context.Context, projectID, datasetID string, input dataset.RecordingEdit) error {
+func (r *DatasetRepository) UpdateRecording(ctx context.Context, workspaceID, datasetID string, input dataset.RecordingEdit) error {
 	return r.database.Transaction(ctx, func(tx context.Context) error {
-		query := readableKodoConnections(tx, r.database.Session(tx), projectID)
+		query := readableKodoConnections(tx, r.database.Session(tx), workspaceID)
 		if err := lockRecordingRoot(query, input.Location); err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return kodo.NoReadRoute()
 			}
 			return err
 		}
-		// 历史交付没有独立位置，恢复与下载仍从这条登记解析路径。
-		delivery := r.database.Session(tx).Model(&entity.Release{}).
-			Select("1").Where("project = ? AND dataset_id = ?", projectID, datasetID)
-		result := r.datasetDirectory(tx, projectID).Model(&entity.Dataset{}).
+		result := r.datasetDirectory(tx, workspaceID).Model(&entity.Dataset{}).
 			Where("id = ? AND source = ? AND format = ? AND published_snapshot_id = ''", datasetID, dataset.SourceKodo, dataset.LeRobotV3).
 			Where("connection_id = ? AND bucket = ? AND prefix = ?", input.Previous.ConnectionID, input.Previous.Bucket, input.Previous.Prefix).
-			Where("NOT EXISTS (?)", delivery).
 			Updates(map[string]any{
 				"name":          input.Metadata.Name,
 				"display_name":  input.Metadata.DisplayName,
@@ -56,13 +52,6 @@ func (r *DatasetRepository) UpdateRecording(ctx context.Context, projectID, data
 			return datasetNameError("更新录制登记", result.Error)
 		}
 		if result.RowsAffected != 1 {
-			release, err := r.Release(tx, projectID, datasetID)
-			if err != nil {
-				return databaseError("检查录制交付引用", err)
-			}
-			if release != nil {
-				return domain.Problem("CONFLICT", "directory", "此录制已有交付记录，不能更换目录")
-			}
 			return dataset.DirectoryEditConflict()
 		}
 		return nil
@@ -70,12 +59,12 @@ func (r *DatasetRepository) UpdateRecording(ctx context.Context, projectID, data
 }
 
 // DeleteDataset 由范围复合外键裁决并发删除和新建引用，避免先检查再删除的竞态。
-func (r *DatasetRepository) DeleteDataset(ctx context.Context, projectID, datasetID string) error {
-	result := r.datasetDirectory(ctx, projectID).Where("id = ?", datasetID).Delete(&entity.Dataset{})
+func (r *DatasetRepository) DeleteDataset(ctx context.Context, workspaceID, datasetID string) error {
+	result := r.datasetDirectory(ctx, workspaceID).Where("id = ?", datasetID).Delete(&entity.Dataset{})
 	if result.Error != nil {
 		var constraint *pgconn.PgError
 		if errors.As(result.Error, &constraint) && constraint.Code == "23503" {
-			return domain.Problem("CONFLICT", "dataset_id", "此数据集已有快照、运行或交付记录，无法删除")
+			return domain.Problem("CONFLICT", "dataset_id", "此数据集仍被引用，无法删除")
 		}
 		return databaseError("删除数据集", result.Error)
 	}

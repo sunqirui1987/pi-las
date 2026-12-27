@@ -3,14 +3,10 @@
 
 import { FileQuestion } from "lucide-react";
 import Link from "next/link";
-import { useCallback } from "react";
-import { getRegisteredOperator } from "../../adapters/admin/model-tests";
 import { EmptyState } from "../../components/feedback";
 import { PageHeading } from "../../components/page-heading";
 import { ResourceFeedback } from "../../components/resource-feedback";
 import { useAccount } from "../accounts/session-boundary";
-import { useResource } from "../shared/use-resource";
-import { ModelDatasetUsage } from "./model-dataset-usage";
 import { OperatorTest } from "./operator-test";
 import { OperatorApiGuide } from "./operator-api-guide";
 import {
@@ -18,19 +14,17 @@ import {
   OperatorParameters,
   OperatorPorts,
 } from "./operator-contract";
-import { operatorKindLabel } from "./port-labels";
+import { lerobotDatasetPort, operatorKindLabel } from "./port-labels";
 import { useOperatorVersion } from "./use-catalog";
 
 /** 首屏显示版本、输入输出与适用的测试操作，接入文档按需展开。 */
 export function OperatorDetail({
   operatorID,
   version,
-  initialTest,
   initialRun,
 }: {
   operatorID: string;
   version: string;
-  initialTest?: string;
   initialRun?: string;
 }) {
   const details = useOperatorVersion(operatorID, version);
@@ -55,11 +49,9 @@ export function OperatorDetail({
         }
         back={{ href: backHref, label: "返回算子广场" }}
         action={
-          item?.source === "PLATFORM" && account.role === "platform_admin" ? (
-            <RegisteredTestAction
-              id={operatorID}
-              version={version}
-              initialTest={initialTest}
+          item && account.role === "platform_admin" ? (
+            <OperatorTest
+              item={item}
               initialRun={initialRun}
               onSuccess={details.refresh}
             />
@@ -83,10 +75,9 @@ export function OperatorDetail({
             {item.description && <p>{item.description}</p>}
             <OperatorFlow item={item} />
           </section>
-          {item.category === "大模型" && (
-            <ModelDatasetUsage available={item.availability === "AVAILABLE"} />
-          )}
-          <DatasetPreparation model={item.category === "大模型"} />
+          {Object.values(item.inputs).some(
+            (port) => port.data_type === lerobotDatasetPort,
+          ) && <DatasetPreparation />}
           <details className="card operator-reference">
             <summary>端口、参数与 API 接入</summary>
             <div className="operator-reference-body">
@@ -104,49 +95,8 @@ export function OperatorDetail({
   );
 }
 
-/** 只有管理员读取版本测试资格；读取失败时保留重试。 */
-function RegisteredTestAction({
-  id,
-  version,
-  initialTest,
-  initialRun,
-  onSuccess,
-}: {
-  id: string;
-  version: string;
-  initialTest?: string;
-  initialRun?: string;
-  onSuccess: () => void;
-}) {
-  const load = useCallback(
-    (signal: AbortSignal) => getRegisteredOperator(id, version, signal),
-    [id, version],
-  );
-  const eligibility = useResource(load);
-  if (eligibility.error) {
-    return (
-      <ResourceFeedback error={eligibility.error} retry={eligibility.retry} />
-    );
-  }
-  const registered = eligibility.value;
-  if (!registered) return null;
-  const model = registered.operator.category === "大模型";
-  if (model && !registered.test_eligible) return null;
-  return (
-    <OperatorTest
-      id={id}
-      version={version}
-      kind={model ? "model" : "http"}
-      initialTest={initialTest}
-      initialRun={initialRun}
-      modelId={registered.model_id}
-      onSuccess={onSuccess}
-    />
-  );
-}
-
 /** 说明如何为测试和工作流准备真实录制。 */
-function DatasetPreparation({ model }: { model: boolean }) {
+function DatasetPreparation() {
   return (
     <section
       className="card operator-dataset"
@@ -167,9 +117,7 @@ function DatasetPreparation({ model }: { model: boolean }) {
       </ul>
       <p>
         将录制放到已授权的存储目录，然后在「数据集」登记录制根目录。
-        {model
-          ? "独立测试时选择该数据集中的一个 Episode 和一个相机。"
-          : "独立测试时选择完整数据集和一个保存目标。"}
+        独立测试处理所选数据集，并按算子定义生成结果。
       </p>
       <Link href="/datasets">前往数据集</Link>
     </section>

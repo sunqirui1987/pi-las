@@ -20,7 +20,7 @@ func (s *DatasetService) ValidateBinding(ctx context.Context, id string, input D
 	if err != nil {
 		return Registration{}, err
 	}
-	item, err := s.repository.Dataset(ctx, identity.ProjectID, id)
+	item, err := s.repository.Dataset(ctx, identity.WorkspaceID, id)
 	if err != nil {
 		return Registration{}, err
 	}
@@ -53,7 +53,7 @@ func (s *DatasetService) CommitBinding(ctx context.Context, id string, prepared 
 	if err := s.ValidateRegistration(ctx, input); err != nil {
 		return err
 	}
-	return s.repository.BindDataset(ctx, identity.ProjectID, id, input.Format, *input.Location, prepared.episodes)
+	return s.repository.BindDataset(ctx, identity.WorkspaceID, id, input.Format, *input.Location, prepared.episodes)
 }
 
 // BindingConflict 表示已有目录或记录的用途不允许绑定。

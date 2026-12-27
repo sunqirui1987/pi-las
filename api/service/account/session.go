@@ -81,7 +81,7 @@ func (s *AccountService) Logout(ctx context.Context, token string) error {
 
 // WorkspaceIdentity 将已认证成员绑定到唯一工作台，保留真实操作人。
 func WorkspaceIdentity(user Profile) auth.Identity {
-	identity := auth.Identity{Subject: user.ID, ProjectID: domain.WorkspaceID, Kind: auth.ConsoleSession, Role: user.Role}
+	identity := auth.Identity{Subject: user.ID, WorkspaceID: domain.WorkspaceID, Kind: auth.ConsoleSession, Role: user.Role}
 	actions := []string{
 		authz.ReadWorkflow, authz.EditWorkflow, authz.PublishWorkflow, authz.RunWorkflow,
 		authz.ReadOperator, authz.ReadDataset, authz.RegisterDataset,

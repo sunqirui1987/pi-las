@@ -1,3 +1,5 @@
+@import "../../features/operators/model-test.css";
+
 /* 广场和详情沿用工作台主题；表格和代码在各自容器中滚动。 */
 .plaza-filters,
 .plaza-tags {

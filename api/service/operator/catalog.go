@@ -1,4 +1,4 @@
-// Package operator 定义公开算子版本及平台内置端口，不包含执行 I/O。
+// Package operator 定义公开算子版本、固定版本的执行契约及平台内置端口。
 package operator
 
 import (
@@ -37,16 +37,19 @@ type Version struct {
 	Protocol     string          `json:"protocol_version"`
 	Preview      string          `json:"preview"`
 	Source       string          `json:"source"`
+	ExternalData string          `json:"external_data,omitempty"`
 	Category     string          `json:"category"`
 }
 
 // Catalog 提供当前进程可执行的内置算子，版本发布后不被草稿修改。
 type Catalog struct {
-	versions   map[string]Version
-	repository DirectoryRepository
+	versions     map[string]Version
+	registered   map[versionKey]registration
+	latest       map[string]string
+	verification VerificationStore
 }
 
-// Builtins 装配画布的数据集输入节点，业务算子只来自广场。
+// Builtins 装配画布的数据集输入节点，业务算子由代码目录声明。
 func Builtins() *Catalog {
 	catalog := &Catalog{versions: make(map[string]Version)}
 	outputs := map[string]Port{"output": DatasetPort()}

@@ -8,7 +8,7 @@ import type { NodeCatalog } from "./use-canvas-catalog";
 /** 同个算子存在多个兼容输入时，每个端口都是单独选项。 */
 export type PaletteOption = { operator: Operator; input?: string };
 
-/** 搜索可添加节点；执行状态只作提示，不阻止编排尚未开放的登记版本。 */
+/** 搜索可添加节点；执行状态只作提示，不阻止编排尚未开放的版本。 */
 export function NodePalette({
   catalog,
   candidates,
@@ -35,8 +35,8 @@ export function NodePalette({
   const title = candidates ? "添加下游节点" : "添加节点";
   const empty = candidates ? "没有兼容的输入端口。" : "没有可添加的节点。";
   const groups = [
-    { source: "BUILTIN", label: "数据集节点" },
-    { source: "PLATFORM", label: "算子广场" },
+    { dataset: true, label: "数据集节点" },
+    { dataset: false, label: "算子广场" },
   ];
   return (
     <section
@@ -82,15 +82,16 @@ export function NodePalette({
         {!catalog.loading && !catalog.error && options.length === 0 && (
           <p className="muted">{query ? "没有匹配的节点。" : empty}</p>
         )}
-        {groups.map(({ source, label }) => {
+        {groups.map(({ dataset, label }) => {
           const entries = options.filter(
-            ({ operator }) => operator.source === source,
+            ({ operator }) =>
+              (operator.operator_id === "pi.dataset_read") === dataset,
           );
           if (entries.length === 0) {
             return null;
           }
           return (
-            <div role="group" aria-label={label} key={source}>
+            <div role="group" aria-label={label} key={label}>
               <p className="node-palette-group-label">{label}</p>
               {entries.map(({ operator: item, input }) => (
                 <button
@@ -110,7 +111,7 @@ export function NodePalette({
                     {input && <small>输入 {input}</small>}
                   </span>
                   <span className="node-palette-category">{item.category}</span>
-                  <span className="node-palette-version">v{item.version}</span>
+                  <span className="node-palette-version">{item.version}</span>
                   <Plus size={16} aria-hidden />
                 </button>
               ))}

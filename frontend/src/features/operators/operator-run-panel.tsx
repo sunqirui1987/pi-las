@@ -1,43 +1,84 @@
-/** 普通 API 算子测试弹窗选择完整数据集和目标，并展示管理员 TEST 回执。 */
+/** 算子测试弹窗选择完整数据集和目标，并展示管理员 TEST 回执。 */
 "use client";
 
 import { Database } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useState, type FormEvent } from "react";
+import type { OperatorRunInput } from "../../adapters/admin/operator-runs";
 import {
   isReadableDataset,
   listDatasets,
+  listResultLocations,
 } from "../../adapters/datasets/datasets";
+import type { Operator } from "../../adapters/operators/catalog";
+import type { ApiProblem } from "../../adapters/shared/http";
 import { EmptyState, Feedback } from "../../components/feedback";
 import { ResourceFeedback } from "../../components/resource-feedback";
 import { useResource } from "../shared/use-resource";
-import type { useOperatorRun } from "./use-operator-run";
+import {
+  OperatorRunReceipt,
+  TestProblem,
+  type TestReceiptState,
+} from "./operator-run-receipt";
+import { OperatorParameter } from "./operator-parameter";
+
+/** 表单只接收提交状态及动作；轮询由回执管理。 */
+interface TestSubmissionState {
+  busy: boolean;
+  submitError?: ApiProblem;
+  /** 提交一次已确认的测试选择。 */
+  start(input: OperatorRunInput): Promise<void>;
+}
 
 /** 在测试未受理时显示完整数据集表单，受理后切换为状态回执。 */
 export function OperatorRunPanel({
+  item,
   run,
 }: {
-  run: ReturnType<typeof useOperatorRun>;
+  item: Operator;
+  run: TestSubmissionState & TestReceiptState;
 }) {
   if (run.runID) return <OperatorRunReceipt run={run} />;
-  return <OperatorRunForm run={run} />;
+  return <OperatorRunForm item={item} run={run} />;
 }
 
-/** 只允许选择共享可读输入和已登记的 TARGET 数据集。 */
-function OperatorRunForm({ run }: { run: ReturnType<typeof useOperatorRun> }) {
+/** 只允许选择共享可读输入和获准的结果保存区。 */
+function OperatorRunForm({
+  item,
+  run,
+}: {
+  item: Operator;
+  run: TestSubmissionState;
+}) {
   const load = useCallback(
     (signal: AbortSignal) => listDatasets("", signal),
     [],
   );
   const datasets = useResource(load);
+  const locations = useResource(listResultLocations);
   const [inputID, setInputID] = useState("");
   const [targetID, setTargetID] = useState("");
+  const [parameters, setParameters] = useState<Record<string, unknown>>({});
   const [confirmed, setConfirmed] = useState(false);
   const inputs =
     datasets.value?.items.filter((item) => isReadableDataset(item)) ?? [];
-  const targets =
-    datasets.value?.items.filter((item) => item.source === "TARGET") ?? [];
-  const ready = Boolean(inputID && targetID && confirmed);
+  const targets = locations.value?.items ?? [];
+  const fields = Object.entries(item.parameters_schema.properties ?? {});
+  const required = item.parameters_schema.required ?? [];
+  const ready =
+    Boolean(inputID && targetID && (!item.external_data || confirmed)) &&
+    required.every(
+      (name) => parameters[name] !== undefined && parameters[name] !== "",
+    );
+
+  /** 修改参数后撤销原来的外发确认。 */
+  function changeParameter(name: string, value: unknown) {
+    const next = { ...parameters };
+    if (value === undefined) delete next[name];
+    else next[name] = value;
+    setParameters(next);
+    setConfirmed(false);
+  }
 
   /** 提交前再次核对当前确认仍绑定同一输入和输出选择。 */
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -46,8 +87,9 @@ function OperatorRunForm({ run }: { run: ReturnType<typeof useOperatorRun> }) {
     setConfirmed(false);
     void run.start({
       dataset_id: inputID,
-      target_dataset_id: targetID,
-      confirm_external: true,
+      result_connection_id: targetID,
+      confirm_external: confirmed,
+      parameters,
     });
   }
 
@@ -59,18 +101,19 @@ function OperatorRunForm({ run }: { run: ReturnType<typeof useOperatorRun> }) {
       <EmptyState
         icon={Database}
         title="暂无可用输入数据集"
-        description="请先登记一份可读取的 LeRobot V3 数据集。"
+        description="请先登记符合输入端口要求的数据集。"
         action={<Link href="/datasets">前往数据集</Link>}
       />
     );
   }
 
+  if (locations.loading || locations.error) {
+    return <ResourceFeedback {...locations} />;
+  }
+
   return (
     <>
-      <p>
-        普通 API 算子会处理所选完整数据集，并将结果写入已授权的目标数据集。
-        本窗口只展示当前管理员的 TEST 回执。
-      </p>
+      <p className="muted">测试产物仅写入所选结果区。</p>
       <form className="modal-form model-test-form" onSubmit={submit}>
         <label>
           输入数据集
@@ -92,7 +135,7 @@ function OperatorRunForm({ run }: { run: ReturnType<typeof useOperatorRun> }) {
         </label>
         {targets.length ? (
           <label>
-            输出目标数据集
+            结果保存区
             <select
               value={targetID}
               disabled={run.busy}
@@ -101,96 +144,63 @@ function OperatorRunForm({ run }: { run: ReturnType<typeof useOperatorRun> }) {
                 setConfirmed(false);
               }}
             >
-              <option value="">请选择目标数据集</option>
+              <option value="">请选择结果保存区</option>
               {targets.map((item) => (
-                <option key={item.dataset_id} value={item.dataset_id}>
-                  {item.display_name || item.name}
+                <option key={item.connection_id} value={item.connection_id}>
+                  {item.bucket}/{item.prefix}
                 </option>
               ))}
             </select>
           </label>
         ) : (
           <p>
-            暂无目标数据集，请先在<Link href="/datasets">数据集</Link>
-            中创建保存目标。
+            暂无结果保存区，请先在<Link href="/admin/storage">存储管理</Link>
+            中配置。
           </p>
         )}
-        <label className="model-test-confirm">
-          <input
-            type="checkbox"
-            checked={confirmed}
-            disabled={run.busy || !inputID || !targetID}
-            onChange={(event) => setConfirmed(event.currentTarget.checked)}
-          />
-          确认将完整输入数据集发送给该普通 API 算子
-        </label>
-        {run.error && <Feedback kind="error">{run.error}</Feedback>}
+        {fields.length > 0 && (
+          <fieldset className="model-test-parameters" disabled={run.busy}>
+            <legend>算子参数</legend>
+            <div className="model-test-parameter-fields">
+              {fields.map(([name, spec]) => (
+                <OperatorParameter
+                  key={name}
+                  name={name}
+                  spec={spec}
+                  value={parameters[name]}
+                  required={required.includes(name)}
+                  onChange={(value) => changeParameter(name, value)}
+                />
+              ))}
+            </div>
+          </fieldset>
+        )}
+        {item.external_data && (
+          <div className="model-test-disclosure">
+            <p id="model-test-external-data">{item.external_data}</p>
+            <label className="model-test-confirm">
+              <input
+                type="checkbox"
+                aria-describedby="model-test-external-data"
+                checked={confirmed}
+                disabled={run.busy || !inputID || !targetID}
+                onChange={(event) => setConfirmed(event.currentTarget.checked)}
+              />
+              确认本次测试按上述说明发送数据
+            </label>
+          </div>
+        )}
+        {run.submitError && (
+          <Feedback kind="error">
+            <TestProblem title="未收到测试受理回执" problem={run.submitError} />
+          </Feedback>
+        )}
         <div className="modal-actions">
           <button className="primary" disabled={!ready || run.busy}>
             {run.busy ? "正在提交…" : "运行测试"}
           </button>
         </div>
       </form>
-    </>
-  );
-}
-
-/** TEST 回执展示服务端状态、步骤和可用的输出引用。 */
-function OperatorRunReceipt({
-  run,
-}: {
-  run: ReturnType<typeof useOperatorRun>;
-}) {
-  if (run.pollError) {
-    return (
-      <Feedback
-        kind="error"
-        action={<button onClick={run.retry}>重新读取</button>}
-      >
-        {run.pollError}
-      </Feedback>
-    );
-  }
-  const result = run.result;
-  if (!result || result.status === "QUEUED") {
-    return <Feedback kind="loading">测试已受理，正在等待执行…</Feedback>;
-  }
-  if (result.status === "RUNNING") {
-    return <Feedback kind="loading">正在处理完整数据集…</Feedback>;
-  }
-  if (result.status === "FAILED") {
-    return (
-      <Feedback
-        kind="error"
-        action={<button onClick={run.clear}>返回测试表单</button>}
-      >
-        {result.error?.message ?? "普通 API 算子测试失败。"}
-      </Feedback>
-    );
-  }
-  return (
-    <>
-      <div className="model-test-result" role="status">
-        <strong>普通 API 算子测试已完成</strong>
-        <span>TEST 回执：{result.run_id}</span>
-        {result.output && (
-          <>
-            <span>结果数据集：{result.output.dataset_id}</span>
-            <span>快照：{result.output.snapshot_id}</span>
-            <span>{result.output.episode_count} 条 Episode</span>
-          </>
-        )}
-        {result.steps.map((step) => (
-          <span key={step.node_id}>
-            {step.node_id}：{step.status}
-          </span>
-        ))}
-      </div>
-      <div className="modal-actions">
-        <button className="primary" onClick={run.clear}>
-          新建测试
-        </button>
-      </div>
     </>
   );
 }

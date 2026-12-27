@@ -1,4 +1,4 @@
-// Package auth 将客户凭证或控制台会话解析为同一份项目身份，不授予额外权限。
+// Package auth 将客户凭证或控制台会话解析为同一份工作台身份，不授予额外权限。
 package auth
 
 import "context"
@@ -10,19 +10,19 @@ const SessionCookie = "pilas_session"
 type Kind string
 
 const (
-	// ProjectToken 只用于客户 Bearer 认证。
-	ProjectToken Kind = "project_token"
+	// ClientToken 只用于客户 Bearer 认证。
+	ClientToken Kind = "client_token"
 	// ConsoleSession 只用于控制台会话 Cookie。
 	ConsoleSession Kind = "console_session"
 )
 
-// Identity 保存服务端授权配置中的调用方、项目和动作，不包含原始凭证。
+// Identity 保存服务端授权配置中的调用方、工作台和动作，不包含原始凭证。
 type Identity struct {
-	Subject   string
-	ProjectID string
-	Actions   []string
-	Kind      Kind
-	Role      string
+	Subject     string
+	WorkspaceID string
+	Actions     []string
+	Kind        Kind
+	Role        string
 }
 
 // identityKey 隔离认证上下文键。

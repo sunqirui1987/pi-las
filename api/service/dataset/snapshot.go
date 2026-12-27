@@ -1,4 +1,4 @@
-// 本文件固定完整的来源修订，并在使用快照时复查项目权限与对象。
+// 本文件固定完整的来源修订，并在使用快照时复查工作台权限与对象。
 package dataset
 
 import (
@@ -27,7 +27,7 @@ func (s *DatasetService) Freeze(ctx context.Context, datasetID string) (Snapshot
 	if err != nil {
 		return Snapshot{}, err
 	}
-	item, err := s.repository.Dataset(ctx, identity.ProjectID, datasetID)
+	item, err := s.repository.Dataset(ctx, identity.WorkspaceID, datasetID)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -37,38 +37,38 @@ func (s *DatasetService) Freeze(ctx context.Context, datasetID string) (Snapshot
 	read, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
 	if item.PublishedSnapshotID != "" {
-		return s.readPublishedSnapshot(read, identity.ProjectID, item)
+		return s.readPublishedSnapshot(read, identity.WorkspaceID, item)
 	}
-	objects, err := s.listObjects(read, identity.ProjectID, item.Location)
+	objects, err := s.listObjects(read, identity.WorkspaceID, item.Location)
 	if err != nil {
 		return Snapshot{}, err
 	}
-	members, err := scanEpisodes(read, s.storage, identity.ProjectID, item.Location, objects)
+	members, err := scanEpisodes(read, s.storage, identity.WorkspaceID, item.Location, objects)
 	if err != nil {
 		return Snapshot{}, err
 	}
 	snapshot := Snapshot{ID: domain.ID("snap_"), DatasetID: item.ID, Location: item.Location, Members: members, Objects: objects}
 	// 冻结时复查所有分片，避免固定列举期间变化的目录。
-	if err := s.verifyMembers(read, identity.ProjectID, item.Location, snapshot.Members); err != nil {
+	if err := s.verifyMembers(read, identity.WorkspaceID, item.Location, snapshot.Members); err != nil {
 		return Snapshot{}, err
 	}
-	if err := s.repository.InsertSnapshot(ctx, identity.ProjectID, snapshot); err != nil {
+	if err := s.repository.InsertSnapshot(ctx, identity.WorkspaceID, snapshot); err != nil {
 		return Snapshot{}, err
 	}
 	return snapshot, nil
 }
 
 // readPublishedSnapshot 只允许读取发布时的对象修订，不将后来改写的目录变成新快照。
-func (s *DatasetService) readPublishedSnapshot(ctx context.Context, project string, item Dataset) (Snapshot, error) {
-	if err := s.storage.AuthorizeRead(ctx, project, item.Location); err != nil {
+func (s *DatasetService) readPublishedSnapshot(ctx context.Context, workspaceID string, item Dataset) (Snapshot, error) {
+	if err := s.storage.AuthorizeRead(ctx, workspaceID, item.Location); err != nil {
 		return Snapshot{}, err
 	}
-	snapshot, err := loadPublishedSnapshot(ctx, s.repository, project, item)
+	snapshot, err := loadPublishedSnapshot(ctx, s.repository, workspaceID, item)
 	if err != nil {
 		return Snapshot{}, err
 	}
 	for _, object := range snapshot.Objects {
-		if err := s.storage.Verify(ctx, project, item.Location, object); err != nil {
+		if err := s.storage.Verify(ctx, workspaceID, item.Location, object); err != nil {
 			return Snapshot{}, err
 		}
 	}
@@ -82,8 +82,8 @@ type snapshotReader interface {
 }
 
 // loadPublishedSnapshot 复查发布指针与数据集一致，避免跨数据集使用其他快照。
-func loadPublishedSnapshot(ctx context.Context, reader snapshotReader, project string, item Dataset) (Snapshot, error) {
-	snapshot, err := reader.Snapshot(ctx, project, item.PublishedSnapshotID)
+func loadPublishedSnapshot(ctx context.Context, reader snapshotReader, workspaceID string, item Dataset) (Snapshot, error) {
+	snapshot, err := reader.Snapshot(ctx, workspaceID, item.PublishedSnapshotID)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -94,14 +94,14 @@ func loadPublishedSnapshot(ctx context.Context, reader snapshotReader, project s
 }
 
 // verifyMembers 对相同对象只查一次修订，避免重复请求存储。
-func (s *DatasetService) verifyMembers(ctx context.Context, project string, location kodo.Location, members []Sample) error {
+func (s *DatasetService) verifyMembers(ctx context.Context, workspaceID string, location kodo.Location, members []Sample) error {
 	verified := make(map[kodo.Object]bool)
 	for _, member := range members {
 		for _, object := range member.objects() {
 			if verified[object] {
 				continue
 			}
-			if err := s.storage.Verify(ctx, project, location, object); err != nil {
+			if err := s.storage.Verify(ctx, workspaceID, location, object); err != nil {
 				return err
 			}
 			verified[object] = true
@@ -111,9 +111,9 @@ func (s *DatasetService) verifyMembers(ctx context.Context, project string, loca
 }
 
 // verifySample 检查 Episode 索引和所有分片仍与快照一致。
-func verifySample(ctx context.Context, reader recordingEvidenceReader, project string, location kodo.Location, sample Sample) error {
+func verifySample(ctx context.Context, reader recordingEvidenceReader, workspaceID string, location kodo.Location, sample Sample) error {
 	for _, object := range sample.objects() {
-		if err := reader.Verify(ctx, project, location, object); err != nil {
+		if err := reader.Verify(ctx, workspaceID, location, object); err != nil {
 			return err
 		}
 	}

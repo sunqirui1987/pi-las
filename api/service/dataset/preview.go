@@ -44,11 +44,14 @@ type Issue struct {
 	Reason string `json:"reason"`
 }
 
-// Preview 是目录的有界观察结果，样本和问题的数量均不是全批统计。
+// Preview 是完整索引的一个有界页面，不读取视频和轨迹正文。
 type Preview struct {
-	Samples []PreviewSample `json:"samples"`
-	Issues  []Issue         `json:"issues"`
-	Empty   bool            `json:"empty"`
+	Samples  []PreviewSample `json:"samples"`
+	Issues   []Issue         `json:"issues"`
+	Empty    bool            `json:"empty"`
+	Page     int             `json:"page"`
+	Total    int             `json:"total"`
+	PageSize int             `json:"page_size"`
 }
 
 // requireFormat 在访问存储前拒绝非 LeRobot v3 请求。
@@ -59,25 +62,26 @@ func requireFormat(format Format) error {
 	return nil
 }
 
-// inspect 校验完整索引，裁剪的只是显示范围。
-func (s *DatasetService) inspect(ctx context.Context, project string, location kodo.Location, limit int) (Preview, error) {
-	ctx, cancel := context.WithTimeout(ctx, readTimeout)
-	defer cancel()
-	objects, err := s.listObjects(ctx, project, location)
+// recordingMembers 按当前授权读取完整索引，供目录预览与视频定位共用。
+func (s *DatasetService) recordingMembers(ctx context.Context, workspaceID string, location kodo.Location) ([]Sample, error) {
+	objects, err := s.listObjects(ctx, workspaceID, location)
 	if err != nil {
-		return Preview{}, err
+		return nil, err
 	}
-	members, err := scanEpisodes(ctx, s.storage, project, location, objects)
-	if err != nil {
-		return Preview{}, err
-	}
-	return previewMembers(members, limit), nil
+	return scanEpisodes(ctx, s.storage, workspaceID, location, objects)
 }
 
-// previewMembers 投影有限样本，隐藏物理对象与分片定位信息。
-func previewMembers(members []Sample, limit int) Preview {
-	result := Preview{Samples: []PreviewSample{}, Issues: []Issue{}, Empty: len(members) == 0}
-	for _, sample := range members[:min(limit, len(members))] {
+// previewMembers 按 Episode 顺序投影一页，末页收缩后仍返回有效页码。
+func previewMembers(members []Sample, page int) Preview {
+	total := len(members)
+	lastPage := max(1, (total+previewSamples-1)/previewSamples)
+	page = min(max(1, page), lastPage)
+	start := (page - 1) * previewSamples
+	result := Preview{
+		Samples: []PreviewSample{}, Issues: []Issue{}, Empty: total == 0,
+		Page: page, Total: total, PageSize: previewSamples,
+	}
+	for _, sample := range members[start:min(start+previewSamples, total)] {
 		result.Samples = append(result.Samples, PreviewSample{
 			ID: sample.ID, Revision: sample.Revision, Episode: sample.Episode,
 		})
@@ -86,8 +90,8 @@ func previewMembers(members []Sample, limit int) Preview {
 }
 
 // listObjects 收齐页后按键排序；超过安全限制时失败，绝不保存不完整快照。
-func (s *DatasetService) listObjects(ctx context.Context, project string, location kodo.Location) ([]kodo.Object, error) {
-	if err := s.storage.AuthorizeRead(ctx, project, location); err != nil {
+func (s *DatasetService) listObjects(ctx context.Context, workspaceID string, location kodo.Location) ([]kodo.Object, error) {
+	if err := s.storage.AuthorizeRead(ctx, workspaceID, location); err != nil {
 		return nil, err
 	}
 	var objects []kodo.Object
@@ -95,7 +99,7 @@ func (s *DatasetService) listObjects(ctx context.Context, project string, locati
 	seenMarkers := make(map[string]bool)
 	seenKeys := make(map[string]bool)
 	for {
-		page, next, err := s.storage.List(ctx, project, location, marker)
+		page, next, err := s.storage.List(ctx, workspaceID, location, marker)
 		if err != nil {
 			return nil, err
 		}

@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"maps"
 	"time"
 
 	"github.com/sunqirui1987/pi-las/api/auth"
@@ -21,11 +20,11 @@ const (
 	WorkflowKind = "WORKFLOW"
 	// OperatorKind 标记客户提交的单算子整批运行。
 	OperatorKind = "OPERATOR"
-	// TestKind 标记管理员从版本详情发起的普通 API 算子测试。
+	// TestKind 标记管理员从版本详情发起的代码算子测试。
 	TestKind = "TEST"
 	// Queued 表示已持久化、尚未领取或派发。
 	Queued = "QUEUED"
-	// Running 表示运行持有活动租约，或节点已经记录外发标记。
+	// Running 表示运行持有活动租约，或节点已开始处理。
 	Running = "RUNNING"
 	// Succeeded 表示验证和持久化已完成。
 	Succeeded = "SUCCEEDED"
@@ -43,15 +42,19 @@ type Repository interface {
 	// Enqueue 原子保存运行与完整节点计划，不留下部分节点。
 	Enqueue(context.Context, entity.ExecutionRun, []entity.ExecutionStep) error
 	// Get 按共享范围和提交方式读取运行与节点；客户调用和独立测试还需匹配发起人。
-	Get(context.Context, auth.Identity, Selection, string) (entity.ExecutionRun, []entity.ExecutionStep, error)
+	Get(context.Context, auth.Identity, Selection, string) (entity.ExecutionRun, []entity.ExecutionStep, []TestEvent, error)
 	// History 读取指定共享工作流最近二十条控制台运行。
 	History(context.Context, string, string) ([]entity.ExecutionRun, error)
 	// Claim 领取排队或租约已过期的运行，按给定时长分配新租约；无可领取任务时返回空。
 	Claim(context.Context, time.Duration) (*entity.ExecutionRun, error)
 	// Steps 按固定顺序读取已持久化节点及检查点，不从当前草稿重建计划。
 	Steps(context.Context, entity.ExecutionRun) ([]entity.ExecutionStep, error)
-	// MoveStep 以有效租约和原状态为条件，保存节点派发或已验证产物的检查点。
+	// MoveStep 以有效租约和原状态为条件，保存节点开始或已验证产物的检查点。
 	MoveStep(context.Context, entity.ExecutionRun, int, string, string, json.RawMessage) error
+	// MarkDispatch 在有效租约下记录模型派发边界并复核固定连接修订。
+	MarkDispatch(context.Context, entity.ExecutionRun, int, string, *int64) error
+	// AppendTestEvent 仅在有效租约下追加独立测试诊断。
+	AppendTestEvent(context.Context, entity.ExecutionRun, TestEvent) error
 	// LockSource 在完成事务中核对固定源及当前读授权，持锁至事务结束。
 	LockSource(context.Context, entity.ExecutionRun) error
 	// Finish 持租约提交终态与本地发布回调；租约失效或发布失败时回滚，不在事务内访问外部服务。
@@ -64,12 +67,14 @@ type Workflows interface {
 	ExecutionChain(context.Context, string, int) ([]workflow.Node, error)
 }
 
-// Directory 解析已登记的固定版本，并按成功的独立测试启用该版本。
+// Directory 解析已注册的固定代码版本，并按成功的独立测试启用该版本。
 type Directory interface {
 	// Invocation 读取共享范围内精确版本和私有调用绑定，不自动回退到其他版本。
 	Invocation(context.Context, string, string, string) (operator.Version, operator.InvocationConfig, error)
-	// Activate 在该精确版本的成功测试事务中启用版本，不能由连接测试触发。
-	Activate(context.Context, string, string, string) error
+	// Executor 在 worker 中解析固定版本的执行实现。
+	Executor(workspace, id, version string, dependency operator.Dependency) (operator.DatasetOperator, error)
+	// CompleteTest 在成功事务中启用本次固定版本和调用修订。
+	CompleteTest(context.Context, string, string, string, operator.InvocationConfig) error
 }
 
 // Data 解析和校验完整快照、精确结果目标及阶段产物。
@@ -116,11 +121,12 @@ type TokenResolver interface {
 
 // Input 携带解析后的数据集及目标标识；结果区仅供控制台工作流使用。
 type Input struct {
-	WorkflowVersion    int    `json:"workflow_version,omitempty"`
-	DatasetID          string `json:"dataset_id"`
-	TargetDatasetID    string `json:"target_dataset_id"`
-	ConfirmExternal    bool   `json:"confirm_external"`
-	ResultConnectionID string `json:"-"`
+	WorkflowVersion    int            `json:"workflow_version,omitempty"`
+	DatasetID          string         `json:"dataset_id"`
+	TargetDatasetID    string         `json:"target_dataset_id"`
+	Parameters         map[string]any `json:"parameters,omitempty"`
+	ConfirmExternal    bool           `json:"confirm_external"`
+	ResultConnectionID string         `json:"-"`
 }
 
 // Selection 标识本次调用的固定入口和路径资源。
@@ -148,6 +154,7 @@ type View struct {
 	SnapshotID      string                    `json:"snapshot_id"`
 	Steps           []StepView                `json:"steps"`
 	Output          *dataset.DatasetReference `json:"output,omitempty"`
+	Events          []TestEvent               `json:"events,omitempty"`
 	Failure         *domain.Error             `json:"error,omitempty"`
 }
 
@@ -167,11 +174,10 @@ type Service struct {
 	targets    RunTargets
 	workspace  WorkspaceResolver
 	tokens     TokenResolver
-	executors  map[string]OperatorExecutor
 }
 
 // NewService 注入节点计划、数据、授权和调用能力，并固定本进程可用的算子实现。
-func NewService(repository Repository, workflows Workflows, directory Directory, data Data, targets RunTargets, workspace WorkspaceResolver, tokens TokenResolver, executors map[string]OperatorExecutor) *Service {
+func NewService(repository Repository, workflows Workflows, directory Directory, data Data, targets RunTargets, workspace WorkspaceResolver, tokens TokenResolver) *Service {
 	return &Service{
 		repository: repository,
 		workflows:  workflows,
@@ -180,6 +186,5 @@ func NewService(repository Repository, workflows Workflows, directory Directory,
 		targets:    targets,
 		workspace:  workspace,
 		tokens:     tokens,
-		executors:  maps.Clone(executors),
 	}
 }

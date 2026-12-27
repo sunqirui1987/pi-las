@@ -18,7 +18,7 @@ func (s *WorkflowService) Rename(ctx context.Context, workflowID, name string) (
 	if err != nil {
 		return "", err
 	}
-	if err := s.repository.RenameWorkflow(ctx, identity.ProjectID, workflowID, name); err != nil {
+	if err := s.repository.RenameWorkflow(ctx, identity.WorkspaceID, workflowID, name); err != nil {
 		return "", err
 	}
 	return name, nil
@@ -30,7 +30,7 @@ func (s *WorkflowService) Delete(ctx context.Context, workflowID string) error {
 	if err != nil {
 		return err
 	}
-	return s.repository.DeleteWorkflow(ctx, identity.ProjectID, workflowID)
+	return s.repository.DeleteWorkflow(ctx, identity.WorkspaceID, workflowID)
 }
 
 // workflowName 规范化新建和配置共用的名称，拒绝数据库不能存储的空字符。

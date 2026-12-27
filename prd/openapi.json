@@ -411,14 +411,14 @@
             "pattern": "^[A-Za-z0-9_.-]+$"
           },
           "confirm_external": {
-            "const": true
+            "type": "boolean",
+            "description": "所选版本含外发算子时必须为 true；仅本地处理可省略。"
           }
         },
         "required": [
           "workflow_version",
           "dataset_id",
-          "target_dataset_id",
-          "confirm_external"
+          "target_dataset_id"
         ],
         "additionalProperties": false
       },
@@ -437,11 +437,16 @@
             "maxLength": 160,
             "pattern": "^[A-Za-z0-9_.-]+$"
           },
+          "parameters": {
+            "type": "object",
+            "description": "算子版本声明的参数对象；省略时使用算子缺省规则。"
+          },
           "confirm_external": {
-            "const": true
+            "type": "boolean",
+            "description": "所选版本含外发算子时必须为 true；仅本地处理可省略。"
           }
         },
-        "required": ["dataset_id", "target_dataset_id", "confirm_external"],
+        "required": ["dataset_id", "target_dataset_id"],
         "additionalProperties": false
       },
       "RunStatus": {

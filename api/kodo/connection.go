@@ -1,4 +1,4 @@
-// Package kodo 按项目、空间和目录授权访问七牛对象，不允许自动切换地址。
+// Package kodo 按工作台、空间和目录授权访问七牛对象，不允许自动切换地址。
 package kodo
 
 import (
@@ -22,19 +22,27 @@ type Location struct {
 
 // Connection 绑定共享源或专用结果根，原点由管理员分别授权。
 type Connection struct {
-	Project string
+	WorkspaceID string
 	Location
 	ListOrigin     string
 	StatOrigin     string
 	UploadOrigin   string
 	ResultOnly     bool
-	AutomationRead bool
-	DownloadOrigin string
+	S3Endpoint     string
+	DownloadDomain string
 	AccessKey      string
 	SecretKey      string
 }
 
-// Grants 查询当前项目的目录授权，只有签名时才读取密钥。
+// ConnectionSettings 是存储编辑所需的两种下载配置和密钥对，不能用于列表投影。
+type ConnectionSettings struct {
+	S3Endpoint     string
+	DownloadDomain string
+	AccessKey      string
+	SecretKey      string
+}
+
+// Grants 查询当前工作台的目录授权，只有签名时才读取密钥。
 type Grants interface {
 	// ReadLocations 列出指定范围当前可直接选择的源目录，不返回签名材料。
 	ReadLocations(context.Context, string) ([]Location, error)
@@ -42,7 +50,7 @@ type Grants interface {
 	ReadConnection(context.Context, string, Location) (Connection, error)
 }
 
-// Client 只连接获准的 HTTPS 原点，不跟随重定向。
+// Client 只连接获准的原点；仅原生下载可显式使用 HTTP，不跟随重定向。
 type Client struct {
 	grants Grants
 	http   *http.Client
@@ -66,8 +74,8 @@ func (c Connection) Validate() error {
 	if c.UploadOrigin != "" && !httpsOrigin(c.UploadOrigin) {
 		return domain.Problem("INVALID_INPUT", "upload_origin", "上传须指定 HTTPS 原点")
 	}
-	if c.ResultOnly && (c.UploadOrigin == "" || c.AutomationRead) {
-		return domain.Problem("INVALID_INPUT", "result_only", "结果区必须支持上传，且不能用于自动化读取")
+	if c.ResultOnly && c.UploadOrigin == "" {
+		return domain.Problem("INVALID_INPUT", "result_only", "结果区必须支持上传")
 	}
 	if !httpsOrigin(c.ListOrigin) || !httpsOrigin(c.StatOrigin) {
 		return domain.Problem("INVALID_INPUT", "origin", "缺少有效的七牛列举或查验地址")
@@ -77,17 +85,38 @@ func (c Connection) Validate() error {
 
 // ValidateLocation 在查找区域前校验用户提交的范围、下载地址及凭证格式。
 func (c Connection) ValidateLocation() error {
-	if c.Project == "" || !c.Location.Valid() || len(c.Bucket) > 63 || !validKey(c.Bucket) || strings.Contains(c.Bucket, "/") {
+	if c.WorkspaceID == "" || !c.Location.Valid() || len(c.Bucket) > 63 || !validKey(c.Bucket) || strings.Contains(c.Bucket, "/") {
 		return domain.Problem("INVALID_INPUT", "location", "请输入有效的空间和规范目录")
 	}
-	if _, err := c.downloadEndpoint(); err != nil {
+	if err := c.validateDownloadDomain(); err != nil {
 		return err
+	}
+	if c.S3Endpoint != "" {
+		if _, err := c.parseS3Endpoint(); err != nil {
+			return err
+		}
+	} else if c.DownloadDomain == "" {
+		return domain.Problem("INVALID_INPUT", "s3_endpoint", "请至少填写 S3 区域端点或下载域名中的一项")
 	}
 	if strings.TrimSpace(c.AccessKey) == "" || strings.TrimSpace(c.SecretKey) == "" ||
 		len(c.AccessKey) > 256 || len(c.SecretKey) > 256 ||
 		strings.ContainsFunc(c.AccessKey, unicode.IsSpace) || strings.ContainsFunc(c.SecretKey, unicode.IsSpace) ||
 		strings.ContainsFunc(c.AccessKey, unicode.IsControl) || strings.ContainsFunc(c.SecretKey, unicode.IsControl) {
 		return domain.Problem("INVALID_INPUT", "credentials", "请输入有效的存储访问凭证")
+	}
+	return nil
+}
+
+// validateDownloadDomain 校验空间绑定的原生下载域名，避免向 S3 地址发送原生下载令牌。
+func (c Connection) validateDownloadDomain() error {
+	if c.DownloadDomain == "" {
+		return nil
+	}
+	if !httpsOrigin(c.DownloadDomain) && !matchesOrigin(c.DownloadDomain, "http") {
+		return domain.Problem("INVALID_INPUT", "download_domain", "请输入 HTTP 或 HTTPS 下载域名，不含路径或参数")
+	}
+	if IsQiniuS3Address(c.DownloadDomain) {
+		return domain.Problem("INVALID_INPUT", "download_domain", "请将七牛 S3 地址填在 S3 区域端点一栏")
 	}
 	return nil
 }
@@ -116,32 +145,37 @@ func validKey(key string) bool {
 	return true
 }
 
-// httpsOrigin 拒绝由用户信息、路径或参数组成的隐式路由。
+// httpsOrigin 将管理请求和 S3 端点限制在 HTTPS 原点。
 func httpsOrigin(value string) bool {
+	return matchesOrigin(value, "https")
+}
+
+// matchesOrigin 要求指定协议及主机，拒绝用户信息、路径、参数和片段。
+func matchesOrigin(value, scheme string) bool {
 	parsed, err := url.Parse(value)
-	return err == nil && parsed.Hostname() != "" && parsed.User == nil && value == "https://"+parsed.Host
+	return err == nil && parsed.Hostname() != "" && parsed.User == nil && value == scheme+"://"+parsed.Host
 }
 
 // AuthorizeRead 读取当前授权，不访问对象存储。
-func (c *Client) AuthorizeRead(ctx context.Context, project string, location Location) error {
-	_, err := c.connection(ctx, project, location)
+func (c *Client) AuthorizeRead(ctx context.Context, workspaceID string, location Location) error {
+	_, err := c.connection(ctx, workspaceID, location)
 	return err
 }
 
-// ReadLocations 返回项目可用的授权根，不返回原点和签名凭证。
-func (c *Client) ReadLocations(ctx context.Context, project string) ([]Location, error) {
-	return c.grants.ReadLocations(ctx, project)
+// ReadLocations 返回工作台可用的授权根，不返回原点和签名凭证。
+func (c *Client) ReadLocations(ctx context.Context, workspaceID string) ([]Location, error) {
+	return c.grants.ReadLocations(ctx, workspaceID)
 }
 
 // connection 拒绝非法引用，不在授权失败时寻找替代链路。
-func (c *Client) connection(ctx context.Context, project string, location Location) (Connection, error) {
+func (c *Client) connection(ctx context.Context, workspaceID string, location Location) (Connection, error) {
 	if !location.Valid() {
 		return Connection{}, NoReadRoute()
 	}
-	return c.grants.ReadConnection(ctx, project, location)
+	return c.grants.ReadConnection(ctx, workspaceID, location)
 }
 
-// NoReadRoute 返回不披露其他项目配置的拒绝响应。
+// NoReadRoute 返回不披露其他工作台配置的拒绝响应。
 func NoReadRoute() error {
 	return domain.Problem("NO_ALLOWED_ROUTE", "location", "没有获准的目录读取路径")
 }

@@ -23,15 +23,13 @@ import (
 	"github.com/sunqirui1987/pi-las/api/model"
 	"github.com/sunqirui1987/pi-las/api/router"
 	"github.com/sunqirui1987/pi-las/api/service/account"
-	"github.com/sunqirui1987/pi-las/api/service/assistant"
-	"github.com/sunqirui1987/pi-las/api/service/assistant/managedagents"
+	"github.com/sunqirui1987/pi-las/api/service/clienttoken"
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
 	"github.com/sunqirui1987/pi-las/api/service/execution"
 	"github.com/sunqirui1987/pi-las/api/service/operator"
-	"github.com/sunqirui1987/pi-las/api/service/operator/httpdataset"
-	"github.com/sunqirui1987/pi-las/api/service/operator/modelrun"
-	"github.com/sunqirui1987/pi-las/api/service/operator/modeltest"
-	"github.com/sunqirui1987/pi-las/api/service/projecttoken"
+	"github.com/sunqirui1987/pi-las/api/service/operator/embodiedcaption"
+	"github.com/sunqirui1987/pi-las/api/service/operator/helloworld"
+	"github.com/sunqirui1987/pi-las/api/service/operator/modelconnection"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
 	"github.com/sunqirui1987/pi-las/api/store"
 )
@@ -86,12 +84,26 @@ func run(ctx context.Context, configPath string, force, dev bool) (err error) {
 	}
 	cancel()
 	database := store.NewDatabase(db)
-	tokens := store.NewProjectTokenRepository(database)
-	authenticator := auth.NewProjectAuthenticator(tokens)
+	tokens := store.NewClientTokenRepository(database)
+	authenticator := auth.NewClientAuthenticator(tokens)
 	accounts := account.NewAccountService(store.NewAccountRepository(database))
 	accountHandler := handler.NewAccountHandler(accounts, strings.HasPrefix(cfg.ConsoleOrigin, "https://"))
-	operatorDirectory := store.NewOperatorDirectory(database)
-	catalog := operator.NewCatalog(operatorDirectory)
+	modelKey, err := credentialKey(configPath, modelConnectionKeyFile)
+	if err != nil {
+		return err
+	}
+	modelConnections, err := store.NewModelConnectionRepository(database, modelKey)
+	if err != nil {
+		return err
+	}
+	verification := store.NewOperatorVerificationRepository(modelConnections)
+	catalog, err := operator.NewCatalog(verification,
+		embodiedcaption.NewExecutor(modelConnections, modelconnection.NewHTTPClient()),
+		helloworld.NewExecutor(),
+	)
+	if err != nil {
+		return err
+	}
 	receipts := store.NewReceiptRepository(database)
 	workflows := workflow.NewWorkflowService(store.NewWorkflowRepository(database), catalog)
 	workflowHandler := handler.NewWorkflowHandler(workflows, receipts)
@@ -106,46 +118,19 @@ func run(ctx context.Context, configPath string, force, dev bool) (err error) {
 	objects := kodo.NewClient(grants)
 	repository := store.NewDatasetRepository(database)
 	datasets := dataset.NewDatasetService(repository, objects)
-	releases := dataset.NewReleaseService(datasets, repository, objects)
 	targets := dataset.NewTargetService(repository, grants)
 	datasetHandler := handler.NewDatasetHandler(datasets, targets, receipts)
-	agentKey, err := credentialKey(configPath, agentKeyFile)
-	if err != nil {
-		return err
-	}
-	agentSettings, err := store.NewAssistantSettingsRepository(db, agentKey)
-	if err != nil {
-		return err
-	}
-	agentConfiguration := assistant.NewSettingsService(agentSettings)
-	testData := dataset.NewOperatorTestData(datasets, kodo.NewTestClient(grants), grants)
-	modelTests := modeltest.NewService(operatorDirectory, store.NewModelTestRepository(database, grants), accounts, agentConfiguration.ConnectModelTest, testData)
 	runData := dataset.NewRunData(repository, kodo.NewRunStorage(grants))
-	executors := map[string]execution.OperatorExecutor{
-		operator.APIKind:          httpdataset.New(),
-		operator.ManagedAgentKind: modelrun.NewExecutor(agentConfiguration.ConnectModelTest),
-	}
-	runs := execution.NewService(store.NewExecutionRepository(database, grants), workflows, operatorDirectory, runData, targets, accounts, tokens, executors)
-	registry := operator.NewRegistry(operatorDirectory, assistant.NewProvisioner(agentConfiguration))
-	settings := admin.NewService(accounts, grants, registry, receipts, kodo.NewRegionResolver())
-	assistantContext, stopAssistant := context.WithCancel(ctx)
-	canvasAssistant := assistant.NewService(assistantContext, agentSettings, store.NewAssistantRepository(database), workflows, catalog, accounts, newAgentClient)
-	defer func() {
-		stopAssistant()
-		err = errors.Join(err, canvasAssistant.Wait())
-	}()
+	runs := execution.NewService(store.NewExecutionRepository(database, grants), workflows, catalog, runData, targets, accounts, tokens)
+	settings := admin.NewService(accounts, grants, modelConnections, kodo.NewRegionResolver())
 	routes := router.Handlers{
-		AssistantSettings: agentConfiguration,
-		Assistant:         handler.NewAssistantHandler(canvasAssistant),
-		Admin:             settings,
-		Tokens:            handler.NewProjectTokenHandler(projecttoken.NewService(tokens)),
-		Accounts:          accountHandler,
-		Workflows:         workflowHandler,
-		Runs:              handler.NewExecutionHandler(runs, receipts),
-		Operators:         handler.NewOperatorHandler(catalog),
-		ModelTests:        handler.NewModelTestHandler(modelTests, receipts),
-		Datasets:          datasetHandler,
-		Releases:          handler.NewReleaseHandler(releases, receipts),
+		Admin:     settings,
+		Tokens:    handler.NewClientTokenHandler(clienttoken.NewService(tokens)),
+		Accounts:  accountHandler,
+		Workflows: workflowHandler,
+		Runs:      handler.NewExecutionHandler(runs, receipts),
+		Operators: handler.NewOperatorHandler(catalog),
+		Datasets:  datasetHandler,
 	}
 	server := &http.Server{
 		Addr:              cfg.ListenAddress,
@@ -162,7 +147,7 @@ func run(ctx context.Context, configPath string, force, dev bool) (err error) {
 	if dev {
 		frontend = development.runFrontend
 	}
-	return serveStack(ctx, server, listener, runs, releases, modelTests, frontend)
+	return serveStack(ctx, server, listener, runs, frontend)
 }
 
 // serve 停止接入并限时等待在途请求，超时则关闭连接。
@@ -191,15 +176,4 @@ func serve(ctx context.Context, server *http.Server, listener net.Listener) erro
 		}
 		return err
 	}
-}
-
-// newAgentClient 固定本轮已读取的全平台连接，不通过浏览器转发凭证。
-func newAgentClient(connection assistant.Connection) *managedagents.Client {
-	return managedagents.NewClient(managedagents.Config{
-		BaseURL:       connection.BaseURL,
-		APIKey:        connection.APIKey,
-		AgentID:       connection.AgentID,
-		Version:       connection.Version,
-		EnvironmentID: connection.EnvironmentID,
-	})
 }

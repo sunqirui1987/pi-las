@@ -57,7 +57,7 @@ func consoleDatasetIdentity(ctx context.Context) (auth.Identity, error) {
 	if err != nil {
 		return auth.Identity{}, err
 	}
-	if identity.Kind != auth.ConsoleSession || identity.ProjectID != domain.WorkspaceID || identity.Subject == "" {
+	if identity.Kind != auth.ConsoleSession || identity.WorkspaceID != domain.WorkspaceID || identity.Subject == "" {
 		return auth.Identity{}, domain.Problem("FORBIDDEN", "", "此数据集操作只对共享工作台开放")
 	}
 	return identity, nil
@@ -69,7 +69,7 @@ func (s *TargetService) Locations(ctx context.Context) ([]kodo.Location, error) 
 	if err != nil {
 		return nil, err
 	}
-	return s.roots.ResultLocations(ctx, identity.ProjectID)
+	return s.roots.ResultLocations(ctx, identity.WorkspaceID)
 }
 
 // Validate 在查找回执前重新校验当前授权，重放也不能绕过停用。
@@ -84,7 +84,7 @@ func (s *TargetService) Validate(ctx context.Context, input TargetInput) error {
 	if err := requireFormat(input.Format); err != nil {
 		return err
 	}
-	_, err = s.roots.ResultLocation(ctx, identity.ProjectID, input.ConnectionID, false)
+	_, err = s.roots.ResultLocation(ctx, identity.WorkspaceID, input.ConnectionID, false)
 	return err
 }
 
@@ -100,7 +100,7 @@ func (s *TargetService) ValidateRunRoot(ctx context.Context, connectionID string
 	if err != nil {
 		return err
 	}
-	_, err = s.roots.ResultLocation(ctx, identity.ProjectID, connectionID, false)
+	_, err = s.roots.ResultLocation(ctx, identity.WorkspaceID, connectionID, false)
 	return err
 }
 
@@ -117,7 +117,7 @@ func (s *TargetService) create(ctx context.Context, input TargetInput, id string
 	if err != nil {
 		return TargetPin{}, err
 	}
-	location, err := s.roots.ResultLocation(ctx, identity.ProjectID, input.ConnectionID, true)
+	location, err := s.roots.ResultLocation(ctx, identity.WorkspaceID, input.ConnectionID, true)
 	if err != nil {
 		return TargetPin{}, err
 	}
@@ -126,7 +126,7 @@ func (s *TargetService) create(ctx context.Context, input TargetInput, id string
 		return TargetPin{}, domain.Problem("INVALID_INPUT", "location", "正式结果区的目录过长，无法分配数据集目录")
 	}
 	item := Dataset{ID: id, Name: input.Name, Format: input.Format, Source: SourceTarget, Location: location}
-	if err := s.datasets.InsertDataset(ctx, identity.ProjectID, item); err != nil {
+	if err := s.datasets.InsertDataset(ctx, identity.WorkspaceID, item); err != nil {
 		return TargetPin{}, err
 	}
 	return TargetPin{DatasetID: id, Format: input.Format, Location: location}, nil

@@ -6,7 +6,7 @@ curl -X POST "$PI_LAS_API_ORIGIN/v1/operators/$OPERATOR_ID/versions/$OPERATOR_VE
   -H "Authorization: Bearer $PI_LAS_API_KEY" \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $OPERATOR_RUN_KEY" \
-  --data '{"dataset_id":"'"$DATASET_ID"'","target_dataset_id":"'"$TARGET_DATASET_ID"'","confirm_external":true}'
+  --data '{"dataset_id":"'"$DATASET_ID"'","target_dataset_id":"'"$TARGET_DATASET_ID"'","confirm_external":true,"parameters":{"fps":4}}'
 
 # 将 202 回执中的 run_id 赋给 RUN_ID，再用同一个通用 API Key 查询。
 curl "$PI_LAS_API_ORIGIN/v1/runs/$RUN_ID" \

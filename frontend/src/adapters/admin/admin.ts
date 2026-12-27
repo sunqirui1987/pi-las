@@ -1,22 +1,25 @@
 import type { Account } from "../accounts/accounts";
 import { jsonBody, request, requestWithoutBody } from "../shared/http";
 
-/** 存储连接可编辑配置，不包含凭证。 */
+/** 存储列表只展示范围、用途和状态。 */
 export type Grant = {
   id: string;
   bucket: string;
   prefix: string;
-  download_origin: string;
   disabled: boolean;
-  automation_read: boolean;
   result_only: boolean;
 };
 
-/** 服务端连接凭证只出现在写请求。 */
-export type GrantInput = Omit<Grant, "id" | "disabled" | "automation_read"> & {
+/** 管理员编辑当前连接时使用的下载配置和密钥对。 */
+export type ConnectionSettings = {
+  s3_endpoint: string;
+  download_domain: string;
   access_key: string;
   secret_key: string;
 };
+
+/** 保存连接时同时提交不可变范围和当前下载配置。 */
+export type GrantInput = Omit<Grant, "id" | "disabled"> & ConnectionSettings;
 
 const usersPath = "/internal/admin/users";
 
@@ -48,6 +51,16 @@ export function listConnections(signal: AbortSignal) {
   return request<Grant[]>(storagePath, { signal });
 }
 
+/** 打开管理员配置弹窗时按连接读取密钥，不随列表预取。 */
+export function readConnectionSettings(id: string, signal: AbortSignal) {
+  return request<ConnectionSettings>(
+    storagePath + "/" + encodeURIComponent(id),
+    {
+      signal,
+    },
+  );
+}
+
 /** 创建连接，或更新同一范围的原点与凭证。 */
 export function saveConnection(input: GrantInput, id?: string) {
   return requestWithoutBody(
@@ -56,18 +69,10 @@ export function saveConnection(input: GrantInput, id?: string) {
   );
 }
 
-/** 启停连接，保留自动化读取设置。 */
+/** 启用或停用连接及其目录访问。 */
 export function setConnectionDisabled(id: string, disabled: boolean) {
   return requestWithoutBody(
     storagePath + "/" + encodeURIComponent(id),
     jsonBody("PATCH", { disabled }),
-  );
-}
-
-/** 单独设置客户 API 的目录读取权限。 */
-export function setAutomationRead(id: string, can_read: boolean) {
-  return requestWithoutBody(
-    storagePath + "/" + encodeURIComponent(id) + "/automation",
-    jsonBody("PUT", { can_read }),
   );
 }

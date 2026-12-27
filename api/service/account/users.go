@@ -24,7 +24,7 @@ type CreateInput struct {
 	Password string `json:"password"`
 }
 
-// Bootstrap 创建唯一的平台管理员；没有项目，也不会覆盖已有账号。
+// Bootstrap 创建唯一的平台管理员，不会覆盖已有账号。
 func (s *AccountService) Bootstrap(ctx context.Context, input CreateInput) error {
 	exists, err := s.repository.HasPlatformAdmin(ctx)
 	if err != nil || exists {

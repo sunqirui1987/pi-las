@@ -12,14 +12,14 @@ import (
 	"gorm.io/gorm"
 )
 
-// InsertSnapshot 固定录制位置与完整成员。项目复合外键阻止跨项目引用数据集。
-func (r *DatasetRepository) InsertSnapshot(ctx context.Context, projectID string, snapshot dataset.Snapshot) error {
+// InsertSnapshot 固定录制位置与完整成员。工作台复合外键阻止跨工作台引用数据集。
+func (r *DatasetRepository) InsertSnapshot(ctx context.Context, workspaceID string, snapshot dataset.Snapshot) error {
 	payload, err := json.Marshal(snapshotPayload{Members: snapshot.Members, Objects: snapshot.Objects})
 	if err != nil {
 		return fmt.Errorf("编码输入快照成员: %w", err)
 	}
 	row := entity.Snapshot{
-		Project:      projectID,
+		WorkspaceID:  workspaceID,
 		ID:           snapshot.ID,
 		DatasetID:    snapshot.DatasetID,
 		ConnectionID: snapshot.Location.ConnectionID,
@@ -33,10 +33,10 @@ func (r *DatasetRepository) InsertSnapshot(ctx context.Context, projectID string
 	return nil
 }
 
-// Snapshot 从所属项目恢复固定清单，清单损坏时不以空输入继续执行。
-func (r *DatasetRepository) Snapshot(ctx context.Context, projectID, snapshotID string) (dataset.Snapshot, error) {
+// Snapshot 从所属工作台恢复固定清单，清单损坏时不以空输入继续执行。
+func (r *DatasetRepository) Snapshot(ctx context.Context, workspaceID, snapshotID string) (dataset.Snapshot, error) {
 	var row entity.Snapshot
-	err := r.database.Session(ctx).Where("project = ? AND id = ?", projectID, snapshotID).Take(&row).Error
+	err := r.database.Session(ctx).Where("workspace_id = ? AND id = ?", workspaceID, snapshotID).Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return dataset.Snapshot{}, notFound("snapshot_id")
 	}

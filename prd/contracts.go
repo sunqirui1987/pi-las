@@ -7,8 +7,3 @@ import _ "embed"
 //
 //go:embed openapi.json
 var Public []byte
-
-// Service 是算子服务 OpenAPI 文档。
-//
-//go:embed operator-service.openapi.json
-var Service []byte

@@ -6,9 +6,9 @@ import (
 	"github.com/sunqirui1987/pi-las/api/auth"
 )
 
-// TestRequireProjectTokenBoundary 验证统一客户能力不包含控制台编辑，执行链可显式附加内部读取。
-func TestRequireProjectTokenBoundary(t *testing.T) {
-	client := auth.Identity{Subject: "client", Kind: auth.ProjectToken, Actions: []string{ExecuteClient}}
+// TestRequireClientTokenBoundary 验证统一客户能力不包含控制台编辑，执行链可显式附加内部读取。
+func TestRequireClientTokenBoundary(t *testing.T) {
+	client := auth.Identity{Subject: "client", Kind: auth.ClientToken, Actions: []string{ExecuteClient}}
 	ctx := auth.WithIdentity(t.Context(), client)
 	if _, err := Require(ctx, ExecuteClient); err != nil {
 		t.Fatal("统一客户身份应能运行工作流", err)

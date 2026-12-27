@@ -42,7 +42,7 @@ func (h *ExecutionHandler) SubmitOperator(w http.ResponseWriter, r *http.Request
 	h.submit(w, r, selectRun(r, execution.OperatorKind))
 }
 
-// SubmitTest 对管理员开放普通 API 算子的独立测试。
+// SubmitTest 对管理员开放代码算子的独立测试。
 func (h *ExecutionHandler) SubmitTest(w http.ResponseWriter, r *http.Request) {
 	h.submit(w, r, selectRun(r, execution.TestKind))
 }
@@ -55,6 +55,14 @@ type consoleWorkflowInput struct {
 	ConfirmExternal    bool   `json:"confirm_external"`
 }
 
+// consoleTestInput 只接收独立测试需要的参数和目标，不接受工作流字段。
+type consoleTestInput struct {
+	DatasetID          string         `json:"dataset_id"`
+	ResultConnectionID string         `json:"result_connection_id"`
+	ConfirmExternal    bool           `json:"confirm_external"`
+	Parameters         map[string]any `json:"parameters,omitempty"`
+}
+
 // submit 先准备外部输入，运行记录与幂等回执一并提交。
 func (h *ExecutionHandler) submit(w http.ResponseWriter, r *http.Request, selection execution.Selection) {
 	identity, err := execution.Authorize(r.Context(), selection.Kind)
@@ -64,19 +72,32 @@ func (h *ExecutionHandler) submit(w http.ResponseWriter, r *http.Request, select
 	}
 	var input execution.Input
 	var form any = &input
-	if identity.Kind == auth.ConsoleSession && selection.Kind == execution.WorkflowKind {
-		form = &consoleWorkflowInput{}
+	if identity.Kind == auth.ConsoleSession {
+		switch selection.Kind {
+		case execution.WorkflowKind:
+			form = &consoleWorkflowInput{}
+		case execution.TestKind:
+			form = &consoleTestInput{}
+		}
 	}
 	if err := ReadFormLimit(w, r, form, 4096); err != nil {
 		Error(w, err)
 		return
 	}
-	if console, ok := form.(*consoleWorkflowInput); ok {
+	switch console := form.(type) {
+	case *consoleWorkflowInput:
 		input = execution.Input{
 			WorkflowVersion:    console.WorkflowVersion,
 			DatasetID:          console.DatasetID,
 			ResultConnectionID: console.ResultConnectionID,
 			ConfirmExternal:    console.ConfirmExternal,
+		}
+	case *consoleTestInput:
+		input = execution.Input{
+			DatasetID:          console.DatasetID,
+			ResultConnectionID: console.ResultConnectionID,
+			ConfirmExternal:    console.ConfirmExternal,
+			Parameters:         console.Parameters,
 		}
 	}
 	var prepared execution.Prepared

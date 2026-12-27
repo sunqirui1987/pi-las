@@ -18,7 +18,9 @@ export interface ParameterSpec {
   enum?: (string | number | boolean | null)[];
   minimum?: number;
   maximum?: number;
+  minLength?: number;
   maxLength?: number;
+  "x-ui"?: "prompt";
 }
 
 /** 可选用的公开算子版本，不包含运行位置和凭证。 */
@@ -27,9 +29,10 @@ export interface Operator {
   version: string;
   name: string;
   description: string;
-  source: "BUILTIN" | "PLATFORM";
+  source: "BUILTIN";
   availability: "AVAILABLE" | "UNAVAILABLE";
   category?: string;
+  external_data?: string;
   inputs: Record<string, Port>;
   outputs: Record<string, Port>;
   parameters_schema: {
@@ -38,7 +41,7 @@ export interface Operator {
   };
 }
 
-/** 广场显示最新登记版本，画布按需读取内置节点和全部登记版本。 */
+/** 广场显示代码算子，画布另外提供数据集输入节点。 */
 export type CatalogScope = "gallery" | "canvas";
 
 /** 生成控制台路由和两套查询协议共用的精确版本路径。 */
@@ -63,7 +66,7 @@ export function getOperatorVersion(
   );
 }
 
-/** 分页读取公开目录；广场及画布添加菜单只消费平台登记版本。 */
+/** 分页读取公开目录；广场和画布添加菜单共用代码目录。 */
 export async function listOperators(scope: CatalogScope, signal: AbortSignal) {
   const path =
     scope === "canvas" ? "/internal/operators/canvas" : "/internal/operators";

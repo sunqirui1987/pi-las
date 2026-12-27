@@ -18,28 +18,28 @@ func (s *WorkflowService) Create(ctx context.Context, name string) (Draft, error
 		return Draft{}, err
 	}
 	draft := Draft{ID: domain.ID("wf_"), Name: name, Revision: 1, Graph: Empty()}
-	if err := s.repository.InsertWorkflow(ctx, identity.ProjectID, draft); err != nil {
+	if err := s.repository.InsertWorkflow(ctx, identity.WorkspaceID, draft); err != nil {
 		return Draft{}, err
 	}
 	return draft, nil
 }
 
-// Draft 从当前授权项目读取可编辑图。
+// Draft 从当前授权工作台读取可编辑图。
 func (s *WorkflowService) Draft(ctx context.Context, workflowID string) (Draft, error) {
 	identity, err := authz.Require(ctx, authz.ReadWorkflow)
 	if err != nil {
 		return Draft{}, err
 	}
-	return s.repository.Workflow(ctx, identity.ProjectID, workflowID)
+	return s.repository.Workflow(ctx, identity.WorkspaceID, workflowID)
 }
 
-// List 返回当前授权项目的工作流草稿。
+// List 返回当前授权工作台的工作流草稿。
 func (s *WorkflowService) List(ctx context.Context) ([]Draft, error) {
 	identity, err := authz.Require(ctx, authz.ReadWorkflow)
 	if err != nil {
 		return nil, err
 	}
-	return s.repository.Workflows(ctx, identity.ProjectID)
+	return s.repository.Workflows(ctx, identity.WorkspaceID)
 }
 
 // SaveDraft 检查连线并按预期修订保存，允许暂存没有配置完整的流程。
@@ -48,7 +48,7 @@ func (s *WorkflowService) SaveDraft(ctx context.Context, workflowID string, revi
 	if err != nil {
 		return Draft{}, err
 	}
-	draft, err := s.repository.Workflow(ctx, identity.ProjectID, workflowID)
+	draft, err := s.repository.Workflow(ctx, identity.WorkspaceID, workflowID)
 	if err != nil {
 		return Draft{}, err
 	}
@@ -60,7 +60,7 @@ func (s *WorkflowService) SaveDraft(ctx context.Context, workflowID string, revi
 	}
 	draft.Graph = graph
 	draft.Revision++
-	if err := s.repository.ReplaceDraft(ctx, identity.ProjectID, draft); err != nil {
+	if err := s.repository.ReplaceDraft(ctx, identity.WorkspaceID, draft); err != nil {
 		return Draft{}, err
 	}
 	return draft, nil

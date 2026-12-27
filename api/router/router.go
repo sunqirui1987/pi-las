@@ -7,26 +7,21 @@ import (
 	"github.com/sunqirui1987/pi-las/api/admin"
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/handler"
-	"github.com/sunqirui1987/pi-las/api/service/assistant"
 )
 
 // Handlers 保存入口已装配的 HTTP 处理器，不负责创建业务依赖。
 type Handlers struct {
-	Admin             *admin.Service
-	AssistantSettings *assistant.SettingsService
-	Assistant         *handler.AssistantHandler
-	Accounts          *handler.AccountHandler
-	Workflows         *handler.WorkflowHandler
-	Runs              *handler.ExecutionHandler
-	Operators         *handler.OperatorHandler
-	ModelTests        *handler.ModelTestHandler
-	Datasets          *handler.DatasetHandler
-	Releases          *handler.ReleaseHandler
-	Tokens            *handler.ProjectTokenHandler
+	Admin     *admin.Service
+	Accounts  *handler.AccountHandler
+	Workflows *handler.WorkflowHandler
+	Runs      *handler.ExecutionHandler
+	Operators *handler.OperatorHandler
+	Datasets  *handler.DatasetHandler
+	Tokens    *handler.ClientTokenHandler
 }
 
-// New 注册控制台和客户路由，分别验证会话与项目令牌。
-func New(authenticator *auth.ProjectAuthenticator, origin string, handlers Handlers) http.Handler {
+// New 注册控制台和客户路由，分别验证会话与客户令牌。
+func New(authenticator *auth.ClientAuthenticator, origin string, handlers Handlers) http.Handler {
 	mux := http.NewServeMux()
 	registerConsole(mux, origin, handlers)
 	registerPublic(mux, authenticator, handlers)

@@ -1,4 +1,4 @@
-// Package main 提供显式数据库迁移命令，不启动 HTTP 服务。
+// Package main 提供显式数据库初始化命令，不启动 HTTP 服务。
 package main
 
 import (
@@ -33,13 +33,13 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := run(ctx, *configPath); err != nil {
-		slog.Error("迁移失败", "error", err)
+		slog.Error("数据库初始化失败", "error", err)
 		os.Exit(1)
 	}
-	slog.Info("数据库结构已同步")
+	slog.Info("工作台数据库结构就绪")
 }
 
-// run 先提交结构迁移，再按可选配置初始化平台管理员。
+// run 先初始化或核验当前结构，再按可选配置初始化平台管理员。
 func run(ctx context.Context, configPath string) (err error) {
 	cfg, err := config.LoadMigration(configPath)
 	if err != nil {
@@ -64,7 +64,7 @@ func run(ctx context.Context, configPath string) (err error) {
 	if err := accounts.Bootstrap(ctx, account.CreateInput{
 		Email: cfg.Email, Name: cfg.Name, Password: cfg.Password,
 	}); err != nil {
-		return fmt.Errorf("结构已迁移，初始化平台管理员失败: %w", err)
+		return fmt.Errorf("工作台结构已就绪，初始化平台管理员失败: %w", err)
 	}
 	return nil
 }

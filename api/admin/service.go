@@ -3,17 +3,15 @@ package admin
 import (
 	"context"
 
-	"github.com/sunqirui1987/pi-las/api/handler"
 	"github.com/sunqirui1987/pi-las/api/kodo"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/account"
-	"github.com/sunqirui1987/pi-las/api/service/operator"
 )
 
 // Grants 持久化授权范围及加密凭证。
 type Grants interface {
-	// SetAutomationRead 设置指定共享源的客户令牌读权限，不影响控制台读权限。
-	SetAutomationRead(context.Context, string, string, bool) error
+	// Settings 按工作台和连接标识读取编辑所需的下载地址及凭证。
+	Settings(context.Context, string, string) (kodo.ConnectionSettings, error)
 	// Save 按创建标记新增授权或更新现有路由及密文；更新时不可修改用途、空间与前缀。
 	Save(context.Context, kodo.Connection, bool) error
 	// List 返回管理列表所需的存储授权元数据，不读取凭证。
@@ -30,14 +28,13 @@ type KodoRegions interface {
 
 // Service 提供管理业务，不依赖 HTTP 传输。
 type Service struct {
-	accounts  *account.AccountService
-	grants    Grants
-	operators *operator.Registry
-	receipts  handler.Receipts
-	regions   KodoRegions
+	accounts *account.AccountService
+	grants   Grants
+	models   ModelConnections
+	regions  KodoRegions
 }
 
 // NewService 显式注入管理业务需要的依赖。
-func NewService(accounts *account.AccountService, grants Grants, operators *operator.Registry, receipts handler.Receipts, regions KodoRegions) *Service {
-	return &Service{accounts: accounts, grants: grants, operators: operators, receipts: receipts, regions: regions}
+func NewService(accounts *account.AccountService, grants Grants, models ModelConnections, regions KodoRegions) *Service {
+	return &Service{accounts: accounts, grants: grants, models: models, regions: regions}
 }

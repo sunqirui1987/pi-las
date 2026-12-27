@@ -178,7 +178,7 @@ func checkDatasetChain(nodes []Node, outgoing map[string][]string) error {
 	return nil
 }
 
-// ExecutionChain 重新核验已保存的版本；旧诊断图不能进入正式执行。
+// ExecutionChain 重新核验已保存的版本是否满足正式执行的线性约束。
 func (s *WorkflowService) ExecutionChain(ctx context.Context, id string, version int) ([]Node, error) {
 	published, err := s.Version(ctx, id, version)
 	if err != nil {

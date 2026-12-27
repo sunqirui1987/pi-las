@@ -3,14 +3,12 @@
 import { useCallback, useState } from "react";
 import {
   getDataset,
-  getDatasetPreview,
   isReadableDataset,
 } from "../../adapters/datasets/datasets";
 import { Feedback } from "../../components/feedback";
 import { PageHeading } from "../../components/page-heading";
 import { formatLabel, sourceLabel, statusLabel } from "./dataset-metadata";
-import { ReleasePanel } from "./release-panel";
-import { DatasetPreviewPanel } from "./dataset-preview";
+import { DatasetBrowser } from "./dataset-preview";
 import { useResource } from "../shared/use-resource";
 import { DatasetImportDialog } from "./dataset-import";
 
@@ -55,6 +53,7 @@ export function DatasetDetail({ id }: { id: string }) {
       )}
       {item && (
         <>
+          {isReadableDataset(item) && <DatasetBrowser key={id} id={id} />}
           <section className="card dataset-summary">
             <h2>存储与读取</h2>
             <div className="dataset-facts">
@@ -77,10 +76,9 @@ export function DatasetDetail({ id }: { id: string }) {
                 ? "保存位置已预留，可在正式运行时选为保存目标。待写入数据集不能预览或用作工作流输入。"
                 : item.source === "UNBOUND"
                   ? "绑定包含 meta、data 和 videos 的录制根目录后，即可预览并用作工作流输入。"
-                  : "一条样本对应一个 Episode。轨迹和视频分片可能被多条 Episode 共享，运行前会固定索引与对象修订。"}
+                  : "运行前会固定录制索引与对象修订。"}
             </p>
           </section>
-          {isReadableDataset(item) && <RegisteredPreview id={id} />}
           {binding && item.source === "UNBOUND" && (
             <DatasetImportDialog
               binding={item}
@@ -91,33 +89,8 @@ export function DatasetDetail({ id }: { id: string }) {
               }}
             />
           )}
-          {!item.source && <ReleasePanel key={id} id={id} />}
         </>
       )}
     </>
   );
-}
-
-/** 单独读取目录样本，允许在暂时不可读后重试。 */
-function RegisteredPreview({ id }: { id: string }) {
-  const load = useCallback(
-    (signal: AbortSignal) => getDatasetPreview(id, signal),
-    [id],
-  );
-  const preview = useResource(load);
-  if (preview.loading) return <Feedback kind="loading">正在读取样本…</Feedback>;
-  if (preview.error)
-    return (
-      <Feedback
-        kind="error"
-        action={
-          <button type="button" onClick={preview.retry}>
-            重新读取样本
-          </button>
-        }
-      >
-        {preview.error}
-      </Feedback>
-    );
-  return preview.value ? <DatasetPreviewPanel preview={preview.value} /> : null;
 }

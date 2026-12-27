@@ -15,12 +15,12 @@ import (
 )
 
 // RunSourceConnection 允许普通获准源，或数据库已发布结果的精确目录。
-func (r *KodoRepository) RunSourceConnection(ctx context.Context, project string, location kodo.Location) (kodo.Connection, error) {
-	_, ok := runStoreIdentity(ctx, project)
+func (r *KodoRepository) RunSourceConnection(ctx context.Context, workspaceID string, location kodo.Location) (kodo.Connection, error) {
+	_, ok := runStoreIdentity(ctx, workspaceID)
 	if !ok {
 		return kodo.Connection{}, kodo.NoReadRoute()
 	}
-	connection, err := r.sourceConnection(ctx, project, location)
+	connection, err := r.sourceConnection(ctx, workspaceID, location)
 	if err == nil {
 		return connection, nil
 	}
@@ -28,7 +28,7 @@ func (r *KodoRepository) RunSourceConnection(ctx context.Context, project string
 	if !errors.As(err, &routeProblem) || routeProblem.Code != "NO_ALLOWED_ROUTE" {
 		return kodo.Connection{}, err
 	}
-	row, err := r.publishedReadGrant(ctx, project, location, false)
+	row, err := r.publishedReadGrant(ctx, workspaceID, location, false)
 	if err != nil {
 		return kodo.Connection{}, err
 	}
@@ -40,13 +40,13 @@ func (r *KodoRepository) RunSourceConnection(ctx context.Context, project string
 }
 
 // publishedReadGrant 验证结果登记以及原结果区授权，发布时锁定连接至提交。
-func (r *KodoRepository) publishedReadGrant(ctx context.Context, project string, location kodo.Location, lock bool) (entity.KodoConnection, error) {
-	if _, ok := runStoreIdentity(ctx, project); !ok {
+func (r *KodoRepository) publishedReadGrant(ctx context.Context, workspaceID string, location kodo.Location, lock bool) (entity.KodoConnection, error) {
+	if _, ok := runStoreIdentity(ctx, workspaceID); !ok {
 		return entity.KodoConnection{}, kodo.NoReadRoute()
 	}
 	var row entity.KodoConnection
 	query := r.database.Session(ctx).Model(&entity.KodoConnection{}).
-		Where("project_id = ? AND id = ? AND bucket = ? AND disabled = ? AND result_only = ?", project, location.ConnectionID, location.Bucket, false, true)
+		Where("workspace_id = ? AND id = ? AND bucket = ? AND disabled = ? AND result_only = ?", workspaceID, location.ConnectionID, location.Bucket, false, true)
 	if lock {
 		query = query.Clauses(clause.Locking{Strength: "SHARE"})
 	}
@@ -57,7 +57,7 @@ func (r *KodoRepository) publishedReadGrant(ctx context.Context, project string,
 	}
 	var count int64
 	err := r.database.Session(ctx).Model(&entity.Dataset{}).
-		Where("project = ? AND source = ? AND connection_id = ? AND bucket = ? AND prefix = ? AND published_snapshot_id <> ''", project, "KODO", location.ConnectionID, location.Bucket, location.Prefix).
+		Where("workspace_id = ? AND source = ? AND connection_id = ? AND bucket = ? AND prefix = ? AND published_snapshot_id <> ''", workspaceID, "KODO", location.ConnectionID, location.Bucket, location.Prefix).
 		Count(&count).Error
 	if err != nil {
 		return entity.KodoConnection{}, databaseError("核对已发布运行结果", err)
@@ -67,7 +67,7 @@ func (r *KodoRepository) publishedReadGrant(ctx context.Context, project string,
 	}
 	var targets []entity.Dataset
 	err = r.database.Session(ctx).Model(&entity.Dataset{}).
-		Where("project = ? AND source = ? AND connection_id = ? AND bucket = ?", project, "TARGET", location.ConnectionID, location.Bucket).
+		Where("workspace_id = ? AND source = ? AND connection_id = ? AND bucket = ?", workspaceID, "TARGET", location.ConnectionID, location.Bucket).
 		Find(&targets).Error
 	if err != nil {
 		return entity.KodoConnection{}, databaseError("核对运行结果目标", err)
@@ -86,13 +86,13 @@ func (r *KodoRepository) publishedReadGrant(ctx context.Context, project string,
 }
 
 // RunTargetConnection 只解析与 TARGET 记录精确匹配的结果根。
-func (r *KodoRepository) RunTargetConnection(ctx context.Context, project string, location kodo.Location) (kodo.Connection, error) {
-	if _, ok := runStoreIdentity(ctx, project); !ok {
+func (r *KodoRepository) RunTargetConnection(ctx context.Context, workspaceID string, location kodo.Location) (kodo.Connection, error) {
+	if _, ok := runStoreIdentity(ctx, workspaceID); !ok {
 		return kodo.Connection{}, kodo.NoReadRoute()
 	}
 	var row entity.KodoConnection
 	err := r.database.Session(ctx).Model(&entity.KodoConnection{}).
-		Where("project_id = ? AND id = ? AND bucket = ? AND disabled = ? AND result_only = ?", project, location.ConnectionID, location.Bucket, false, true).
+		Where("workspace_id = ? AND id = ? AND bucket = ? AND disabled = ? AND result_only = ?", workspaceID, location.ConnectionID, location.Bucket, false, true).
 		Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return kodo.Connection{}, kodo.NoReadRoute()
@@ -102,7 +102,7 @@ func (r *KodoRepository) RunTargetConnection(ctx context.Context, project string
 	}
 	var count int64
 	err = r.database.Session(ctx).Model(&entity.Dataset{}).
-		Where("project = ? AND source = ? AND connection_id = ? AND bucket = ? AND prefix = ?", project, "TARGET", location.ConnectionID, location.Bucket, location.Prefix).
+		Where("workspace_id = ? AND source = ? AND connection_id = ? AND bucket = ? AND prefix = ?", workspaceID, "TARGET", location.ConnectionID, location.Bucket, location.Prefix).
 		Count(&count).Error
 	if err != nil {
 		return kodo.Connection{}, databaseError("核对已登记的运行结果目标", err)
@@ -118,17 +118,18 @@ func (r *KodoRepository) RunTargetConnection(ctx context.Context, project string
 }
 
 // runStoreIdentity 拒绝工作区之外或没有具名操作人的存储请求。
-func runStoreIdentity(ctx context.Context, project string) (auth.Identity, bool) {
+func runStoreIdentity(ctx context.Context, workspaceID string) (auth.Identity, bool) {
 	identity, ok := auth.FromContext(ctx)
-	allowed := identity.Kind == auth.ConsoleSession || identity.Kind == auth.ProjectToken
-	return identity, ok && allowed && project == domain.WorkspaceID && identity.ProjectID == project && identity.Subject != ""
+	allowed := identity.Kind == auth.ConsoleSession || identity.Kind == auth.ClientToken
+	return identity, ok && allowed && workspaceID == domain.WorkspaceID && identity.WorkspaceID == workspaceID && identity.Subject != ""
 }
 
 // runConnection 将结果区连接缩小到本次获准的精确目录。
 func runConnection(row entity.KodoConnection, credentials KodoCredentials, location kodo.Location) kodo.Connection {
 	return kodo.Connection{
-		Project: row.ProjectID, Location: location, ListOrigin: row.ListOrigin, StatOrigin: row.StatOrigin,
-		UploadOrigin: row.UploadOrigin, DownloadOrigin: row.DownloadOrigin, ResultOnly: true,
+		WorkspaceID: row.WorkspaceID, Location: location, ListOrigin: row.ListOrigin, StatOrigin: row.StatOrigin,
+		UploadOrigin: row.UploadOrigin,
+		S3Endpoint:   row.S3Endpoint, DownloadDomain: row.DownloadDomain, ResultOnly: true,
 		AccessKey: credentials.AccessKey, SecretKey: credentials.SecretKey,
 	}
 }

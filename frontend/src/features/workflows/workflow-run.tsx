@@ -3,14 +3,16 @@ import { useState } from "react";
 import { Feedback } from "../../components/feedback";
 import { Modal } from "../../components/modal";
 import { RunResult } from "./run-result";
-import type { useWorkflowRun } from "./use-workflow-run";
+import { useWorkflowDisclosure, type useWorkflowRun } from "./use-workflow-run";
 
 /** 提交固定版本的整批运行，并清楚说明数据读取、外发和写入范围。 */
 export function WorkflowRun({
   state,
+  workflowID,
   latest,
   onClose,
 }: {
+  workflowID: string;
   state: ReturnType<typeof useWorkflowRun>;
   latest: number;
   onClose: () => void;
@@ -26,9 +28,19 @@ export function WorkflowRun({
   const selected = Number(version);
   const validVersion =
     Number.isInteger(selected) && selected >= 1 && selected <= latest;
+  const disclosure = useWorkflowDisclosure(
+    workflowID,
+    validVersion ? selected : undefined,
+  );
+  const requiresConfirmation = Boolean(disclosure.notices?.length);
   const canSubmit =
     validVersion &&
-    Boolean(source && target && confirmed) &&
+    Boolean(
+      source &&
+      target &&
+      disclosure.notices &&
+      (!requiresConfirmation || confirmed),
+    ) &&
     !state.loading &&
     !state.datasetError &&
     !state.active &&
@@ -50,7 +62,7 @@ export function WorkflowRun({
             workflow_version: selected,
             dataset_id: source,
             result_connection_id: target,
-            confirm_external: true,
+            confirm_external: requiresConfirmation && confirmed,
           });
         }}
       >
@@ -135,18 +147,48 @@ export function WorkflowRun({
           <strong>本次数据使用范围</strong>
           <p>
             系统会固定所选输入的完整快照，按工作流顺序处理全部
-            Episode，在所选结果保存区分配独立目录，成功后发布新数据集。工作流中的外部算子可能接收其处理所需的数据。
+            Episode，在所选结果保存区分配独立目录，成功后发布新数据集。
           </p>
         </div>
-        <label className="workflow-run-consent">
-          <input
-            type="checkbox"
-            checked={confirmed}
-            disabled={!source || !target || !validVersion || state.active}
-            onChange={(event) => setConfirmed(event.target.checked)}
-          />
-          <span>确认运行完整输入，并允许按该版本向算子交付数据和写入结果</span>
-        </label>
+        {validVersion && !disclosure.notices && !disclosure.error && (
+          <Feedback kind="loading">正在核对所选版本的数据使用范围…</Feedback>
+        )}
+        {disclosure.error && (
+          <Feedback
+            kind="error"
+            action={
+              <button type="button" onClick={disclosure.refresh}>
+                重新读取版本
+              </button>
+            }
+          >
+            {disclosure.error}
+          </Feedback>
+        )}
+        {requiresConfirmation && (
+          <>
+            <ul>
+              {disclosure.notices?.map((notice) => (
+                <li key={notice}>{notice}</li>
+              ))}
+            </ul>
+            <label className="workflow-run-consent">
+              <input
+                type="checkbox"
+                checked={confirmed}
+                disabled={
+                  !source ||
+                  !target ||
+                  !validVersion ||
+                  state.active ||
+                  state.sending
+                }
+                onChange={(event) => setConfirmed(event.target.checked)}
+              />
+              <span>确认运行完整输入，并允许按上述范围发送数据</span>
+            </label>
+          </>
+        )}
         {state.submitError && (
           <Feedback kind="error">{state.submitError}</Feedback>
         )}

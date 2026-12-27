@@ -19,7 +19,7 @@ import { OperatorMark } from "./operator-mark";
 import { operatorKindLabel } from "./port-labels";
 import { useCatalog } from "./use-catalog";
 
-/** 卡片链接指向当前登记版本，刷新详情时仍读取同一版本。 */
+/** 卡片链接指向代码版本，刷新详情时仍读取同一版本。 */
 function OperatorCard({ item }: { item: Operator }) {
   return (
     <li>
@@ -71,7 +71,7 @@ export function OperatorGallery() {
     <>
       <PageHeading
         title="算子广场"
-        description="查看平台登记的算子、版本及输入输出契约。"
+        description="查看工作流可用的算子、版本及输入输出契约。"
       />
       <CollectionPanel
         title="全部算子"
@@ -110,9 +110,9 @@ export function OperatorGallery() {
         {!catalog.loading && !catalog.error && results.length === 0 && (
           <EmptyState
             icon={filtered ? SearchX : Boxes}
-            title={filtered ? "没有匹配的算子" : "暂无登记算子"}
+            title={filtered ? "没有匹配的算子" : "暂无内置算子"}
             description={
-              filtered ? undefined : "平台管理员登记算子后，可在这里查看版本。"
+              filtered ? undefined : "当前服务版本没有提供业务算子。"
             }
             action={
               filtered && (

@@ -89,7 +89,7 @@ func (s *RunData) Freeze(ctx context.Context, datasetID string) (Snapshot, error
 	if err != nil {
 		return Snapshot{}, err
 	}
-	item, err := s.repository.Dataset(ctx, identity.ProjectID, datasetID)
+	item, err := s.repository.Dataset(ctx, identity.WorkspaceID, datasetID)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -97,20 +97,20 @@ func (s *RunData) Freeze(ctx context.Context, datasetID string) (Snapshot, error
 		return Snapshot{}, err
 	}
 	if item.PublishedSnapshotID != "" {
-		snapshot, err := loadPublishedSnapshot(ctx, s.repository, identity.ProjectID, item)
+		snapshot, err := loadPublishedSnapshot(ctx, s.repository, identity.WorkspaceID, item)
 		if err != nil {
 			return Snapshot{}, err
 		}
-		if err := s.storage.VerifySource(ctx, identity.ProjectID, snapshot.Location, snapshot.Objects); err != nil {
+		if err := s.storage.VerifySource(ctx, identity.WorkspaceID, snapshot.Location, snapshot.Objects); err != nil {
 			return Snapshot{}, err
 		}
 		return snapshot, nil
 	}
-	objects, err := s.storage.ListSource(ctx, identity.ProjectID, item.Location, maxObjects)
+	objects, err := s.storage.ListSource(ctx, identity.WorkspaceID, item.Location, maxObjects)
 	if err != nil {
 		return Snapshot{}, err
 	}
-	files, err := s.storage.ReadSource(ctx, identity.ProjectID, item.Location, objects, MaxBundleBytes)
+	files, err := s.storage.ReadSource(ctx, identity.WorkspaceID, item.Location, objects, MaxBundleBytes)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -130,7 +130,7 @@ func (s *RunData) SaveSnapshot(ctx context.Context, snapshot Snapshot) error {
 	if snapshot.ID == "" || snapshot.DatasetID == "" || !snapshot.Location.Valid() || snapshot.Members == nil || snapshot.Objects == nil {
 		return domain.Problem("INVALID_INPUT", "snapshot", "输入快照不完整")
 	}
-	item, err := s.repository.Dataset(ctx, identity.ProjectID, snapshot.DatasetID)
+	item, err := s.repository.Dataset(ctx, identity.WorkspaceID, snapshot.DatasetID)
 	if err != nil {
 		return err
 	}
@@ -143,7 +143,7 @@ func (s *RunData) SaveSnapshot(ctx context.Context, snapshot Snapshot) error {
 		}
 		return nil
 	}
-	return s.repository.InsertSnapshot(ctx, identity.ProjectID, snapshot)
+	return s.repository.InsertSnapshot(ctx, identity.WorkspaceID, snapshot)
 }
 
 // ReadSnapshot 按固定对象修订读取源快照，并确认解析结果仍与快照一致。
@@ -152,11 +152,11 @@ func (s *RunData) ReadSnapshot(ctx context.Context, snapshotID string) (Snapshot
 	if err != nil {
 		return Snapshot{}, Bundle{}, err
 	}
-	snapshot, err := s.sourceSnapshot(ctx, identity.ProjectID, snapshotID)
+	snapshot, err := s.sourceSnapshot(ctx, identity.WorkspaceID, snapshotID)
 	if err != nil {
 		return Snapshot{}, Bundle{}, err
 	}
-	files, err := s.storage.ReadSource(ctx, identity.ProjectID, snapshot.Location, snapshot.Objects, MaxBundleBytes)
+	files, err := s.storage.ReadSource(ctx, identity.WorkspaceID, snapshot.Location, snapshot.Objects, MaxBundleBytes)
 	if err != nil {
 		return Snapshot{}, Bundle{}, err
 	}
@@ -176,11 +176,11 @@ func (s *RunData) ReadStaged(ctx context.Context, output RunOutput) (Snapshot, B
 	if err != nil {
 		return Snapshot{}, Bundle{}, err
 	}
-	location, err := s.validateOutput(ctx, identity.ProjectID, output, false)
+	location, err := s.validateOutput(ctx, identity.WorkspaceID, output, false)
 	if err != nil {
 		return Snapshot{}, Bundle{}, err
 	}
-	files, err := s.storage.ReadAttempt(ctx, identity.ProjectID, output.Target.Location, output.OutputID, output.Attempt, output.Objects, MaxBundleBytes)
+	files, err := s.storage.ReadAttempt(ctx, identity.WorkspaceID, output.Target.Location, output.OutputID, output.Attempt, output.Objects, MaxBundleBytes)
 	if err != nil {
 		return Snapshot{}, Bundle{}, err
 	}
@@ -202,11 +202,11 @@ func (s *RunData) RecheckSource(ctx context.Context, snapshotID string) error {
 	if err != nil {
 		return err
 	}
-	snapshot, err := s.sourceSnapshot(ctx, identity.ProjectID, snapshotID)
+	snapshot, err := s.sourceSnapshot(ctx, identity.WorkspaceID, snapshotID)
 	if err != nil {
 		return err
 	}
-	return s.storage.VerifySource(ctx, identity.ProjectID, snapshot.Location, snapshot.Objects)
+	return s.storage.VerifySource(ctx, identity.WorkspaceID, snapshot.Location, snapshot.Objects)
 }
 
 // Target 固定共享工作区内的结果根，返回值不允许调用方替换目录。
@@ -215,7 +215,7 @@ func (s *RunData) Target(ctx context.Context, targetDatasetID string) (TargetPin
 	if err != nil {
 		return TargetPin{}, err
 	}
-	return s.repository.PinTarget(ctx, identity.ProjectID, targetDatasetID, false)
+	return s.repository.PinTarget(ctx, identity.WorkspaceID, targetDatasetID, false)
 }
 
 // ConfirmTarget 持锁核对测试结果目标，成功启用算子前不允许撤销写授权越过提交边界。
@@ -224,7 +224,7 @@ func (s *RunData) ConfirmTarget(ctx context.Context, target TargetPin) error {
 	if err != nil {
 		return err
 	}
-	current, err := s.repository.PinTarget(ctx, identity.ProjectID, target.DatasetID, true)
+	current, err := s.repository.PinTarget(ctx, identity.WorkspaceID, target.DatasetID, true)
 	if err != nil {
 		return err
 	}
@@ -240,7 +240,7 @@ func (s *RunData) Write(ctx context.Context, target TargetPin, outputID, attempt
 	if err != nil {
 		return RunOutput{}, err
 	}
-	actual, err := s.repository.PinTarget(ctx, identity.ProjectID, target.DatasetID, false)
+	actual, err := s.repository.PinTarget(ctx, identity.WorkspaceID, target.DatasetID, false)
 	if err != nil {
 		return RunOutput{}, err
 	}
@@ -251,11 +251,11 @@ func (s *RunData) Write(ctx context.Context, target TargetPin, outputID, attempt
 	if err != nil {
 		return RunOutput{}, err
 	}
-	location, objects, err := s.storage.WriteAttempt(ctx, identity.ProjectID, target.Location, outputID, attempt, files)
+	location, objects, err := s.storage.WriteAttempt(ctx, identity.WorkspaceID, target.Location, outputID, attempt, files)
 	if err != nil {
 		return RunOutput{}, err
 	}
-	confirmed, err := s.storage.ReadAttempt(ctx, identity.ProjectID, target.Location, outputID, attempt, objects, MaxBundleBytes)
+	confirmed, err := s.storage.ReadAttempt(ctx, identity.WorkspaceID, target.Location, outputID, attempt, objects, MaxBundleBytes)
 	if err != nil {
 		return RunOutput{}, err
 	}
@@ -264,12 +264,8 @@ func (s *RunData) Write(ctx context.Context, target TargetPin, outputID, attempt
 		return RunOutput{}, err
 	}
 	datasetID := domain.ID("ds_")
-	var episodes *int
-	if len(members) > 0 {
-		count := len(members)
-		episodes = &count
-	}
-	item := Dataset{ID: datasetID, Name: outputID, Format: LeRobotV3, Source: SourceKodo, Episodes: episodes, Location: location}
+	episodes := len(members)
+	item := Dataset{ID: datasetID, Name: outputID, Format: LeRobotV3, Source: SourceKodo, Episodes: &episodes, Location: location}
 	snapshot := Snapshot{ID: domain.ID("snap_"), DatasetID: datasetID, Location: location, Members: members, Objects: objects}
 	return RunOutput{Dataset: item, Snapshot: snapshot, Objects: objects, Target: target, OutputID: outputID, Attempt: attempt}, nil
 }
@@ -280,14 +276,14 @@ func (s *RunData) Publish(ctx context.Context, output RunOutput) error {
 	if err != nil {
 		return err
 	}
-	location, err := s.validateOutput(ctx, identity.ProjectID, output, true)
+	location, err := s.validateOutput(ctx, identity.WorkspaceID, output, true)
 	if err != nil {
 		return err
 	}
 	if output.Snapshot.Location != location {
 		return invalidRunOutput()
 	}
-	return s.repository.PublishRunOutput(ctx, identity.ProjectID, output.Dataset, output.Snapshot)
+	return s.repository.PublishRunOutput(ctx, identity.WorkspaceID, output.Dataset, output.Snapshot)
 }
 
 // sourceSnapshot 读取固定位置，登记换绑后仍从原目录读取。
@@ -337,7 +333,7 @@ func runIdentity(ctx context.Context) (auth.Identity, error) {
 	if !ok {
 		return auth.Identity{}, domain.Problem("UNAUTHENTICATED", "", "请提供有效的访问凭证")
 	}
-	if identity.ProjectID != domain.WorkspaceID || identity.Subject == "" || (identity.Kind != auth.ConsoleSession && identity.Kind != auth.ProjectToken) {
+	if identity.WorkspaceID != domain.WorkspaceID || identity.Subject == "" || (identity.Kind != auth.ConsoleSession && identity.Kind != auth.ClientToken) {
 		return auth.Identity{}, domain.Problem("FORBIDDEN", "", "运行数据只属于共享工作区")
 	}
 	return identity, nil
@@ -389,4 +385,12 @@ func validateRunBundle(ctx context.Context, files []kodo.RunFile, location kodo.
 // revisionConflict 表示正文或 Episode 与固定的输入修订不一致。
 func revisionConflict() error {
 	return domain.Problem("INPUT_REVISION_CHANGED", "input_revision", "运行数据解析结果与固定快照不一致")
+}
+
+// DatasetReference 标识可交给下游的完整 LeRobot V3 数据集及其固定修订。
+type DatasetReference struct {
+	DatasetID    string `json:"dataset_id"`
+	SnapshotID   string `json:"snapshot_id"`
+	Format       Format `json:"format"`
+	EpisodeCount int    `json:"episode_count"`
 }

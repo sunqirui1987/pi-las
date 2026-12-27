@@ -46,6 +46,7 @@ type Episode struct {
 	Length  int64           `json:"length"`
 	FPS     float64         `json:"fps"`
 	Cameras []CameraSegment `json:"cameras"`
+	Tasks   []string        `json:"tasks,omitempty"`
 }
 
 // feature 只读取解析向量维度和视频键所需字段。
@@ -216,7 +217,11 @@ func episodeFromRow(columns parquetColumns, row parquet.Row, info datasetInfo, c
 	}
 	parts := []kodo.Object{infoObject, tasks, data}
 	sources := make([]cameraSource, 0, len(cameras))
-	episode := Episode{Index: index, Length: length, FPS: info.FPS, Cameras: make([]CameraSegment, 0, len(cameras))}
+	episode := Episode{
+		Index: index, Length: length, FPS: info.FPS,
+		Cameras: make([]CameraSegment, 0, len(cameras)),
+		Tasks:   episodeTaskLabels(columns, row),
+	}
 	for _, key := range cameras {
 		prefix := "videos/" + key
 		video := byKey[location.Prefix+shardPath(prefix, ".mp4", columns, row, prefix)]
@@ -233,6 +238,26 @@ func episodeFromRow(columns parquetColumns, row parquet.Row, info datasetInfo, c
 	sample.Episode = episode
 	sample.Source = episodeSource{Cameras: sources, Data: data, Start: start, StateSize: vectorSize(info.Features["observation.state"]), ActionSize: vectorSize(info.Features["action"]), Tasks: *info.Tasks}
 	return sample, nil
+}
+
+// episodeTaskLabels 从 SDK 的 Episode 索引读取可选任务文本，仅显示有界摘要。
+func episodeTaskLabels(columns parquetColumns, row parquet.Row) []string {
+	const maxLabels = 16
+	const maxLabelBytes = 1024
+	var labels []string
+	for _, value := range columns.values(row, "tasks") {
+		if len(labels) == maxLabels {
+			break
+		}
+		if value.Kind() != parquet.ByteArray || len(value.ByteArray()) > maxLabelBytes {
+			continue
+		}
+		label := strings.TrimSpace(string(value.ByteArray()))
+		if label != "" && !slices.Contains(labels, label) {
+			labels = append(labels, label)
+		}
+	}
+	return labels
 }
 
 // shardPath 只使用合法整数索引，拒绝缺列而非默认为第零分片。

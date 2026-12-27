@@ -1,9 +1,18 @@
+/** 控制台只消费服务端已经脱敏的错误字段。 */
+export interface ApiProblem {
+  message?: string;
+  code?: string;
+  field?: string;
+  request_id?: string;
+}
+
 /** ApiError 只保留允许展示的 HTTP 状态和后端诊断。 */
 export class ApiError extends Error {
   /** 构造可用于区分权限、冲突和传输中断的错误。 */
   constructor(
     readonly status: number,
     message: string,
+    readonly problem: ApiProblem = {},
   ) {
     super(message);
   }
@@ -34,12 +43,11 @@ export async function send(
     credentials: "same-origin",
   });
   if (!response.ok) {
-    const detail: { message?: string } | null = await response
-      .json()
-      .catch(() => null);
+    const detail: ApiProblem | null = await response.json().catch(() => null);
     throw new ApiError(
       response.status,
       detail?.message ?? "请求失败，请重试。",
+      detail ?? {},
     );
   }
   return response;

@@ -16,7 +16,13 @@ export function OperatorApiGuide({ item }: { item: Operator }) {
     '  -H "Authorization: Bearer $PI_LAS_API_KEY"',
     '  -H "Content-Type: application/json"',
     '  -H "Idempotency-Key: $OPERATOR_RUN_KEY"',
-    `  --data '{"dataset_id":"ds_input","target_dataset_id":"ds_output","confirm_external":true}'`,
+    "  --data '" +
+      JSON.stringify({
+        dataset_id: "ds_input",
+        target_dataset_id: "ds_output",
+        ...(item.external_data ? { confirm_external: true } : {}),
+      }) +
+      "'",
   ].join(" \\n");
   const query = [
     'curl "$PI_LAS_API_ORIGIN/v1/runs/$RUN_ID"',
@@ -39,7 +45,8 @@ export function OperatorApiGuide({ item }: { item: Operator }) {
       <p>
         使用固定算子版本处理一个真实 LeRobot V3
         数据集，并写入已授权的目标数据集。 受理后返回 <code>run_id</code>
-        ，再通过统一运行查询接口读取状态和结果。
+        ，再通过统一运行查询接口读取状态和结果。可用 <code>parameters</code>
+        传入上述参数。
       </p>
       <div className="operator-auth-note">
         <KeyRound size={17} aria-hidden />

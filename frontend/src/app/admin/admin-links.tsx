@@ -8,9 +8,8 @@ export function AdminLinks() {
   const pathname = usePathname();
   const links = [
     ["/admin", "成员管理"],
-    ["/admin/operators", "算子管理"],
+    ["/admin/model-connection", "大模型配置"],
     ["/admin/storage", "存储管理"],
-    ["/admin/managed-agents", "AI智能体"],
   ];
   return (
     <nav className="section-links" aria-label="管理员菜单">

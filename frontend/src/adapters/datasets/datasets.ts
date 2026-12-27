@@ -1,5 +1,5 @@
 /** 连接控制台数据集接口，区分可读来源和待写入目标。 */
-import { jsonBody, jsonWrite, request } from "../shared/http";
+import { jsonBody, jsonWrite, request, send } from "../shared/http";
 
 /** 当前可预览的样本格式。 */
 export type DatasetFormat = "LEROBOT_V3";
@@ -18,7 +18,7 @@ export type Dataset = {
   display_name?: string;
   location?: DatasetLocation;
   format: DatasetFormat;
-  source?: "UPLOAD" | "KODO" | "TARGET" | "UNBOUND";
+  source: "KODO" | "TARGET" | "UNBOUND";
   episodes?: number;
   published_result?: boolean;
 };
@@ -61,23 +61,37 @@ export type DirectoryCheck = {
 /** 每页只返回当前层的子目录和下一页游标。 */
 export type DirectoryPage = { prefixes: string[]; marker?: string };
 
-/** Episode 概要只包含帧数和共享视频分片内的半开时间范围（秒）。 */
+/** 机位时间范围在原始视频分片内，单位为秒。 */
+export type EpisodeCamera = {
+  camera_key: string;
+  from_seconds: number;
+  to_seconds: number;
+};
+
+/** Episode 概要描述帧数、帧率和各机位片段。 */
 export type Episode = {
   episode_index: number;
   length: number;
   fps: number;
-  cameras: { camera_key: string; from_seconds: number; to_seconds: number }[];
+  cameras: EpisodeCamera[];
+  tasks?: string[];
 };
 
-/** 有界预览不下发轨迹正文、视频地址或凭证。 */
+/** 列表与视频共用样本修订，防止换绑后播放旧索引指向的录像。 */
+export type PreviewSample = {
+  sample_id: string;
+  input_revision: string;
+  episode: Episode;
+};
+
+/** 一页 Episode 概要，不下发轨迹正文、源地址或凭证。 */
 export type DatasetPreview = {
-  samples: {
-    sample_id: string;
-    input_revision: string;
-    episode: Episode;
-  }[];
+  samples: PreviewSample[];
   issues: { key: string; reason: string }[];
   empty: boolean;
+  page: number;
+  total: number;
+  page_size: number;
 };
 
 /** 构造共享数据集请求地址。 */
@@ -177,7 +191,7 @@ export function bindDatasetDirectory(
 
 /** 工作流运行与算子独立测试共用候选数据集的可读状态。 */
 export function isReadableDataset(item: Dataset) {
-  return item.source !== "TARGET" && item.source !== "UNBOUND";
+  return item.source === "KODO";
 }
 
 /** 读取登记信息，不依赖 存储服务在线。 */
@@ -204,9 +218,33 @@ export function deleteDataset(id: string, key: string) {
 }
 
 /** 独立读取最新的样本预览，失败不影响登记详情。 */
-export function getDatasetPreview(id: string, signal: AbortSignal) {
+export function getDatasetPreview(
+  id: string,
+  page: number,
+  signal: AbortSignal,
+) {
+  const query = new URLSearchParams({ page: String(page) });
   return request<DatasetPreview>(
-    endpoint() + "/" + encodeURIComponent(id) + "/preview",
+    endpoint() + "/" + encodeURIComponent(id) + "/preview?" + query,
     { signal },
   );
+}
+
+/** 从同源接口读取单个相机片段；允许切换机位时取消下载。 */
+export async function getDatasetVideo(
+  id: string,
+  sample: PreviewSample,
+  cameraKey: string,
+  signal: AbortSignal,
+) {
+  const query = new URLSearchParams({
+    episode: String(sample.episode.episode_index),
+    camera_key: cameraKey,
+    input_revision: sample.input_revision,
+  });
+  const response = await send(
+    endpoint() + "/" + encodeURIComponent(id) + "/preview/video?" + query,
+    { signal },
+  );
+  return response.blob();
 }

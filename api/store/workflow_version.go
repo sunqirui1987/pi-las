@@ -13,8 +13,8 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// InsertVersion 锁定当前项目的单个草稿来分配版本号；版本和最新指针一起提交。
-func (r *WorkflowRepository) InsertVersion(ctx context.Context, projectID, workflowID string, graph workflow.Graph, revision int) (workflow.Version, error) {
+// InsertVersion 锁定当前工作台的单个草稿来分配版本号；版本和最新指针一起提交。
+func (r *WorkflowRepository) InsertVersion(ctx context.Context, workspaceID, workflowID string, graph workflow.Graph, revision int) (workflow.Version, error) {
 	encoded, err := json.Marshal(graph)
 	if err != nil {
 		return workflow.Version{}, fmt.Errorf("编码工作流版本: %w", err)
@@ -24,7 +24,7 @@ func (r *WorkflowRepository) InsertVersion(ctx context.Context, projectID, workf
 		tx := r.database.Session(ctx)
 		var draft entity.Workflow
 		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("project = ? AND id = ?", projectID, workflowID).Take(&draft).Error
+			Where("workspace_id = ? AND id = ?", workspaceID, workflowID).Take(&draft).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return notFound("workflow_id")
 		}
@@ -37,16 +37,16 @@ func (r *WorkflowRepository) InsertVersion(ctx context.Context, projectID, workf
 
 		version.Number = draft.Latest + 1
 		row := entity.WorkflowVersion{
-			Project:    projectID,
-			WorkflowID: workflowID,
-			Version:    version.Number,
-			Graph:      encoded,
+			WorkspaceID: workspaceID,
+			WorkflowID:  workflowID,
+			Version:     version.Number,
+			Graph:       encoded,
 		}
 		if err := tx.Create(&row).Error; err != nil {
 			return databaseError("插入工作流版本", err)
 		}
 		result := tx.Model(&entity.Workflow{}).
-			Where("project = ? AND id = ?", projectID, workflowID).
+			Where("workspace_id = ? AND id = ?", workspaceID, workflowID).
 			Update("latest", version.Number)
 		return requireWorkflowChange(result, "更新工作流最新版本")
 	})
@@ -57,12 +57,12 @@ func (r *WorkflowRepository) InsertVersion(ctx context.Context, projectID, workf
 }
 
 // WorkflowVersion 只读取仍可访问的工作流版本，软删除不清理运行引用的版本行。
-func (r *WorkflowRepository) WorkflowVersion(ctx context.Context, projectID, workflowID string, number int) (workflow.Version, error) {
+func (r *WorkflowRepository) WorkflowVersion(ctx context.Context, workspaceID, workflowID string, number int) (workflow.Version, error) {
 	var row entity.WorkflowVersion
 	db := r.database.Session(ctx)
-	active := db.Model(&entity.Workflow{}).Select("1").Where("project = ? AND id = ?", projectID, workflowID)
+	active := db.Model(&entity.Workflow{}).Select("1").Where("workspace_id = ? AND id = ?", workspaceID, workflowID)
 	err := db.
-		Where("project = ? AND workflow_id = ? AND version = ?", projectID, workflowID, number).
+		Where("workspace_id = ? AND workflow_id = ? AND version = ?", workspaceID, workflowID, number).
 		Where("EXISTS (?)", active).
 		Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {

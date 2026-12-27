@@ -11,6 +11,7 @@ import (
 	"github.com/sunqirui1987/pi-las/api/authz"
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
+	"github.com/sunqirui1987/pi-las/api/service/account"
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
 	"github.com/sunqirui1987/pi-las/api/service/operator"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
@@ -22,13 +23,16 @@ func Authorize(ctx context.Context, kind string) (auth.Identity, error) {
 	if !ok {
 		return auth.Identity{}, domain.Problem("UNAUTHENTICATED", "", "请提供有效的访问凭证")
 	}
-	if identity.ProjectID != domain.WorkspaceID || identity.Subject == "" {
+	if identity.WorkspaceID != domain.WorkspaceID || identity.Subject == "" {
 		return auth.Identity{}, domain.Problem("FORBIDDEN", "", "运行仅支持共享工作台")
 	}
 	if kind == TestKind {
-		return operator.PlatformIdentity(ctx)
+		if identity.Kind == auth.ConsoleSession && identity.Role == account.PlatformAdmin {
+			return identity, nil
+		}
+		return auth.Identity{}, domain.Problem("FORBIDDEN", "", "仅平台管理员可测试算子")
 	}
-	if identity.Kind == auth.ProjectToken {
+	if identity.Kind == auth.ClientToken {
 		return authz.Require(ctx, authz.ExecuteClient)
 	}
 	if identity.Kind == auth.ConsoleSession && kind == WorkflowKind {
@@ -48,10 +52,10 @@ func (s *Service) Prepare(ctx context.Context, selection Selection, input Input)
 	}
 	ctx = readContext(ctx, identity)
 	run := entity.ExecutionRun{
-		Project: identity.ProjectID, ID: domain.ID("run_"), Status: Queued, Kind: selection.Kind,
+		WorkspaceID: identity.WorkspaceID, ID: domain.ID("run_"), Status: Queued, Kind: selection.Kind,
 		Source: string(identity.Kind), CreatedBy: identity.Subject, TargetID: input.TargetDatasetID, CreatedAt: time.Now().UTC(),
 	}
-	plan, err := s.plan(ctx, &run, selection, input.WorkflowVersion)
+	plan, err := s.plan(ctx, &run, selection, input)
 	if err != nil {
 		return Prepared{}, err
 	}
@@ -82,7 +86,7 @@ func validateInput(identity auth.Identity, selection Selection, input Input) err
 	if !validID(selection.ID) || !validID(input.DatasetID) {
 		return domain.Problem("INVALID_INPUT", "dataset_id", "请选择有效的输入数据集")
 	}
-	consoleRun := identity.Kind == auth.ConsoleSession && selection.Kind == WorkflowKind
+	consoleRun := identity.Kind == auth.ConsoleSession && (selection.Kind == WorkflowKind || selection.Kind == TestKind)
 	if consoleRun {
 		if !validID(input.ResultConnectionID) || len(input.ResultConnectionID) > 128 || input.TargetDatasetID != "" {
 			return domain.Problem("INVALID_INPUT", "result_connection_id", "请选择可用的结果保存区")
@@ -91,10 +95,10 @@ func validateInput(identity auth.Identity, selection Selection, input Input) err
 		input.DatasetID == input.TargetDatasetID || dataset.IsRunTargetID(input.TargetDatasetID) {
 		return domain.Problem("INVALID_INPUT", "target_dataset_id", "请选择有效且不同的输入数据集和结果目标")
 	}
-	if !input.ConfirmExternal {
-		return domain.Problem("INVALID_INPUT", "confirm_external", "请确认本次算子调用可发送处理所需的数据")
-	}
 	if selection.Kind == WorkflowKind {
+		if input.Parameters != nil {
+			return domain.Problem("INVALID_INPUT", "parameters", "工作流参数由固定版本提供")
+		}
 		if input.WorkflowVersion < 1 {
 			return domain.Problem("INVALID_INPUT", "workflow_version", "请选择已保存的工作流版本")
 		}
@@ -112,9 +116,10 @@ func validID(id string) bool {
 }
 
 // plan 保存精确服务配置，领取后不跟随算子目录或草稿的变化。
-func (s *Service) plan(ctx context.Context, run *entity.ExecutionRun, selection Selection, number int) ([]entity.ExecutionStep, error) {
-	nodes := []workflow.Node{{ID: "operator", OperatorID: selection.ID, Version: selection.Version}}
+func (s *Service) plan(ctx context.Context, run *entity.ExecutionRun, selection Selection, input Input) ([]entity.ExecutionStep, error) {
+	nodes := []workflow.Node{{ID: "operator", OperatorID: selection.ID, Version: selection.Version, Parameters: input.Parameters}}
 	if selection.Kind == WorkflowKind {
+		number := input.WorkflowVersion
 		ordered, err := s.workflows.ExecutionChain(ctx, selection.ID, number)
 		if err != nil {
 			return nil, err
@@ -131,18 +136,21 @@ func (s *Service) plan(ctx context.Context, run *entity.ExecutionRun, selection 
 	}
 	steps := make([]entity.ExecutionStep, 0, len(nodes))
 	for position, node := range nodes {
-		version, config, err := s.directory.Invocation(ctx, run.Project, node.OperatorID, node.Version)
+		version, config, err := s.directory.Invocation(ctx, run.WorkspaceID, node.OperatorID, node.Version)
 		if err != nil {
 			return nil, err
 		}
-		// 模型独立测试使用隔离的 Episode 证据入口，不能通过普通测试入口派发。
-		if !version.HasDatasetPorts() || (selection.Kind == TestKind && config.Kind != operator.APIKind) {
-			return nil, domain.Problem("INVALID_INPUT", "operator_id", "该版本不支持所选运行入口")
+		if version.ExternalData != "" && !input.ConfirmExternal {
+			return nil, domain.Problem("INVALID_INPUT", "confirm_external", "请确认本次算子调用可发送处理所需的数据")
 		}
 		if selection.Kind != TestKind && version.Availability != "AVAILABLE" {
 			return nil, domain.Problem("INVALID_INPUT", "operator_id", "该版本尚未开放正式运行")
 		}
-		if _, err := s.executor(config.Kind); err != nil {
+		if err := operator.ValidateParameters(version, node.Parameters); err != nil {
+			return nil, err
+		}
+		config.Parameters, err = json.Marshal(node.Parameters)
+		if err != nil {
 			return nil, err
 		}
 		encoded, err := json.Marshal(config)
@@ -150,7 +158,7 @@ func (s *Service) plan(ctx context.Context, run *entity.ExecutionRun, selection 
 			return nil, err
 		}
 		steps = append(steps, entity.ExecutionStep{
-			Project: run.Project, RunID: run.ID, Position: position, NodeID: node.ID, OperatorID: node.OperatorID,
+			WorkspaceID: run.WorkspaceID, RunID: run.ID, Position: position, NodeID: node.ID, OperatorID: node.OperatorID,
 			Version: node.Version, Status: Queued, RequestID: domain.ID("out_"), Config: encoded,
 		})
 	}
@@ -176,7 +184,11 @@ func (s *Service) Enqueue(ctx context.Context, prepared Prepared) (View, error) 
 	if err := s.repository.Enqueue(ctx, prepared.run, prepared.steps); err != nil {
 		return View{}, err
 	}
-	return view(prepared.run, prepared.steps)
+	result, err := view(prepared.run, prepared.steps)
+	if prepared.run.Kind == TestKind && err == nil {
+		result.Events = []TestEvent{AcceptedTestEvent(prepared.run)}
+	}
+	return result, err
 }
 
 // Get 按入口范围只读查询，轮询永远不会启动或重试任务。
@@ -185,11 +197,13 @@ func (s *Service) Get(ctx context.Context, selection Selection, runID string) (V
 	if err != nil {
 		return View{}, err
 	}
-	run, steps, err := s.repository.Get(ctx, identity, selection, runID)
+	run, steps, events, err := s.repository.Get(ctx, identity, selection, runID)
 	if err != nil {
 		return View{}, err
 	}
-	return view(run, steps)
+	result, err := view(run, steps)
+	result.Events = events
+	return result, err
 }
 
 // History 只列出同一共享工作流的控制台运行摘要。
@@ -198,7 +212,7 @@ func (s *Service) History(ctx context.Context, workflowID string) ([]View, error
 	if err != nil {
 		return nil, err
 	}
-	runs, err := s.repository.History(ctx, identity.ProjectID, workflowID)
+	runs, err := s.repository.History(ctx, identity.WorkspaceID, workflowID)
 	if err != nil {
 		return nil, err
 	}
@@ -237,7 +251,7 @@ func view(run entity.ExecutionRun, steps []entity.ExecutionStep) (View, error) {
 
 // readContext 只为已授权执行补充内部依赖的读取，保留客户类型用于存储授权。
 func readContext(ctx context.Context, identity auth.Identity) context.Context {
-	if identity.Kind == auth.ProjectToken {
+	if identity.Kind == auth.ClientToken {
 		identity.Actions = []string{authz.ExecuteClient, authz.ReadWorkflow, authz.ReadDataset}
 	}
 	return auth.WithIdentity(ctx, identity)

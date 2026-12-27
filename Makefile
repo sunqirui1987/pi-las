@@ -1,5 +1,5 @@
 # PI-LAS 本地入口；Go 默认读取 configs/config.yaml。
-.PHONY: test check check-go check-ui test-integration test-ui run pg migrate ui-install ui
+.PHONY: test check check-go check-ui test-db test-ui run pg migrate ui-install ui
 
 test:
 	go test ./...
@@ -19,9 +19,9 @@ check-ui:
 	npm --prefix frontend run typecheck
 
 # 强制指定测试库，并禁用缓存以实际验证本次数据库连接。
-test-integration:
+test-db:
 	@test -n "$$PILAS_TEST_DATABASE_URL" || { printf '%s\n' '请设置 PILAS_TEST_DATABASE_URL 指向专用测试库'; exit 1; }
-	go test -count=1 -v ./api/cmd/server ./api/migration ./api/integration
+	go test -count=1 -v ./api/cmd/server ./api/migration
 
 # 仅连接调用方已启动的测试控制台，不自动启动或结束服务。
 test-ui:
@@ -45,7 +45,7 @@ endif
 pg:
 	docker compose --env-file /dev/null -f deploy/compose.dev.yaml -f configs/postgres.yaml up -d --wait postgres
 
-# 按当前实体在配置的 PostgreSQL 库内同步结构。
+# 在空 PostgreSQL schema 初始化工作台；已有表时只验证当前结构。
 migrate:
 	go run ./api/cmd/migrate
 

@@ -1,22 +1,28 @@
 # PI-LAS · 具身数据工作台
 
-PI-LAS 在共享工作台登记、预览和处理共享存储中的 LeRobot V3 录制。正式处理统一为“一个完整数据集进、一个完整数据集出”；Episode 和相机只用于预览及大模型受控测试。
+PI-LAS 是共享的具身数据工作台。成员登记和预览 LeRobot V3 录制，在工作流画布串联代码注册的算子。每个数据集处理节点接收一份完整录制，返回一份可作为下一节点输入的录制。
 
-## 能力与状态
-
-| 能力              | 产品定义                                     | 当前状态                                                 |
-| ----------------- | -------------------------------------------- | -------------------------------------------------------- |
-| 数据集            | 登记真实目录、预览 Episode、创建 TARGET      | 已接通                                                   |
-| 工作流            | 一个源、至少一个算子的线性链，运行完整数据集 | 路由、runner、数据服务和控制台已实现并通过本地测试       |
-| 普通 API 算子测试 | 完整输入与存储 TARGET，保留管理员 TEST 回执  | 内部 `/runs`、快照和原子回执已实现并通过本地测试         |
-| 大模型算子测试    | 真实数据集的单 Episode、相机和逐次外发确认   | 现有 `/tests` 已接通，结果隔离                           |
-| 客户 API          | 一个通用 API Key 运行算子与真实工作流        | `/runs` 路由、OpenAPI 和本地验证已对齐；真实云端尚未验收 |
-
-算子登记后保持 `UNAVAILABLE`。只有该精确当前版本的独立测试成功，系统才原子启用它；旧测试不自动启用新版本。普通测试把产物暂存到所选存储 TARGET，但不发布共享数据集，唯一产品记录是原 TEST 回执。正式运行完整包上限为 32 MiB。已发布结果再次用作输入时，按它的固定快照核对结果对象修订；任一对象被修改时拒绝运行。真实云部署尚未验收。
+首个算子 **具身语义标注**（`las_embodied_caption@v1`）以 Episode 为单位，向 OpenAI 兼容接口发送选定相机的短视频，生成任务描述、交互物品、动作起止时间和 skill 标签；原始数据保留，标注作为 JSON 文件追加到输出数据集。
 
 ## 本地启动
 
-需要 Go（以 [go.mod](go.mod) 为准）、Node.js 20.9+、npm、Make 和 Docker Compose；视频与 LeRobot 验证另需 FFmpeg、Python 3.12 和固定 SDK。
+需要 Go（以 [go.mod](go.mod) 为准）、Node.js 20.9+、npm、Make 和 Docker Compose。数据集视频预览、具身语义标注和数据库集成测试还需要带 `libx264` 的 FFmpeg。请在运行 Go 网关或集成测试的环境中安装：
+
+```sh
+# macOS（Homebrew）
+brew install ffmpeg
+
+# Debian / Ubuntu
+sudo apt-get update && sudo apt-get install -y ffmpeg
+```
+
+检查 `ffmpeg` 是否在 `PATH` 中，以及是否支持 H.264 编码：
+
+```sh
+ffmpeg -hide_banner -loglevel error -f lavfi -i color=s=16x16 -frames:v 1 -c:v libx264 -f null -
+```
+
+Go 网关直接调用 `ffmpeg` 切片。LeRobot 元数据和 Parquet 由 Go 读取，测试直接使用 [录制样例](data/README.md)。
 
 ```sh
 cp -n configs/config.example.yaml configs/config.yaml
@@ -28,17 +34,14 @@ make ui-install
 make run
 ```
 
-打开 <http://127.0.0.1:3000/login>。服务启动只检查结构，迁移和首位管理员初始化必须显式执行 `make migrate`。实际配置及其状态目录不得提交。
+打开 <http://127.0.0.1:3000/login>。服务启动只检查结构。首次使用请在配置中指定空 PostgreSQL schema，再运行 `make migrate` 初始化当前表和配置中的首位管理员。结构不匹配时须选择新的空 schema。实际配置及其状态目录不得提交。
 
 ## 使用流程
 
-1. 管理员配置可读源、结果区和客户自动化读授权。
-2. 成员选择真实 LeRobot V3 录制根登记输入，并创建获准 TARGET。平台不复制源对象，也不提供虚构样本。
-3. 画布只从“数据集输入”和算子广场添加节点。工作流为一个源后接至少一个已启用算子的无分支线性链。
-4. 运行时选择完整输入和 TARGET；服务端固定快照，处理全部 Episode，以回执报告步骤与输出。
-5. 每个业务算子版本都有测试入口。普通 API 算子测试完整数据集；大模型测试单 Episode 派生证据。数据集输入节点不能独立测试。
-
-仓库的 [LeRobot 样例](data/README.md) 只用于开发验证。
+1. 管理员在「存储管理」配置录制来源和结果保存区，在「大模型配置」保存 OpenAI 兼容 API Base URL 与 API Key。
+2. 在「数据集」登记已上传的 LeRobot V3 录制，可使用[仓库的合成样例](data/README.md)。
+3. 管理员在「算子广场 → 具身语义标注」选择完整录制和测试结果区，确认发送各 Episode 的视频片段。测试成功后启用该版本；独立测试产物不进入共享数据集。连接轮换后需重新测试。
+4. 在「工作流」连接「数据集输入 → 具身语义标注」，保存版本并选择输入与结果保存区运行。完整数据包当前限 32 MiB；FFmpeg 负责按相机时间窗切片。
 
 ## 工程与协议
 
@@ -48,24 +51,15 @@ make run
 | [frontend/src](frontend/src)       | Next.js 控制台、React Flow 画布和适配器 |
 | [prd](prd)、[contracts](contracts) | 产品设计、OpenAPI 和契约校验            |
 
-客户运行协议以 [OpenAPI](prd/openapi.json) 和实际路由为准，接入说明见[客户 API 指南](prd/developer.md)。算子侧协议见[算子服务 OpenAPI](prd/operator-service.openapi.json)。当前实现已通过本地测试，尚未完成真实存储、普通算子和七牛AI智能体云端部署验收。
+客户运行协议以 [OpenAPI](prd/openapi.json) 和实际路由为准，接入说明见[客户 API 指南](prd/developer.md)。模型请求格式与模型 ID 见[技术 PRD](prd/technical-prd.md#formal-model)。本地验证使用明确的模型和存储替身，真实网关与云存储需另行验收。
 
 ## 验证
 
 - `make check`：Go 与前端静态检查、测试和构建。
-- `make test-integration`：用专用 PostgreSQL 验证真实路由、事务和恢复。
+- `make test-db`：用专用 PostgreSQL 验证真实路由、事务和恢复。
 - `make test-ui`：运行 Playwright；会创建测试记录。
 - 本地或云服务替身不能替代真实云端验收。
 
-运行完整集成测试或重建录制样例前，安装 FFmpeg，并用 Python 3.12 创建隔离环境：
+将 `PILAS_TEST_DATABASE_URL` 设为专用测试 PostgreSQL 的连接串，再运行 `make test-db`。浏览器回归需预先安装 Chromium（`cd frontend && npx playwright install chromium`），并连接隔离测试控制台；账号环境变量见 [Playwright 配置](frontend/playwright.config.ts) 和[登录夹具](frontend/e2e/login.ts)。
 
-```sh
-python3.12 -m venv /tmp/pilas-lerobot-sdk
-. /tmp/pilas-lerobot-sdk/bin/activate
-python -m pip install 'lerobot==0.4.4'
-ffmpeg -version
-```
-
-将 `PILAS_TEST_DATABASE_URL` 设为专用测试 PostgreSQL 的连接串，再运行 `make test-integration`。浏览器回归需预先安装 Chromium（`cd frontend && npx playwright install chromium`），并连接隔离测试控制台；账号环境变量见 [Playwright 配置](frontend/playwright.config.ts) 和[登录夹具](frontend/e2e/login.ts)。
-
-继续阅读：[工程规范](AGENTS.md) · [产品 PRD](prd/product-prd.md) · [交互 PRD](prd/ued-prd.md) · [技术 PRD](prd/technical-prd.md) · [七牛AI智能体](prd/managed-agents.md)
+继续阅读：[工程规范](AGENTS.md) · [产品 PRD](prd/product-prd.md) · [交互 PRD](prd/ued-prd.md) · [技术 PRD](prd/technical-prd.md)

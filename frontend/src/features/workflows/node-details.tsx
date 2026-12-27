@@ -2,7 +2,7 @@
 import { Link2, X } from "lucide-react";
 import type { Operator } from "../../adapters/operators/catalog";
 import type { GraphNode } from "../../adapters/workflows/drafts";
-import { isPrompt, NodeParameter } from "./node-parameter";
+import { isPrompt, OperatorParameter } from "../operators/operator-parameter";
 
 /** 展示所选版本声明的参数，提示词优先，未接输入保留可见。 */
 export function NodeDetails({
@@ -23,8 +23,8 @@ export function NodeDetails({
   const properties = Object.entries(
     operator.parameters_schema.properties ?? {},
   );
-  const prompts = properties.filter(([name, spec]) => isPrompt(name, spec));
-  const settings = properties.filter(([name, spec]) => !isPrompt(name, spec));
+  const prompts = properties.filter(([, spec]) => isPrompt(spec));
+  const settings = properties.filter(([, spec]) => !isPrompt(spec));
   const required = operator.parameters_schema.required ?? [];
   return (
     <section className="node-editor" aria-label="节点属性">
@@ -43,7 +43,8 @@ export function NodeDetails({
         </button>
       </header>
       {prompts.map(([name, spec]) => (
-        <NodeParameter
+        <OperatorParameter
+          expandable
           key={name}
           name={name}
           spec={spec}
@@ -55,7 +56,7 @@ export function NodeDetails({
       {settings.length > 0 && (
         <div className="node-editor-settings">
           {settings.map(([name, spec]) => (
-            <NodeParameter
+            <OperatorParameter
               key={name}
               name={name}
               spec={spec}

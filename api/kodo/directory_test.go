@@ -11,7 +11,7 @@ import (
 // TestListDirectories 验证签名列举、分页、越界拒绝及目录键筛选。
 func TestListDirectories(t *testing.T) {
 	location := Location{ConnectionID: "source", Bucket: "bucket", Prefix: "raw/"}
-	grant := Connection{Project: "workspace", Location: location, AccessKey: "fixture", SecretKey: "fixture"}
+	grant := Connection{WorkspaceID: "workspace", Location: location, AccessKey: "fixture", SecretKey: "fixture"}
 	var calls atomic.Int32
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -35,19 +35,19 @@ func TestListDirectories(t *testing.T) {
 	client.http.Transport = server.Client().Transport
 	denied := location
 	denied.Prefix = "outside/"
-	_, err := client.ListDirectories(t.Context(), grant.Project, denied, "")
+	_, err := client.ListDirectories(t.Context(), grant.WorkspaceID, denied, "")
 	requireCode(t, err, "NO_ALLOWED_ROUTE")
 	if calls.Load() != 0 {
 		t.Fatal("越权目录不应触发七牛请求")
 	}
-	page, err := client.ListDirectories(t.Context(), grant.Project, location, "")
+	page, err := client.ListDirectories(t.Context(), grant.WorkspaceID, location, "")
 	if err != nil || page.Marker != "next+page" || len(page.Prefixes) != 1 || page.Prefixes[0] != "raw/录制/" {
 		t.Fatalf("目录首屏或游标错误：%v", err)
 	}
-	page, err = client.ListDirectories(t.Context(), grant.Project, location, page.Marker)
+	page, err = client.ListDirectories(t.Context(), grant.WorkspaceID, location, page.Marker)
 	if err != nil || page.Marker != "" || len(page.Prefixes) != 1 || page.Prefixes[0] != "raw/其他/" {
 		t.Fatalf("目录第二页错误：%v", err)
 	}
-	_, err = client.ListDirectories(t.Context(), grant.Project, location, "invalid-response")
+	_, err = client.ListDirectories(t.Context(), grant.WorkspaceID, location, "invalid-response")
 	requireCode(t, err, "STORAGE_UNAVAILABLE")
 }

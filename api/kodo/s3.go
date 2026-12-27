@@ -22,20 +22,16 @@ type s3Endpoint struct {
 	bucket string
 }
 
-// downloadEndpoint 校验下载原点；普通域名返回零值。S3 专用地址不得回退到原生签名。
-func (c Connection) downloadEndpoint() (s3Endpoint, error) {
-	if !httpsOrigin(c.DownloadOrigin) {
-		return s3Endpoint{}, domain.Problem("INVALID_INPUT", "download_origin", "请输入 HTTPS 下载地址，不含路径或参数")
-	}
-	parsed, _ := url.Parse(c.DownloadOrigin)
-	host := strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".")
-	name, ok := strings.CutSuffix(host, ".qiniucloud.net")
-	if ok && isS3Host(name) {
+// parseS3Endpoint 校验官方 S3 地址和空间，拒绝把下载域名当成签名端点。
+func (c Connection) parseS3Endpoint() (s3Endpoint, error) {
+	if !httpsOrigin(c.S3Endpoint) {
 		return s3Endpoint{}, invalidS3Endpoint()
 	}
-	name, ok = strings.CutSuffix(host, ".qiniucs.com")
+	parsed, _ := url.Parse(c.S3Endpoint)
+	host := strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".")
+	name, ok := strings.CutSuffix(host, ".qiniucs.com")
 	if !ok || !isS3Host(name) {
-		return s3Endpoint{}, nil
+		return s3Endpoint{}, invalidS3Endpoint()
 	}
 	labels := strings.Split(name, ".")
 	region := labels[len(labels)-1]
@@ -47,9 +43,24 @@ func (c Connection) downloadEndpoint() (s3Endpoint, error) {
 		bucket = labels[0]
 	}
 	if bucket != "" && bucket != c.Bucket {
-		return s3Endpoint{}, domain.Problem("INVALID_INPUT", "download_origin", "S3 下载地址中的空间必须与配置空间一致")
+		return s3Endpoint{}, domain.Problem("INVALID_INPUT", "s3_endpoint", "S3 端点中的空间必须与配置空间一致")
 	}
 	return s3Endpoint{region: region, bucket: bucket}, nil
+}
+
+// IsQiniuS3Address 识别七牛 S3 形式，包含不允许使用的专用 CNAME 和非标准端口。
+func IsQiniuS3Address(value string) bool {
+	parsed, err := url.Parse(value)
+	if err != nil {
+		return false
+	}
+	host := strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".")
+	for _, suffix := range []string{".qiniucs.com", ".qiniucloud.net"} {
+		if name, ok := strings.CutSuffix(host, suffix); ok && isS3Host(name) {
+			return true
+		}
+	}
+	return false
 }
 
 // isS3Host 根据区域标签识别七牛域名中的 S3 寻址形式。
@@ -60,7 +71,7 @@ func isS3Host(name string) bool {
 
 // invalidS3Endpoint 提示应使用七牛官方可访问域名，而不是专用 CNAME 或非标准端口。
 func invalidS3Endpoint() error {
-	return domain.Problem("INVALID_INPUT", "download_origin", "请填写七牛官方 qiniucs.com S3 区域端点，不含端口")
+	return domain.Problem("INVALID_INPUT", "s3_endpoint", "请填写七牛官方 HTTPS S3 区域端点，不含端口、路径或参数")
 }
 
 // request 构造后端专用的 SigV4 下载请求；实际发送路径与签名保持同一套转义。
@@ -70,7 +81,7 @@ func (e s3Endpoint) request(ctx context.Context, grant Connection, key, method s
 	if e.bucket == "" {
 		path = "/" + grant.Bucket + path
 	}
-	address := grant.DownloadOrigin + httpbinding.EscapePath(path, false)
+	address := grant.S3Endpoint + httpbinding.EscapePath(path, false)
 	req, err := http.NewRequestWithContext(ctx, method, address, nil)
 	if err != nil {
 		return nil, err

@@ -12,5 +12,11 @@ frontend/tsconfig.tsbuildinfo
 frontend/test-results/
 frontend/playwright-report/
 /data/output/
-/data/**/__pycache__/
-data
+/data/*
+!/data/README.md
+!/data/input/
+/data/input/*
+!/data/input/embodied-caption-demo/
+!/data/fixtures/
+/data/fixtures/*
+!/data/fixtures/embodied-caption-demo.expected.json

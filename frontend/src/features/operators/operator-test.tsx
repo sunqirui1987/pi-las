@@ -2,110 +2,30 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { Operator } from "../../adapters/operators/catalog";
 import { Modal } from "../../components/modal";
-import { ModelTestPanel } from "./model-test-panel";
+import { portLabel } from "./port-labels";
 import { OperatorRunPanel } from "./operator-run-panel";
-import { useModelTest } from "./use-model-test";
 import { useOperatorRun } from "./use-operator-run";
 
-/** 广场和管理详情使用同一个测试弹窗；回执链接只恢复查询。 */
+/** 打开数据集算子测试并显示当前管理员的回执。 */
 export function OperatorTest({
-  id,
-  version,
-  kind,
-  initialTest,
+  item,
   initialRun,
-  modelId,
   onSuccess,
 }: {
-  id: string;
-  version: string;
-  kind: "model" | "http";
-  initialTest?: string;
+  item: Operator;
   initialRun?: string;
-  modelId?: string;
   onSuccess: () => void;
 }) {
-  const initiallyOpen = Boolean(initialTest || initialRun);
-  if (kind === "model") {
-    return (
-      <ModelOperatorTest
-        id={id}
-        version={version}
-        initialTest={initialTest}
-        modelId={modelId}
-        initiallyOpen={initiallyOpen}
-        onSuccess={onSuccess}
-      />
-    );
-  }
-  return (
-    <HttpOperatorTest
-      id={id}
-      version={version}
-      initialRun={initialRun}
-      initiallyOpen={initiallyOpen}
-      onSuccess={onSuccess}
-    />
-  );
-}
-
-/** 大模型继续使用单 Episode 证据和隔离结果测试。 */
-function ModelOperatorTest({
-  id,
-  version,
-  initialTest,
-  modelId,
-  initiallyOpen,
-  onSuccess,
-}: {
-  id: string;
-  version: string;
-  initialTest?: string;
-  modelId?: string;
-  initiallyOpen: boolean;
-  onSuccess: () => void;
-}) {
-  const [open, setOpen] = useState(initiallyOpen);
-  const test = useModelTest(id, version, initialTest);
-  useRefreshAfterSuccess(test.result?.status, onSuccess);
-
-  return (
-    <>
-      <button type="button" className="primary" onClick={() => setOpen(true)}>
-        测试算子
-      </button>
-      {open && (
-        <Modal
-          title="测试算子"
-          description={"版本 " + version + " · 从数据集测试一个 Episode"}
-          busy={test.busy}
-          onClose={() => setOpen(false)}
-        >
-          <ModelTestPanel test={test} modelId={modelId} />
-        </Modal>
-      )}
-    </>
-  );
-}
-
-/** 普通 API 算子使用完整数据集运行，并展示管理员专属 TEST 回执。 */
-function HttpOperatorTest({
-  id,
-  version,
-  initialRun,
-  initiallyOpen,
-  onSuccess,
-}: {
-  id: string;
-  version: string;
-  initialRun?: string;
-  initiallyOpen: boolean;
-  onSuccess: () => void;
-}) {
-  const [open, setOpen] = useState(initiallyOpen);
-  const run = useOperatorRun(id, version, initialRun);
+  const [open, setOpen] = useState(Boolean(initialRun));
+  const run = useOperatorRun(item.operator_id, item.version, initialRun);
   useRefreshAfterSuccess(run.result?.status, onSuccess);
+  const inputTypes = [
+    ...new Set(
+      Object.values(item.inputs).map((port) => portLabel(port.data_type)),
+    ),
+  ];
   return (
     <>
       <button type="button" className="primary" onClick={() => setOpen(true)}>
@@ -114,11 +34,15 @@ function HttpOperatorTest({
       {open && (
         <Modal
           title="测试算子"
-          description={"版本 " + version + " · 完整 LeRobot V3 数据集"}
+          description={[item.name, "版本 " + item.version, ...inputTypes].join(
+            " · ",
+          )}
           busy={run.busy}
+          wide={Boolean(run.runID)}
+          className={run.runID ? "model-test-receipt-dialog" : undefined}
           onClose={() => setOpen(false)}
         >
-          <OperatorRunPanel run={run} />
+          <OperatorRunPanel item={item} run={run} />
         </Modal>
       )}
     </>

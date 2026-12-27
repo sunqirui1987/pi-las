@@ -20,7 +20,7 @@ type Registration struct {
 
 // Dataset 暴露登记元数据，不包含 Kodo 授权原点或凭证。
 type Dataset struct {
-	Source              Source        `json:"source,omitempty"`
+	Source              Source        `json:"source"`
 	Episodes            *int          `json:"episodes,omitempty"`
 	ID                  string        `json:"dataset_id"`
 	Name                string        `json:"name"`
@@ -31,7 +31,7 @@ type Dataset struct {
 	PublishedSnapshotID string        `json:"-"`
 }
 
-// Repository 以项目范围持久化目录引用和不可变成员清单。
+// Repository 以工作台范围持久化目录引用和不可变成员清单。
 type Repository interface {
 	// InsertDataset 在给定范围登记数据集引用，不创建或复制云对象。
 	InsertDataset(context.Context, string, Dataset) error
@@ -71,11 +71,16 @@ type Storage interface {
 type DatasetService struct {
 	repository Repository
 	storage    Storage
+	videoSlots chan struct{}
 }
 
-// NewDatasetService 注入项目仓储和读适配器；构造时不访问外部存储。
+// NewDatasetService 注入工作台仓储和读适配器；构造时不访问外部存储。
 func NewDatasetService(repository Repository, storage Storage) *DatasetService {
-	return &DatasetService{repository: repository, storage: storage}
+	return &DatasetService{
+		repository: repository,
+		storage:    storage,
+		videoSlots: make(chan struct{}, parallelPreviewVideos),
+	}
 }
 
 // ValidateRegistration 核对登记权限与本地连接授权，适合执行于回执事务外。
@@ -94,19 +99,19 @@ func (s *DatasetService) ValidateRegistration(ctx context.Context, input Registr
 		return err
 	}
 	// 已发布结果能通过数据集读取，但不能用结果区位置重新登记为可变源。
-	roots, err := s.storage.ReadLocations(ctx, identity.ProjectID)
+	roots, err := s.storage.ReadLocations(ctx, identity.WorkspaceID)
 	if err != nil {
 		return err
 	}
 	for _, root := range roots {
 		if root.ConnectionID == input.Location.ConnectionID && root.Bucket == input.Location.Bucket && strings.HasPrefix(input.Location.Prefix, root.Prefix) {
-			return s.storage.AuthorizeRead(ctx, identity.ProjectID, *input.Location)
+			return s.storage.AuthorizeRead(ctx, identity.WorkspaceID, *input.Location)
 		}
 	}
 	return kodo.NoReadRoute()
 }
 
-// List 返回当前项目数据集，查询和格式只用于筛选。
+// List 返回当前工作台数据集，查询和格式只用于筛选。
 func (s *DatasetService) List(ctx context.Context, query string, format Format) ([]Dataset, error) {
 	identity, err := authz.Require(ctx, authz.ReadDataset)
 	if err != nil {
@@ -117,25 +122,25 @@ func (s *DatasetService) List(ctx context.Context, query string, format Format) 
 			return nil, err
 		}
 	}
-	return s.repository.Datasets(ctx, identity.ProjectID, query, format)
+	return s.repository.Datasets(ctx, identity.WorkspaceID, query, format)
 }
 
-// Detail 读取当前项目的数据集登记元数据，不访问 Kodo。
+// Detail 读取当前工作台的数据集登记元数据，不访问 Kodo。
 func (s *DatasetService) Detail(ctx context.Context, id string) (Dataset, error) {
 	identity, err := authz.Require(ctx, authz.ReadDataset)
 	if err != nil {
 		return Dataset{}, err
 	}
-	return s.repository.Dataset(ctx, identity.ProjectID, id)
+	return s.repository.Dataset(ctx, identity.WorkspaceID, id)
 }
 
-// Locations 列出当前项目可用于预览的授权根目录。
+// Locations 列出当前工作台可用于预览的授权根目录。
 func (s *DatasetService) Locations(ctx context.Context) ([]kodo.Location, error) {
 	identity, err := authz.Require(ctx, authz.ReadDataset)
 	if err != nil {
 		return nil, err
 	}
-	return s.storage.ReadLocations(ctx, identity.ProjectID)
+	return s.storage.ReadLocations(ctx, identity.WorkspaceID)
 }
 
 // Directories 只允许在当前授权的源目录范围内按层浏览。
@@ -147,7 +152,7 @@ func (s *DatasetService) Directories(ctx context.Context, location kodo.Location
 	if !location.Valid() {
 		return kodo.DirectoryPage{}, kodo.NoReadRoute()
 	}
-	return s.storage.ListDirectories(ctx, identity.ProjectID, location, marker)
+	return s.storage.ListDirectories(ctx, identity.WorkspaceID, location, marker)
 }
 
 // Preview 查看候选目录的有限样本，不会创建数据集或快照。
@@ -159,35 +164,45 @@ func (s *DatasetService) Preview(ctx context.Context, location kodo.Location, fo
 	if err := requireFormat(format); err != nil {
 		return Preview{}, err
 	}
-	return s.inspect(ctx, identity.ProjectID, location, previewSamples)
+	read, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
+	members, err := s.recordingMembers(read, identity.WorkspaceID, location)
+	if err != nil {
+		return Preview{}, err
+	}
+	return previewMembers(members, 1), nil
 }
 
-// PreviewDataset 按数据集标识预览；已发布结果只展示固定清单中的 Episode。
-func (s *DatasetService) PreviewDataset(ctx context.Context, id string) (Preview, error) {
+// PreviewDataset 返回指定的 Episode 页，读取授权在每个请求内重新检查。
+func (s *DatasetService) PreviewDataset(ctx context.Context, id string, page int) (Preview, error) {
 	identity, err := authz.Require(ctx, authz.ReadDataset)
 	if err != nil {
 		return Preview{}, err
 	}
-	item, err := s.repository.Dataset(ctx, identity.ProjectID, id)
+	item, err := s.repository.Dataset(ctx, identity.WorkspaceID, id)
 	if err != nil {
 		return Preview{}, err
 	}
 	if err := item.RequireReadable(); err != nil {
 		return Preview{}, err
 	}
-	return s.previewRegistered(ctx, identity.ProjectID, item)
-}
-
-// previewRegistered 共享数据集页面和模型测试的真实目录或已发布修订读取。
-func (s *DatasetService) previewRegistered(ctx context.Context, project string, item Dataset) (Preview, error) {
-	if item.PublishedSnapshotID == "" {
-		return s.inspect(ctx, project, item.Location, previewSamples)
-	}
 	read, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
-	snapshot, err := s.readPublishedSnapshot(read, project, item)
+	members, err := s.registeredMembers(read, identity.WorkspaceID, item)
 	if err != nil {
 		return Preview{}, err
 	}
-	return previewMembers(snapshot.Members, previewSamples), nil
+	return previewMembers(members, page), nil
+}
+
+// registeredMembers 普通录制按当前目录解析，结果只读取获准的固定快照。
+func (s *DatasetService) registeredMembers(ctx context.Context, workspaceID string, item Dataset) ([]Sample, error) {
+	if item.PublishedSnapshotID == "" {
+		return s.recordingMembers(ctx, workspaceID, item.Location)
+	}
+	snapshot, err := s.readPublishedSnapshot(ctx, workspaceID, item)
+	if err != nil {
+		return nil, err
+	}
+	return snapshot.Members, nil
 }

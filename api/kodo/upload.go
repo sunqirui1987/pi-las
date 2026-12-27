@@ -8,7 +8,6 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
@@ -20,20 +19,6 @@ type uploadPolicy struct {
 	Deadline   int64  `json:"deadline"`
 	InsertOnly int    `json:"insertOnly"`
 	Limit      int    `json:"fsizeLimit"`
-}
-
-// Put 在历史交付任务的授权目录内新增归档，自动处理必须另获读取授权。
-func (c *Client) Put(ctx context.Context, owner string, loc Location, key string, body []byte) (Object, error) {
-	g, err := c.connection(ctx, owner, loc)
-	if err != nil {
-		return Object{}, err
-	}
-	allowed := g.AutomationRead && httpsOrigin(g.UploadOrigin)
-	validTarget := strings.HasPrefix(key, loc.Prefix) && validKey(key) && len(key) <= 1000
-	if !allowed || !validTarget || len(body) == 0 {
-		return Object{}, domain.Problem("NO_ALLOWED_ROUTE", "location", "请检查上传原点、自动化读取授权与对象路径")
-	}
-	return c.putObject(ctx, g, loc.Bucket, key, body)
 }
 
 // putObject 按已授权的单键策略上传并复核对象，不覆盖现有对象。
@@ -50,31 +35,31 @@ func (c *Client) putObject(ctx context.Context, g Connection, bucket, key string
 	var form bytes.Buffer
 	writer := multipart.NewWriter(&form)
 	if err := writer.WriteField("token", g.credentials().SignWithData(policy)); err != nil {
-		return Object{}, storageError()
+		return Object{}, storageWriteError()
 	}
 	if err := writer.WriteField("key", key); err != nil {
-		return Object{}, storageError()
+		return Object{}, storageWriteError()
 	}
 	part, err := writer.CreateFormFile("file", "object")
 	if err != nil {
-		return Object{}, storageError()
+		return Object{}, storageWriteError()
 	}
 	if _, err := part.Write(body); err != nil {
-		return Object{}, storageError()
+		return Object{}, storageWriteError()
 	}
 	if err := writer.Close(); err != nil {
-		return Object{}, storageError()
+		return Object{}, storageWriteError()
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.UploadOrigin+"/", &form)
 	if err != nil {
-		return Object{}, storageError()
+		return Object{}, storageWriteError()
 	}
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	client := *c.http
 	client.Timeout = 2 * time.Minute
 	res, err := client.Do(req)
 	if err != nil {
-		return Object{}, storageError()
+		return Object{}, storageWriteError()
 	}
 	defer res.Body.Close()
 	var uploaded Object
@@ -90,4 +75,9 @@ func (c *Client) putObject(ctx context.Context, g Connection, bucket, key string
 	}
 	actual.Key = key
 	return actual, nil
+}
+
+// storageWriteError 返回可展示的写入阶段，不公开对象和上游正文。
+func storageWriteError() error {
+	return domain.Problem("STORAGE_UNAVAILABLE", "location", "存储写入失败：上传结果对象")
 }
