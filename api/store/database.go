@@ -3,8 +3,8 @@ package store
 
 import (
 	"context"
-	"fmt"
 
+	"github.com/sunqirui1987/pi-las/api/logging"
 	"gorm.io/gorm"
 )
 
@@ -42,10 +42,10 @@ func (d *Database) Transaction(ctx context.Context, work func(context.Context) e
 	if ctx.Value(key) != nil {
 		return work(ctx)
 	}
-	if err := d.Session(ctx).Transaction(func(tx *gorm.DB) error {
-		return work(context.WithValue(ctx, key, tx))
-	}); err != nil {
-		return fmt.Errorf("执行 PostgreSQL 事务: %w", err)
-	}
-	return nil
+	var callbackErr error
+	err := d.Session(ctx).Transaction(func(tx *gorm.DB) error {
+		callbackErr = work(context.WithValue(ctx, key, tx))
+		return callbackErr
+	})
+	return logging.DatabaseTransactionError("开启或提交业务事务", err, callbackErr)
 }

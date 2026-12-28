@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 
-	"github.com/sunqirui1987/pi-las/api/kodo"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
+	"github.com/sunqirui1987/pi-las/api/storage"
 	"gorm.io/gorm"
 )
 
@@ -25,17 +25,16 @@ func NewDatasetRepository(database *Database) *DatasetRepository {
 // InsertDataset 在当前事务登记目录；工作台重名由数据库唯一索引裁决。
 func (r *DatasetRepository) InsertDataset(ctx context.Context, workspaceID string, item dataset.Dataset) error {
 	row := entity.Dataset{
-		WorkspaceID:         workspaceID,
-		Source:              string(item.Source),
-		Episodes:            item.Episodes,
-		ID:                  item.ID,
-		Name:                item.Name,
-		DisplayName:         item.DisplayName,
-		Format:              string(item.Format),
-		ConnectionID:        item.Location.ConnectionID,
-		Bucket:              item.Location.Bucket,
-		Prefix:              item.Location.Prefix,
-		PublishedSnapshotID: item.PublishedSnapshotID,
+		WorkspaceID:  workspaceID,
+		Source:       string(item.Source),
+		Episodes:     item.Episodes,
+		ID:           item.ID,
+		Name:         item.Name,
+		DisplayName:  item.DisplayName,
+		Format:       entity.DatasetFormat,
+		ConnectionID: item.Location.ConnectionID,
+		Bucket:       item.Location.Bucket,
+		Prefix:       item.Location.Prefix,
 	}
 	if err := r.database.Session(ctx).Create(&row).Error; err != nil {
 		return datasetNameError("登记数据集", err)
@@ -44,9 +43,9 @@ func (r *DatasetRepository) InsertDataset(ctx context.Context, workspaceID strin
 }
 
 // BindDataset 只替换未绑定记录的来源；并发请求最多一个提交成功。
-func (r *DatasetRepository) BindDataset(ctx context.Context, workspaceID, datasetID string, format dataset.Format, location kodo.Location, episodes int) error {
+func (r *DatasetRepository) BindDataset(ctx context.Context, workspaceID, datasetID string, location storage.Location, episodes int) error {
 	result := r.database.Session(ctx).Model(&entity.Dataset{}).
-		Where("workspace_id = ? AND id = ? AND format = ? AND source = ?", workspaceID, datasetID, format, dataset.SourceUnbound).
+		Where("workspace_id = ? AND id = ? AND source = ?", workspaceID, datasetID, dataset.SourceUnbound).
 		Updates(map[string]any{
 			"source":        string(dataset.SourceKodo),
 			"episodes":      episodes,
@@ -63,7 +62,7 @@ func (r *DatasetRepository) BindDataset(ctx context.Context, workspaceID, datase
 	return nil
 }
 
-// Dataset 查找共享登记；内部预留目标只允许通过 PinTarget 读取。
+// Dataset 按工作空间查找共享登记。
 func (r *DatasetRepository) Dataset(ctx context.Context, workspaceID, datasetID string) (dataset.Dataset, error) {
 	var row entity.Dataset
 	err := r.datasetDirectory(ctx, workspaceID).Where("id = ?", datasetID).Take(&row).Error
@@ -73,47 +72,50 @@ func (r *DatasetRepository) Dataset(ctx context.Context, workspaceID, datasetID 
 	if err != nil {
 		return dataset.Dataset{}, databaseError("读取数据集", err)
 	}
-	return datasetFromEntity(row), nil
+	return r.attachResult(ctx, workspaceID, datasetFromEntity(row))
 }
 
-// Datasets 按名称和格式筛选当前工作台，搜索中的下划线按字面匹配。
-func (r *DatasetRepository) Datasets(ctx context.Context, workspaceID, query string, format dataset.Format) ([]dataset.Dataset, error) {
+// Datasets 按名称筛选当前工作台，搜索中的下划线按字面匹配。
+func (r *DatasetRepository) Datasets(ctx context.Context, workspaceID, query string) ([]dataset.Dataset, error) {
 	statement := r.datasetDirectory(ctx, workspaceID)
 	if query != "" {
 		statement = statement.Where("(strpos(lower(name), lower(?)) > 0 OR strpos(lower(display_name), lower(?)) > 0)", query, query)
-	}
-	if format != "" {
-		statement = statement.Where("format = ?", format)
 	}
 	var rows []entity.Dataset
 	if err := statement.Order("name ASC").Order("id ASC").Find(&rows).Error; err != nil {
 		return nil, databaseError("列出数据集", err)
 	}
 	items := make([]dataset.Dataset, 0, len(rows))
+	var resultIDs []string
+	if err := r.database.Session(ctx).Model(&entity.DatasetResult{}).Where("workspace_id = ?", workspaceID).Pluck("dataset_id", &resultIDs).Error; err != nil {
+		return nil, databaseError("读取结果登记标记", err)
+	}
+	results := make(map[string]bool, len(resultIDs))
+	for _, id := range resultIDs {
+		results[id] = true
+	}
 	for _, row := range rows {
-		items = append(items, datasetFromEntity(row))
+		item := datasetFromEntity(row)
+		item.IsResult = results[row.ID]
+		items = append(items, item)
 	}
 	return items, nil
 }
 
-// datasetDirectory 只向目录公开当前登记类型，排除运行内部目标。
+// datasetDirectory 按工作空间约束共享数据集查询。
 func (r *DatasetRepository) datasetDirectory(ctx context.Context, workspaceID string) *gorm.DB {
 	return r.database.Session(ctx).
-		Where("workspace_id = ? AND strpos(id, ?) <> 1", workspaceID, dataset.RunTargetIDPrefix).
-		Where("source IN ?", []dataset.Source{dataset.SourceKodo, dataset.SourceTarget, dataset.SourceUnbound})
+		Where("workspace_id = ?", workspaceID)
 }
 
 // datasetFromEntity 只投影可供业务使用的目录引用，不返回数据库行。
 func datasetFromEntity(row entity.Dataset) dataset.Dataset {
 	return dataset.Dataset{
-		ID:                  row.ID,
-		Source:              dataset.Source(row.Source),
-		Episodes:            row.Episodes,
-		Name:                row.Name,
-		DisplayName:         row.DisplayName,
-		Format:              dataset.Format(row.Format),
-		Location:            kodo.Location{ConnectionID: row.ConnectionID, Bucket: row.Bucket, Prefix: row.Prefix},
-		PublishedSnapshotID: row.PublishedSnapshotID,
-		PublishedResult:     row.PublishedSnapshotID != "",
+		ID:          row.ID,
+		Source:      dataset.Source(row.Source),
+		Episodes:    row.Episodes,
+		Name:        row.Name,
+		DisplayName: row.DisplayName,
+		Location:    storage.Location{ConnectionID: row.ConnectionID, Bucket: row.Bucket, Prefix: row.Prefix},
 	}
 }

@@ -10,9 +10,10 @@ import (
 
 // Config 是服务入口使用的连接和身份配置。
 type Config struct {
-	DatabaseURL   string
-	ListenAddress string
-	ConsoleOrigin string
+	DatabaseURL         string
+	ListenAddress       string
+	ConsoleOrigin       string
+	WorkflowRunsEnabled bool
 }
 
 // Load 校验 HTTP 监听地址、控制台原点和授权配置，缺失时启动失败。
@@ -39,9 +40,10 @@ func Load(path string) (Config, error) {
 		return Config{}, errors.New("console_origin 必须是 HTTPS 原点，或本地回环 HTTP 原点，不含路径或参数")
 	}
 	return Config{
-		DatabaseURL:   file.DatabaseURL,
-		ListenAddress: address,
-		ConsoleOrigin: origin,
+		WorkflowRunsEnabled: file.Workflows.Enabled,
+		DatabaseURL:         file.DatabaseURL,
+		ListenAddress:       address,
+		ConsoleOrigin:       origin,
 	}, nil
 }
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/sunqirui1987/pi-las/api/logging"
 	"gorm.io/gorm"
 	"gorm.io/gorm/schema"
 )
@@ -18,7 +19,10 @@ func Check(ctx context.Context, db *gorm.DB) error {
 		return err
 	}
 	if len(tables) == 0 {
-		return fmt.Errorf("工作台数据库尚未初始化，请运行 make migrate")
+		err := fmt.Errorf("工作台数据库尚未初始化，请运行 make migrate")
+		return logging.Diagnose(err, logging.Failure{
+			Component: "postgres", Operation: "check_schema", Reason: "schema_not_initialized", Detail: err.Error(),
+		})
 	}
 	return checkSchema(db, tables)
 }
@@ -46,9 +50,12 @@ func checkSchema(db *gorm.DB, tables map[string]*tableShape) error {
 	return nil
 }
 
-// incompatible 提示初始化到新 schema，且不返回数据库连接或未知对象名称。
+// incompatible 提示为当前工作台配置空 schema，不返回私有配置。
 func incompatible(reason string) error {
-	return fmt.Errorf("工作台数据库结构不匹配：%s。请配置空 PostgreSQL schema 后运行 make migrate", reason)
+	err := fmt.Errorf("工作台数据库结构不匹配：%s。请配置空 PostgreSQL schema 后运行 make migrate", reason)
+	return logging.Diagnose(err, logging.Failure{
+		Component: "postgres", Operation: "check_schema", Reason: "schema_mismatch", Detail: err.Error(),
+	})
 }
 
 // check 对照表的字段、主键、具名索引和约束，额外对象也视为结构不匹配。

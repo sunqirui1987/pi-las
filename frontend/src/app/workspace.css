@@ -1,4 +1,4 @@
-/* 登录和工作台共享品牌、导航与列表样式；画布视口由编辑器管理。 */
+/* 登录和工作台共享品牌、导航与列表样式。 */
 .brand {
   display: flex;
   align-items: center;
@@ -468,13 +468,6 @@
   color: var(--accent);
 }
 
-/* 调用凭证区保留独立操作，不混入工作流行级按钮。 */
-.workflow-heading-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-}
 .api-key-list {
   display: grid;
   gap: 0.75rem;
@@ -502,56 +495,6 @@
 }
 .modal-body code {
   overflow-wrap: anywhere;
-}
-
-/* 工作流列表与画布共用正式运行摘要和节点详情。 */
-.workflow-run-result {
-  display: grid;
-  gap: 0.55rem;
-  border-top: 1px solid var(--border);
-  padding-top: 0.75rem;
-  overflow-wrap: anywhere;
-}
-.run-history {
-  display: grid;
-  grid-template-columns: minmax(0, 13rem) minmax(0, 1fr);
-  gap: 1rem;
-}
-.run-history > ul {
-  display: grid;
-  align-content: start;
-  gap: 0.35rem;
-  margin: 0;
-  padding: 0.2rem;
-  max-height: 22rem;
-  overflow: auto;
-  list-style: none;
-}
-.run-history li button {
-  display: grid;
-  gap: 0.25rem;
-  width: 100%;
-  text-align: left;
-}
-.run-history li button[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: var(--soft);
-}
-.run-history small {
-  color: var(--muted);
-  font-size: 0.78rem;
-}
-.run-history-detail .workflow-run-result {
-  border: 0;
-  padding-top: 0;
-}
-@media (max-width: 600px) {
-  .run-history {
-    grid-template-columns: 1fr;
-  }
-  .run-history > ul {
-    max-height: 10rem;
-  }
 }
 
 .storage-actions {

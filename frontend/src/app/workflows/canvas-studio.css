@@ -1,0 +1,467 @@
+/* 编排页独立于工作台外壳，颜色和浮层只在画布内生效。 */
+.studio {
+  --ground: #0b0b0b;
+  --surface: #202020;
+  --control: #252525;
+  --text: #ededed;
+  --muted: #a6a6a6;
+  --accent: #ececec;
+  --border: #303030;
+  --border-strong: #444;
+  --danger: #ffa7a7;
+  --danger-soft: #322222;
+  --danger-border: #573737;
+  position: relative;
+  display: grid;
+  grid-template-rows: 44px minmax(0, 1fr);
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  color: var(--text);
+  background: var(--ground);
+  color-scheme: dark;
+  font-size: 14px;
+}
+.studio :focus-visible {
+  outline: 2px solid #babef5;
+  outline-offset: 2px;
+}
+.studio-header {
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 9px 0 3px;
+  background: #171717;
+  border-bottom: 1px solid #1e1e1e;
+}
+.studio-title,
+.studio-head-actions,
+.studio-run-split,
+.studio-menu-title {
+  display: flex;
+  align-items: center;
+}
+.studio-title {
+  min-width: 0;
+  gap: 8px;
+}
+.studio-title input,
+.studio-title h1 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+}
+.studio-title input {
+  width: clamp(120px, 18vw, 252px);
+  min-height: 30px;
+  padding: 3px 6px;
+  background: transparent;
+  border: 1px solid transparent;
+}
+.studio-title input:hover,
+.studio-title input:focus {
+  background: var(--control);
+  border-color: var(--border);
+}
+.studio-version {
+  border-radius: 7px;
+  background: #282828;
+  padding: 4px 7px;
+  font-size: 11px;
+  white-space: nowrap;
+  color: #c0c0c0;
+}
+.studio-head-actions {
+  margin-left: auto;
+  gap: 8px;
+}
+.studio .studio-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 34px;
+  min-height: 0;
+  padding: 0;
+  flex: none;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.studio .studio-icon:is(:hover, [aria-pressed="true"]):not(:disabled) {
+  background: #303030;
+  color: var(--text);
+  border-color: transparent;
+}
+.studio .studio-icon:disabled {
+  cursor: default;
+}
+.studio-run-split,
+.studio-more {
+  position: relative;
+}
+.studio-run-split .studio-run-command,
+.studio .studio-run-split > .studio-icon {
+  height: 32px;
+  min-height: 0;
+  border: 0;
+  color: #111;
+  background: #ededed;
+}
+.studio-run-split .studio-run-command {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px 0 13px;
+  border-radius: 18px 0 0 18px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.studio-run-split .studio-run-command:disabled {
+  opacity: 1;
+  color: #484848;
+  background: #d6d6d6;
+}
+.studio .studio-run-split > .studio-icon {
+  width: 29px;
+  background: #c9c9c9;
+  border-radius: 0 18px 18px 0;
+}
+.studio .studio-run-split > .studio-icon:is(:hover, [aria-pressed="true"]) {
+  color: #111;
+  background: #f5f5f5;
+}
+.studio-header-popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 7px);
+  width: 204px;
+}
+.studio-canvas,
+.studio-loading {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  background: var(--ground);
+}
+.studio-loading {
+  display: grid;
+  place-content: center;
+}
+.studio-canvas .react-flow {
+  --xy-background-color: var(--ground);
+  --xy-edge-stroke: #929296;
+  --xy-edge-stroke-selected: #ededed;
+  --xy-edge-stroke-width: 1.6;
+  --xy-connectionline-stroke: #ccc;
+}
+.studio-rail,
+.studio-dock,
+.studio-popover {
+  background: var(--surface);
+  border: 1px solid #2a2a2a;
+  box-shadow: 0 3px 12px #0008;
+}
+.studio-rail.react-flow__panel {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  left: 1px;
+  top: 8px;
+  padding: 2px;
+  border-radius: 11px;
+}
+.studio-rail .studio-icon {
+  width: 35px;
+  height: 34px;
+}
+.studio-dock-panel.react-flow__panel {
+  margin: 0;
+  bottom: 7px;
+  max-width: calc(100% - 12px);
+}
+.studio-dock {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  border-radius: 24px;
+  padding: 1px 4px;
+}
+.studio-dock .studio-icon {
+  border-radius: 18px;
+}
+.studio-dock .studio-scale {
+  width: 45px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.studio-divider {
+  width: 1px;
+  height: 16px;
+  background: #333;
+}
+.studio-map.react-flow__minimap {
+  width: 176px;
+  height: 116px;
+  margin: 0 8px 8px 0;
+  border-radius: 11px;
+  border: 1px solid #222;
+  overflow: hidden;
+}
+.studio-map .react-flow__minimap-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.studio-popover,
+.studio-toast {
+  border-radius: 11px;
+  padding: 4px;
+}
+.studio-popover :is(p, ol) {
+  color: var(--muted);
+  margin: 7px 9px;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.studio-popover > :is(button:not(.studio-icon), a) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+}
+.studio-popover
+  > :is(button:hover:not(:disabled), button[aria-expanded="true"], a:hover) {
+  border-color: transparent;
+  background: #2c2c2c;
+}
+.studio-popover button > svg {
+  flex: none;
+}
+.studio-popover button > svg:nth-of-type(2) {
+  margin-left: auto;
+  color: var(--muted);
+}
+.studio-menu-title {
+  justify-content: space-between;
+  padding-left: 7px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.studio-menu-title .studio-icon {
+  width: 25px;
+  height: 25px;
+}
+.studio-palette {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 9px);
+  display: flex;
+  align-items: end;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100vw - 20px);
+}
+.studio-palette .studio-popover {
+  width: 210px;
+  max-height: min(45vh, 360px);
+  overflow: auto;
+}
+.studio-node-picker small {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+}
+.studio-node-picker > input {
+  width: calc(100% - 8px);
+  margin: 4px;
+}
+.studio-popover
+  :is(input, select, form button, li button, .studio-inspector-actions button) {
+  min-width: 0;
+  min-height: 31px;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+.studio-connections {
+  position: absolute;
+  bottom: calc(100% + 9px);
+  left: 0;
+  width: min(360px, calc(100vw - 20px));
+  max-height: 55vh;
+  overflow: auto;
+  padding: 7px;
+}
+.studio-connections form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+}
+.studio-connect-error {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 0;
+  padding: 6px 10px;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 20px));
+  margin: 0;
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-radius: 6px;
+}
+.studio-connections ~ .studio-connect-error {
+  position: static;
+  width: auto;
+  margin-bottom: 5px;
+}
+.studio-connections ul {
+  display: grid;
+  gap: 4px;
+  padding: 0;
+  margin: 8px 0 0;
+}
+.studio-connections li,
+.studio-connections button,
+.studio-inspector-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.studio-right-tools.react-flow__panel {
+  margin: 8px;
+}
+.studio-inspector {
+  width: min(260px, calc(100vw - 68px));
+  max-height: calc(100dvh - 110px);
+  overflow: auto;
+  padding: 8px;
+}
+.studio-inspector h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 14px;
+}
+.studio-inspector ol {
+  padding-left: 20px;
+}
+.studio-inspector label,
+.studio-inspector-actions {
+  margin: 8px;
+}
+.studio-inspector-actions {
+  justify-content: start;
+  flex-wrap: wrap;
+}
+.studio-toast {
+  position: absolute;
+  top: 52px;
+  left: 50%;
+  z-index: 13;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(460px, calc(100vw - 105px));
+  margin: 0;
+  padding: 7px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 12px;
+}
+.studio-toast[data-error] {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-color: var(--danger-border);
+}
+.studio-node-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 100%;
+  padding: 10px;
+  border: 1px solid #3b3b3b;
+  border-radius: 10px;
+  background: #1b1b1b;
+  box-shadow: 0 4px 16px #0005;
+}
+.studio .react-flow__node.selected .studio-node-card {
+  border-color: #adadad;
+}
+.studio-node-mark {
+  display: grid;
+  place-items: center;
+  width: 33px;
+  height: 33px;
+  flex: none;
+  border-radius: 8px;
+  background: #303030;
+  color: #e4e4e4;
+}
+.studio-node-copy {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+.studio-node-copy :is(strong, small) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.studio-node-copy small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.studio .react-flow__handle {
+  width: 10px;
+  height: 10px;
+  background: #aaa;
+  border: 2px solid #181818;
+}
+.studio .react-flow__handle:is(.connectingfrom, .connectingto, :hover) {
+  background: #fff;
+}
+@media (max-width: 820px) {
+  .studio-map.react-flow__minimap {
+    margin-bottom: 52px;
+    width: 112px;
+    height: 75px;
+  }
+}
+@media (max-width: 520px) {
+  .studio-header,
+  .studio-head-actions {
+    gap: 3px;
+  }
+  .studio-title input {
+    width: 100%;
+  }
+  .studio-dock .studio-icon {
+    width: clamp(25px, 7.1vw, 34px);
+  }
+  .studio-dock .studio-scale {
+    width: 38px;
+  }
+  .studio-palette {
+    flex-direction: column;
+    align-items: start;
+  }
+  .studio-palette .studio-popover {
+    width: min(250px, calc(100vw - 26px));
+    max-height: min(31vh, 240px);
+  }
+}

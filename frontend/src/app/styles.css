@@ -1,4 +1,4 @@
-/* 工作台的页面、画布和基本交互样式；坐标由 React Flow 管理。 */
+/* 工作台页面与基本交互样式。 */
 :root {
   color-scheme: light;
   --ground: #f6f7f8;

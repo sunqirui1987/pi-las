@@ -1,81 +1,63 @@
-/** 算子适配器读取账号可见的公开目录和指定版本，不访问模型服务。 */
+/** 读取工作台算子目录和后端声明的示例，不访问模型服务。 */
 import { request } from "../shared/http";
 
-/** 公开端口定义，不含读取或写入地址。 */
-export interface Port {
-  data_type: string;
-  unit: string;
-  required: boolean;
-  fields: string[] | null;
-}
-
-/** 参数编辑器消费的公开 JSON Schema 注解和标量约束。 */
-export interface ParameterSpec {
-  title?: string;
-  description?: string;
-  type?: string;
-  default?: unknown;
-  enum?: (string | number | boolean | null)[];
-  minimum?: number;
-  maximum?: number;
-  minLength?: number;
-  maxLength?: number;
-  "x-ui"?: "prompt";
-}
-
-/** 可选用的公开算子版本，不包含运行位置和凭证。 */
-export interface Operator {
+/** 广场卡片使用的公开信息。 */
+export interface OperatorSummary {
   operator_id: string;
-  version: string;
   name: string;
   description: string;
-  source: "BUILTIN";
-  availability: "AVAILABLE" | "UNAVAILABLE";
-  category?: string;
+  category: string;
+  icon?: string;
+}
+
+/** 字段说明用于阅读文档，运行规则由算子自己校验。 */
+export interface OperatorParameter {
+  name: string;
+  type: string;
+  required?: boolean;
+  description: string;
+}
+
+/** 详情提供文档、可编辑示例和当前普通运行资格。 */
+export interface OperatorDetailData extends OperatorSummary {
+  input_type: string;
+  parameters?: OperatorParameter[];
+  example_input: unknown;
+  example_output: unknown;
+  input_hint?: string;
+  output_hint?: string;
   external_data?: string;
-  inputs: Record<string, Port>;
-  outputs: Record<string, Port>;
-  parameters_schema: {
-    properties?: Record<string, ParameterSpec>;
-    required?: string[];
-  };
+  external_action?: string;
+  json_result_field?: string;
+  example_model_field?: string;
+  availability: "AVAILABLE" | "UNAVAILABLE";
 }
 
-/** 广场显示代码算子，画布另外提供数据集输入节点。 */
-export type CatalogScope = "gallery" | "canvas";
-
-/** 生成控制台路由和两套查询协议共用的精确版本路径。 */
-export function operatorVersionPath(operatorID: string, version: string) {
-  return (
-    "/operators/" +
-    encodeURIComponent(operatorID) +
-    "/versions/" +
-    encodeURIComponent(version)
-  );
+/** API 文档和在线测试使用同一份完整请求。 */
+export function operatorSubmitExample(item: OperatorDetailData) {
+  return { operator_id: item.operator_id, data: item.example_input };
 }
 
-/** 通过登录态读取版本，不从列表缓存推断权限或最新版本。 */
-export function getOperatorVersion(
-  operatorID: string,
-  version: string,
-  signal: AbortSignal,
-) {
-  return request<Operator>(
-    "/internal" + operatorVersionPath(operatorID, version),
-    { signal },
-  );
+/** 生成控制台详情路径，与后端使用同一个算子 ID。 */
+export function operatorPath(id: string) {
+  return "/operators/" + encodeURIComponent(id);
 }
 
-/** 分页读取公开目录；广场和画布添加菜单共用代码目录。 */
-export async function listOperators(scope: CatalogScope, signal: AbortSignal) {
-  const path =
-    scope === "canvas" ? "/internal/operators/canvas" : "/internal/operators";
-  const items: Operator[] = [];
+/** 通过当前登录态读取完整定义。 */
+export function getOperator(id: string, signal: AbortSignal) {
+  return request<OperatorDetailData>("/internal" + operatorPath(id), {
+    signal,
+  });
+}
+
+/** 分页读取单个目录，保留其各自的协议类型。 */
+async function listDirectory<T>(path: string, signal: AbortSignal) {
+  const items: T[] = [];
   let cursor: string | undefined;
   do {
     const params = new URLSearchParams({ limit: "100" });
     if (cursor) params.set("cursor", cursor);
-    const page: { items: Operator[]; next_cursor?: string } = await request(
+    const page: { items: T[]; next_cursor?: string } = await request(
       path + "?" + params,
       { signal },
     );
@@ -83,4 +65,9 @@ export async function listOperators(scope: CatalogScope, signal: AbortSignal) {
     cursor = page.next_cursor;
   } while (cursor);
   return items;
+}
+
+/** 查看独立算子的已登记卡片。 */
+export function listOperators(signal: AbortSignal) {
+  return listDirectory<OperatorSummary>("/internal/operators", signal);
 }

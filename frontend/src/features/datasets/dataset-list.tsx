@@ -11,13 +11,12 @@ import {
 import { EmptyState, Feedback } from "../../components/feedback";
 import { PageHeading } from "../../components/page-heading";
 import { DatasetImportDialog } from "./dataset-import";
-import { formatLabel, sourceLabel, statusLabel } from "./dataset-metadata";
+import { sourceLabel, statusLabel } from "./dataset-metadata";
 import { DatasetSettings, type DatasetAction } from "./dataset-settings";
 import { useResource } from "../shared/use-resource";
 
 /** 按名称筛选数据集登记，不为列表逐个访问云端。 */
 export function DatasetList() {
-  const [showTargets, setShowTargets] = useState(false);
   const [adding, setAdding] = useState(false);
   const [query, setQuery] = useState("");
   const [action, setAction] = useState<DatasetAction>();
@@ -29,11 +28,8 @@ export function DatasetList() {
   );
   const items = useResource(load);
   const filtered = Boolean(query.trim());
-  const visible = items.value?.items.filter(
-    (item) => (item.source === "TARGET") === showTargets,
-  );
-  const title = showTargets ? "保存目标" : "数据集列表";
-  const addLabel = showTargets ? "创建保存目标" : "登记录制";
+  const visible = items.value?.items;
+  const title = "数据集列表";
 
   // 刷新会移除旧行，保存后将键盘焦点交回稳定入口。
   useEffect(() => {
@@ -51,11 +47,7 @@ export function DatasetList() {
     <>
       <PageHeading
         title="数据集"
-        description={
-          showTargets
-            ? "管理供客户 API 和独立算子测试使用的显式目标。"
-            : "登记已有 LeRobot V3 录制，查看工作流发布的数据集。"
-        }
+        description="管理 LeRobot V3 录制并查看工作流结果。"
         action={
           <button
             ref={addButton}
@@ -64,16 +56,11 @@ export function DatasetList() {
             aria-haspopup="dialog"
             onClick={() => setAdding(true)}
           >
-            <Plus size={16} aria-hidden /> {addLabel}
+            <Plus size={16} aria-hidden /> 登记录制
           </button>
         }
       />
-      {adding && (
-        <DatasetImportDialog
-          target={showTargets}
-          onClose={() => setAdding(false)}
-        />
-      )}
+      {adding && <DatasetImportDialog onClose={() => setAdding(false)} />}
       {action && (
         <DatasetSettings
           action={action}
@@ -88,23 +75,12 @@ export function DatasetList() {
         title={title}
         icon={Database}
         filters={
-          <>
-            <button
-              type="button"
-              onClick={() => {
-                setShowTargets(!showTargets);
-                clearFilters();
-              }}
-            >
-              {showTargets ? "返回数据集" : "保存目标"}
-            </button>
-            <SearchField
-              label="搜索数据集"
-              placeholder="按中英文名称搜索"
-              value={query}
-              onChange={setQuery}
-            />
-          </>
+          <SearchField
+            label="搜索数据集"
+            placeholder="按中英文名称搜索"
+            value={query}
+            onChange={setQuery}
+          />
         }
       >
         {items.loading && <Feedback kind="loading">正在读取数据集…</Feedback>}
@@ -123,19 +99,11 @@ export function DatasetList() {
         {visible?.length === 0 && (
           <EmptyState
             icon={filtered ? SearchX : Database}
-            title={
-              filtered
-                ? "没有匹配的数据集"
-                : showTargets
-                  ? "还没有保存目标"
-                  : "还没有数据集"
-            }
+            title={filtered ? "没有匹配的数据集" : "还没有数据集"}
             description={
               filtered
                 ? undefined
-                : showTargets
-                  ? "可为客户 API 或独立算子测试创建目标。"
-                  : "选择「登记录制」，从授权目录读取已有录制。"
+                : "选择「登记录制」，从授权目录读取已有录制。"
             }
             action={
               filtered && (
@@ -152,7 +120,6 @@ export function DatasetList() {
               <thead>
                 <tr>
                   <th>名称</th>
-                  <th>格式</th>
                   <th>来源</th>
                   <th>Episode 数</th>
                   <th>状态</th>
@@ -171,8 +138,9 @@ export function DatasetList() {
                         {item.display_name ?? item.name}
                       </Link>
                     </td>
-                    <td>{formatLabel(item.format)}</td>
-                    <td>{sourceLabel(item.source, item.published_result)}</td>
+                    <td>
+                      {item.is_result ? "工作流结果" : sourceLabel(item.source)}
+                    </td>
                     <td>{item.episodes ?? "—"}</td>
                     <td>
                       <span className="pill">{statusLabel(item)}</span>
@@ -185,14 +153,16 @@ export function DatasetList() {
                       >
                         编辑
                       </button>
-                      <button
-                        type="button"
-                        className="danger"
-                        aria-haspopup="dialog"
-                        onClick={() => setAction({ kind: "delete", item })}
-                      >
-                        删除
-                      </button>
+                      {!item.is_result && (
+                        <button
+                          type="button"
+                          className="danger"
+                          aria-haspopup="dialog"
+                          onClick={() => setAction({ kind: "delete", item })}
+                        >
+                          删除
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}

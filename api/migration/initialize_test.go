@@ -22,7 +22,7 @@ func TestCurrentSchemaPreservesSettings(t *testing.T) {
 	connection := entity.KodoConnection{
 		ID: "result", WorkspaceID: domain.WorkspaceID, Bucket: "samples", Prefix: "result/",
 		S3Endpoint: "https://s3.cn-south-1.qiniucs.com", DownloadDomain: "https://download.example.test",
-		Credentials: []byte("fixture ciphertext"), Disabled: true, ResultOnly: true,
+		Credentials: []byte("fixture ciphertext"), Disabled: true,
 	}
 	if err := db.Create(&connection).Error; err != nil {
 		t.Fatal("无法建立存储夹具")
@@ -54,12 +54,33 @@ func TestRejectsPartialSchema(t *testing.T) {
 			t.Fatalf("非空且不匹配的结构应提示使用空 schema：%v", err)
 		}
 	}
-	if db.Migrator().HasTable(&entity.User{}) || db.Migrator().HasColumn(&entity.Workflow{}, "workspace_id") {
+	if db.Migrator().HasTable(&entity.User{}) || db.Migrator().HasColumn("pilas_workflows", "workspace_id") {
 		t.Fatal("不匹配结构不得被初始化或补齐")
 	}
 	var scope string
 	if err := db.Table("pilas_workflows").Where("id = ?", "example").Pluck("project", &scope).Error; err != nil || scope != "other-scope" {
 		t.Fatal("拒绝初始化后原记录必须保持不变")
+	}
+}
+
+// TestRejectsMissingOperatorRegistry 验证即使只缺目录表也拒绝补表或重新登记。
+func TestRejectsMissingOperatorRegistry(t *testing.T) {
+	db := testdb.Open(t)
+	ctx := t.Context()
+	if err := migration.Apply(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	// 不使用 GORM DropTable 的 CASCADE，确保夹具只缺目录表。
+	if err := db.Exec("DROP TABLE pilas_operators").Error; err != nil {
+		t.Fatal("无法建立缺少目录表的夹具")
+	}
+	for _, err := range []error{migration.Check(ctx, db), migration.Apply(ctx, db)} {
+		if err == nil || !strings.Contains(err.Error(), "缺少表 pilas_operators") {
+			t.Fatalf("缺少目录表应使结构检查失败：%v", err)
+		}
+	}
+	if db.Migrator().HasTable(&entity.OperatorRegistration{}) {
+		t.Fatal("初始化命令不得补建缺少的目录表")
 	}
 }
 

@@ -4,9 +4,9 @@ import {
   Boxes,
   Database,
   FolderCog,
+  GitBranch,
   KeyRound,
   LogOut,
-  Workflow,
 } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -17,12 +17,12 @@ import { useLogout } from "../../features/accounts/use-logout";
 
 /** 所有启用成员看到相同的工作台入口。 */
 const workspaceLinks = [
-  { id: "workflows", label: "工作流", icon: Workflow },
+  { id: "workflows", label: "工作流", icon: GitBranch },
   { id: "operators", label: "算子广场", icon: Boxes },
   { id: "datasets", label: "数据集", icon: Database },
 ] as const;
 
-/** 所有业务页面共用外壳，画布使用独立布局。 */
+/** 所有业务页面共用工作台外壳。 */
 export function ConsoleShell({
   active,
   children,

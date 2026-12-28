@@ -1,11 +1,10 @@
-// Package main 提供显式数据库初始化命令，不启动 HTTP 服务。
+// Package main 提供数据库迁移命令，不启动 HTTP 服务。
 package main
 
 import (
 	"context"
 	"errors"
 	"flag"
-	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -13,6 +12,8 @@ import (
 	"time"
 
 	"github.com/sunqirui1987/pi-las/api/config"
+	"github.com/sunqirui1987/pi-las/api/domain"
+	"github.com/sunqirui1987/pi-las/api/logging"
 	"github.com/sunqirui1987/pi-las/api/migration"
 	"github.com/sunqirui1987/pi-las/api/model"
 	"github.com/sunqirui1987/pi-las/api/service/account"
@@ -32,31 +33,44 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	logger := logging.New(os.Stderr).With("process", "migrate", "migration_id", domain.ID("mig_"))
+	ctx = logging.WithLogger(ctx, logger)
+	started := time.Now()
+	logger.InfoContext(ctx, "migration.started")
 	if err := run(ctx, *configPath); err != nil {
-		slog.Error("数据库初始化失败", "error", err)
+		attrs := append(logging.ErrorAttrs(err), slog.Float64("duration_ms", logging.DurationMS(started)))
+		logger.LogAttrs(ctx, slog.LevelError, "migration.failed", attrs...)
 		os.Exit(1)
 	}
-	slog.Info("工作台数据库结构就绪")
+	logger.InfoContext(ctx, "migration.completed", "duration_ms", logging.DurationMS(started))
 }
 
-// run 先初始化或核验当前结构，再按可选配置初始化平台管理员。
+// run 迁移数据库，并按配置创建首位平台管理员。
 func run(ctx context.Context, configPath string) (err error) {
 	cfg, err := config.LoadMigration(configPath)
 	if err != nil {
-		return err
+		return migrationFailure(err, "load_configuration", "invalid_configuration", err.Error())
 	}
 	ctx, cancel := context.WithTimeout(ctx, migrationTimeout)
 	defer cancel()
 	db, err := model.InitDB(ctx, cfg.DatabaseURL)
 	if err != nil {
-		return err
+		return migrationFailure(err, "connect_postgres", "connection_failed", "")
 	}
+	logger := logging.FromContext(ctx)
 	defer func() {
-		err = errors.Join(err, model.CloseDB(db))
+		if closeErr := model.CloseDB(db); closeErr != nil {
+			failure := migrationFailure(closeErr, "close_postgres", "close_failed", closeErr.Error())
+			if err != nil {
+				logger.LogAttrs(ctx, slog.LevelError, "migration.cleanup_failed", logging.ErrorAttrs(failure)...)
+			}
+			err = errors.Join(err, failure)
+		}
 	}()
 	if err := migration.Apply(ctx, db); err != nil {
-		return err
+		return migrationFailure(err, "apply_schema", "schema_migration_failed", "")
 	}
+	logger.InfoContext(ctx, "migration.schema_ready")
 	if cfg.Email == "" {
 		return nil
 	}
@@ -64,7 +78,13 @@ func run(ctx context.Context, configPath string) (err error) {
 	if err := accounts.Bootstrap(ctx, account.CreateInput{
 		Email: cfg.Email, Name: cfg.Name, Password: cfg.Password,
 	}); err != nil {
-		return fmt.Errorf("工作台结构已就绪，初始化平台管理员失败: %w", err)
+		return migrationFailure(err, "bootstrap_admin", "admin_initialization_failed", "")
 	}
+	logger.InfoContext(ctx, "migration.admin_ready")
 	return nil
+}
+
+// migrationFailure 说明失败阶段，优先保留已分类的 PostgreSQL 原因。
+func migrationFailure(err error, operation, reason, detail string) error {
+	return logging.DiagnoseIfMissing(err, logging.Failure{Component: "migration", Operation: operation, Reason: reason, Detail: detail})
 }

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
+	"github.com/sunqirui1987/pi-las/api/logging"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/account"
 	"gorm.io/gorm"
@@ -52,8 +53,7 @@ func (r *AccountRepository) InsertUser(ctx context.Context, user *entity.User) e
 	if err == nil {
 		return nil
 	}
-	var state sqlState
-	if errors.As(err, &state) && state.SQLState() == "23505" {
+	if logging.SQLState(err) == "23505" {
 		return domain.Problem("CONFLICT", "email", "该邮箱已使用，或平台管理员已存在")
 	}
 	return databaseError("创建账号", err)

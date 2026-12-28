@@ -1,7 +1,6 @@
 /** 维护登记、绑定和换绑共用的目录草稿与校验修订。 */
 import { useCallback, useState } from "react";
 import type {
-  DatasetFormat,
   DatasetLocation,
   DirectoryBinding,
   DirectoryCheck,
@@ -45,17 +44,16 @@ export interface RecordingDirectoryState {
   selectRoot(rootID: string): void;
   /** 修改相对路径并作废旧预检；输入本身不会确认该目录。 */
   editPath(path: string): void;
-  /** 只接受所选来源下的位置，确认后按当前格式发起预检。 */
+  /** 只接受所选来源下的位置，确认后发起 LeRobot 预检。 */
   selectDirectory(location: DatasetLocation): void;
   /** 保留已选来源，清除目录及对应校验状态。 */
   clearDirectory(): void;
 }
 
-/** 清除过期校验，只有当前来源、位置和格式的修订可提交。 */
+/** 清除过期校验，只有当前来源和位置的修订可提交。 */
 export function useRecordingDirectory(
   source: RecordingDirectorySource,
   mode: DirectoryMode,
-  format?: DatasetFormat,
 ): RecordingDirectoryState {
   const enabled = mode.kind === "edit" || mode.enabled;
   const original = mode.kind === "edit" ? mode.original : undefined;
@@ -91,10 +89,8 @@ export function useRecordingDirectory(
   const candidate = unchanged ? undefined : selected;
   const loadCheck = useCallback(
     (signal: AbortSignal) =>
-      candidate && format
-        ? source.check(candidate, format, signal)
-        : Promise.resolve(undefined),
-    [candidate, format, source],
+      candidate ? source.check(candidate, signal) : Promise.resolve(undefined),
+    [candidate, source],
   );
   const checked = useResource(loadCheck);
   const binding: DirectoryBinding | undefined =

@@ -25,24 +25,16 @@ const preview: DatasetPreview = {
       },
     },
   ],
-  issues: [],
   empty: false,
 };
 
 /** 模拟控制台授权，浏览器用例不需要七牛凭证。 */
-async function openImport(page: Page, target = false) {
+async function openImport(page: Page) {
   await page.route(datasetPath + "/locations", (route) =>
     route.fulfill({ json: { items: [root] } }),
   );
-  await page.route(datasetPath + "/formats", (route) =>
-    route.fulfill({
-      json: { items: [{ value: "LEROBOT_V3", label: "LeRobot V3" }] },
-    }),
-  );
   await page.goto("/datasets");
-  if (target)
-    await page.getByRole("button", { name: "保存目标", exact: true }).click();
-  const title = target ? "创建保存目标" : "登记录制";
+  const title = "登记录制";
   const launcher = page.getByRole("button", {
     name: title,
     exact: true,
@@ -59,7 +51,6 @@ async function routeDetail(page: Page, id: string, input: DirectoryImport) {
     route.fulfill({
       json: {
         ...input,
-        format: "LEROBOT_V3",
         dataset_id: id,
         episodes: 1,
         source: "KODO",
@@ -75,7 +66,6 @@ async function routeDetail(page: Page, id: string, input: DirectoryImport) {
 test("已有存储目录从同一入口新增，失败后可重试", async ({ page }) => {
   const id = "ds-browser-fixture";
   const expected: DirectoryImport = {
-    format: "LEROBOT_V3",
     input_revision: "checked-revision",
     name: "测试数据包",
     location: { ...root, prefix: "lab/recordings/pick/" },
@@ -115,7 +105,6 @@ test("已有存储目录从同一入口新增，失败后可重试", async ({ pa
   await page.route(datasetPath + "/directory-check", (route) => {
     expect(route.request().postDataJSON()).toEqual({
       location: expected.location,
-      format: expected.format,
     });
     checks++;
     if (checks === 1) {
@@ -126,7 +115,6 @@ test("已有存储目录从同一入口新增，失败后可重试", async ({ pa
     }
     return route.fulfill({
       json: {
-        format: expected.format,
         cameras: 1,
         episodes: 1,
         input_revision: expected.input_revision,
@@ -135,7 +123,7 @@ test("已有存储目录从同一入口新增，失败后可重试", async ({ pa
   });
   const { dialog } = await openImport(page);
   await expect(dialog.locator('input[type="file"]')).toHaveCount(0);
-  await expect(dialog.getByLabel("数据集格式")).toHaveValue("LEROBOT_V3");
+  await expect(dialog.getByLabel("数据集格式")).toHaveCount(0);
   await expect(dialog.getByLabel("录制来源")).toContainText("samples / lab/");
   await expect(dialog.getByRole("button", { name: "登记录制" })).toBeDisabled();
   const submit = dialog.getByRole("button", { name: "登记录制" });
@@ -183,10 +171,8 @@ test("手填相对目录，修改后须重新校验", async ({ page }) => {
     checks.push(location.prefix);
     return route.fulfill({
       json: {
-        format: "LEROBOT_V3",
         episodes: 2,
         cameras: 2,
-        exceeds_run_limit: true,
         input_revision: "checked-" + checks.length,
       },
     });
@@ -219,7 +205,6 @@ test("手填相对目录，修改后须重新校验", async ({ page }) => {
   await expect(submit).toBeDisabled();
   await verify.click();
   await expect(dialog.getByText(/2 条 Episode · 2 个相机/)).toBeVisible();
-  await expect(dialog.getByText(/32 MiB/)).toBeVisible();
   await expect(submit).toBeEnabled();
   await directory.fill("other/");
   await expect(dialog.getByText(/校验通过/)).toHaveCount(0);
@@ -245,7 +230,6 @@ test("先创建待绑定数据集，再从共享目录绑定同一条记录", as
     }
     expect(route.request().postDataJSON()).toEqual({
       name,
-      format: "LEROBOT_V3",
     });
     return route.fulfill({ status: 201, json: { dataset_id: id } });
   });
@@ -253,7 +237,6 @@ test("先创建待绑定数据集，再从共享目录绑定同一条记录", as
     route.fulfill({
       json: {
         name,
-        format: "LEROBOT_V3",
         dataset_id: id,
         ...(bound
           ? { source: "KODO", location, episodes: 1 }
@@ -275,11 +258,9 @@ test("先创建待绑定数据集，再从共享目录绑定同一条记录", as
   await page.route(datasetPath + "/directory-check", (route) => {
     expect(route.request().postDataJSON()).toEqual({
       location,
-      format: "LEROBOT_V3",
     });
     return route.fulfill({
       json: {
-        format: "LEROBOT_V3",
         cameras: 1,
         episodes: 1,
         input_revision: revision,
@@ -328,75 +309,15 @@ test("小屏单列，底部操作可见，取消后焦点回到入口", async ({
   const { dialog, launcher } = await openImport(page);
   await expect(dialog.getByLabel("数据集名称")).toBeFocused();
   const name = await dialog.getByLabel("数据集名称").boundingBox();
-  const format = await dialog.getByLabel("数据集格式").boundingBox();
+  const source = await dialog.getByLabel("录制来源").boundingBox();
   expect(name).not.toBeNull();
-  expect(format).not.toBeNull();
-  expect(format!.y).toBeGreaterThan(name!.y);
+  expect(source).not.toBeNull();
+  expect(source!.y).toBeGreaterThan(name!.y);
   const cancel = dialog.getByRole("button", { name: "取消" });
   await expect(cancel).toBeInViewport();
   await cancel.click();
   await expect(dialog).toHaveCount(0);
   await expect(launcher).toBeFocused();
-});
-
-/** 保存目标只提交获准结果区，无可预览样本，也不启动工作流。 */
-test("在结果保存区创建待写入数据集", async ({ page }) => {
-  const id = "ds-target";
-  const target = {
-    connection_id: "result-kodo",
-    bucket: "output",
-    prefix: "results/",
-  };
-  const input = {
-    name: "清洗版",
-    format: "LEROBOT_V3",
-    connection_id: target.connection_id,
-  };
-  const item = {
-    ...input,
-    dataset_id: id,
-    source: "TARGET",
-    location: { ...target, prefix: target.prefix + id + "/" },
-  };
-  let previewRequests = 0;
-  await page.route(datasetPath + "/result-locations", (route) =>
-    route.fulfill({ json: { items: [target] } }),
-  );
-  await page.route(datasetPath + "/targets", (route) => {
-    expect(route.request().postDataJSON()).toEqual(input);
-    expect(route.request().headers()["idempotency-key"]).toBeTruthy();
-    return route.fulfill({ status: 201, json: { dataset_id: id } });
-  });
-  await page.route(datasetPath + "/" + id, (route) =>
-    route.fulfill({ json: item }),
-  );
-  await page.route(datasetPath + "/" + id + "/preview?**", (route) => {
-    previewRequests++;
-    return route.fulfill({ status: 409, json: { message: "待写入" } });
-  });
-  await page.route(/\/internal\/datasets\?q=/, (route) =>
-    route.fulfill({ json: { items: [item] } }),
-  );
-  const { dialog } = await openImport(page, true);
-  await expect(dialog.getByLabel("结果保存区")).toContainText(
-    "output / results/",
-  );
-  await expect(dialog.getByRole("button", { name: "浏览目录" })).toHaveCount(0);
-  await dialog.getByLabel("数据集名称").fill(input.name);
-  await dialog.getByRole("button", { name: "创建保存目标" }).click();
-  await expect(page).toHaveURL("/datasets/" + id);
-  await expect(page.getByText("待写入", { exact: true })).toBeVisible();
-  await expect(page.getByText(/不能预览或用作工作流输入/)).toBeVisible();
-  expect(previewRequests).toBe(0);
-  await page.getByRole("link", { name: "返回数据集" }).click();
-  await expect(page.getByRole("row", { name: /清洗版/ })).toHaveCount(0);
-  await page.getByRole("button", { name: "保存目标", exact: true }).click();
-  await expect(page.getByRole("row", { name: /清洗版/ })).toContainText(
-    "LeRobot V3",
-  );
-  await expect(page.getByRole("row", { name: /清洗版/ })).toContainText(
-    "待写入",
-  );
 });
 
 /** 列表使用真实网关和数据库保存登记，覆盖取消、刷新、筛选和删除。 */
@@ -438,7 +359,7 @@ test("编辑并删除待绑定数据集", async ({ page }) => {
   await expect(page.getByText("没有匹配的数据集")).toBeVisible();
   await page.goto(detailPath);
   await expect(page.getByRole("main").getByRole("alert")).toContainText(
-    "资源不存在",
+    "未找到指定资源",
   );
 });
 
@@ -449,7 +370,6 @@ test("录制可换绑并刷新同一条登记的 Episode 数", async ({ page }) 
   let item = {
     dataset_id: "ds-edit-recording",
     name: "Project one",
-    format: "LEROBOT_V3",
     source: "KODO",
     episodes: 2,
     location: original,
@@ -470,12 +390,10 @@ test("录制可换绑并刷新同一条登记的 Episode 数", async ({ page }) 
   });
   await page.route(datasetPath + "/directory-check", (route) => {
     expect(route.request().postDataJSON()).toEqual({
-      format: item.format,
       location: replacement,
     });
     return route.fulfill({
       json: {
-        format: item.format,
         input_revision: "revised-recording",
         episodes: 3,
         cameras: 2,

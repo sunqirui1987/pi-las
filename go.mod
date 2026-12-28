@@ -8,7 +8,6 @@ require (
 	github.com/jackc/pgx/v5 v5.6.0
 	github.com/parquet-go/parquet-go v0.25.1
 	github.com/qiniu/go-sdk/v7 v7.26.13
-	github.com/santhosh-tekuri/jsonschema/v6 v6.0.2
 	golang.org/x/crypto v0.40.0
 	gopkg.in/yaml.v3 v3.0.1
 	gorm.io/driver/postgres v1.6.0

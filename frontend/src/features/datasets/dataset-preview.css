@@ -205,3 +205,22 @@
     grid-template-columns: minmax(0, 1fr) 12rem;
   }
 }
+
+/* 工作流标注跟随当前 Episode，长文本留在预览区内换行。 */
+.dataset-annotations {
+  margin-top: 1rem;
+  border-top: 1px solid var(--border);
+  padding-top: 1rem;
+}
+.dataset-annotations dl {
+  display: grid;
+  gap: 0.75rem;
+}
+.dataset-annotations dt {
+  color: var(--muted);
+}
+.dataset-annotations dd {
+  margin: 0.25rem 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

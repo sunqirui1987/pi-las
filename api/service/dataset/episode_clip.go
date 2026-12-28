@@ -1,4 +1,4 @@
-// 本文件只从固定数据包派生视频，绝不把共享 MP4 或相邻 Episode 整包外发。
+// 本文件从共享视频中提取限定时间窗的预览片段。
 package dataset
 
 import (
@@ -8,47 +8,25 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
+	"github.com/sunqirui1987/pi-las/api/logging"
+	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/lerobot"
 )
 
-const maxClipBytes = 12 << 20
-const maxClipSeconds = 120
+const (
+	// maxClipBytes 限制返回给浏览器的片段大小。
+	maxClipBytes = 12 << 20
+	// maxClipSeconds 限制 Episode 允许预览的时间窗。
+	maxClipSeconds = 120
+	// microsPerSecond 用于将索引中的秒转换为 FFmpeg 的 PTS 刻度。
+	microsPerSecond = 1000000
+)
 
-// CaptionCamera 校验指定机位，缺省依次选头部、正面或唯一机位，不猜测其他多机位。
-func (r *BundleEvidenceReader) CaptionCamera(sampleID, key string) (CameraSegment, error) {
-	input, ok := r.inputs[sampleID]
-	if !ok {
-		return CameraSegment{}, domain.Problem("NO_READABLE_SAMPLE", "sample_id", "数据包缺少固定 Episode")
-	}
-	cameras := input.sample.Episode.Cameras
-	if key == "" && len(cameras) == 1 {
-		key = cameras[0].Key
-	}
-	if key == "" {
-		for _, preferred := range []string{"observation.images.head_cam_h", "head_cam_h", "observation.images.front"} {
-			if slices.ContainsFunc(cameras, func(camera CameraSegment) bool { return camera.Key == preferred }) {
-				key = preferred
-				break
-			}
-		}
-	}
-	for _, camera := range cameras {
-		if camera.Key == key {
-			if err := validateClipWindow(camera); err != nil {
-				return CameraSegment{}, err
-			}
-			return camera, nil
-		}
-	}
-	return CameraSegment{}, domain.Problem("INVALID_INPUT", "camera_key", "该 Episode 没有可用的默认相机，请在节点指定存在的相机键")
-}
-
-// validateClipWindow 校验以秒计的半开区间，预览与算子都不截断超长视频。
-func validateClipWindow(camera CameraSegment) error {
+// validateClipWindow 校验以秒计的半开区间，预览不截断超长视频。
+func validateClipWindow(camera lerobot.CameraSegment) error {
 	const maxSourceSeconds = 24 * 60 * 60
-	if !finite(camera.From) || !finite(camera.To) || camera.From < 0 || camera.To <= camera.From || camera.To > maxSourceSeconds {
+	if math.IsNaN(camera.From) || math.IsNaN(camera.To) || camera.From < 0 || camera.To <= camera.From || camera.To > maxSourceSeconds {
 		return invalidVideo()
 	}
 	if camera.To-camera.From > maxClipSeconds {
@@ -57,40 +35,21 @@ func validateClipWindow(camera CameraSegment) error {
 	return nil
 }
 
-// CaptionClip 只读取当前相机的固定对象，解码切片后重新编码为无音轨 MP4。
-func (r *BundleEvidenceReader) CaptionClip(ctx context.Context, sampleID string, camera CameraSegment) ([]byte, error) {
-	input := r.inputs[sampleID]
-	if !slices.Contains(input.sample.Episode.Cameras, camera) {
-		return nil, invalidVideo()
-	}
-	for _, source := range input.sample.Source.Cameras {
-		if source.Key != camera.Key {
-			continue
-		}
-		body, err := r.reader.ReadSmall(ctx, input.account, input.location, source.Object, MaxBundleBytes)
-		if err != nil {
-			return nil, err
-		}
-		return extractEpisodeClip(ctx, body, camera)
-	}
-	return nil, invalidVideo()
-}
-
 // extractEpisodeClip 在源 PTS 的半开区间内解码，去掉音频、数据、字幕和源元数据。
-func extractEpisodeClip(ctx context.Context, body []byte, camera CameraSegment) ([]byte, error) {
+func extractEpisodeClip(ctx context.Context, body []byte, camera lerobot.CameraSegment) ([]byte, error) {
 	ffmpeg, err := exec.LookPath("ffmpeg")
 	if err != nil {
-		return nil, domain.Problem("VIDEO_UNAVAILABLE", "camera_key", "服务端未安装 FFmpeg")
+		return nil, ffmpegUnavailable(err)
 	}
 	dir, err := os.MkdirTemp("", "pilas-episode-")
 	if err != nil {
-		return nil, invalidVideo()
+		return nil, mediaFileError("create_clip_workspace", err)
 	}
 	defer os.RemoveAll(dir)
 	source := filepath.Join(dir, "input.mp4")
 	output := filepath.Join(dir, "clip.mp4")
 	if err := os.WriteFile(source, body, 0600); err != nil {
-		return nil, invalidVideo()
+		return nil, mediaFileError("stage_clip_input", err)
 	}
 	from := int64(math.Ceil(camera.From*microsPerSecond - 1e-7))
 	to := int64(math.Ceil(camera.To*microsPerSecond - 1e-7))
@@ -104,13 +63,13 @@ func extractEpisodeClip(ctx context.Context, body []byte, camera CameraSegment) 
 		"-threads", "1", "-pix_fmt", "yuv420p", "-movflags", "+faststart", output,
 	)
 	if err := command.Run(); err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return nil, invalidVideo()
+		return nil, mediaProcessError(ctx, "extract_clip", err)
 	}
 	info, err := os.Stat(output)
-	if err != nil || info.Size() <= 0 {
+	if err != nil {
+		return nil, mediaFileError("stat_extracted_clip", err)
+	}
+	if info.Size() <= 0 {
 		return nil, invalidVideo()
 	}
 	if info.Size() > maxClipBytes {
@@ -118,7 +77,33 @@ func extractEpisodeClip(ctx context.Context, body []byte, camera CameraSegment) 
 	}
 	clip, err := os.ReadFile(output)
 	if err != nil {
-		return nil, invalidVideo()
+		return nil, mediaFileError("read_extracted_clip", err)
 	}
 	return clip, nil
+}
+
+// ffmpegUnavailable 区分 PATH 未安装和执行权限问题，保留原有界面提示。
+func ffmpegUnavailable(err error) error {
+	problem := domain.Problem("VIDEO_UNAVAILABLE", "camera_key", "服务端未安装 FFmpeg")
+	return logging.Diagnose(problem, logging.ProcessFailure("ffmpeg", "find_executable", err))
+}
+
+// mediaProcessError 记录退出状态或取消，禁止收集 FFmpeg 的参数或 stderr。
+func mediaProcessError(ctx context.Context, operation string, err error) error {
+	result := invalidVideo()
+	if contextErr := ctx.Err(); contextErr != nil {
+		result = contextErr
+		err = contextErr
+	}
+	return logging.Diagnose(result, logging.ProcessFailure("ffmpeg", operation, err))
+}
+
+// mediaFileError 记录暂存阶段的 I/O 类别，不写入路径或媒体数据。
+func mediaFileError(operation string, err error) error {
+	return logging.Diagnose(invalidVideo(), logging.Failure{Component: "ffmpeg", Operation: operation, Reason: logging.FileReason(err)})
+}
+
+// invalidVideo 隐藏对象、暂存目录和解码器的原始错误。
+func invalidVideo() error {
+	return domain.Problem("VIDEO_INVALID", "camera_key", "无法从该相机的 Episode 时间窗提取有效画面")
 }

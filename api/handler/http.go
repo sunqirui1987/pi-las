@@ -7,12 +7,15 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log/slog"
 	"mime"
 	"net/http"
 
+	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
 )
+
+// RequestIDHeader 是网关生成的排查编号响应头，不采用客户端传入值。
+const RequestIDHeader = "X-Request-ID"
 
 // maxBodyBytes 限制工作流写请求体为 1 MiB。
 const maxBodyBytes = 1 << 20
@@ -23,7 +26,7 @@ func readJSON(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 	if err != nil || mediaType != "application/json" {
 		return nil, domain.Problem("INVALID_INPUT", "Content-Type", "请求必须使用 application/json")
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	body, err := io.ReadAll(limitBody(w, r.Body, maxBodyBytes))
 	if err != nil {
 		return nil, domain.Problem("INVALID_INPUT", "body", "无法读取请求体或请求体过大")
 	}
@@ -41,12 +44,26 @@ func ReadForm(w http.ResponseWriter, r *http.Request, target any) error {
 
 // ReadFormLimit 用指定字节上限解码严格的 JSON 表单。
 func ReadFormLimit(w http.ResponseWriter, r *http.Request, target any, limit int64) error {
-	r.Body = http.MaxBytesReader(w, r.Body, limit)
+	r.Body = limitBody(w, r.Body, limit)
 	body, err := readJSON(w, r)
 	if err != nil {
 		return err
 	}
 	return decode(body, target)
+}
+
+// limitBody 让 net/http 在超限时仍能通知底层连接，日志包装不改变连接处理。
+func limitBody(w http.ResponseWriter, body io.ReadCloser, limit int64) io.ReadCloser {
+	for {
+		wrapper, ok := w.(interface {
+			// Unwrap 返回真正管理 HTTP 连接的响应写入器。
+			Unwrap() http.ResponseWriter
+		})
+		if !ok {
+			return http.MaxBytesReader(w, body, limit)
+		}
+		w = wrapper.Unwrap()
+	}
 }
 
 // decode 严格映射类型，使用 json.Number 避免参数数字在解码时丢失精度。
@@ -75,13 +92,18 @@ func writeJSON(w http.ResponseWriter, status int, body []byte) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	if _, err := w.Write(body); err != nil {
-		slog.Debug("HTTP 响应未完整送达", "status", status)
-	}
+	// 路由层记录写入结果；已经开始发送的响应不尝试补发。
+	_, _ = w.Write(body)
 }
 
 // Error 映射安全错误；已取消的请求不再尝试发送错误响应。
 func Error(w http.ResponseWriter, err error) {
+	if recorder, ok := w.(interface {
+		// RecordError 将安全诊断延迟到路由结算时，避免重复记录。
+		RecordError(error)
+	}); ok {
+		recorder.RecordError(err)
+	}
 	if errors.Is(err, context.Canceled) {
 		return
 	}
@@ -90,13 +112,22 @@ func Error(w http.ResponseWriter, err error) {
 		problem = domain.Problem("INTERNAL_ERROR", "", "服务未能完成请求")
 	}
 	result := *problem
-	result.RequestID = domain.ID("req_")
-	status := errorStatus(result.Code)
-	if status >= http.StatusInternalServerError {
-		// 下层错误可能含外部原文，仅记录安全分类与排查编号。
-		slog.Error("请求处理失败", "request_id", result.RequestID, "code", result.Code)
+	result.RequestID = w.Header().Get(RequestIDHeader)
+	if result.RequestID == "" {
+		result.RequestID = domain.ID("req_")
+		w.Header().Set(RequestIDHeader, result.RequestID)
 	}
-	Respond(w, status, result)
+	Respond(w, errorStatus(result.Code), result)
+}
+
+// RecordActor 允许已认证的处理器附加操作人；不向业务层传入响应记录器。
+func RecordActor(w http.ResponseWriter, identity auth.Identity) {
+	if recorder, ok := w.(interface {
+		// RecordActor 保存服务端确认的身份，不包含登录凭证。
+		RecordActor(auth.Identity)
+	}); ok {
+		recorder.RecordActor(identity)
+	}
 }
 
 // errorStatus 将领域错误分类映射到 HTTP 状态码。
@@ -114,7 +145,7 @@ func errorStatus(code string) int {
 		return http.StatusConflict
 	case "LOGIN_BUSY", "VIDEO_BUSY":
 		return http.StatusTooManyRequests
-	case "INVALID_GRAPH", "INVALID_PARAMETER", "DATASET_LIMIT", "UNSUPPORTED_FORMAT", "NO_READABLE_SAMPLE", "VIDEO_INVALID", "VIDEO_TOO_LONG", "VIDEO_TOO_LARGE":
+	case "INVALID_GRAPH", "INVALID_PARAMETER", "DATASET_LIMIT", "NO_READABLE_SAMPLE", "VIDEO_INVALID", "VIDEO_TOO_LONG", "VIDEO_TOO_LARGE":
 		return http.StatusUnprocessableEntity
 	case "VIDEO_UNAVAILABLE":
 		return http.StatusServiceUnavailable

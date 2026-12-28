@@ -1,4 +1,4 @@
-// 本文件按共享范围维护登记，并依靠数据库保护已有数据集引用。
+// 本文件按共享范围维护登记，和录制目录绑定。
 package store
 
 import (
@@ -7,13 +7,13 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/sunqirui1987/pi-las/api/domain"
-	"github.com/sunqirui1987/pi-las/api/kodo"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
+	"github.com/sunqirui1987/pi-las/api/storage"
 	"gorm.io/gorm"
 )
 
-// UpdateDatasetMetadata 只更新名称列，不影响同时进行的绑定或结果发布。
+// UpdateDatasetMetadata 只更新名称列，不影响同时进行的绑定。
 func (r *DatasetRepository) UpdateDatasetMetadata(ctx context.Context, workspaceID, datasetID string, input dataset.Metadata) error {
 	result := r.datasetDirectory(ctx, workspaceID).Model(&entity.Dataset{}).
 		Where("id = ?", datasetID).
@@ -33,12 +33,13 @@ func (r *DatasetRepository) UpdateRecording(ctx context.Context, workspaceID, da
 		query := readableKodoConnections(tx, r.database.Session(tx), workspaceID)
 		if err := lockRecordingRoot(query, input.Location); err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return kodo.NoReadRoute()
+				return storage.NoReadRoute()
 			}
 			return err
 		}
 		result := r.datasetDirectory(tx, workspaceID).Model(&entity.Dataset{}).
-			Where("id = ? AND source = ? AND format = ? AND published_snapshot_id = ''", datasetID, dataset.SourceKodo, dataset.LeRobotV3).
+			Where("id NOT IN (?)", r.resultIDs(tx, workspaceID)).
+			Where("id = ? AND source = ?", datasetID, dataset.SourceKodo).
 			Where("connection_id = ? AND bucket = ? AND prefix = ?", input.Previous.ConnectionID, input.Previous.Bucket, input.Previous.Prefix).
 			Updates(map[string]any{
 				"name":          input.Metadata.Name,
@@ -58,17 +59,18 @@ func (r *DatasetRepository) UpdateRecording(ctx context.Context, workspaceID, da
 	})
 }
 
-// DeleteDataset 由范围复合外键裁决并发删除和新建引用，避免先检查再删除的竞态。
+// DeleteDataset 按工作空间删除指定登记，不改动远端录制。
 func (r *DatasetRepository) DeleteDataset(ctx context.Context, workspaceID, datasetID string) error {
-	result := r.datasetDirectory(ctx, workspaceID).Where("id = ?", datasetID).Delete(&entity.Dataset{})
+	result := r.datasetDirectory(ctx, workspaceID).Where("id = ? AND id NOT IN (?)", datasetID, r.resultIDs(ctx, workspaceID)).Delete(&entity.Dataset{})
 	if result.Error != nil {
-		var constraint *pgconn.PgError
-		if errors.As(result.Error, &constraint) && constraint.Code == "23503" {
-			return domain.Problem("CONFLICT", "dataset_id", "此数据集仍被引用，无法删除")
-		}
 		return databaseError("删除数据集", result.Error)
 	}
 	if result.RowsAffected != 1 {
+		if item, err := r.Dataset(ctx, workspaceID, datasetID); err == nil && item.IsResult {
+			return domain.Problem("CONFLICT", "dataset_id", "工作流结果保留为固定数据集")
+		} else if err != nil {
+			return err
+		}
 		return notFound("dataset_id")
 	}
 	return nil

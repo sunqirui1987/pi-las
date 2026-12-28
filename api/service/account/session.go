@@ -83,8 +83,7 @@ func (s *AccountService) Logout(ctx context.Context, token string) error {
 func WorkspaceIdentity(user Profile) auth.Identity {
 	identity := auth.Identity{Subject: user.ID, WorkspaceID: domain.WorkspaceID, Kind: auth.ConsoleSession, Role: user.Role}
 	actions := []string{
-		authz.ReadWorkflow, authz.EditWorkflow, authz.PublishWorkflow, authz.RunWorkflow,
-		authz.ReadOperator, authz.ReadDataset, authz.RegisterDataset,
+		authz.ReadOperator, authz.ReadDataset, authz.RegisterDataset, authz.ManageWorkflow,
 	}
 	identity.Actions = actions
 	return identity

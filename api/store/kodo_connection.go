@@ -1,3 +1,4 @@
+// 本文件保存存储配置，并只向录制业务授权录制来源。
 package store
 
 import (
@@ -10,8 +11,10 @@ import (
 
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
-	"github.com/sunqirui1987/pi-las/api/kodo"
+	"github.com/sunqirui1987/pi-las/api/logging"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
+	"github.com/sunqirui1987/pi-las/api/storage"
+	"github.com/sunqirui1987/pi-las/api/storage/kodo"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -58,7 +61,9 @@ func (r *KodoRepository) open(row entity.KodoConnection) (KodoCredentials, error
 	var result KodoCredentials
 	plain, err := r.cipher.Open(nil, nil, row.Credentials, []byte(row.WorkspaceID+"/"+row.ID))
 	if err != nil || json.Unmarshal(plain, &result) != nil {
-		return KodoCredentials{}, errors.New("无法解密存储凭证")
+		return KodoCredentials{}, logging.Diagnose(errors.New("无法解密存储凭证"), logging.Failure{
+			Component: "kodo", Operation: "load_credentials", Reason: "credentials_unreadable", ConnectionID: row.ID,
+		})
 	}
 	return result, nil
 }
@@ -67,8 +72,9 @@ func (r *KodoRepository) open(row entity.KodoConnection) (KodoCredentials, error
 func (r *KodoRepository) Save(ctx context.Context, grant kodo.Connection, create bool) error {
 	row := entity.KodoConnection{
 		ID: grant.ConnectionID, WorkspaceID: grant.WorkspaceID,
-		Bucket: grant.Bucket, Prefix: grant.Prefix, ListOrigin: grant.ListOrigin, ResultOnly: grant.ResultOnly,
-		StatOrigin: grant.StatOrigin, UploadOrigin: grant.UploadOrigin,
+		Bucket: grant.Bucket, Prefix: grant.Prefix, ListOrigin: grant.ListOrigin,
+		Purpose:    string(grant.Purpose),
+		StatOrigin: grant.StatOrigin,
 		S3Endpoint: grant.S3Endpoint, DownloadDomain: grant.DownloadDomain,
 	}
 	sealed, err := r.seal(row.WorkspaceID, row.ID, KodoCredentials{AccessKey: grant.AccessKey, SecretKey: grant.SecretKey})
@@ -76,43 +82,18 @@ func (r *KodoRepository) Save(ctx context.Context, grant kodo.Connection, create
 		return err
 	}
 	row.Credentials = sealed
-	return r.database.Session(ctx).Transaction(func(tx *gorm.DB) error {
-		if create {
-			if err := checkKodoBoundaries(tx, row); err != nil {
-				return err
-			}
-			if err := tx.Create(&row).Error; err != nil {
-				return databaseError("创建存储授权", err)
-			}
-			return nil
+	if create {
+		if err := r.database.Session(ctx).Create(&row).Error; err != nil {
+			return databaseError("创建存储授权", err)
 		}
-		// 已配置连接的用途、Bucket 和前缀不可变；历史运行不会被换到别处。
-		result := tx.Model(&entity.KodoConnection{}).
-			Where("workspace_id = ? AND id = ? AND bucket = ? AND prefix = ? AND result_only = ?", row.WorkspaceID, row.ID, row.Bucket, row.Prefix, row.ResultOnly).
-			Select("list_origin", "stat_origin", "s3_endpoint", "download_domain", "upload_origin", "credentials").Updates(&row)
-		return checkKodoWrite(result)
-	})
-}
-
-// checkKodoBoundaries 串行化同一工作区与 Bucket 内的连接新增，包括没有任何行可加锁的首个连接。
-func checkKodoBoundaries(tx *gorm.DB, row entity.KodoConnection) error {
-	// GORM 行锁不能锁定尚未存在的配置。事务级锁只覆盖当前范围和 Bucket 的检验及插入。
-	if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", "pilas:kodo:"+row.WorkspaceID+"/"+row.Bucket).Error; err != nil {
-		return databaseError("锁定存储目录边界", err)
+		return nil
 	}
-	var prefixes []string
-	err := tx.Model(&entity.KodoConnection{}).
-		Where("workspace_id = ? AND bucket = ? AND result_only <> ?", row.WorkspaceID, row.Bucket, row.ResultOnly).
-		Pluck("prefix", &prefixes).Error
-	if err != nil {
-		return databaseError("校验存储目录边界", err)
-	}
-	for _, prefix := range prefixes {
-		if strings.HasPrefix(row.Prefix, prefix) || strings.HasPrefix(prefix, row.Prefix) {
-			return domain.Problem("CONFLICT", "prefix", "同一空间的源目录与正式结果区不能重叠")
-		}
-	}
-	return nil
+	// 用途及位置固定，避免把结果写入配置转换为录制读取授权。
+	result := r.database.Session(ctx).Model(&entity.KodoConnection{}).
+		Where("workspace_id = ? AND id = ? AND bucket = ? AND prefix = ? AND purpose = ?",
+			row.WorkspaceID, row.ID, row.Bucket, row.Prefix, row.Purpose).
+		Select("list_origin", "stat_origin", "s3_endpoint", "download_domain", "credentials").Updates(&row)
+	return checkKodoWrite(result)
 }
 
 // UpdateStatus 启停范围内的授权，停用无需读取凭证。
@@ -136,7 +117,7 @@ func checkKodoWrite(result *gorm.DB) error {
 // List 只查询管理界面所需的非凭证字段。
 func (r *KodoRepository) List(ctx context.Context, workspaceID string) ([]entity.KodoConnection, error) {
 	rows := []entity.KodoConnection{}
-	err := r.database.Session(ctx).Select("id", "bucket", "prefix", "disabled", "result_only").
+	err := r.database.Session(ctx).Select("id", "bucket", "prefix", "purpose", "disabled").
 		Where("workspace_id = ?", workspaceID).Order("id").Find(&rows).Error
 	if err != nil {
 		return nil, databaseError("列出存储授权", err)
@@ -167,8 +148,8 @@ func (r *KodoRepository) Settings(ctx context.Context, workspaceID, id string) (
 }
 
 // ReadLocations 只返回工作台可见的启用目录，不读取任何密文或原点。
-func (r *KodoRepository) ReadLocations(ctx context.Context, workspaceID string) ([]kodo.Location, error) {
-	locations := []kodo.Location{}
+func (r *KodoRepository) ReadLocations(ctx context.Context, workspaceID string) ([]storage.Location, error) {
+	locations := []storage.Location{}
 	err := r.readableConnections(ctx, workspaceID).
 		Select("id AS connection_id", "bucket", "prefix").
 		Order("id").Find(&locations).Error
@@ -178,68 +159,33 @@ func (r *KodoRepository) ReadLocations(ctx context.Context, workspaceID string) 
 	return locations, nil
 }
 
-// ReadConnection 供控制台读取共享源或精确的已发布结果，目录校验后才解密凭证。
-func (r *KodoRepository) ReadConnection(ctx context.Context, workspaceID string, location kodo.Location) (kodo.Connection, error) {
-	identity, ok := runStoreIdentity(ctx, workspaceID)
-	if !ok || identity.Kind != auth.ConsoleSession {
-		return r.sourceConnection(ctx, workspaceID, location)
-	}
-	return r.RunSourceConnection(ctx, workspaceID, location)
-}
-
-// sourceConnection 只解析当前调用方可读的共享录制来源。
-func (r *KodoRepository) sourceConnection(ctx context.Context, workspaceID string, location kodo.Location) (kodo.Connection, error) {
+// ReadConnection 只解析当前调用方可读的共享录制来源。
+func (r *KodoRepository) ReadConnection(ctx context.Context, workspaceID string, location storage.Location) (kodo.Connection, error) {
 	var row entity.KodoConnection
 	err := r.readableConnections(ctx, workspaceID).Where("id = ? AND bucket = ?", location.ConnectionID, location.Bucket).Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return kodo.Connection{}, kodo.NoReadRoute()
+		return kodo.Connection{}, storage.NoReadRoute()
 	}
 	if err != nil {
 		return kodo.Connection{}, databaseError("查询存储授权", err)
 	}
 	if !strings.HasPrefix(location.Prefix, row.Prefix) {
-		return kodo.Connection{}, kodo.NoReadRoute()
+		return kodo.Connection{}, storage.NoReadRoute()
 	}
 	credentials, err := r.open(row)
 	if err != nil {
 		return kodo.Connection{}, err
 	}
 	return kodo.Connection{
-		WorkspaceID: workspaceID, Location: kodo.Location{ConnectionID: row.ID, Bucket: row.Bucket, Prefix: row.Prefix},
-		ListOrigin: row.ListOrigin, StatOrigin: row.StatOrigin, UploadOrigin: row.UploadOrigin, S3Endpoint: row.S3Endpoint, DownloadDomain: row.DownloadDomain,
+		WorkspaceID: workspaceID, Location: storage.Location{ConnectionID: row.ID, Bucket: row.Bucket, Prefix: row.Prefix},
+		Purpose:    storage.Recording,
+		ListOrigin: row.ListOrigin, StatOrigin: row.StatOrigin, S3Endpoint: row.S3Endpoint, DownloadDomain: row.DownloadDomain,
 		AccessKey: credentials.AccessKey, SecretKey: credentials.SecretKey,
 	}, nil
 }
 
-// lockSnapshotLocation 只按原快照位置锁定发布所需的当前读授权。
-func (r *KodoRepository) lockSnapshotLocation(ctx context.Context, workspaceID, snapshotID, datasetID string) error {
-	var snapshot entity.Snapshot
-	query := r.database.Session(ctx).Select("dataset_id", "connection_id", "bucket", "prefix").
-		Where("workspace_id = ? AND id = ?", workspaceID, snapshotID)
-	if datasetID != "" {
-		query = query.Where("dataset_id = ?", datasetID)
-	}
-	err := query.Take(&snapshot).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return kodo.NoReadRoute()
-	}
-	if err != nil {
-		return databaseError("读取待发布结果的源快照", err)
-	}
-	location := snapshotLocation(snapshot)
-	if !location.Valid() {
-		return kodo.NoReadRoute()
-	}
-	err = lockRecordingRoot(r.readableConnections(ctx, workspaceID), location)
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		_, err := r.publishedReadGrant(ctx, workspaceID, location, true)
-		return err
-	}
-	return err
-}
-
 // lockRecordingRoot 只锁录制源授权行，不读取凭证或访问对象存储。
-func lockRecordingRoot(query *gorm.DB, location kodo.Location) error {
+func lockRecordingRoot(query *gorm.DB, location storage.Location) error {
 	var grant entity.KodoConnection
 	err := query.Select("prefix").Clauses(clause.Locking{Strength: "SHARE"}).
 		Where("id = ? AND bucket = ?", location.ConnectionID, location.Bucket).Take(&grant).Error
@@ -250,7 +196,7 @@ func lockRecordingRoot(query *gorm.DB, location kodo.Location) error {
 		return err
 	}
 	if !strings.HasPrefix(location.Prefix, grant.Prefix) {
-		return kodo.NoReadRoute()
+		return storage.NoReadRoute()
 	}
 	return nil
 }
@@ -262,8 +208,10 @@ func (r *KodoRepository) readableConnections(ctx context.Context, workspaceID st
 
 // readableKodoConnections 供读源和登记写入事务共用相同的授权条件。
 func readableKodoConnections(ctx context.Context, db *gorm.DB, workspaceID string) *gorm.DB {
-	db = db.Model(&entity.KodoConnection{}).Where("workspace_id = ? AND disabled = ? AND result_only = ?", workspaceID, false, false)
-	if _, ok := runStoreIdentity(ctx, workspaceID); !ok {
+	db = db.Model(&entity.KodoConnection{}).
+		Where("workspace_id = ? AND purpose = ? AND disabled = ?", workspaceID, storage.Recording, false)
+	identity, ok := auth.FromContext(ctx)
+	if !ok || identity.Kind != auth.ConsoleSession || identity.WorkspaceID != workspaceID || workspaceID != domain.WorkspaceID {
 		return db.Where("FALSE")
 	}
 	return db

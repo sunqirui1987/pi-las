@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { HardDrive, Plus } from "lucide-react";
+import { Archive, HardDrive, Plus } from "lucide-react";
 import { useState } from "react";
 import {
   listConnections,
   setConnectionDisabled,
   type Grant,
+  type StoragePurpose,
 } from "../../adapters/admin/admin";
 import { CollectionPanel } from "../../components/collection-panel";
 import { ConfirmDialog } from "../../components/confirm-dialog";
@@ -16,100 +17,60 @@ import { ResourceFeedback } from "../../components/resource-feedback";
 import { useResource } from "../shared/use-resource";
 import { StorageConnectionEditor } from "./storage-connection-editor";
 
-/** 平台管理员统一配置共享存储连接。 */
+/** 存储管理两组连接共用的用途名称和空状态引导。 */
+const sections = {
+  recording: {
+    title: "录制来源",
+    icon: HardDrive,
+    empty: "授权包含 LeRobot V3 录制的目录。",
+  },
+  result: {
+    title: "结果存储",
+    icon: Archive,
+    empty: "添加用于保存处理结果的七牛空间和目录。",
+  },
+};
+
+/** 弹窗固定连接用途，新增时由列表区块指定。 */
+type StorageEdit = { purpose: StoragePurpose; item?: Grant };
+
+/** 平台管理员统一配置录制来源和结果存储。 */
 export function StorageDirectory() {
   const settings = useResource(listConnections);
-  const [editor, setEditor] = useState<{ resultOnly: boolean; item?: Grant }>();
+  const [editor, setEditor] = useState<StorageEdit>();
   const [confirmation, setConfirmation] = useState<Grant>();
+
+  /** 启停已选连接，成功后刷新列表；失败由确认弹窗展示。 */
+  async function changeStatus(connection: Grant) {
+    await setConnectionDisabled(connection.id, !connection.disabled);
+    settings.refresh();
+  }
 
   return (
     <div className="admin-workspace">
       <PageHeading
         title="存储管理"
-        description="录制来源供成员读取已有数据；结果保存区供工作流保存新数据集。"
+        description="分别配置用于读取录制和保存结果的目录。"
         action={<Link href="/datasets">前往数据集</Link>}
       />
       <ResourceFeedback {...settings} />
-      {[false, true].map((isResult) => {
-        const title = isResult ? "结果保存区" : "录制来源";
-        const connections = settings.value?.filter(
-          (connection) => connection.result_only === isResult,
-        );
-        return (
-          <CollectionPanel
-            key={title}
-            title={title}
-            icon={HardDrive}
-            filters={
-              <button
-                className="primary"
-                onClick={() => {
-                  setEditor({ resultOnly: isResult });
-                }}
-              >
-                <Plus size={16} aria-hidden />
-                {isResult ? "添加结果保存区" : "添加录制来源"}
-              </button>
-            }
-          >
-            {connections?.length === 0 && (
-              <EmptyState
-                icon={HardDrive}
-                title={"尚未配置" + title}
-                description={
-                  isResult
-                    ? "选择与录制来源不重叠的目录。"
-                    : "授权包含 LeRobot V3 录制的目录。"
-                }
-              />
-            )}
-            {connections && connections.length > 0 && (
-              <div className="table-scroll">
-                <table className="collection-table" aria-label={title}>
-                  <thead>
-                    <tr>
-                      <th>空间</th>
-                      <th>目录</th>
-                      <th>状态</th>
-                      <th>操作</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {connections.map((connection) => (
-                      <tr key={connection.id}>
-                        <td>{connection.bucket}</td>
-                        <td>{connection.prefix}</td>
-                        <td>{connection.disabled ? "已停用" : "已启用"}</td>
-                        <td>
-                          <div className="storage-actions">
-                            <button
-                              onClick={() =>
-                                setEditor({
-                                  resultOnly: isResult,
-                                  item: connection,
-                                })
-                              }
-                            >
-                              配置
-                            </button>
-                            <button onClick={() => setConfirmation(connection)}>
-                              {connection.disabled ? "启用" : "停用"}
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </CollectionPanel>
-        );
-      })}
+      <StorageSection
+        purpose="recording"
+        connections={settings.value}
+        onEdit={setEditor}
+        onStatus={setConfirmation}
+      />
+      <StorageSection
+        purpose="result"
+        connections={settings.value}
+        onEdit={setEditor}
+        onStatus={setConfirmation}
+      />
       {editor && (
         <StorageConnectionEditor
+          purpose={editor.purpose}
+          title={sections[editor.purpose].title}
           item={editor.item}
-          resultOnly={editor.resultOnly}
           onClose={() => setEditor(undefined)}
           onSaved={() => {
             setEditor(undefined);
@@ -123,15 +84,89 @@ export function StorageDirectory() {
           description={confirmation.bucket + "/" + confirmation.prefix}
           label="确认修改"
           onClose={() => setConfirmation(undefined)}
-          onConfirm={async () => {
-            await setConnectionDisabled(
-              confirmation.id,
-              !confirmation.disabled,
-            );
-            settings.refresh();
-          }}
+          onConfirm={() => changeStatus(confirmation)}
         />
       )}
     </div>
+  );
+}
+
+/** 列表只展示同用途连接，并将管理员操作交给页面处理。 */
+function StorageSection({
+  purpose,
+  connections,
+  onEdit,
+  onStatus,
+}: {
+  purpose: StoragePurpose;
+  connections?: Grant[];
+  /** 打开当前用途的新增或配置弹窗。 */
+  onEdit: (editor: StorageEdit) => void;
+  /** 打开所选连接的启停确认弹窗。 */
+  onStatus: (item: Grant) => void;
+}) {
+  const { title, icon, empty } = sections[purpose];
+  const items = connections?.filter(
+    (connection) => connection.purpose === purpose,
+  );
+  return (
+    <CollectionPanel
+      title={title}
+      icon={icon}
+      filters={
+        <button className="primary" onClick={() => onEdit({ purpose })}>
+          <Plus size={16} aria-hidden />
+          添加{title}
+        </button>
+      }
+    >
+      {purpose === "result" && (
+        <p className="storage-hint">
+          可先保存连接配置；当前工作流尚未向此目录写入结果。
+        </p>
+      )}
+      {items?.length === 0 && (
+        <EmptyState
+          icon={icon}
+          title={"尚未配置" + title}
+          description={empty}
+        />
+      )}
+      {items && items.length > 0 && (
+        <div className="table-scroll">
+          <table className="collection-table" aria-label={title}>
+            <thead>
+              <tr>
+                <th>空间</th>
+                <th>目录</th>
+                <th>状态</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((connection) => (
+                <tr key={connection.id}>
+                  <td>{connection.bucket}</td>
+                  <td>{connection.prefix}</td>
+                  <td>{connection.disabled ? "已停用" : "已启用"}</td>
+                  <td>
+                    <div className="storage-actions">
+                      <button
+                        onClick={() => onEdit({ purpose, item: connection })}
+                      >
+                        配置
+                      </button>
+                      <button onClick={() => onStatus(connection)}>
+                        {connection.disabled ? "启用" : "停用"}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </CollectionPanel>
   );
 }

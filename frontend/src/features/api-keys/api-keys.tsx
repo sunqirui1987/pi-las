@@ -45,7 +45,7 @@ export function ApiKeys() {
     <>
       <PageHeading
         title="API Keys"
-        description="为客户程序生成统一凭证，通过 Bearer 认证运行算子和工作流。"
+        description="为客户程序生成统一凭证，通过 Bearer 认证提交算子任务并查询结果。"
         action={
           <button
             className="primary"

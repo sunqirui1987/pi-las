@@ -8,7 +8,7 @@ test:
 check: check-go check-ui
 
 check-go:
-	@unformatted=$$(gofmt -l api contracts prd) || exit 1; \
+	@unformatted=$$(gofmt -l api) || exit 1; \
 		if [ -n "$$unformatted" ]; then printf '请用 gofmt 格式化：\n%s\n' "$$unformatted"; exit 1; fi
 	go vet ./...
 	go test ./...
@@ -21,7 +21,7 @@ check-ui:
 # 强制指定测试库，并禁用缓存以实际验证本次数据库连接。
 test-db:
 	@test -n "$$PILAS_TEST_DATABASE_URL" || { printf '%s\n' '请设置 PILAS_TEST_DATABASE_URL 指向专用测试库'; exit 1; }
-	go test -count=1 -v ./api/cmd/server ./api/migration
+	go test -count=1 -v ./api/cmd/internal/gateway ./api/router ./api/migration
 
 # 仅连接调用方已启动的测试控制台，不自动启动或结束服务。
 test-ui:
@@ -45,7 +45,7 @@ endif
 pg:
 	docker compose --env-file /dev/null -f deploy/compose.dev.yaml -f configs/postgres.yaml up -d --wait postgres
 
-# 在空 PostgreSQL schema 初始化工作台；已有表时只验证当前结构。
+# 初始化空工作台 schema，或校验当前结构并登记新发布算子。
 migrate:
 	go run ./api/cmd/migrate
 

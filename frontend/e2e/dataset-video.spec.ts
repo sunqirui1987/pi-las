@@ -42,7 +42,6 @@ test("浏览 Episode、播放不同机位并处理失效与暂时故障", async 
       json: {
         dataset_id: datasetId,
         name: "录制检查",
-        format: "LEROBOT_V3",
         source: "KODO",
         episodes: 21,
       },
@@ -62,7 +61,6 @@ test("浏览 Episode、播放不同机位并处理失效与暂时故障", async 
         page,
         page_size: 20,
         total: 21,
-        issues: [],
         empty: false,
       },
     });

@@ -1,129 +1,157 @@
-/** 管理完整数据集算子测试的提交和只读轮询。 */
+/** 管理一次受理与只读轮询；网络失败保留原提交及幂等键。 */
 "use client";
 
 import { useEffect, useRef, useState } from "react";
 import {
-  getOperatorRun,
-  submitOperatorRun,
-  type OperatorRun,
-  type OperatorRunInput,
-} from "../../adapters/admin/operator-runs";
-import { ApiError, type ApiProblem } from "../../adapters/shared/http";
+  pollOperatorTask,
+  submitOperatorTask,
+  type OperatorReceipt,
+  type OperatorRunMode,
+} from "../../adapters/operators/runs";
+import { ApiError } from "../../adapters/shared/http";
 
-/** 排队和执行中的回执需要继续查询。 */
-function isActive(run?: OperatorRun) {
-  return run?.status !== "SUCCEEDED" && run?.status !== "FAILED";
+/** 判断是否还需查询后台状态。 */
+export function isPending(receipt?: OperatorReceipt) {
+  const state = receipt?.metadata.task_status;
+  return !state || state === "PENDING" || state === "RUNNING";
 }
 
-/** 传输失败没有回执；HTTP 错误则保留服务端提供的排查编号。 */
-function diagnose(failure: unknown, fallback: string): ApiProblem {
-  if (failure instanceof ApiError) {
-    return { ...failure.problem, message: failure.message };
-  }
-  return { message: fallback };
-}
-
-/** 同一提交失败时保留幂等键，受理后只按运行编号查询。 */
+/** 固定每次受理的用途，详情刷新只影响下一次新请求。 */
 export function useOperatorRun(
+  mode: OperatorRunMode,
   id: string,
-  version: string,
-  initialRun?: string,
+  initialTask?: string,
 ) {
-  const [runID, setRunID] = useState(initialRun);
-  const [result, setResult] = useState<OperatorRun>();
-  const [pollError, setPollError] = useState<ApiProblem>();
-  const [submitError, setSubmitError] = useState<ApiProblem>();
+  const [task, setTask] = useState(initialTask);
+  const [receiptMode, setReceiptMode] = useState(mode);
+  const [receipt, setReceipt] = useState<OperatorReceipt>();
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [refresh, setRefresh] = useState(0);
+  const [unconfirmed, setUnconfirmed] = useState(false);
+  const attempt = useRef<{
+    payload: string;
+    confirm: boolean;
+    key: string;
+    mode: OperatorRunMode;
+  }>(null);
   const sending = useRef(false);
-  const pending = useRef<{ fingerprint: string; key: string }>(undefined);
-  const active = Boolean(runID) && isActive(result);
 
   useEffect(() => {
-    if (!runID || !active || pollError) return;
-    const currentID = runID;
+    if (!task) return;
     const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
 
-    /** 串行读取同一回执，失败后等待管理员主动重试。 */
+    /** 只有查询成功且任务未结束时继续查询。 */
     async function poll() {
+      if (!task) return;
       try {
-        const next = await getOperatorRun(
-          id,
-          version,
-          currentID,
+        const next = await pollOperatorTask(
+          receiptMode,
+          { operator_id: id },
+          task,
           controller.signal,
         );
         if (controller.signal.aborted) return;
-        setResult(next);
-        if (isActive(next)) timer = setTimeout(() => void poll(), 1500);
-      } catch (failure) {
+        setReceipt(next);
+        setError("");
+        if (isPending(next)) timeout = setTimeout(poll, 1500);
+      } catch (err) {
         if (controller.signal.aborted) return;
-        setPollError(diagnose(failure, "未能连接控制台，请重新读取状态。"));
+        setError(err instanceof Error ? err.message : "查询失败，请重试。");
       }
     }
 
     void poll();
     return () => {
       controller.abort();
-      clearTimeout(timer);
+      clearTimeout(timeout);
     };
-  }, [active, id, pollError, runID, version]);
+  }, [id, receiptMode, task, refresh]);
 
-  /** 将管理员当前确认的完整数据集与目标作为一次逻辑提交。 */
-  async function start(input: OperatorRunInput) {
-    if (sending.current || runID) return;
+  /** 封装一次新提交，原始业务数据不经过浏览器重编码。 */
+  async function submit(data: string, confirm: boolean) {
+    if (sending.current || task || attempt.current) return;
+    const payload =
+      '{"operator_id":' + JSON.stringify(id) + ',"data":' + data + "}";
+    attempt.current = {
+      payload,
+      confirm: mode === "test" && confirm,
+      key: crypto.randomUUID(),
+      mode,
+    };
+    await retrySubmit();
+  }
+
+  /** 重试只使用原用途、正文及幂等键，避免创建新的外发。 */
+  async function retrySubmit() {
+    const current = attempt.current;
+    if (!current || sending.current || task) return;
     sending.current = true;
     setBusy(true);
-    setSubmitError(undefined);
+    setError("");
     try {
-      const fingerprint = JSON.stringify(input);
-      if (pending.current?.fingerprint !== fingerprint) {
-        pending.current = { fingerprint, key: crypto.randomUUID() };
-      }
-      const next = await submitOperatorRun(
-        id,
-        version,
-        input,
-        pending.current.key,
+      const accepted = await submitOperatorTask(
+        current.mode,
+        current.payload,
+        current.confirm,
+        current.key,
       );
-      pending.current = undefined;
+      setReceipt(accepted);
+      setReceiptMode(current.mode);
+      setTask(accepted.metadata.task_id);
       const url = new URL(window.location.href);
-      url.searchParams.set("run", next.run_id);
+      url.searchParams.set("task", accepted.metadata.task_id);
+      url.searchParams.set("mode", current.mode);
       window.history.replaceState(null, "", url);
-      setRunID(next.run_id);
-      setPollError(undefined);
-      setResult(next);
-    } catch (failure) {
-      setSubmitError(
-        diagnose(
-          failure,
-          "未收到提交回执。可用当前选择再次提交，系统会复用本次请求。",
-        ),
-      );
+      attempt.current = null;
+      setUnconfirmed(false);
+    } catch (err) {
+      // 只有明确拒绝才允许修改参数并创建新的提交。
+      const rejected =
+        err instanceof ApiError &&
+        [400, 401, 403, 404, 413, 422].includes(err.status);
+      if (rejected) attempt.current = null;
+      setUnconfirmed(!rejected);
+      setError(err instanceof Error ? err.message : "未确认任务受理，请重试。");
     } finally {
       sending.current = false;
       setBusy(false);
     }
   }
 
-  /** 返回新测试表单并清除当前页面的 TEST 回执编号。 */
-  function clear() {
+  /** 修改草稿后清除上次明确的受理拒绝。 */
+  function clearSubmitError() {
+    if (!task && !attempt.current) setError("");
+  }
+
+  /** 清除当前回执链接，开始编辑新任务。 */
+  function clearReceiptLink() {
     const url = new URL(window.location.href);
-    url.searchParams.delete("run");
-    window.history.replaceState(null, "", url);
-    setRunID(undefined);
-    setResult(undefined);
-    setPollError(undefined);
+    if (url.searchParams.get("task") === task) {
+      url.searchParams.delete("task");
+      url.searchParams.delete("mode");
+      window.history.replaceState(null, "", url);
+    }
+  }
+
+  /** 手动继续查询原任务。 */
+  function retryPoll() {
+    setError("");
+    setRefresh((value) => value + 1);
   }
 
   return {
-    runID,
-    result,
-    start,
-    clear,
+    task,
+    receipt,
+    mode: receiptMode,
     busy,
-    submitError,
-    pollError,
-    retry: () => setPollError(undefined),
+    error,
+    unconfirmed,
+    submit,
+    retrySubmit,
+    clearSubmitError,
+    clearReceiptLink,
+    retryPoll,
   };
 }

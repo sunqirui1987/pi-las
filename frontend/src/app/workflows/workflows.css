@@ -1,0 +1,62 @@
+/* 工作流列表、节点库和运行记录共用的工作台控件。 */
+.workflow-run-form {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  min-width: 0;
+  padding: 1rem;
+  gap: 0.8rem;
+}
+.workflow-run-form :is(h2, p) {
+  margin: 0;
+}
+.workflow-run-form section,
+.workflow-run-form fieldset {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  gap: 0.75rem;
+}
+.workflow-run-form fieldset {
+  border: 1px solid var(--border);
+  border-radius: var(--control-radius);
+  padding: 0.75rem;
+}
+.workflow-run-form fieldset:disabled {
+  opacity: 1;
+}
+.workflow-run-form label {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  width: min(100%, 36rem);
+  color: var(--muted);
+}
+.workflow-run-form :is(input, select) {
+  width: 100%;
+  min-width: 0;
+}
+.workflow-actions,
+.workflow-run-summary {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+.workflow-actions:has(> label) {
+  align-items: end;
+  width: 100%;
+}
+.workflow-actions > label {
+  flex: 1 1 12rem;
+}
+.workflow-notice,
+.workflow-run-summary {
+  padding: 0.75rem 1rem;
+  background: var(--soft);
+  border-radius: var(--control-radius);
+}
+.workflow-run-form,
+.workflow-node-editor {
+  margin-block: 1rem;
+}

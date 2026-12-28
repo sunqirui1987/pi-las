@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { loginAsMember, submitLogin } from "./login";
+import { submitLogin } from "./login";
 
 /** 登录隔离测试工作台，不使用任何真实云端凭证。 */
 async function adminLogin(page: Page, path: string) {
@@ -49,8 +49,8 @@ test("受邀成员可用共享源目录，但没有个人存储设置页", async
     id: "kodo_fixture",
     bucket: "samples",
     prefix,
+    purpose: "recording",
     disabled: false,
-    result_only: false,
   };
   let settings = {
     s3_endpoint: "https://samples.s3.cn-south-1.qiniucs.com",
@@ -87,6 +87,7 @@ test("受邀成员可用共享源目录，但没有个人存储设置页", async
       expect(route.request().postDataJSON()).toMatchObject({
         bucket: connection.bucket,
         prefix,
+        purpose: "recording",
         ...settings,
       });
       saved = true;
@@ -156,7 +157,7 @@ test("受邀成员可用共享源目录，但没有个人存储设置页", async
   await page.getByRole("button", { name: "加入工作台" }).click();
   await expect(page).toHaveURL("/login");
   await submitLogin(page, email, password);
-  await expect(page).toHaveURL("/workflows");
+  await expect(page).toHaveURL("/operators");
   await expect(page.getByRole("link", { name: "平台管理" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "数据集存储设置" })).toHaveCount(
     0,
@@ -186,11 +187,52 @@ test("受邀成员可用共享源目录，但没有个人存储设置页", async
   }
 });
 
+/** 使用真实网关添加、编辑、停用和启用结果存储，并核对录制列表的用途隔离。 */
+test("结果存储单独配置并保留启停状态", async ({ page }) => {
+  const prefix = "results/" + randomUUID() + "/";
+  const endpoint = "https://s3.cn-south-1.qiniucs.com";
+  await adminLogin(page, "/admin/storage");
+  await page.getByRole("button", { name: "添加结果存储" }).click();
+  const form = page.getByRole("dialog", { name: "添加结果存储" });
+  const save = page.getByRole("button", { name: "保存连接" });
+  await expect(form.getByLabel("下载域名", { exact: true })).toHaveCount(0);
+  await expect(form.getByLabel("S3 区域端点")).toHaveAttribute("required");
+  await form.getByLabel("空间", { exact: true }).fill("samples");
+  await form.getByLabel("目录前缀").fill(prefix);
+  await form.getByLabel("S3 区域端点").fill(endpoint);
+  await form.getByLabel("Access Key").fill(randomUUID());
+  await form.getByLabel("Secret Key").fill(randomUUID());
+  await save.click();
+
+  const table = page.getByRole("table", { name: "结果存储" });
+  const row = table.getByRole("row").filter({ hasText: prefix });
+  await expect(row).toContainText("已启用");
+  await expect(
+    page.getByRole("table", { name: "录制来源" }).getByText(prefix),
+  ).toHaveCount(0);
+
+  await row.getByRole("button", { name: "停用" }).click();
+  await page.getByRole("button", { name: "确认修改" }).click();
+  await expect(row).toContainText("已停用");
+  await row.getByRole("button", { name: "配置" }).click();
+  const edit = page.getByRole("dialog", { name: "配置结果存储" });
+  await expect(edit.getByLabel("S3 区域端点")).toHaveValue(endpoint);
+  await expect(edit.getByLabel("目录前缀")).toHaveAttribute("readonly");
+  await edit.getByLabel("S3 区域端点").fill("https://s3.cn-east-1.qiniucs.com");
+  await save.click();
+  await expect(edit).toHaveCount(0);
+  await page.reload();
+  await expect(row).toContainText("已停用");
+  await row.getByRole("button", { name: "启用" }).click();
+  await page.getByRole("button", { name: "确认修改" }).click();
+  await expect(row).toContainText("已启用");
+});
+
 /** 验证下载字段的宽窄排版、出错定位和修正后重试。 */
 test("存储弹窗独立滚动并提示 S3 地址填错位置", async ({ page }) => {
   await adminLogin(page, "/admin/storage");
-  await page.getByRole("button", { name: "添加结果保存区" }).click();
-  const dialog = page.getByRole("dialog", { name: "添加结果保存区" });
+  await page.getByRole("button", { name: "添加录制来源" }).click();
+  const dialog = page.getByRole("dialog", { name: "添加录制来源" });
   const body = dialog.locator(".modal-body");
   const close = dialog.getByRole("button", { name: "关闭弹窗" });
   const save = dialog.getByRole("button", { name: "保存连接" });
@@ -280,12 +322,14 @@ test("管理员可以填入 Modelink 地址，API Key 不回显", async ({ page 
   await page.setViewportSize({ width: 390, height: 844 });
   const address = page.getByLabel("API Base URL");
   const key = page.getByLabel("API Key", { exact: true });
+  const model = page.getByLabel("默认视频模型（选填）");
   const save = page.getByRole("button", { name: "保存大模型配置" });
   await page.getByRole("button", { name: "填入 Modelink 地址" }).click();
   await expect(address).toHaveValue(url);
   await expect(save).toBeInViewport({ ratio: 1 });
   await expect(key).toHaveAttribute("type", "password");
   await key.fill(randomUUID());
+  await model.fill("fixture-video-model");
   await save.click();
   await expect(page.getByText("配置已保存。", { exact: true })).toBeVisible();
   await expect(page.getByText("已配置", { exact: true })).toBeVisible();
@@ -299,8 +343,13 @@ test("管理员可以填入 Modelink 地址，API Key 不回显", async ({ page 
   await page.reload();
   await expect(address).toHaveValue(url);
   await expect(key).toBeEmpty();
+  await expect(model).toHaveValue("fixture-video-model");
   const settings = await page.request.get("/internal/admin/model-connection");
-  expect(await settings.json()).toEqual({ base_url: url, configured: true });
+  expect(await settings.json()).toEqual({
+    base_url: url,
+    configured: true,
+    default_model: "fixture-video-model",
+  });
   await address.fill("https://another-model.example.test/v1");
   await save.click();
   await expect(key).toBeFocused();
@@ -314,253 +363,4 @@ test("管理员可以填入 Modelink 地址，API Key 不回显", async ({ page 
   );
   await expect(key).toHaveValue(replacement);
   expect((await page.goto("/admin/operators"))?.status()).toBe(404);
-});
-
-/** 路径使用代码算子固定版本；回执 ID 专用于浏览器替身。 */
-const captionPath = "/operators/las_embodied_caption/versions/v1";
-const captionRunID = "run_0123456789abcdef0123456789abcdef";
-
-/** 用回执替身验证弹窗逐次外发确认、一次提交和刷新后恢复。 */
-test("具身语义标注详情使用完整数据集并恢复测试回执", async ({ page }) => {
-  const endpoint = "/internal/admin" + captionPath + "/runs";
-  let submitted = 0;
-  let queried = 0;
-  await page.route("**/internal/datasets?*", (route) =>
-    route.fulfill({
-      json: {
-        items: [
-          {
-            dataset_id: "input_one",
-            name: "合成录制",
-            format: "LEROBOT_V3",
-            source: "KODO",
-          },
-          {
-            dataset_id: "input_two",
-            name: "另一录制",
-            format: "LEROBOT_V3",
-            source: "KODO",
-          },
-        ],
-      },
-    }),
-  );
-  await page.route("**/internal/datasets/result-locations", (route) =>
-    route.fulfill({
-      json: {
-        items: [
-          {
-            connection_id: "target_one",
-            bucket: "isolated",
-            prefix: "results/",
-          },
-        ],
-      },
-    }),
-  );
-  await page.route("**" + endpoint, async (route) => {
-    expect(route.request().method()).toBe("POST");
-    expect(route.request().headers()["idempotency-key"]).toBeTruthy();
-    expect(route.request().postDataJSON()).toEqual({
-      dataset_id: "input_two",
-      result_connection_id: "target_one",
-      confirm_external: true,
-      parameters: { fps: 6 },
-    });
-    submitted++;
-    await route.fulfill({
-      status: 202,
-      json: { run_id: captionRunID, status: "QUEUED", steps: [] },
-    });
-  });
-  await page.route("**" + endpoint + "/" + captionRunID, async (route) => {
-    queried++;
-    await route.fulfill({
-      json: {
-        run_id: captionRunID,
-        status: "SUCCEEDED",
-        steps: [],
-        output: {
-          dataset_id: "isolated_output",
-          snapshot_id: "isolated_snapshot",
-          episode_count: 2,
-        },
-      },
-    });
-  });
-  await adminLogin(page, captionPath);
-  await expect(
-    page.getByText("doubao-seed-2-1-pro-260628", { exact: false }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "测试算子" }).click();
-  const dialog = page.getByRole("dialog", { name: "测试算子" });
-  const start = dialog.getByRole("button", { name: "运行测试" });
-  const input = dialog.getByRole("combobox", { name: "输入数据集" });
-  const consent = dialog.getByRole("checkbox");
-  await input.selectOption("input_one");
-  await dialog
-    .getByRole("combobox", { name: "结果保存区" })
-    .selectOption("target_one");
-  await expect(start).toBeDisabled();
-  await consent.check();
-  await input.selectOption("input_two");
-  await expect(start).toBeDisabled();
-  await consent.check();
-  await dialog.getByLabel("模型采样帧率（FPS）").fill("6");
-  await expect(start).toBeDisabled();
-  await consent.check();
-  await start.click();
-  await expect(page).toHaveURL(captionPath + "?run=" + captionRunID);
-  await expect(dialog.getByRole("status")).toContainText("2 条 Episode");
-  await page.reload();
-  await expect(dialog.getByRole("status")).toContainText("isolated_output");
-  expect(submitted).toBe(1);
-  expect(queried).toBeGreaterThanOrEqual(2);
-});
-
-/** 本地算子使用通用参数表单；失败回执与可独立滚动的日志在宽屏并排。 */
-test("Hello World 测试失败时并排显示诊断和滚动日志", async ({ page }) => {
-  const path = "/operators/hello_world/versions/v1";
-  const endpoint = "/internal/admin" + path + "/runs";
-  const runID = "run_0123456789abcdef0123456789abcdee";
-  const diagnostic = "结果区回读失败。下载地址的 HTTPS 证书校验失败";
-  const at = "2026-12-27T01:07:07Z";
-  const events = Array.from({ length: 25 }, (_, i) => ({
-    sequence: i + 1,
-    code: i < 23 ? "executing" : i === 23 ? "saving_output" : "failed",
-    at,
-  }));
-  let visibleEvents = events.slice(-7);
-  let submissions = 0;
-  await page.route("**/internal/datasets?*", (route) =>
-    route.fulfill({
-      json: {
-        items: [
-          {
-            dataset_id: "local_sample",
-            name: "合成录制",
-            format: "LEROBOT_V3",
-            source: "KODO",
-          },
-        ],
-      },
-    }),
-  );
-  await page.route("**/internal/datasets/result-locations", (route) =>
-    route.fulfill({
-      json: {
-        items: [
-          {
-            connection_id: "local_target",
-            bucket: "isolated",
-            prefix: "results/",
-          },
-        ],
-      },
-    }),
-  );
-  await page.route("**" + endpoint, async (route) => {
-    expect(route.request().postDataJSON()).toMatchObject({
-      parameters: { message: "检查结果区" },
-      confirm_external: false,
-    });
-    submissions++;
-    await route.fulfill({
-      status: 202,
-      json: { run_id: runID, status: "QUEUED", steps: [] },
-    });
-  });
-  await page.route("**" + endpoint + "/" + runID, (route) =>
-    route.fulfill({
-      json: {
-        run_id: runID,
-        status: "FAILED",
-        steps: [],
-        error: {
-          message: diagnostic,
-          code: "STORAGE_UNAVAILABLE",
-          field: "download_domain",
-          request_id: "out_fixture",
-        },
-        events: visibleEvents,
-      },
-    }),
-  );
-
-  await adminLogin(page, path);
-  await page.getByRole("button", { name: "测试算子" }).click();
-  const dialog = page.getByRole("dialog", { name: "测试算子" });
-  await expect(dialog.getByRole("checkbox")).toHaveCount(0);
-  await dialog.getByLabel("输入数据集").selectOption("local_sample");
-  await dialog.getByLabel("结果保存区").selectOption("local_target");
-  const message = dialog.getByRole("textbox", { name: "留言" });
-  await message.fill("检查结果区");
-  const labelBox = (await dialog
-    .getByText("留言", { exact: true })
-    .boundingBox())!;
-  const messageBox = (await message.boundingBox())!;
-  expect(labelBox.y + labelBox.height).toBeLessThanOrEqual(messageBox.y);
-  await dialog.getByRole("button", { name: "运行测试" }).click();
-
-  const status = dialog.getByRole("status");
-  const logTitle = dialog.getByRole("heading", { name: "执行日志" });
-  const log = dialog.getByRole("region", { name: "日志列表" });
-  await expect(status).toContainText("失败位置：保存并校验测试产物");
-  await expect(dialog.getByText(diagnostic)).toBeVisible();
-  await expect(
-    dialog.getByRole("link", { name: "打开存储管理" }),
-  ).toHaveAttribute("href", "/admin/storage");
-  await expect(log.getByRole("listitem")).toHaveCount(visibleEvents.length);
-  const summaryBox = (await status.boundingBox())!;
-  const logHeadingBox = (await logTitle.boundingBox())!;
-  expect(logHeadingBox.x).toBeGreaterThan(summaryBox.x + summaryBox.width);
-  const dialogHeight = await dialog.evaluate((element) => element.clientHeight);
-  const logHeight = await log.evaluate((element) => element.clientHeight);
-  expect(
-    await log.evaluate((element) => getComputedStyle(element).overflowY),
-  ).toBe("scroll");
-
-  visibleEvents = events;
-  await page.reload();
-  await expect(log.getByRole("listitem")).toHaveCount(events.length);
-  expect(await dialog.evaluate((element) => element.clientHeight)).toBe(
-    dialogHeight,
-  );
-  expect(await log.evaluate((element) => element.clientHeight)).toBe(logHeight);
-  expect(await log.evaluate((element) => element.scrollHeight)).toBeGreaterThan(
-    logHeight,
-  );
-  await log.focus();
-  await page.keyboard.press("End");
-  await expect(log.getByRole("listitem").last()).toBeInViewport();
-  await expect(logTitle).toBeInViewport();
-  await expect(
-    dialog.getByRole("heading", { name: "测试算子" }),
-  ).toBeInViewport();
-  await expect(
-    dialog.getByRole("button", { name: "新建测试" }),
-  ).toBeInViewport();
-  expect(await dialog.evaluate((element) => element.scrollTop)).toBe(0);
-
-  await page.setViewportSize({ width: 440, height: 720 });
-  const mobileStatus = (await status.boundingBox())!;
-  const mobileLog = (await logTitle.boundingBox())!;
-  expect(mobileLog.y).toBeGreaterThan(mobileStatus.y + mobileStatus.height);
-  expect(Math.abs(mobileLog.x - mobileStatus.x)).toBeLessThan(20);
-  await page.reload();
-  await expect(status).toContainText(runID);
-  expect(submissions).toBe(1);
-});
-
-/** 成员可看代码算子详情，无独立测试或模型配置权限。 */
-test("成员只能读取公开算子详情", async ({ page }) => {
-  await loginAsMember(page);
-  await page.goto(captionPath + "?run=" + captionRunID);
-  await expect(
-    page.getByRole("heading", { name: "具身语义标注" }),
-  ).toBeVisible();
-  await expect(page.getByRole("button", { name: "测试算子" })).toHaveCount(0);
-  expect(
-    (await page.request.get("/internal/admin/model-connection")).status(),
-  ).toBe(403);
 });

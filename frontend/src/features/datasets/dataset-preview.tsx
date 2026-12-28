@@ -6,6 +6,7 @@ import {
   type Episode,
   type EpisodeCamera,
   type PreviewSample,
+  type WorkflowAnnotation,
 } from "../../adapters/datasets/datasets";
 import { EmptyState, Feedback } from "../../components/feedback";
 import { useResource } from "../shared/use-resource";
@@ -148,20 +149,11 @@ export function DatasetBrowser({ id }: { id: string }) {
               )}
               <EpisodeFacts episode={sample.episode} camera={camera} />
             </div>
+            {!!sample.annotations?.length && (
+              <EpisodeAnnotations annotations={sample.annotations} />
+            )}
           </div>
         </div>
-      )}
-      {!!preview?.issues.length && (
-        <details>
-          <summary>读取问题（{preview.issues.length}）</summary>
-          <ul>
-            {preview.issues.map((issue) => (
-              <li key={issue.key + issue.reason}>
-                {issue.key}：{issue.reason}
-              </li>
-            ))}
-          </ul>
-        </details>
       )}
     </section>
   );
@@ -208,6 +200,29 @@ function EpisodePlayer({ id, sample, camera, onRefresh }: PlayerProps) {
       )}
       {!media.url && !media.error && <p role="status">正在加载视频…</p>}
     </div>
+  );
+}
+
+/** 在当前 Episode 下展示保留的工作节点输出。 */
+function EpisodeAnnotations({
+  annotations,
+}: {
+  annotations: WorkflowAnnotation[];
+}) {
+  return (
+    <section className="dataset-annotations" aria-label="工作流标注">
+      <h3>工作流标注</h3>
+      <dl>
+        {annotations.map((entry, index) => (
+          <div key={entry.node + ":" + entry.field + ":" + index}>
+            <dt>
+              {entry.node} · {entry.field}
+            </dt>
+            <dd>{entry.text}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
 

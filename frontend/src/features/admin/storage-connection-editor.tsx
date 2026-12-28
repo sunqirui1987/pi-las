@@ -13,6 +13,7 @@ import {
   readConnectionSettings,
   saveConnection,
   type Grant,
+  type StoragePurpose,
 } from "../../adapters/admin/admin";
 import { ApiError } from "../../adapters/shared/http";
 import { Feedback } from "../../components/feedback";
@@ -29,17 +30,22 @@ type DownloadFieldError = {
 
 /** 新建或配置一个共享存储连接，关闭弹窗即丢弃密钥和未保存输入。 */
 export function StorageConnectionEditor({
+  purpose,
+  title,
   item,
-  resultOnly,
   onClose,
   onSaved,
 }: {
+  purpose: StoragePurpose;
+  title: string;
   item?: Grant;
-  resultOnly: boolean;
+  /** 关闭弹窗并丢弃尚未保存的配置。 */
   onClose: () => void;
+  /** 保存成功后关闭弹窗并刷新存储列表。 */
   onSaved: () => void;
 }) {
   const id = item?.id;
+  const isResult = purpose === "result";
   const formID = useId();
   const endpointInput = useRef<HTMLInputElement>(null);
   const domainInput = useRef<HTMLInputElement>(null);
@@ -74,9 +80,9 @@ export function StorageConnectionEditor({
       try {
         await saveConnection(
           {
+            purpose,
             bucket: field(data, "bucket").trim(),
             prefix: field(data, "prefix").trim(),
-            result_only: resultOnly,
             s3_endpoint: field(data, "s3_endpoint").trim(),
             download_domain: field(data, "download_domain").trim(),
             access_key: field(data, "access_key"),
@@ -103,12 +109,10 @@ export function StorageConnectionEditor({
 
   return (
     <Modal
-      title={
-        (item ? "配置" : "添加") + (resultOnly ? "结果保存区" : "录制来源")
-      }
+      title={(item ? "配置" : "添加") + title}
       description={
         item
-          ? "更新下载地址或密钥。空间和目录不可修改。"
+          ? "更新访问地址或密钥。空间和目录不可修改。"
           : "填写七牛空间、目录和访问方式。"
       }
       className="storage-modal"
@@ -153,8 +157,8 @@ export function StorageConnectionEditor({
                 </a>
               </div>
               <p className="storage-hint">
-                {resultOnly
-                  ? "运行结果写入此目录。不能与录制来源重叠。"
+                {isResult
+                  ? "填写专用于保存处理结果的目录。"
                   : "成员可选择此目录下的录制。"}
               </p>
               <div className="storage-fields">
@@ -166,7 +170,9 @@ export function StorageConnectionEditor({
                       data-initial-focus={!item || undefined}
                       defaultValue={item?.bucket}
                       readOnly={!!item}
-                      placeholder="robot-datasets"
+                      placeholder={
+                        isResult ? "robot-results" : "robot-datasets"
+                      }
                       aria-describedby="storage-bucket-hint"
                       required
                     />
@@ -182,7 +188,7 @@ export function StorageConnectionEditor({
                       name="prefix"
                       defaultValue={item?.prefix}
                       readOnly={!!item}
-                      placeholder={resultOnly ? "results/" : "recordings/"}
+                      placeholder={isResult ? "results/" : "recordings/"}
                       aria-describedby="storage-prefix-hint"
                       required
                     />
@@ -198,10 +204,14 @@ export function StorageConnectionEditor({
               aria-labelledby="storage-download-title"
             >
               <div className="storage-section-heading">
-                <h3 id="storage-download-title">下载配置</h3>
+                <h3 id="storage-download-title">
+                  {isResult ? "访问地址" : "下载配置"}
+                </h3>
               </div>
               <p id="storage-download-hint" className="storage-hint">
-                至少填写一项。下载域名留空时，使用 S3 区域端点。
+                {isResult
+                  ? "结果存储使用七牛官方 HTTPS S3 区域端点。"
+                  : "至少填写一项。下载域名留空时，使用 S3 区域端点。"}
               </p>
               <div className="storage-fields">
                 <div className="storage-field">
@@ -212,6 +222,7 @@ export function StorageConnectionEditor({
                       name="s3_endpoint"
                       type="url"
                       autoComplete="off"
+                      required={isResult}
                       defaultValue={settings.value?.s3_endpoint}
                       placeholder="https://s3.cn-south-1.qiniucs.com"
                       aria-invalid={endpointError || undefined}
@@ -237,40 +248,42 @@ export function StorageConnectionEditor({
                     </p>
                   )}
                 </div>
-                <div className="storage-field">
-                  <label>
-                    <span>下载域名</span>
-                    <input
-                      ref={domainInput}
-                      name="download_domain"
-                      type="url"
-                      autoComplete="off"
-                      defaultValue={settings.value?.download_domain}
-                      placeholder="https://download.example.com"
-                      aria-invalid={domainError || undefined}
-                      aria-describedby={
-                        "storage-download-hint storage-domain-hint" +
-                        (domainError ? " storage-domain-error" : "")
-                      }
-                      onChange={() =>
-                        domainError && setDownloadError(undefined)
-                      }
-                    />
-                  </label>
-                  <p id="storage-domain-hint" className="storage-hint">
-                    填写已绑定空间的域名，不填 S3 地址。支持 HTTP 和
-                    HTTPS，建议使用证书有效的 HTTPS。
-                  </p>
-                  {domainError && (
-                    <p
-                      id="storage-domain-error"
-                      className="storage-field-error"
-                      role="alert"
-                    >
-                      {downloadError.message}
+                {!isResult && (
+                  <div className="storage-field">
+                    <label>
+                      <span>下载域名</span>
+                      <input
+                        ref={domainInput}
+                        name="download_domain"
+                        type="url"
+                        autoComplete="off"
+                        defaultValue={settings.value?.download_domain}
+                        placeholder="https://download.example.com"
+                        aria-invalid={domainError || undefined}
+                        aria-describedby={
+                          "storage-download-hint storage-domain-hint" +
+                          (domainError ? " storage-domain-error" : "")
+                        }
+                        onChange={() =>
+                          domainError && setDownloadError(undefined)
+                        }
+                      />
+                    </label>
+                    <p id="storage-domain-hint" className="storage-hint">
+                      填写已绑定空间的域名，不填 S3 地址。支持 HTTP 和
+                      HTTPS，建议使用证书有效的 HTTPS。
                     </p>
-                  )}
-                </div>
+                    {domainError && (
+                      <p
+                        id="storage-domain-error"
+                        className="storage-field-error"
+                        role="alert"
+                      >
+                        {downloadError.message}
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
             </section>
             <section
@@ -290,7 +303,9 @@ export function StorageConnectionEditor({
               <p id="storage-credentials-hint" className="storage-hint">
                 {item
                   ? "可保留现有密钥；更换时请同时填写同一对 AK 和 SK。"
-                  : "填写有权访问此空间的同一对 AK 和 SK。"}
+                  : isResult
+                    ? "填写对结果目录有写入权限的 AK 和 SK。保存时不会测试写入。"
+                    : "填写有权访问此空间的同一对 AK 和 SK。"}
               </p>
               <div className="storage-fields">
                 <label>

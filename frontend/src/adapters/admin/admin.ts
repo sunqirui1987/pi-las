@@ -1,13 +1,16 @@
 import type { Account } from "../accounts/accounts";
 import { jsonBody, request, requestWithoutBody } from "../shared/http";
 
+/** 存储连接创建后用途固定，结果存储不用于录制读取。 */
+export type StoragePurpose = "recording" | "result";
+
 /** 存储列表只展示范围、用途和状态。 */
 export type Grant = {
   id: string;
   bucket: string;
   prefix: string;
+  purpose: StoragePurpose;
   disabled: boolean;
-  result_only: boolean;
 };
 
 /** 管理员编辑当前连接时使用的下载配置和密钥对。 */
@@ -18,7 +21,7 @@ export type ConnectionSettings = {
   secret_key: string;
 };
 
-/** 保存连接时同时提交不可变范围和当前下载配置。 */
+/** 保存连接时同时提交不可变的范围、用途和当前访问配置。 */
 export type GrantInput = Omit<Grant, "id" | "disabled"> & ConnectionSettings;
 
 const usersPath = "/internal/admin/users";

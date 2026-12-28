@@ -3,9 +3,9 @@ package admin
 import (
 	"context"
 
-	"github.com/sunqirui1987/pi-las/api/kodo"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/account"
+	"github.com/sunqirui1987/pi-las/api/storage/kodo"
 )
 
 // Grants 持久化授权范围及加密凭证。
@@ -22,8 +22,8 @@ type Grants interface {
 
 // KodoRegions 解析已提交空间的服务路由，不持久化凭证。
 type KodoRegions interface {
-	// Resolve 使用 Access Key 和空间名查询主区域；仅在请求上传能力时解析上传端点。
-	Resolve(context.Context, string, string, bool) (kodo.RegionRoutes, error)
+	// Resolve 使用 Access Key 和空间名查询主区域。
+	Resolve(context.Context, string, string) (kodo.RegionRoutes, error)
 }
 
 // Service 提供管理业务，不依赖 HTTP 传输。

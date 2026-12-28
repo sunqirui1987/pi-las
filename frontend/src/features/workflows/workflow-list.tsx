@@ -1,189 +1,76 @@
-/** 工作流列表提供空白草稿创建和现有流程的管理入口。 */
 "use client";
 
+import { GitBranch } from "lucide-react";
 import Link from "next/link";
-import { Plus, Workflow } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { CollectionPanel } from "../../components/collection-panel";
-import { ConfirmDialog } from "../../components/confirm-dialog";
-import { EmptyState, Feedback } from "../../components/feedback";
-import { Modal } from "../../components/modal";
+import { useState } from "react";
+import { listFlows } from "../../adapters/workflows/workflows";
+import {
+  CollectionPanel,
+  SearchField,
+} from "../../components/collection-panel";
+import { EmptyState } from "../../components/feedback";
 import { PageHeading } from "../../components/page-heading";
-import { RunHistory } from "./run-history";
-import { useWorkflowList } from "./use-workflow-list";
-import { WorkflowSettingsDialog } from "./workflow-settings-dialog";
+import { ResourceFeedback } from "../../components/resource-feedback";
+import { useResource } from "../shared/use-resource";
 
-/** 记录操作方式与选中行，名称相同的工作流仍以 ID 区分。 */
-type WorkflowAction = {
-  type: "configure" | "delete" | "history";
-  id: string;
-  name: string;
-};
-
-/** 展示共享工作流和正式运行记录，引导用户创建草稿。 */
+/** 工作流目录将草稿和可运行的版本区分显示。 */
 export function WorkflowList() {
-  const {
-    items,
-    loading,
-    error,
-    retry,
-    create,
-    creating,
-    createError,
-    rename,
-    remove,
-  } = useWorkflowList();
-  const [name, setName] = useState("");
-  const [showForm, setShowForm] = useState(false);
-  const [action, setAction] = useState<WorkflowAction>();
-  const [deleted, setDeleted] = useState(false);
-  const nameField = useRef<HTMLInputElement>(null);
-  const createButton = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (!deleted || action) return;
-    createButton.current?.focus();
-    setDeleted(false);
-  }, [action, deleted]);
-
-  /** 打开当前工作流的画布配置。 */
-  function canvasPath(id: string) {
-    return "/workflows/" + encodeURIComponent(id);
-  }
-
-  /** 使用填写的名称创建空白草稿，不触发运行。 */
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    if (name.trim()) void create(name.trim());
-  }
-
+  const resource = useResource(listFlows);
+  const [query, setQuery] = useState("");
+  const items = resource.value?.items.filter((item) =>
+    item.name.toLowerCase().includes(query.trim().toLowerCase()),
+  );
   return (
     <>
       <PageHeading
         title="工作流"
-        description="连接算子、编辑草稿，并将可执行图保存为独立版本。"
+        description="把数据集、可复用的工作节点与输出数据集连成流程。"
         action={
-          <div className="workflow-heading-actions">
-            <span>调用凭证由平台管理员签发。</span>
-            <button
-              ref={createButton}
-              type="button"
-              className="primary icon-button"
-              aria-haspopup="dialog"
-              disabled={creating}
-              onClick={() => setShowForm(true)}
-            >
-              <Plus size={16} aria-hidden />
-              新建工作流
-            </button>
+          <div className="workflow-actions">
+            <Link className="button" href="/workflows/nodes">
+              工作节点库
+            </Link>
+            <Link className="button primary" href="/workflows/new">
+              创建工作流
+            </Link>
           </div>
         }
       />
-      {showForm && (
-        <Modal
-          title="新建工作流"
-          description="填写名称后进入画布。"
-          busy={creating}
-          onClose={() => setShowForm(false)}
-        >
-          <form className="modal-form" onSubmit={submit}>
-            <label>
-              工作流名称
-              <input
-                ref={nameField}
-                required
-                data-initial-focus
-                placeholder="例如：视频预检"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-              />
-            </label>
-            {createError && <Feedback kind="error">{createError}</Feedback>}
-            <div className="modal-actions">
-              <button
-                type="button"
-                disabled={creating}
-                onClick={() => setShowForm(false)}
-              >
-                取消
-              </button>
-              <button
-                className="primary icon-button"
-                disabled={creating || !name.trim()}
-              >
-                {creating ? "正在创建…" : "创建草稿"}
-              </button>
-            </div>
-          </form>
-        </Modal>
-      )}
-      {action?.type === "configure" && (
-        <WorkflowSettingsDialog
-          name={action.name}
-          canvasPath={canvasPath(action.id)}
-          onClose={() => setAction(undefined)}
-          onRename={(nextName) => rename(action.id, nextName)}
-        />
-      )}
-      {action?.type === "history" && (
-        <RunHistory workflow={action.id} onClose={() => setAction(undefined)} />
-      )}
-      {action?.type === "delete" && (
-        <ConfirmDialog
-          title="删除工作流"
-          description={
-            "删除「" +
-            action.name +
-            "」后将无法打开或继续编辑，历史版本和运行记录会保留。此操作无法在界面撤销。"
-          }
-          label="确认删除"
-          onClose={() => setAction(undefined)}
-          onConfirm={async () => {
-            await remove(action.id);
-            setDeleted(true);
-          }}
-        />
-      )}
-      <CollectionPanel title="工作流列表" icon={Workflow}>
-        {loading && <Feedback kind="loading">正在读取工作流…</Feedback>}
-        {error && (
-          <Feedback
-            kind="error"
-            action={
-              <button type="button" onClick={retry}>
-                重试
-              </button>
-            }
-          >
-            {error}
-          </Feedback>
-        )}
-        {!loading && !error && !items.length && (
+      <CollectionPanel
+        title="全部工作流"
+        icon={GitBranch}
+        filters={
+          <SearchField
+            label="搜索工作流"
+            placeholder="搜索名称"
+            value={query}
+            onChange={setQuery}
+          />
+        }
+      >
+        <ResourceFeedback {...resource} />
+        {items?.length === 0 && (
           <EmptyState
-            icon={Workflow}
-            title="还没有工作流"
-            description="从一个空白草稿开始，按你的流程连接算子。"
+            icon={GitBranch}
+            title={query ? "没有匹配的工作流" : "还没有工作流"}
             action={
-              <button
-                type="button"
-                onClick={() => {
-                  if (!showForm) setShowForm(true);
-                  else nameField.current?.focus();
-                }}
-              >
-                填写名称
-              </button>
+              query ? (
+                <button type="button" onClick={() => setQuery("")}>
+                  清空搜索
+                </button>
+              ) : (
+                <Link href="/workflows/new">创建第一个工作流</Link>
+              )
             }
           />
         )}
-        {items.length > 0 && (
+        {!!items?.length && (
           <div className="table-scroll">
-            <table className="collection-table" aria-label="工作流列表">
+            <table className="collection-table">
               <thead>
                 <tr>
                   <th>名称</th>
-                  <th>草稿修订</th>
-                  <th>已保存版本</th>
+                  <th>版本</th>
                   <th>操作</th>
                 </tr>
               </thead>
@@ -191,63 +78,21 @@ export function WorkflowList() {
                 {items.map((item) => (
                   <tr key={item.workflow_id}>
                     <td>
-                      <Link href={canvasPath(item.workflow_id)}>
+                      <Link href={"/workflows/" + item.workflow_id}>
                         {item.name}
                       </Link>
                     </td>
-                    <td>{item.revision}</td>
                     <td>
-                      <span
-                        className={
-                          item.latest_version ? "pill" : "pill pill-disabled"
-                        }
-                      >
+                      <span className="pill">
                         {item.latest_version
                           ? "v" + item.latest_version
-                          : "未保存"}
+                          : "草稿"}
                       </span>
                     </td>
                     <td>
-                      <button
-                        type="button"
-                        aria-haspopup="dialog"
-                        onClick={() =>
-                          setAction({
-                            type: "configure",
-                            id: item.workflow_id,
-                            name: item.name,
-                          })
-                        }
-                      >
-                        配置
-                      </button>
-                      <button
-                        type="button"
-                        aria-haspopup="dialog"
-                        onClick={() =>
-                          setAction({
-                            type: "history",
-                            id: item.workflow_id,
-                            name: item.name,
-                          })
-                        }
-                      >
-                        运行记录
-                      </button>
-                      <button
-                        type="button"
-                        className="danger"
-                        aria-haspopup="dialog"
-                        onClick={() =>
-                          setAction({
-                            type: "delete",
-                            id: item.workflow_id,
-                            name: item.name,
-                          })
-                        }
-                      >
-                        删除
-                      </button>
+                      <Link href={"/workflows/" + item.workflow_id}>
+                        {item.editable ? "打开画布" : "查看发布版本"}
+                      </Link>
                     </td>
                   </tr>
                 ))}

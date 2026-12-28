@@ -5,12 +5,14 @@ import { readAdminSettings } from "./settings-read";
 export type ModelConnectionSettingsView = {
   configured: boolean;
   base_url: string;
+  default_model: string;
 };
 
 /** 密钥只由用户输入，并随同源写请求提交。 */
 export type ModelConnectionSettingsInput = {
   base_url: string;
   api_key: string;
+  default_model: string;
 };
 
 const path = "/internal/admin/model-connection";

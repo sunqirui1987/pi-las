@@ -1,8 +1,8 @@
 import type { Account } from "../../adapters/accounts/accounts";
 
-/** 所有角色登录后默认进入工作流。 */
+/** 所有角色登录后默认进入算子广场。 */
 export function consoleHome() {
-  return "/workflows";
+  return "/operators";
 }
 
 /** 匹配第一个路由段，识别需要平台角色的管理区。 */
@@ -29,6 +29,6 @@ export function loginDestination(role: Account["role"], currentURL: string) {
   const section = target.pathname.split("/")[1];
   const permitted =
     (role === "platform_admin" && isAdminPath(target.pathname)) ||
-    ["workflows", "operators", "datasets", "storage"].includes(section);
+    ["operators", "datasets", "storage", "workflows"].includes(section);
   return permitted ? target.pathname + target.search + target.hash : fallback;
 }

@@ -23,6 +23,7 @@ func clientIdentity(authenticator *auth.ClientAuthenticator, next http.HandlerFu
 			handler.Error(w, err)
 			return
 		}
+		handler.RecordActor(w, identity)
 		next(w, r.WithContext(auth.WithIdentity(r.Context(), identity)))
 	})
 }
@@ -35,11 +36,12 @@ func consoleIdentity(accounts *handler.AccountHandler, platform bool, next http.
 			handler.Error(w, err)
 			return
 		}
+		identity := account.WorkspaceIdentity(profile)
+		handler.RecordActor(w, identity)
 		if platform && profile.Role != account.PlatformAdmin {
 			handler.Error(w, domain.Problem("FORBIDDEN", "", "当前账号无权管理平台"))
 			return
 		}
-		identity := account.WorkspaceIdentity(profile)
 		next(w, r.WithContext(auth.WithIdentity(r.Context(), identity)))
 	}
 }

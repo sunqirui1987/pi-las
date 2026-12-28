@@ -15,7 +15,9 @@ export function ModelConnectionSettings() {
   const { resource, settings, saved, error, saving, submit, clearFeedback } =
     useModelConnectionSettings();
   const [draftURL, setDraftURL] = useState<string>();
+  const [draftModel, setDraftModel] = useState<string>();
   const baseURL = draftURL ?? settings?.base_url ?? "";
+  const defaultModel = draftModel ?? settings?.default_model ?? "";
   // 网关保存时会移除地址末尾的斜杠；这种编辑无需更换密钥。
   const trimmedURL = baseURL.trim();
   const normalizedURL = trimmedURL.endsWith("/")
@@ -39,6 +41,7 @@ export function ModelConnectionSettings() {
     const success = await submit({
       base_url: baseURL,
       api_key: String(values.get("api_key") ?? ""),
+      default_model: defaultModel,
     });
     if (success) {
       const key = form.elements.namedItem("api_key");
@@ -46,6 +49,7 @@ export function ModelConnectionSettings() {
         key.value = "";
       }
       setDraftURL(undefined);
+      setDraftModel(undefined);
     }
   }
 
@@ -105,6 +109,26 @@ export function ModelConnectionSettings() {
               />
               <p id="model-base-url-hint" className="model-connection-hint">
                 填写 HTTPS 接口前缀，保留服务要求的版本路径，例如 /v1。
+              </p>
+            </div>
+            <div className="model-connection-field">
+              <label htmlFor="default-video-model">默认视频模型（选填）</label>
+              <input
+                id="default-video-model"
+                value={defaultModel}
+                maxLength={128}
+                spellCheck={false}
+                aria-describedby="default-video-model-hint"
+                onChange={(event) => {
+                  setDraftModel(event.target.value);
+                  clearFeedback();
+                }}
+              />
+              <p
+                id="default-video-model-hint"
+                className="model-connection-hint"
+              >
+                填写此接口实际支持的视频模型名称或 ID，用于预填算子的请求示例。
               </p>
             </div>
             <div className="model-connection-field">

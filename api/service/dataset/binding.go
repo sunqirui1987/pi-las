@@ -1,62 +1,129 @@
-// 本文件将共享待绑定记录一次性变为可读目录引用。
+// 本文件管理首次绑定和换绑：先校验请求，再复核录制，最后提交登记。
 package dataset
 
 import (
 	"context"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
-	"github.com/sunqirui1987/pi-las/api/kodo"
+	"github.com/sunqirui1987/pi-las/api/storage"
 )
 
-// DirectoryBinding 指定目录和基于该记录格式取得的预检修订。
+// DirectoryBinding 指定目录和 LeRobot 预检修订。
 type DirectoryBinding struct {
-	Location kodo.Location `json:"location"`
-	Revision string        `json:"input_revision"`
+	Location storage.Location `json:"location"`
+	Revision string           `json:"input_revision"`
 }
 
-// ValidateBinding 在回执重放前校验共享身份和现行目录授权。
-func (s *DatasetService) ValidateBinding(ctx context.Context, id string, input DirectoryBinding) (Registration, error) {
+// ValidateBinding 在回执重放前校验共享身份、登记存在性和现行目录授权。
+func (s *DatasetService) ValidateBinding(ctx context.Context, id string, input DirectoryBinding) error {
 	identity, err := consoleDatasetIdentity(ctx)
 	if err != nil {
-		return Registration{}, err
+		return err
 	}
-	item, err := s.repository.Dataset(ctx, identity.WorkspaceID, id)
-	if err != nil {
-		return Registration{}, err
+	if _, err := s.repository.Dataset(ctx, identity.WorkspaceID, id); err != nil {
+		return err
 	}
-	registration := Registration{Format: item.Format, Location: &input.Location}
-	if err := s.validateDirectorySelection(ctx, registration, input.Revision); err != nil {
-		return Registration{}, err
-	}
-	return registration, nil
+	return s.validateDirectorySelection(ctx, input.Location, input.Revision)
 }
 
-// PrepareBinding 只为待绑定记录访问 Kodo，并在事务开始前复核内容。
-func (s *DatasetService) PrepareBinding(ctx context.Context, id string, input DirectoryBinding, registration Registration) (PreparedImport, error) {
+// PrepareBinding 只为待绑定记录在事务外读取录制并复核修订。
+func (s *DatasetService) PrepareBinding(ctx context.Context, id string, input DirectoryBinding) (PreparedDirectory, error) {
 	item, err := s.Detail(ctx, id)
 	if err != nil {
-		return PreparedImport{}, err
+		return PreparedDirectory{}, err
 	}
 	if item.Source != SourceUnbound {
-		return PreparedImport{}, BindingConflict()
+		return PreparedDirectory{}, BindingConflict()
 	}
-	return s.prepareSelection(ctx, registration, input.Revision)
+	return s.prepareDirectory(ctx, input.Location, input.Revision)
 }
 
 // CommitBinding 在回执事务内重新授权，并以条件更新裁决并发绑定。
-func (s *DatasetService) CommitBinding(ctx context.Context, id string, prepared PreparedImport) error {
+func (s *DatasetService) CommitBinding(ctx context.Context, id string, prepared PreparedDirectory) error {
 	identity, err := consoleDatasetIdentity(ctx)
 	if err != nil {
 		return err
 	}
-	input := prepared.registration
-	if err := s.ValidateRegistration(ctx, input); err != nil {
+	if err := s.authorizeDirectory(ctx, prepared.location); err != nil {
 		return err
 	}
-	return s.repository.BindDataset(ctx, identity.WorkspaceID, id, input.Format, *input.Location, prepared.episodes)
+	return s.repository.BindDataset(ctx, identity.WorkspaceID, id, prepared.location, prepared.episodes)
 }
 
 // BindingConflict 表示已有目录或记录的用途不允许绑定。
 func BindingConflict() error {
 	return domain.Problem("CONFLICT", "dataset_id", "只有待绑定的数据集可以绑定目录，请刷新详情")
+}
+
+// Edit 指定名称修改以及可选的、已经预检的目录更换。
+type Edit struct {
+	// Metadata 是与目录变更一起提交的名称。
+	Metadata
+	Directory *DirectoryEdit `json:"directory,omitempty"`
+}
+
+// DirectoryEdit 使用弹窗打开时的位置作为并发前置条件。
+type DirectoryEdit struct {
+	Previous storage.Location `json:"previous_location"`
+	// DirectoryBinding 是所选新目录及其预检修订。
+	DirectoryBinding
+}
+
+// RecordingEdit 是仓储原子提交所需的名称、位置与校验结果。
+type RecordingEdit struct {
+	Metadata Metadata
+	Previous storage.Location
+	Location storage.Location
+	Episodes int
+}
+
+// ValidateEditDirectory 在重放回执前检查当前的新源授权，不访问云端对象。
+func (s *DatasetService) ValidateEditDirectory(ctx context.Context, input Edit) error {
+	if _, err := consoleDatasetIdentity(ctx); err != nil {
+		return err
+	}
+	if err := validateMetadata(input.Metadata); err != nil {
+		return err
+	}
+	directory := input.Directory
+	if directory == nil || !directory.Previous.Valid() || directory.Previous == directory.Location {
+		return domain.Problem("INVALID_INPUT", "directory", "请选择不同的录制目录")
+	}
+	return s.validateDirectorySelection(ctx, directory.Location, directory.Revision)
+}
+
+// PrepareEditDirectory 在事务外重新检查完整录制，不能提交过期预检。
+func (s *DatasetService) PrepareEditDirectory(ctx context.Context, id string, input Edit) (RecordingEdit, error) {
+	item, err := s.Detail(ctx, id)
+	if err != nil {
+		return RecordingEdit{}, err
+	}
+	directory := input.Directory
+	if directory == nil || item.Source != SourceKodo || item.IsResult || item.Location != directory.Previous {
+		return RecordingEdit{}, DirectoryEditConflict()
+	}
+	prepared, err := s.prepareDirectory(ctx, directory.Location, directory.Revision)
+	if err != nil {
+		return RecordingEdit{}, err
+	}
+	return RecordingEdit{
+		Metadata: input.Metadata,
+		Previous: directory.Previous,
+		Location: prepared.location,
+		Episodes: prepared.episodes,
+	}, nil
+}
+
+// CommitEditDirectory 由仓储在回执事务内锁定新目录授权，并核对原目录后更新。
+func (s *DatasetService) CommitEditDirectory(ctx context.Context, id string, input RecordingEdit) error {
+	identity, err := consoleDatasetIdentity(ctx)
+	if err != nil {
+		return err
+	}
+	return s.repository.UpdateRecording(ctx, identity.WorkspaceID, id, input)
+}
+
+// DirectoryEditConflict 表示登记不支持换绑，或打开弹窗后的原目录已变化。
+func DirectoryEditConflict() error {
+	return domain.Problem("CONFLICT", "directory", "只有仍指向原目录的普通录制可以换绑，请刷新列表后重试")
 }

@@ -17,7 +17,7 @@ func (h *DatasetHandler) ImportDirectory(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	input = input.Normalized()
-	if err := h.service.ValidateDirectoryImport(r.Context(), input); err != nil {
+	if err := h.service.ValidateImport(r.Context(), input); err != nil {
 		Error(w, err)
 		return
 	}
@@ -32,15 +32,14 @@ func (h *DatasetHandler) BindDirectory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("dataset_id")
-	registration, err := h.service.ValidateBinding(r.Context(), id, input)
-	if err != nil {
+	if err := h.service.ValidateBinding(r.Context(), id, input); err != nil {
 		Error(w, err)
 		return
 	}
-	var prepared dataset.PreparedImport
+	var prepared dataset.PreparedDirectory
 	check := func(ctx context.Context) error {
 		var err error
-		prepared, err = h.service.PrepareBinding(ctx, id, input, registration)
+		prepared, err = h.service.PrepareBinding(ctx, id, input)
 		return err
 	}
 	commit := func(ctx context.Context) (datasetRegistered, error) {
@@ -54,7 +53,7 @@ func (h *DatasetHandler) importDataset(w http.ResponseWriter, r *http.Request, i
 	var prepared dataset.PreparedImport
 	check := func(ctx context.Context) error {
 		var err error
-		prepared, err = h.service.PrepareDirectory(ctx, input)
+		prepared, err = h.service.PrepareImport(ctx, input)
 		return err
 	}
 	commit := func(ctx context.Context) (datasetRegistered, error) {

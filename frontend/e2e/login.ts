@@ -15,13 +15,13 @@ export async function submitLogin(page: Page, email: string, password: string) {
   await page.getByRole("button", { name: "登录", exact: true }).click();
 }
 
-/** 使用隔离普通账号登录个人工作台。 */
+/** 使用隔离普通账号登录共享工作台。 */
 export async function loginAsMember(page: Page) {
   const { email, password } = credentials();
   await page.goto("/login");
   await submitLogin(page, email, password);
-  await expect(page).toHaveURL("/workflows");
+  await expect(page).toHaveURL("/operators");
   await expect(
-    page.getByRole("heading", { name: "工作流", exact: true }),
+    page.getByRole("heading", { name: "算子广场", exact: true }),
   ).toBeVisible();
 }

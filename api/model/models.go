@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/sunqirui1987/pi-las/api/logging"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -17,14 +18,16 @@ func InitDB(ctx context.Context, dsn string) (*gorm.DB, error) {
 		Logger:               logger.Default.LogMode(logger.Silent),
 	})
 	if err != nil {
-		return nil, errors.New("PostgreSQL 连接配置无效")
+		return nil, logging.Diagnose(errors.New("PostgreSQL 连接配置无效"), logging.Failure{
+			Component: "postgres", Operation: "open_pool", Reason: "invalid_configuration",
+		})
 	}
 	pool, err := db.DB()
 	if err != nil {
 		return nil, errors.New("无法获取 PostgreSQL 连接池")
 	}
 	if err := pool.PingContext(ctx); err != nil {
-		return nil, errors.Join(errors.New("PostgreSQL 无法连接"), CloseDB(db))
+		return nil, errors.Join(logging.DatabaseError("检查 PostgreSQL 连接", err), CloseDB(db))
 	}
 	return db, nil
 }

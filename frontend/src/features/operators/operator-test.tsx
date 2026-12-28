@@ -1,60 +1,220 @@
-/** 在版本详情就地打开测试；关闭窗口只收起界面，已受理的测试继续运行。 */
+/** 在线测试装配表单、逐次外发确认和后台回执。 */
 "use client";
 
-import { useEffect, useState } from "react";
-import type { Operator } from "../../adapters/operators/catalog";
+import { Play } from "lucide-react";
+import { useEffect, useId, useState, type FormEvent } from "react";
+import type { OperatorDetailData } from "../../adapters/operators/catalog";
+import type { OperatorRunMode } from "../../adapters/operators/runs";
+import { Feedback } from "../../components/feedback";
 import { Modal } from "../../components/modal";
-import { portLabel } from "./port-labels";
-import { OperatorRunPanel } from "./operator-run-panel";
-import { useOperatorRun } from "./use-operator-run";
+import { initialTestDraft, validateTestJSON } from "./operator-test-input";
+import { OperatorTestResult } from "./operator-test-result";
+import { isPending, useOperatorRun } from "./use-operator-run";
 
-/** 打开数据集算子测试并显示当前管理员的回执。 */
+/** 按原用途恢复已有回执；新任务使用当前普通运行资格选择入口。 */
 export function OperatorTest({
   item,
-  initialRun,
-  onSuccess,
+  admin,
+  initialTask,
+  initialMode,
+  onVerified,
 }: {
-  item: Operator;
-  initialRun?: string;
-  onSuccess: () => void;
+  item: OperatorDetailData;
+  admin: boolean;
+  initialTask?: string;
+  initialMode: OperatorRunMode;
+  /** 资格验证成功后重新读取算子详情。 */
+  onVerified: () => void;
 }) {
-  const [open, setOpen] = useState(Boolean(initialRun));
-  const run = useOperatorRun(item.operator_id, item.version, initialRun);
-  useRefreshAfterSuccess(run.result?.status, onSuccess);
-  const inputTypes = [
-    ...new Set(
-      Object.values(item.inputs).map((port) => portLabel(port.data_type)),
-    ),
-  ];
+  const nextMode =
+    admin && item.availability === "UNAVAILABLE" ? "test" : "run";
+  const [session, setSession] = useState(() => {
+    const task = admin || initialMode === "run" ? initialTask : undefined;
+    return { task, sequence: 0, draft: undefined as string | undefined };
+  });
+
   return (
-    <>
-      <button type="button" className="primary" onClick={() => setOpen(true)}>
-        测试算子
-      </button>
-      {open && (
-        <Modal
-          title="测试算子"
-          description={[item.name, "版本 " + item.version, ...inputTypes].join(
-            " · ",
-          )}
-          busy={run.busy}
-          wide={Boolean(run.runID)}
-          className={run.runID ? "model-test-receipt-dialog" : undefined}
-          onClose={() => setOpen(false)}
-        >
-          <OperatorRunPanel item={item} run={run} />
-        </Modal>
-      )}
-    </>
+    <section className="operator-test" aria-labelledby="operator-test-title">
+      <h2 id="operator-test-title">在线测试</h2>
+      <OperatorTestSession
+        key={session.sequence}
+        item={item}
+        mode={session.task ? initialMode : nextMode}
+        initialTask={session.task}
+        initialDraft={session.draft}
+        onVerified={onVerified}
+        onNewTask={(draft) =>
+          setSession({ task: undefined, sequence: session.sequence + 1, draft })
+        }
+      />
+    </section>
   );
 }
 
-/** 测试已持久化成功后才刷新版本，可用性以服务端状态为准。 */
-function useRefreshAfterSuccess(
-  status: string | undefined,
-  onSuccess: () => void,
-) {
+/** 编辑草稿；明确定下的请求与原回执独立于后续详情刷新。 */
+function OperatorTestSession({
+  item,
+  mode,
+  initialTask,
+  initialDraft,
+  onVerified,
+  onNewTask,
+}: {
+  item: OperatorDetailData;
+  mode: OperatorRunMode;
+  initialTask?: string;
+  initialDraft?: string;
+  /** 重新读取已验证资格。 */
+  onVerified: () => void;
+  /** 开新任务，可携带当页草稿。 */
+  onNewTask: (draft?: string) => void;
+}) {
+  const inputID = useId();
+  const [draft, setDraft] = useState(
+    () => initialDraft ?? initialTestDraft(item),
+  );
+  const [confirmation, setConfirmation] = useState<string>();
+  const [inputError, setInputError] = useState("");
+  const run = useOperatorRun(mode, item.operator_id, initialTask);
+  const status = run.receipt?.metadata.task_status;
+  const verify = run.mode === "test";
+  const locked = Boolean(run.task) || run.busy || run.unconfirmed;
+  const readyForNext = Boolean(run.task) && !isPending(run.receipt);
+
   useEffect(() => {
-    if (status === "SUCCEEDED") onSuccess();
-  }, [status, onSuccess]);
+    if (verify && status === "COMPLETED") onVerified();
+  }, [onVerified, status, verify]);
+
+  /** 先校验 JSON；外发必须由用户对当前原文显式确认。 */
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (locked || confirmation) return;
+    const error = validateTestJSON(draft);
+    setInputError(error);
+    if (error) return;
+    if (item.external_data) {
+      setConfirmation(draft);
+      return;
+    }
+    void run.submit(draft, false);
+  }
+
+  return (
+    <div
+      className={
+        initialTask
+          ? "operator-test-grid operator-test-receipt"
+          : "operator-test-grid"
+      }
+    >
+      {!initialTask && (
+        <form
+          className="operator-test-panel operator-task-form"
+          onSubmit={submit}
+        >
+          <h3>测试输入</h3>
+          <div className="operator-test-field">
+            <label htmlFor={inputID}>输入 JSON</label>
+            <small id={inputID + "-hint"}>
+              编辑请求中的 <code>data</code>。{item.input_hint}
+              {item.example_model_field && (
+                <>
+                  在 <code>{item.example_model_field}</code> 中填入模型 ID。
+                </>
+              )}
+            </small>
+            <textarea
+              id={inputID}
+              className="operator-test-json"
+              aria-describedby={inputID + "-hint"}
+              aria-invalid={Boolean(inputError)}
+              rows={12}
+              spellCheck={false}
+              autoCapitalize="off"
+              autoComplete="off"
+              readOnly={locked}
+              value={draft}
+              onChange={(event) => {
+                setDraft(event.target.value);
+                setInputError("");
+                run.clearSubmitError();
+              }}
+            />
+          </div>
+          {!run.task && (inputError || run.error) && (
+            <Feedback kind="error">{inputError || run.error}</Feedback>
+          )}
+          {run.unconfirmed && <p>尚未确认受理。重试将使用原输入和原幂等键。</p>}
+          {!run.task && (
+            <div className="operator-test-controls">
+              {run.unconfirmed ? (
+                <button
+                  className="primary"
+                  type="button"
+                  disabled={run.busy}
+                  onClick={run.retrySubmit}
+                >
+                  {run.busy ? "正在提交…" : "重试原提交"}
+                </button>
+              ) : (
+                <button className="primary" type="submit" disabled={run.busy}>
+                  <Play size={16} aria-hidden />
+                  {run.busy ? "正在提交…" : "运行测试"}
+                </button>
+              )}
+            </div>
+          )}
+        </form>
+      )}
+      <OperatorTestResult
+        task={run.task}
+        receipt={run.receipt}
+        annotationField={item.json_result_field}
+        busy={run.busy}
+        error={run.task ? run.error : ""}
+        onRetry={run.task && run.error ? run.retryPoll : undefined}
+        next={
+          run.task && (readyForNext || (initialTask && run.error))
+            ? {
+                label:
+                  initialTask || status === "COMPLETED"
+                    ? "新建任务"
+                    : "修改输入",
+                onClick: () => {
+                  run.clearReceiptLink();
+                  onNewTask(initialTask ? undefined : draft);
+                },
+              }
+            : undefined
+        }
+      />
+      {confirmation && (
+        <Modal
+          title="确认发送本次输入"
+          description={item.external_data}
+          onClose={() => setConfirmation(undefined)}
+        >
+          <div className="modal-actions">
+            <button
+              type="button"
+              data-initial-focus
+              onClick={() => setConfirmation(undefined)}
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              className="primary"
+              onClick={() => {
+                setConfirmation(undefined);
+                void run.submit(confirmation, true);
+              }}
+            >
+              确认并运行
+            </button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
 }

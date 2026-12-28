@@ -2,7 +2,6 @@
 package migration_test
 
 import (
-	"encoding/json"
 	"errors"
 	"slices"
 	"sync"
@@ -11,6 +10,7 @@ import (
 	"github.com/sunqirui1987/pi-las/api/migration"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/testutil/testdb"
+	"gorm.io/gorm"
 )
 
 // TestMigrationConcurrency 验证检查不建表，并发初始化只创建当前结构。
@@ -38,13 +38,23 @@ func TestMigrationConcurrency(t *testing.T) {
 	}
 	slices.Sort(tables)
 	want := []string{
-		"pilas_client_tokens", "pilas_datasets", "pilas_execution_events", "pilas_execution_runs", "pilas_execution_steps", "pilas_invitations",
-		"pilas_kodo_connections", "pilas_model_connections", "pilas_operator_verifications",
-		"pilas_receipts", "pilas_snapshots", "pilas_users",
-		"pilas_versions", "pilas_workflows",
+		"pilas_client_tokens", "pilas_dataset_results", "pilas_datasets", "pilas_invitations", "pilas_kodo_connections",
+		"pilas_model_connections", "pilas_operator_tasks", "pilas_operator_verifications", "pilas_operators", "pilas_receipts", "pilas_users",
+		"pilas_work_node_versions", "pilas_work_nodes", "pilas_workflow_definitions", "pilas_workflow_releases", "pilas_workflow_run_steps", "pilas_workflow_runs",
 	}
 	if !slices.Equal(tables, want) {
 		t.Fatalf("空库只应创建当前工作台表，实际：%v", tables)
+	}
+	assertRowCount(t, db, &entity.OperatorRegistration{}, 4)
+	assertRowCount(t, db, &entity.OperatorVerification{}, 0)
+}
+
+// assertRowCount 验证初始化后表中的记录数，不输出业务数据。
+func assertRowCount(t *testing.T, db *gorm.DB, model any, want int64) {
+	t.Helper()
+	var got int64
+	if err := db.Model(model).Count(&got).Error; err != nil || got != want {
+		t.Fatalf("%T 记录数为 %d，期望 %d；查询失败：%t", model, got, want, err != nil)
 	}
 }
 
@@ -79,7 +89,7 @@ func TestMigrationRollback(t *testing.T) {
 	if err := migration.Apply(t.Context(), db); err == nil {
 		t.Fatal("结构冲突应使迁移失败")
 	}
-	for _, row := range []any{&entity.User{}, &entity.Workflow{}, &entity.ExecutionStep{}} {
+	for _, row := range []any{&entity.User{}, &entity.Dataset{}, &entity.OperatorTask{}} {
 		if db.Migrator().HasTable(row) {
 			t.Fatalf("失败迁移留下了 %T", row)
 		}
@@ -90,47 +100,17 @@ func TestMigrationRollback(t *testing.T) {
 	}
 }
 
-// TestMigrationConstraints 验证 ORM 标签实际生成复合外键、检查约束、表达式索引和 JSONB 列。
+// TestMigrationConstraints 验证 ORM 标签实际生成状态检查约束、领取索引和范围内的名称约束。
 func TestMigrationConstraints(t *testing.T) {
 	db := testdb.Open(t)
 	if err := migration.Apply(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
-	for _, relation := range []struct {
-		row  any
-		name string
-	}{
-		{&entity.WorkflowVersion{}, "pilas_version_workflow_fk"},
-		{&entity.Snapshot{}, "pilas_snapshot_dataset_fk"},
-		{&entity.ExecutionRun{}, "pilas_execution_version_fk"},
-		{&entity.ExecutionRun{}, "pilas_execution_target_fk"},
-		{&entity.ExecutionRun{}, "pilas_execution_snapshot_fk"},
-		{&entity.ExecutionStep{}, "pilas_execution_step_fk"},
-		{&entity.ExecutionEvent{}, "pilas_execution_event_fk"},
-	} {
-		if !db.Migrator().HasConstraint(relation.row, relation.name) {
-			t.Errorf("缺少外键 %s", relation.name)
-		}
+	if !db.Migrator().HasIndex(&entity.OperatorTask{}, "pilas_operator_task_claim") {
+		t.Fatal("缺少任务领取索引")
 	}
-	for _, name := range []string{"pilas_execution_schedule", "pilas_execution_history"} {
-		if !db.Migrator().HasIndex(&entity.ExecutionRun{}, name) {
-			t.Errorf("缺少索引 %s", name)
-		}
-	}
-	graph := json.RawMessage(`{"nodes":[],"edges":[]}`)
-	row := entity.Workflow{WorkspaceID: "alpha", ID: "workflow", Name: "样本处理", Revision: 1, Graph: graph}
-	if err := db.Create(&row).Error; err != nil {
-		t.Fatal("写入 JSONB 草稿失败")
-	}
-	var read entity.Workflow
-	if err := db.Where("workspace_id = ? AND id = ?", row.WorkspaceID, row.ID).Take(&read).Error; err != nil || !json.Valid(read.Graph) {
-		t.Fatal("JSONB 草稿往返失败")
-	}
-	version := entity.WorkflowVersion{WorkspaceID: "beta", WorkflowID: row.ID, Version: 1, Graph: graph}
-	requireSQLState(t, db.Create(&version).Error, "23503")
-	version.WorkspaceID = row.WorkspaceID
-	version.Version = 0
-	requireSQLState(t, db.Create(&version).Error, "23514")
+	task := entity.OperatorTask{WorkspaceID: "alpha", ID: "task_invalid", Status: "UNKNOWN", Input: []byte("null")}
+	requireSQLState(t, db.Create(&task).Error, "23514")
 	dataset := entity.Dataset{WorkspaceID: "alpha", ID: "one", Name: "Clips", Format: "LEROBOT_V3", Source: "UNBOUND"}
 	if err := db.Create(&dataset).Error; err != nil {
 		t.Fatal("创建数据集失败")

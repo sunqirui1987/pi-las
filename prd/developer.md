@@ -1,55 +1,93 @@
-# PI-LAS 客户 API 接入指南
+# 独立算子 API 接入
 
-只有所选算子或工作流版本含外发节点时才需要提交 `confirm_external: true`。本地 `hello_world@v1` 可以省略该字段。
+先由管理员在控制台验证对应算子并签发服务令牌。客户请求携带 `Authorization: Bearer <令牌>` 和 `Content-Type: application/json`。网关启动后提供以下接口。
 
-客户用一个通用 Bearer API Key 运行固定算子版本和真实工作流，并通过统一回执查询状态。路由、runner、数据服务与 OpenAPI 已实现并通过本地测试；真实云部署尚未验收。
+| 操作   | 路径                        | 请求与响应                                                                        |
+| ------ | --------------------------- | --------------------------------------------------------------------------------- |
+| Submit | `POST /v1/operators/submit` | 发送 `operator_id` 与 `data`，带 `Idempotency-Key`；`202` 返回 `metadata.task_id` |
+| Poll   | `POST /v1/operators/poll`   | 使用原令牌、`operator_id` 与 `task_id`；`200` 返回回执，仅 `COMPLETED` 有 `data`  |
 
-## 1. 认证与幂等
+未确认受理时，用原正文和原幂等键重试；取得任务号后，只在 `PENDING` 或 `RUNNING` 时隔数秒继续查询。常见 HTTP 错误：`400` 输入无效，`401` 认证失败，`403` 无权限或无获准路径，`404` 资源不存在或回执不在当前范围，`409` 同键异参。字段和状态定义见[算子设计](operator-design.md)。
 
-管理员签发一个通用 API Key，客户端发送 `Authorization: Bearer <key>`。产品不要求客户选择动作权限。写请求还需 `Idempotency-Key`；24 小时内同键同参返回原结果，同键异参返回 409。业务写入与成功回执使用同一事务边界。
+## Hello World
 
-## 2. 运行算子
+在算子详情用 JSON 字符串验证 `hello_world`，无需模型连接。设置 `PILAS_BASE_URL`（网关地址）与 `PILAS_API_KEY`（令牌）；示例使用 `curl`、`jq` 和 `uuidgen`。先生成键，再提交：
 
-`POST /v1/operators/{operator_id}/versions/{operator_version}/runs`
+```sh
+KEY=$(uuidgen)
+```
+
+```sh
+RECEIPT=$(curl --fail-with-body -sS "$PILAS_BASE_URL/v1/operators/submit" \
+  -H "Authorization: Bearer $PILAS_API_KEY" \
+  -H 'Content-Type: application/json' -H "Idempotency-Key: $KEY" \
+  --data '{"operator_id":"hello_world","data":"Robo"}') &&
+  TASK_ID=$(printf '%s' "$RECEIPT" | jq -er '.metadata.task_id')
+```
+
+受理未确认时只重跑提交段，保留 `KEY`。取得 `TASK_ID` 后查询，成功时 `data` 为 `["Hello, Robo!"]`。
+
+```sh
+jq -n --arg task "$TASK_ID" \
+  '{operator_id:"hello_world",task_id:$task}' |
+  curl --fail-with-body -sS "$PILAS_BASE_URL/v1/operators/poll" \
+    -H "Authorization: Bearer $PILAS_API_KEY" \
+    -H 'Content-Type: application/json' --data-binary @-
+```
+
+## 三个视频标注算子
+
+视频可来自任意公网 HTTPS 域名，无需登记域名。使用模型可直接读取的视频链接，端口为 443，可保留有效的签名查询参数。网关在派发前检查 DNS，仅向配置的模型发送原链接，不下载视频。实际读取时，模型服务必须约束抓取及重定向目标为公网 HTTPS。
+
+在「大模型配置」填写支持视频的 OpenAI 兼容 HTTPS Base URL 和 API Key。平台调用 `POST {base_url}/chat/completions` 并注入凭证。模型须支持 `messages[].content[]` 的 `video_url` 项（包含 `url`、`fps` 和实际提交的 `start`、`end`、`media_resolution`），执行采样和时间窗约束，返回 `finish_reason: "stop"` 的文本。每个任务发起一次模型请求，限 60 秒；视频格式、大小和时长由模型决定。
+
+在各详情页的「在线测试」直接编辑请求的 `data` JSON，填写视频链接、模型 ID 和场景参数。三个场景都内置标注提示词和输出约束。管理员点击「运行测试」，在弹窗确认本次外发后提交验证。模型连接、内置提示词或媒体安全策略的修订变化后，重验受影响的算子。
+
+| 算子                                       | 专属输入                                                         | `final_summary` 解码结果                                                                                                             |
+| ------------------------------------------ | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| 交互物品识别 `embodied_object_recognition` | 必填 `view`：双腕水平拼接 `dual_wrist` 或单路头戴 `head_mounted` | `objects` 按类别分组；实例含 `id`、`name`、`description`、`interactions`；交互含 `start`、`end`、`arm`、`evidence`。同一实例复用编号 |
+| 动作时序标注 `embodied_action_timeline`    | 可选 `prompt_context`，提供实例编号或 skill 词表                 | `task_description`、`segments`；每段含 `start`、`end`、`skill`、`description`，排序且不重叠                                          |
+| 候选 SOP 时序标注 `embodied_sop_timeline`  | 必填 `candidates`：非空且不重复的候选描述数组                    | `segments`；每段含 `start`、`end`、`description`，描述与候选逐字一致，无匹配时 `segments` 为 `[]`                                    |
+
+`data` 共用必填项为 `video_url` 和 `model_name`。可选项：
+
+- `query` 补充标注要求，结果仍须符合该算子的契约。
+- `start` 默认 0；省略 `end` 表示到视频末尾。时间使用原视频时间轴的秒数；`fps` 默认 1，范围为 1/60～10。
+- `media_resolution` 支持 `low`、`medium`、`high`、`xhigh`；`reasoning_effort` 支持 `minimal`、`low`、`medium`、`high`，所选模型须支持提交的档位。`clip_context` 可设为 `medium` 或 `long`，后者请求更长的前后文。
+
+下列正文可发给 Submit；替换视频地址和模型名。
 
 ```json
 {
-  "dataset_id": "ds_input",
-  "target_dataset_id": "ds_target",
-  "confirm_external": true
+  "operator_id": "embodied_object_recognition",
+  "data": {
+    "video_url": "https://video.example.com/dual-wrist.mp4",
+    "model_name": "video-model",
+    "view": "dual_wrist"
+  }
 }
 ```
-
-只有独立测试已成功启用的精确算子版本可以受理正式运行。旧版本测试不会启用当前版本。完整数据包上限为 32 MiB。
-
-## 3. 运行工作流
-
-`POST /v1/workflows/{workflow_id}/runs`
 
 ```json
 {
-  "workflow_version": 1,
-  "dataset_id": "ds_input",
-  "target_dataset_id": "ds_target",
-  "confirm_external": true
+  "operator_id": "embodied_action_timeline",
+  "data": {
+    "video_url": "https://video.example.com/head-mounted.mp4",
+    "model_name": "video-model",
+    "prompt_context": "skill：Pick、Move、Release"
+  }
 }
 ```
 
-工作流必须是一个源节点后接至少一个已启用算子的线性链。提交固定完整输入快照和 TARGET，先持久化再返回 202。
+```json
+{
+  "operator_id": "embodied_sop_timeline",
+  "data": {
+    "video_url": "https://video.example.com/head-mounted.mp4",
+    "model_name": "video-model",
+    "candidates": ["拿起塑料瓶", "将塑料瓶放进回收箱"]
+  }
+}
+```
 
-## 4. 查询运行
-
-`GET /v1/runs/{run_id}`
-
-回执状态为 QUEUED、RUNNING、SUCCEEDED 或 FAILED，并可包含输入快照、节点步骤、输出数据集和安全错误。状态未知时查询原 run_id，不创建新运行。
-
-## 5. 数据与当前限制
-
-- 普通独立测试的 TARGET 产物只是测试暂存，不发布共享数据集；正式运行成功才返回正式输出数据集与快照。
-- 客户不能获得存储或外部算子凭证。
-- 路由、OpenAPI、runner、快照与回执事务已本地验证；真实存储和外部算子部署尚未验收。
-- 完整请求和响应定义以 [客户 OpenAPI](openapi.json) 为准。
-
-## 6. 错误处理
-
-客户端应区分认证失败、资源不可见、版本 UNAVAILABLE、幂等冲突、包超限、无获准路由和执行失败。只有服务端明确返回可重试且幂等语义可确认时才重试。
+成功回执的 `data.final_summary` 是字符串，须再解码一次 JSON。只有上游报告相应信息时才返回 `video_duration`、`resolution`、`token_usages`。模型明确拒绝时，回执保留 `OPERATOR_FAILED` 并按上游 HTTP 状态提示检查模型能力、连接权限、视频格式或配额。回执不包含第三方错误正文。`MODEL_RESULT_UNKNOWN` 表示外发结果未确认，平台不会自动重发；先按任务号核查，再决定是否发起新任务。

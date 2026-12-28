@@ -27,13 +27,13 @@ func writeOnce[T any](w http.ResponseWriter, r *http.Request, receipts Receipts,
 }
 
 // writeOncePrepared 在外部校验前查询已有回执；回执事务仅用于本地业务写入。
-func writeOncePrepared[T any](w http.ResponseWriter, r *http.Request, receipts Receipts, action, operation, resourceID string, status int, request any, prepare func(context.Context) error, work func(context.Context) (T, error)) {
+func writeOncePrepared[T any](w http.ResponseWriter, r *http.Request, receipts Receipts, action, operation, resourceID string, status int, request any, prepare func(context.Context) error, work func(context.Context) (T, error)) json.RawMessage {
 	identity, err := authz.Require(r.Context(), action)
 	if err != nil {
 		Error(w, err)
-		return
+		return nil
 	}
-	writeForIdentity(w, r, receipts, identity, operation, resourceID, status, request, prepare, work)
+	return writeForIdentity(w, r, receipts, identity, operation, resourceID, status, request, prepare, work)
 }
 
 // IdempotencyKey 校验写请求的幂等键；各业务自行确定持久化范围。
@@ -45,17 +45,17 @@ func IdempotencyKey(r *http.Request) (string, error) {
 	return keys[0], nil
 }
 
-// writeForIdentity 复用幂等键校验和回执存储，不在此推断调用方权限。
-func writeForIdentity[T any](w http.ResponseWriter, r *http.Request, receipts Receipts, identity auth.Identity, operation, resourceID string, status int, request any, prepare func(context.Context) error, work func(context.Context) (T, error)) {
+// writeForIdentity 校验幂等键并返回已提交的回执，不在此推断调用方权限。
+func writeForIdentity[T any](w http.ResponseWriter, r *http.Request, receipts Receipts, identity auth.Identity, operation, resourceID string, status int, request any, prepare func(context.Context) error, work func(context.Context) (T, error)) json.RawMessage {
 	key, err := IdempotencyKey(r)
 	if err != nil {
 		Error(w, err)
-		return
+		return nil
 	}
 	encoded, err := json.Marshal([]any{resourceID, request})
 	if err != nil {
 		Error(w, err)
-		return
+		return nil
 	}
 	digest := sha256.Sum256(encoded)
 	signature := hex.EncodeToString(digest[:])
@@ -63,15 +63,15 @@ func writeForIdentity[T any](w http.ResponseWriter, r *http.Request, receipts Re
 		saved, err := receipts.Replay(r.Context(), identity.WorkspaceID, identity.Subject, operation, key, signature)
 		if err != nil {
 			Error(w, err)
-			return
+			return nil
 		}
 		if saved != nil {
 			writeJSON(w, status, saved)
-			return
+			return saved
 		}
 		if err := prepare(r.Context()); err != nil {
 			Error(w, err)
-			return
+			return nil
 		}
 	}
 	body, err := receipts.Once(r.Context(), identity.WorkspaceID, identity.Subject, operation, key, signature, func(ctx context.Context) (json.RawMessage, error) {
@@ -83,7 +83,8 @@ func writeForIdentity[T any](w http.ResponseWriter, r *http.Request, receipts Re
 	})
 	if err != nil {
 		Error(w, err)
-		return
+		return nil
 	}
 	writeJSON(w, status, body)
+	return body
 }

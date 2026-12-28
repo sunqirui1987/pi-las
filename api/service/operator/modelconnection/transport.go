@@ -17,9 +17,11 @@ import (
 )
 
 var (
-	basePath              = regexp.MustCompile("^(/[A-Za-z0-9._~-]+)*$")
-	ipv6Public            = netip.MustParsePrefix("2000::/3")
-	reservedModelNetworks = []netip.Prefix{
+	// errNonPublicModelAddress 区分网络策略阻断和普通连接失败，无地址信息。
+	errNonPublicModelAddress = errors.New("服务解析到非公网地址")
+	basePath                 = regexp.MustCompile("^(/[A-Za-z0-9._~-]+)*$")
+	ipv6Public               = netip.MustParsePrefix("2000::/3")
+	reservedModelNetworks    = []netip.Prefix{
 		netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("100.64.0.0/10"),
 		netip.MustParsePrefix("192.0.0.0/24"), netip.MustParsePrefix("192.0.2.0/24"),
 		netip.MustParsePrefix("192.88.99.0/24"), netip.MustParsePrefix("198.18.0.0/15"),
@@ -48,7 +50,7 @@ func parseBaseURL(value string) (*url.URL, error) {
 	if target.Path != "" && (!basePath.MatchString(target.Path) || path.Clean(target.Path) != target.Path) {
 		return nil, invalid
 	}
-	if ip, err := netip.ParseAddr(target.Hostname()); err == nil && !isPublicModelIP(ip) {
+	if ip, err := netip.ParseAddr(target.Hostname()); err == nil && !IsPublicIP(ip) {
 		return nil, domain.Problem("NO_ALLOWED_ROUTE", "base_url", "服务连接仅允许公网 HTTPS 地址")
 	}
 	return target, nil
@@ -94,6 +96,7 @@ func dialPublicModel(ctx context.Context, network, address string) (net.Conn, er
 		return nil, err
 	}
 	dialer := net.Dialer{}
+	var dialErr error
 	for _, ip := range addresses {
 		connection, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.Unmap().String(), port))
 		if err == nil {
@@ -102,8 +105,14 @@ func dialPublicModel(ctx context.Context, network, address string) (net.Conn, er
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
+		dialErr = err
 	}
-	return nil, errors.New("无法连接公网模型接口")
+	return nil, dialErr
+}
+
+// DeniedAddress 判断解析是否触发公网约束，不返回解析出的任何地址。
+func DeniedAddress(err error) bool {
+	return errors.Is(err, errNonPublicModelAddress)
 }
 
 // validateModelAddresses 拒绝空解析和混合地址，避免回退时拨到内网。
@@ -112,15 +121,15 @@ func validateModelAddresses(addresses []netip.Addr) error {
 		return errors.New("服务无可用地址")
 	}
 	for _, ip := range addresses {
-		if !isPublicModelIP(ip) {
-			return errors.New("服务解析到非公网地址")
+		if !IsPublicIP(ip) {
+			return errNonPublicModelAddress
 		}
 	}
 	return nil
 }
 
-// isPublicModelIP 排除私网、回环、链路本地、文档地址和 IPv6 转换网段。
-func isPublicModelIP(ip netip.Addr) bool {
+// IsPublicIP 用于模型拨号和媒体地址检查，排除私网、回环、链路本地、文档地址和 IPv6 转换网段。
+func IsPublicIP(ip netip.Addr) bool {
 	ip = ip.Unmap()
 	if ip.Zone() != "" || !ip.IsGlobalUnicast() || ip.IsPrivate() || (ip.Is6() && !ipv6Public.Contains(ip)) {
 		return false

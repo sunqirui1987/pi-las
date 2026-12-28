@@ -3,9 +3,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   bindDatasetDirectory,
-  createDatasetTarget,
   importDirectory,
-  type DatasetTarget,
   type DirectoryBinding,
   type DirectoryImport,
 } from "../../adapters/datasets/datasets";
@@ -13,8 +11,7 @@ import {
 /** 每个操作只带与自身用途有关的数据。 */
 type DatasetSubmission =
   | { mode: "directory"; input: DirectoryImport }
-  | { mode: "binding"; id: string; input: DirectoryBinding }
-  | { mode: "target"; input: DatasetTarget };
+  | { mode: "binding"; id: string; input: DirectoryBinding };
 
 /** 转交适配器处理具体请求，统一返回登记标识。 */
 function createDataset(submission: DatasetSubmission, key: string) {
@@ -23,8 +20,6 @@ function createDataset(submission: DatasetSubmission, key: string) {
       return importDirectory(submission.input, key);
     case "binding":
       return bindDatasetDirectory(submission.id, submission.input, key);
-    case "target":
-      return createDatasetTarget(submission.input, key);
   }
 }
 

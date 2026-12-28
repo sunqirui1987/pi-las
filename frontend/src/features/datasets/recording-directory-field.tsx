@@ -9,7 +9,6 @@ import {
   DatasetDirectoryPicker,
   locationLabel,
 } from "./dataset-directory-picker";
-import { formatLabel } from "./dataset-metadata";
 import type {
   DirectoryReadState,
   RecordingDirectorySource,
@@ -114,14 +113,9 @@ export function DirectoryStatus({
   return (
     <div className="dataset-directory-check" role="status">
       <span>
-        校验通过 · {formatLabel(checked.value.format)} ·{" "}
-        {checked.value.episodes} 条 Episode · {checked.value.cameras} 个相机
+        校验通过 · LeRobot V3 · {checked.value.episodes} 条 Episode ·{" "}
+        {checked.value.cameras} 个相机
       </span>
-      {checked.value.exceeds_run_limit && (
-        <p className="dataset-import-hint">
-          录制可登记，但超过正式运行的 32 MiB 整包上限。
-        </p>
-      )}
       <button type="button" onClick={onRecheck}>
         重新校验
       </button>

@@ -9,3 +9,6 @@ admin:
   name: ""
   password: ""
 
+# 工作流运行需要单独启用。
+workflows:
+  enabled: false

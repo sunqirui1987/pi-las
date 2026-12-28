@@ -3,10 +3,10 @@ package store
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
+	"github.com/sunqirui1987/pi-las/api/logging"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/account"
 	"gorm.io/gorm"
@@ -39,8 +39,7 @@ func (r *AccountRepository) AcceptInvitation(ctx context.Context, digest string,
 			return account.ErrMissing
 		}
 		err := tx.Create(user).Error
-		var state sqlState
-		if errors.As(err, &state) && state.SQLState() == "23505" {
+		if logging.SQLState(err) == "23505" {
 			return domain.Problem("CONFLICT", "email", "该邮箱已拥有账号")
 		}
 		return accountLookupError("创建受邀成员", err)

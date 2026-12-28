@@ -1,4 +1,4 @@
-// 本文件管理共享工作台的模型连接，不接收算子、模型名称或任务设置。
+// 本文件管理共享工作台的模型连接，模型 ID 仅供算子示例预填。
 package admin
 
 import (
@@ -6,23 +6,27 @@ import (
 	"net/http"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/service/account"
+	"github.com/sunqirui1987/pi-las/api/service/operator"
 	"github.com/sunqirui1987/pi-las/api/service/operator/modelconnection"
 )
 
 // modelConnectionResponse 只投影后台可显示的连接状态，不包含凭证或测试结果。
 type modelConnectionResponse struct {
-	BaseURL    string `json:"base_url"`
-	Configured bool   `json:"configured"`
+	BaseURL      string `json:"base_url"`
+	Configured   bool   `json:"configured"`
+	DefaultModel string `json:"default_model"`
 }
 
 // modelConnectionRequest 是管理员提交的接口地址和只写密钥。
 type modelConnectionRequest struct {
-	BaseURL string `json:"base_url"`
-	APIKey  string `json:"api_key"`
+	BaseURL      string `json:"base_url"`
+	APIKey       string `json:"api_key"`
+	DefaultModel string `json:"default_model"`
 }
 
 // ModelConnections 保存共享空间的连接设置。
@@ -72,6 +76,10 @@ func (s *Service) saveConnection(ctx context.Context, input modelconnection.Upda
 	input.APIKey = strings.TrimSpace(input.APIKey)
 	if len(input.APIKey) > 4096 || strings.ContainsFunc(input.APIKey, unicode.IsSpace) || strings.ContainsFunc(input.APIKey, unicode.IsControl) {
 		return modelconnection.Settings{}, domain.Problem("INVALID_INPUT", "api_key", "请填写有效的模型 API Key")
+	}
+	input.DefaultModel = strings.TrimSpace(input.DefaultModel)
+	if utf8.RuneCountInString(input.DefaultModel) > 128 || strings.ContainsFunc(input.DefaultModel, unicode.IsControl) || input.DefaultModel == operator.ExampleModelPlaceholder {
+		return modelconnection.Settings{}, domain.Problem("INVALID_INPUT", "default_model", "请填写有效的模型 ID，最多 128 个字符")
 	}
 	return s.models.Save(ctx, workspace, input)
 }

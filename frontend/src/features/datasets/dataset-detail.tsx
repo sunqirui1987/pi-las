@@ -7,7 +7,7 @@ import {
 } from "../../adapters/datasets/datasets";
 import { Feedback } from "../../components/feedback";
 import { PageHeading } from "../../components/page-heading";
-import { formatLabel, sourceLabel, statusLabel } from "./dataset-metadata";
+import { sourceLabel, statusLabel } from "./dataset-metadata";
 import { DatasetBrowser } from "./dataset-preview";
 import { useResource } from "../shared/use-resource";
 import { DatasetImportDialog } from "./dataset-import";
@@ -57,9 +57,9 @@ export function DatasetDetail({ id }: { id: string }) {
           <section className="card dataset-summary">
             <h2>存储与读取</h2>
             <div className="dataset-facts">
-              <span className="pill">{formatLabel(item.format)}</span>
+              <span className="pill">LeRobot V3</span>
               <span className="pill">
-                {sourceLabel(item.source, item.published_result)}
+                {item.is_result ? "工作流结果" : sourceLabel(item.source)}
               </span>
               {item.episodes !== undefined && (
                 <span className="pill">{item.episodes} 条 Episode</span>
@@ -72,11 +72,11 @@ export function DatasetDetail({ id }: { id: string }) {
                 : "尚未绑定存储目录"}
             </p>
             <p className="muted">
-              {item.source === "TARGET"
-                ? "保存位置已预留，可在正式运行时选为保存目标。待写入数据集不能预览或用作工作流输入。"
-                : item.source === "UNBOUND"
-                  ? "绑定包含 meta、data 和 videos 的录制根目录后，即可预览并用作工作流输入。"
-                  : "运行前会固定录制索引与对象修订。"}
+              {item.source === "UNBOUND"
+                ? "绑定包含 meta、data 和 videos 的录制根目录后，即可预览。"
+                : item.is_result
+                  ? "结果保留运行时的录制修订与标注，可作为下一次工作流的输入。"
+                  : "可按 Episode 和机位预览录制。"}
             </p>
           </section>
           {binding && item.source === "UNBOUND" && (

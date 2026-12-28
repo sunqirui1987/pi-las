@@ -1,3 +1,4 @@
+// 本文件管理工作台录制来源和结果存储，不提供对象读写接口。
 package admin
 
 import (
@@ -5,16 +6,17 @@ import (
 	"net/http"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
-	"github.com/sunqirui1987/pi-las/api/kodo"
+	"github.com/sunqirui1987/pi-las/api/storage"
+	"github.com/sunqirui1987/pi-las/api/storage/kodo"
 )
 
-// Grant 是管理列表可查看的连接范围、用途和状态，不含凭证。
+// Grant 是管理列表可查看的连接范围和状态，不含凭证。
 type Grant struct {
-	ResultOnly bool   `json:"result_only"`
-	ID         string `json:"id"`
-	Bucket     string `json:"bucket"`
-	Prefix     string `json:"prefix"`
-	Disabled   bool   `json:"disabled"`
+	ID       string          `json:"id"`
+	Bucket   string          `json:"bucket"`
+	Prefix   string          `json:"prefix"`
+	Purpose  storage.Purpose `json:"purpose"`
+	Disabled bool            `json:"disabled"`
 }
 
 // grantSettings 仅供管理员配置弹窗回填当前地址和密钥对。
@@ -27,13 +29,13 @@ type grantSettings struct {
 
 // grantInput 仅在创建或替换连接时接收凭证。
 type grantInput struct {
-	ResultOnly     bool   `json:"result_only"`
-	Bucket         string `json:"bucket"`
-	Prefix         string `json:"prefix"`
-	S3Endpoint     string `json:"s3_endpoint"`
-	DownloadDomain string `json:"download_domain"`
-	AccessKey      string `json:"access_key"`
-	SecretKey      string `json:"secret_key"`
+	Bucket         string          `json:"bucket"`
+	Prefix         string          `json:"prefix"`
+	Purpose        storage.Purpose `json:"purpose"`
+	S3Endpoint     string          `json:"s3_endpoint"`
+	DownloadDomain string          `json:"download_domain"`
+	AccessKey      string          `json:"access_key"`
+	SecretKey      string          `json:"secret_key"`
 }
 
 // listGrants 读取管理数据，不读取密文。
@@ -46,7 +48,7 @@ func (s *Service) listGrants(ctx context.Context, workspaceID string) ([]Grant, 
 	for _, row := range rows {
 		result = append(result, Grant{
 			ID: row.ID, Bucket: row.Bucket, Prefix: row.Prefix,
-			Disabled: row.Disabled, ResultOnly: row.ResultOnly,
+			Purpose: storage.Purpose(row.Purpose), Disabled: row.Disabled,
 		})
 	}
 	return result, nil
@@ -60,22 +62,23 @@ func (s *Service) saveGrant(ctx context.Context, workspaceID, id string, input g
 	}
 	grant := kodo.Connection{
 		WorkspaceID:    workspaceID,
-		Location:       kodo.Location{ConnectionID: id, Bucket: input.Bucket, Prefix: input.Prefix},
+		Location:       storage.Location{ConnectionID: id, Bucket: input.Bucket, Prefix: input.Prefix},
+		Purpose:        input.Purpose,
 		S3Endpoint:     input.S3Endpoint,
 		DownloadDomain: input.DownloadDomain,
 		AccessKey:      input.AccessKey, SecretKey: input.SecretKey,
-		ResultOnly: input.ResultOnly,
 	}
 	if err := grant.ValidateLocation(); err != nil {
 		return err
 	}
-	routes, err := s.regions.Resolve(ctx, grant.AccessKey, grant.Bucket, grant.ResultOnly)
-	if err != nil {
-		return err
-	}
-	grant.ListOrigin, grant.StatOrigin, grant.UploadOrigin = routes.List, routes.Stat, routes.Upload
-	if err := grant.Validate(); err != nil {
-		return err
+	// 结果配置只校验并保存 S3 地址，不需要获取录制的列举和元信息路由。
+	if grant.Purpose == storage.Recording {
+		routes, err := s.regions.Resolve(ctx, grant.AccessKey, grant.Bucket)
+		if err != nil {
+			return err
+		}
+		grant.ListOrigin = routes.List
+		grant.StatOrigin = routes.Stat
 	}
 	return s.grants.Save(ctx, grant, create)
 }

@@ -12,20 +12,14 @@ import (
 const (
 	// ExecuteClient 表示统一客户运行能力，不授予控制台编辑或平台配置权限。
 	ExecuteClient = "client:execute"
-	// ReadWorkflow 允许读取工作台中的工作流。
-	ReadWorkflow = "workflow:read"
-	// EditWorkflow 允许新建和修改工作台草稿。
-	EditWorkflow = "workflow:edit"
-	// PublishWorkflow 允许创建不可变版本。
-	PublishWorkflow = "workflow:publish"
-	// RunWorkflow 允许控制台成员和管理员运行工作流并查看运行。
-	RunWorkflow = "workflow:run"
 	// ReadOperator 允许读取公开算子版本。
 	ReadOperator = "operator:read"
 	// ReadDataset 允许查看工作台数据集及其获准目录中的样本。
 	ReadDataset = "dataset:read"
 	// RegisterDataset 允许维护共享数据集登记。
 	RegisterDataset = "dataset:register"
+	// ManageWorkflow 允许成员使用共享流程，具体草稿与回执范围由业务检查。
+	ManageWorkflow = "workflow:use"
 )
 
 // Require 仅使用已认证工作台，具体资源再由服务用工作台复合条件查询。
@@ -38,23 +32,10 @@ func Require(ctx context.Context, action string) (auth.Identity, error) {
 		if action == ExecuteClient && slices.Contains(identity.Actions, ExecuteClient) {
 			return identity, nil
 		}
-		if internalRead(action) && slices.Contains(identity.Actions, action) {
-			return identity, nil
-		}
 		return auth.Identity{}, domain.Problem("FORBIDDEN", "", "当前身份没有执行此操作的权限")
 	}
 	if identity.Kind != auth.ClientToken && slices.Contains(identity.Actions, action) {
 		return identity, nil
 	}
 	return auth.Identity{}, domain.Problem("FORBIDDEN", "", "当前身份没有执行此操作的权限")
-}
-
-// internalRead 只允许执行链显式注入工作流和数据集读取，不扩大 Bearer 自身能力。
-func internalRead(action string) bool {
-	switch action {
-	case ReadWorkflow, ReadDataset:
-		return true
-	default:
-		return false
-	}
 }

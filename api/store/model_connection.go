@@ -8,6 +8,7 @@ import (
 	"errors"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
+	"github.com/sunqirui1987/pi-las/api/logging"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/operator/modelconnection"
 	"gorm.io/gorm"
@@ -68,31 +69,42 @@ func (r *ModelConnectionRepository) Read(ctx context.Context, workspace string) 
 		return modelconnection.Settings{}, err
 	}
 	_, keyErr := r.decrypt(row)
-	return modelconnection.Settings{BaseURL: row.BaseURL, Configured: keyErr == nil}, nil
+	return modelconnection.Settings{BaseURL: row.BaseURL, Configured: keyErr == nil, DefaultModel: row.DefaultModel}, nil
 }
 
 // Save 原子替换连接；写入新密钥时轮换修订，使旧修订的测试结果失效。
 func (r *ModelConnectionRepository) Save(ctx context.Context, workspace string, input modelconnection.Update) (modelconnection.Settings, error) {
-	result := modelconnection.Settings{BaseURL: input.BaseURL, Configured: true}
+	result := modelconnection.Settings{BaseURL: input.BaseURL, Configured: true, DefaultModel: input.DefaultModel}
 	if input.APIKey == "" {
-		current, err := r.Read(ctx, workspace)
+		current, err := r.read(ctx, workspace)
 		if err != nil {
 			return modelconnection.Settings{}, err
 		}
-		if !current.Configured || current.BaseURL != input.BaseURL {
+		if _, keyErr := r.decrypt(current); keyErr != nil || current.BaseURL != input.BaseURL {
 			return modelconnection.Settings{}, domain.Problem("INVALID_INPUT", "api_key", "请填写此接口的 API Key")
 		}
-		return current, nil
+		// 只更新预填偏好；若凭证在读取后轮换，管理员须重新加载设置。
+		updated := r.database.Session(ctx).Model(&entity.ModelConnection{}).
+			Where("workspace_id = ? AND revision = ?", workspace, current.Revision).
+			Update("default_model", input.DefaultModel)
+		if updated.Error != nil {
+			return modelconnection.Settings{}, databaseError("保存示例模型 ID", updated.Error)
+		}
+		if updated.RowsAffected != 1 {
+			return modelconnection.Settings{}, domain.Problem("CONFLICT", "model_connection", "模型连接已变更，请刷新后重试")
+		}
+		return result, nil
 	}
 	row := entity.ModelConnection{
-		WorkspaceID: workspace,
-		BaseURL:     input.BaseURL,
-		Revision:    domain.ID("mc_"),
-		Credentials: r.cipher.Seal(nil, nil, []byte(input.APIKey), credentialScope(workspace, input.BaseURL)),
+		WorkspaceID:  workspace,
+		BaseURL:      input.BaseURL,
+		DefaultModel: input.DefaultModel,
+		Revision:     domain.ID("mc_"),
+		Credentials:  r.cipher.Seal(nil, nil, []byte(input.APIKey), credentialScope(workspace, input.BaseURL)),
 	}
 	saved := r.database.Session(ctx).Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "workspace_id"}},
-		DoUpdates: clause.AssignmentColumns([]string{"base_url", "credentials", "revision"}),
+		DoUpdates: clause.AssignmentColumns([]string{"base_url", "credentials", "revision", "default_model"}),
 	}).Create(&row)
 	if saved.Error != nil {
 		return modelconnection.Settings{}, databaseError("保存模型连接", saved.Error)
@@ -114,7 +126,9 @@ func (r *ModelConnectionRepository) Connection(ctx context.Context, workspace, r
 	}
 	key, err := r.decrypt(row)
 	if err != nil {
-		return modelconnection.Connection{}, modelconnection.Changed()
+		return modelconnection.Connection{}, logging.Diagnose(modelconnection.Changed(), logging.Failure{
+			Component: "model", Operation: "load_credentials", Reason: "credentials_unreadable",
+		})
 	}
 	return modelconnection.Connection{BaseURL: row.BaseURL, APIKey: string(key)}, nil
 }

@@ -1,336 +1,237 @@
-/** 组装控制台草稿编辑体验，区分节点候选、已有节点和运行状态。 */
 "use client";
 
-import { useState } from "react";
-import { SlidersHorizontal } from "lucide-react";
+import { X } from "lucide-react";
+import Link from "next/link";
+import { useCallback } from "react";
 import { useRouter } from "next/navigation";
-import type { Operator } from "../../adapters/operators/catalog";
-import { ConfirmDialog } from "../../components/confirm-dialog";
-import { Feedback } from "../../components/feedback";
-import { CanvasHeader } from "./canvas-header";
-import { NodePalette } from "./node-palette";
-import { WorkflowRun } from "./workflow-run";
-import { RunHistory } from "./run-history";
-import { GraphCanvas } from "./graph-canvas";
-import { definition, nodeOf } from "./graph-connections";
-import { NodeDetails } from "./node-details";
-import { useDraftEditor } from "./use-draft-editor";
-import { useWorkflowRun } from "./use-workflow-run";
-import { useCanvasCatalog } from "./use-canvas-catalog";
-import { useGraphHistory } from "./use-graph-history";
+import {
+  getFlow,
+  listNodes,
+  type Workflow,
+  type WorkNodeSummary,
+} from "../../adapters/workflows/workflows";
+import { ResourceFeedback } from "../../components/resource-feedback";
+import { useResource } from "../shared/use-resource";
+import { Canvas } from "./canvas";
+import { CanvasButton, StudioHeader } from "./canvas-chrome";
+import { RunPanel } from "./run-panel";
+import { useWorkflowEditor } from "./use-workflow-editor";
 
-/** 装配草稿会话、算子库和画布，不把选区写进业务图。 */
-export function WorkflowEditor({ id }: { id: string }) {
-  const editor = useDraftEditor(id);
-  const { nodeCatalog, definitions } = useCanvasCatalog();
+/** 加载当前草稿或发布版本，运行记录使用独立页面。 */
+export function WorkflowPageContent({
+  id,
+  version,
+  history,
+  run,
+}: {
+  id: string;
+  version: number;
+  history: boolean;
+  run: string;
+}) {
   const router = useRouter();
-  const [selected, setSelected] = useState("");
-  const [runPanel, setRunPanel] = useState<"submit" | "history">();
-  const runOpen = runPanel === "submit";
-  const run = useWorkflowRun(id, runOpen);
-  const [library, setLibrary] = useState(false);
-  const [inspecting, setInspecting] = useState(false);
-  const [confirmation, setConfirmation] = useState<
-    "remove" | "reload" | "leave"
-  >();
-  const { graph, confirmed } = editor;
-  const history = useGraphHistory(graph, editor.setGraph);
-  if (editor.loading && !graph)
-    return (
-      <main className="page-content">
-        <Feedback kind="loading">正在读取草稿…</Feedback>
-      </main>
-    );
-  if (!confirmed || !graph)
-    return (
-      <main className="page-content">
-        <Feedback
-          kind="error"
-          action={<button onClick={editor.reload}>重试</button>}
-        >
-          {editor.loadError}
-        </Feedback>
-      </main>
-    );
-  const node = graph.nodes.find((item) => item.id === selected);
-  const entry = definition(graph, definitions, selected);
-  const back = "/workflows";
-  const editable = !editor.loading;
-  const draftReady =
-    editable &&
-    !editor.dirty &&
-    !editor.saving &&
-    !editor.publishing &&
-    !editor.renaming &&
-    !editor.conflict &&
-    !editor.error;
-  const status = editor.loading
-    ? "正在读取草稿"
-    : editor.conflict
-      ? "草稿修订冲突"
-      : editor.saving
-        ? "保存中"
-        : editor.error
-          ? "保存失败"
-          : editor.dirty
-            ? "等待保存"
-            : "草稿已保存";
+  const load = useCallback(
+    (signal: AbortSignal) => {
+      if (id === "new") {
+        return Promise.resolve<Workflow>({
+          workflow_id: "",
+          name: "",
+          editable: true,
+          latest_version: 0,
+          execution_enabled: false,
+          graph: { nodes: [], edges: [] },
+        });
+      }
+      return getFlow(id, version, signal);
+    },
+    [id, version],
+  );
+  const resource = useResource(load);
+  const item = resource.value;
 
-  /** 添加确切的算子版本，生成独立的节点标识。 */
-  function add(operator: Operator) {
-    const id = crypto.randomUUID();
-    history.edit((current) => ({
-      ...current,
-      nodes: [
-        ...current.nodes,
-        {
-          id,
-          operator_id: operator.operator_id,
-          version: operator.version,
-        },
-      ],
-    }));
-    selectNewNode(id);
+  /** 将原回执写入地址，刷新后仍可查同一次运行。 */
+  function selectRun(runID: string) {
+    router.replace(
+      "/workflows/" + id + "?tab=runs&run=" + encodeURIComponent(runID),
+      { scroll: false },
+    );
   }
 
-  /** 高亮新节点，避免属性卡挡住下一条拖线的起点。 */
-  function selectNewNode(id: string) {
-    setSelected(id);
-    setInspecting(false);
+  if (history) {
+    return (
+      <>
+        <ResourceFeedback {...resource} />
+        {item && <RunPanel flow={item} run={run} onSelect={selectRun} />}
+      </>
+    );
   }
+  if (!item) {
+    return (
+      <main className="studio">
+        <StudioHeader />
+        <div className="studio-loading">
+          <ResourceFeedback {...resource} />
+        </div>
+      </main>
+    );
+  }
+  return <WorkflowEditor key={id + ":" + version} initial={item} />;
+}
 
-  /** 删除选中节点与关联边，不影响其他节点。 */
-  function remove() {
-    history.edit((current) => ({
-      nodes: current.nodes.filter((item) => item.id !== selected),
-      edges: current.edges.filter(
-        (edge) =>
-          nodeOf(edge.from) !== selected && nodeOf(edge.to) !== selected,
+/** 编排画布占满窗口，节点参数仅在选中时浮出。 */
+function WorkflowEditor({ initial }: { initial: Workflow }) {
+  const editor = useWorkflowEditor(initial);
+  const library = useResource(listNodes);
+  const published = library.value?.items ?? [];
+  const { item, graph, selected, selectedID, details } = editor;
+  const draft = item.editable && !item.version;
+  const editable = draft && !editor.busy;
+  const input = selectedID === "input";
+  const endpoint = input || selectedID === "output";
+  const nodeName = published.find(
+    (entry) => entry.node_id === selected?.ref.node_id,
+  )?.name;
+  const swappable =
+    selected &&
+    published.find(
+      (node) =>
+        node.node_id === selected.ref.node_id &&
+        node.version > selected.ref.version,
+    );
+
+  /** 显式切换节点版本，清除旧版本参数并保留可撤销性。 */
+  function upgrade(version: WorkNodeSummary) {
+    editor.setGraph({
+      ...graph,
+      nodes: graph.nodes.map((node) =>
+        node.id === selectedID
+          ? {
+              ...node,
+              ref: { node_id: version.node_id, version: version.version },
+              parameters: {},
+            }
+          : node,
       ),
-    }));
-    setSelected("");
-    setInspecting(false);
+    });
   }
-
-  /** 只更新一个声明字段，多行输入不会覆盖同节点的其他参数。 */
-  function updateParameter(name: string, value: unknown) {
-    history.edit(
-      (current) => ({
-        ...current,
-        nodes: current.nodes.map((item) => {
-          if (item.id !== selected) return item;
-          const parameters = { ...item.parameters };
-          if (value === undefined) {
-            delete parameters[name];
-          } else {
-            parameters[name] = value;
-          }
-          return { ...item, parameters };
-        }),
-      }),
-      selected + "." + name,
-    );
-  }
-
-  /** 切换当前账号的算子库，不沿用上一次搜索。 */
-  function openLibrary() {
-    setLibrary((open) => !open);
-  }
-
-  /** 退出节点编辑时结束连续输入的撤销分组。 */
-  function closeInspector() {
-    history.finishField();
-    setInspecting(false);
-  }
-
-  /** 主动重新加载时不允许使用基于旧服务器图的撤销历史。 */
-  function reloadRemote() {
-    history.clear();
-    editor.reload();
-  }
-
-  /** 明确询问后才用服务器稿替换本地未保存改动。 */
-  function reload() {
-    if (editor.dirty) {
-      setConfirmation("reload");
-    } else {
-      reloadRemote();
-    }
-  }
-
-  /** 离开编辑器前提醒用户还没有提交的草稿。 */
-  function confirmLeave(event: React.MouseEvent<HTMLAnchorElement>) {
-    if (!editor.dirty) return;
-    event.preventDefault();
-    setConfirmation("leave");
-  }
-
-  const confirmActions = {
-    remove: {
-      title: "删除节点",
-      description: "该节点和它的连线将被移除，其他节点会保留。",
-      label: "删除节点",
-      run: remove,
-    },
-    reload: {
-      title: "重新读取草稿",
-      description: "成功读取后将放弃本地未保存的编辑；读取失败时仍会保留。",
-      label: "重新读取",
-      run: reloadRemote,
-    },
-    leave: {
-      title: "离开画布",
-      description: "草稿还有未保存的编辑，离开后可能丢失。",
-      label: "离开画布",
-      run: () => router.push(back),
-    },
-  };
 
   return (
-    <main className="editor">
-      <CanvasHeader
-        name={confirmed.name}
-        revision={confirmed.revision}
-        version={confirmed.latest_version}
-        status={status}
-        renameDisabled={!editable}
-        publishDisabled={!draftReady}
-        publishing={editor.publishing}
-        onLeave={confirmLeave}
-        onRename={editor.rename}
-        onPublish={() => void editor.publish()}
-        onRun={() => setRunPanel("submit")}
-        onRunHistory={() => setRunPanel("history")}
+    <main className="studio">
+      <StudioHeader
+        item={item}
+        name={editor.name}
+        editable={draft}
+        busy={editor.busy}
+        onName={editor.setName}
+        onSave={(publish) => void editor.save(publish)}
       />
-      {(editor.error ||
-        editor.loadError ||
-        editor.publishError ||
-        editor.conflict) && (
-        <div className="editor-alert">
-          <Feedback
-            kind="error"
-            action={
-              editor.conflict ? (
-                <button disabled={editor.loading} onClick={reload}>
-                  查看最新草稿
-                </button>
-              ) : (
-                editor.error && (
-                  <button onClick={() => void editor.retry()}>重试保存</button>
-                )
-              )
-            }
+      <Canvas
+        graph={graph}
+        library={published}
+        libraryError={library.error}
+        selected={selectedID}
+        editable={editable}
+        canUndo={editor.canUndo}
+        canRedo={editor.canRedo}
+        onChange={editor.setGraph}
+        onInsert={editor.insert}
+        onSelect={editor.select}
+        onRetryLibrary={library.retry}
+        onUndo={editor.undo}
+        onRedo={editor.redo}
+      >
+        {(selected || endpoint) && (
+          <aside
+            className="studio-popover studio-inspector"
+            aria-label="节点属性"
+            onKeyDown={(event) => {
+              if (event.key === "Escape") editor.select("");
+            }}
           >
-            {editor.loadError ||
-              editor.publishError ||
-              editor.error ||
-              "草稿修订冲突。"}
-          </Feedback>
-        </div>
-      )}
-      <div className="editor-body">
-        <section className="canvas-workspace" aria-label="画布工作区">
-          <GraphCanvas
-            canvasId={id}
-            graph={graph}
-            nodeCatalog={nodeCatalog}
-            definitions={definitions}
-            selected={selected}
-            onSelect={(nodeId) => {
-              history.finishField();
-              setSelected(nodeId);
-              setInspecting(Boolean(nodeId));
-            }}
-            onEdit={(next) => history.edit(() => next)}
-            onCreated={selectNewNode}
-            editable={editable}
-            toolbar={{
-              onAdd: openLibrary,
-              onClosePalette: () => setLibrary(false),
-              palette: library
-                ? (close) => (
-                    <NodePalette
-                      catalog={nodeCatalog}
-                      editable={editable}
-                      onAdd={(operator) => {
-                        add(operator);
-                        close();
-                      }}
-                      onClose={close}
+            <div className="studio-menu-title">
+              <h2>
+                {endpoint
+                  ? input
+                    ? "输入数据集"
+                    : "输出数据集"
+                  : (details?.name ?? nodeName ?? "工作节点")}
+              </h2>
+              <CanvasButton
+                label="关闭节点属性"
+                onClick={() => editor.select("")}
+              >
+                <X size={16} />
+              </CanvasButton>
+            </div>
+            {endpoint && (
+              <p>
+                {input
+                  ? "发起运行时选择要处理的数据集。"
+                  : "运行成功后生成结果数据集，可在运行记录中打开。"}
+              </p>
+            )}
+            {endpoint && item.workflow_id && (
+              <Link href={"/workflows/" + item.workflow_id + "?tab=runs"}>
+                打开运行记录
+              </Link>
+            )}
+            {selected && (
+              <>
+                <p>工作节点 · v{selected.ref.version}</p>
+                {editor.nodeError && <p role="alert">{editor.nodeError}</p>}
+                {details?.blocked_by && <p>{details.blocked_by}</p>}
+                {details && (
+                  <ol aria-label="算子步骤">
+                    {details.spec.steps.map((step, index) => (
+                      <li key={index}>
+                        {step.operator_id}@{step.version}
+                      </li>
+                    ))}
+                  </ol>
+                )}
+                {details?.spec.parameters.map((field) => (
+                  <label key={field}>
+                    {field}
+                    <input
+                      maxLength={80}
+                      disabled={!editable}
+                      value={selected.parameters?.[field] ?? ""}
+                      onBlur={editor.finishParameter}
+                      onChange={(event) =>
+                        editor.parameter(selected, field, event.target.value)
+                      }
                     />
-                  )
-                : undefined,
-              onUndo: history.undo,
-              onRedo: history.redo,
-              canUndo: history.canUndo && editable,
-              canRedo: history.canRedo && editable,
-            }}
-            editorCard={
-              inspecting &&
-              node &&
-              entry && (
-                <fieldset
-                  disabled={!editable}
-                  className="inspector-fields"
-                  onBlur={history.finishField}
-                >
-                  <NodeDetails
-                    node={node}
-                    operator={entry}
-                    references={graph.edges
-                      .filter((edge) => nodeOf(edge.to) === node.id)
-                      .map((edge) => {
-                        const source = definition(
-                          graph,
-                          definitions,
-                          nodeOf(edge.from),
-                        );
-                        return (
-                          (source?.name ?? nodeOf(edge.from)) +
-                          " · " +
-                          edge.from.split(".")[1]
-                        );
-                      })}
-                    onEdit={updateParameter}
-                    onRemove={() => setConfirmation("remove")}
-                    onClose={closeInspector}
-                  />
-                </fieldset>
-              )
-            }
-          />
-          {node && entry && !inspecting && (
-            <button
-              type="button"
-              className="canvas-icon canvas-inspect"
-              aria-label="节点属性"
-              title="节点属性"
-              onClick={() => setInspecting(true)}
-            >
-              <SlidersHorizontal size={18} aria-hidden />
-            </button>
-          )}
-        </section>
-      </div>
-      {runOpen && (
-        <WorkflowRun
-          workflowID={id}
-          state={run}
-          latest={confirmed.latest_version}
-          onClose={() => setRunPanel(undefined)}
-        />
+                  </label>
+                ))}
+                {editable && (
+                  <div className="studio-inspector-actions">
+                    {swappable && (
+                      <button type="button" onClick={() => upgrade(swappable)}>
+                        升级到 v{swappable.version}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => editor.remove(selected.id)}
+                    >
+                      移除节点
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </aside>
+        )}
+      </Canvas>
+      {editor.error && (
+        <p role="alert" className="studio-toast" data-error>
+          {editor.error}
+        </p>
       )}
-      {runPanel === "history" && (
-        <RunHistory workflow={id} onClose={() => setRunPanel(undefined)} />
-      )}
-      {confirmation && (
-        <ConfirmDialog
-          title={confirmActions[confirmation].title}
-          description={confirmActions[confirmation].description}
-          label={confirmActions[confirmation].label}
-          onClose={() => setConfirmation(undefined)}
-          onConfirm={confirmActions[confirmation].run}
-        />
+      {editor.notice && (
+        <p role="status" className="studio-toast">
+          {editor.notice}
+        </p>
       )}
     </main>
   );

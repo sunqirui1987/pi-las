@@ -1,0 +1,263 @@
+// 本文件验证三个场景通过真实路由独立受理，并使用模型替身执行。
+package router_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"strings"
+	"testing"
+
+	"github.com/sunqirui1987/pi-las/api/domain"
+	"github.com/sunqirui1987/pi-las/api/logging"
+	"github.com/sunqirui1987/pi-las/api/service/operator/modelconnection"
+	"github.com/sunqirui1987/pi-las/api/store"
+)
+
+const (
+	objectTask        = "embodied_object_recognition"
+	actionTask        = "embodied_action_timeline"
+	sopTask           = "embodied_sop_timeline"
+	fixtureVideo      = "https://video.example.test/sample.mp4?signature=fixture_signature"
+	otherFixtureVideo = "https://other.example.test/sample.mp4?signature=other_fixture_signature"
+	fixtureModelKey   = "fixture-model-key-not-for-production"
+	privateModelError = "private-upstream-error-fixture"
+	fixtureVideoInput = `"video_url":"` + fixtureVideo + `","model_name":"fixture-model"`
+)
+
+// annotationTransport 模拟一次模型交换；测试不会外发样本或凭证。
+type annotationTransport func(*http.Request) (*http.Response, error)
+
+// RoundTrip 使用当前测试明确配置的模型应答。
+func (r annotationTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	return r(request)
+}
+
+// annotationResolver 通过固定的 DNS 应答覆盖多来源和不可达情况，无需联网。
+type annotationResolver struct{}
+
+// LookupNetIP 返回测试定义的应答，不查询本机 DNS。
+func (annotationResolver) LookupNetIP(_ context.Context, _, host string) ([]netip.Addr, error) {
+	public := netip.MustParseAddr("8.8.8.8")
+	switch host {
+	case "video.example.test.", "other.example.test.":
+		return []netip.Addr{public}, nil
+	case "mixed.example.test.":
+		return []netip.Addr{public, netip.MustParseAddr("10.20.30.40")}, nil
+	default:
+		return nil, errors.New("fixture DNS failure")
+	}
+}
+
+// TestIndependentVideoAnnotations 覆盖各自的公开契约、模型调用、终态和资格范围。
+func TestIndependentVideoAnnotations(t *testing.T) {
+	db := newMemberTestDatabase(t)
+	promoteFixtureActor(t, db)
+	connections, err := store.NewModelConnectionRepository(store.NewDatabase(db), []byte(testKodoKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	status := http.StatusOK
+	var summary string
+	var prompt string
+	var requests []string
+	var logs bytes.Buffer
+	client := &http.Client{Transport: annotationTransport(func(request *http.Request) (*http.Response, error) {
+		calls++
+		if strings.Count(logs.String(), "operator.dispatch_recorded") != calls {
+			t.Fatal("模型收到请求前必须已提交本次派发标记")
+		}
+		body, err := io.ReadAll(request.Body)
+		if err != nil {
+			return nil, err
+		}
+		if request.URL.String() != "https://model.example.test/v1/chat/completions" || request.Header.Get("Authorization") != "Bearer "+fixtureModelKey || request.Method != http.MethodPost {
+			t.Fatal("模型请求未使用已配置的推理地址和服务端凭证")
+		}
+		if !strings.Contains(string(body), prompt) {
+			t.Fatal("请求未应用该场景的提示规则")
+		}
+		requests = append(requests, string(body))
+		if status != http.StatusOK {
+			return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(privateModelError)), Header: make(http.Header)}, nil
+		}
+		response := fmt.Sprintf(`{"choices":[{"finish_reason":"stop","message":{"content":%s}}],"video_metadata":{"duration":6.1,"width":640,"height":480},"usage":{"prompt_tokens":32,"completion_tokens":12,"total_tokens":44,"prompt_tokens_details":{"cached_tokens":0}}}`, mustJSONText(t, summary))
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(response)), Header: make(http.Header)}, nil
+	})}
+	routes, tasks, _ := assembleVideoTaskRoutes(t, db, nil, client, annotationResolver{})
+	ctx := logging.WithLogger(t.Context(), slog.New(slog.NewJSONHandler(&logs, nil)))
+	submit := func(id, endpoint, key, fields string, confirm bool) *httptest.ResponseRecorder {
+		t.Helper()
+		body := fmt.Sprintf(`{"operator_id":%q,"confirm_external":%t,"data":{%s}}`, id, confirm, fields)
+		token := consoleToken
+		if endpoint == clientOperators {
+			token = publicToken
+			body = fmt.Sprintf(`{"operator_id":%q,"data":{%s}}`, id, fields)
+		}
+		return call(routes, http.MethodPost, endpoint+"/submit", token, consoleOrigin, key, body)
+	}
+	const objectInput = fixtureVideoInput + `,"view":"dual_wrist"`
+	const actionInput = fixtureVideoInput + `,"start":1,"end":3,"fps":2,"media_resolution":"high","reasoning_effort":"low","clip_context":"long","prompt_context":"Pick"`
+	const sopInput = `"video_url":"` + otherFixtureVideo + `","model_name":"another-video-model","candidates":["放下盒子"]`
+	detail := call(routes, http.MethodGet, memberOperators+"/"+objectTask, consoleToken, consoleOrigin, "", "")
+	requireStatus(t, detail, http.StatusOK)
+	if strings.Contains(detail.Body.String(), `"test_blocker"`) || !strings.Contains(detail.Body.String(), `"availability":"UNAVAILABLE"`) {
+		t.Fatal("详情应返回普通运行资格，由提交接口判断连接是否可用")
+	}
+	missing := submit(objectTask, testOperators, "not-configured", objectInput, true)
+	requireStatus(t, missing, http.StatusForbidden)
+	if calls != 0 || !strings.Contains(missing.Body.String(), `"code":"NO_ALLOWED_ROUTE"`) || !strings.Contains(missing.Body.String(), "未配置模型连接") {
+		t.Fatal("缺少模型连接应在受理时明确拒绝，且不调用模型")
+	}
+	if _, err := connections.Save(t.Context(), domain.WorkspaceID, modelconnection.Update{BaseURL: "https://model.example.test/v1", APIKey: fixtureModelKey}); err != nil {
+		t.Fatal(err)
+	}
+	requireStatus(t, submit(actionTask, testOperators, "no-consent", actionInput, false), http.StatusBadRequest)
+	requireStatus(t, submit(sopTask, testOperators, "no-candidates", fixtureVideoInput, true), http.StatusBadRequest)
+	requireStatus(t, submit(objectTask, testOperators, "private-url", `"video_url":"https://127.0.0.1/video.mp4","model_name":"fixture-model","view":"head_mounted"`, true), http.StatusForbidden)
+	requireStatus(t, submit(actionTask, testOperators, "bad-window", fixtureVideoInput+`,"start":3,"end":2`, true), http.StatusBadRequest)
+	for _, scenario := range []struct{ host, message, reason string }{
+		{"mixed.example.test", "不能指向回环、私网或保留地址", "video_non_public_address"},
+		{"missing.example.test", "视频域名无法解析", "video_dns_unavailable"},
+	} {
+		fields := strings.ReplaceAll(objectInput, "video.example.test", scenario.host)
+		receipt := taskReceipt(t, submit(objectTask, testOperators, scenario.host, fields, true), http.StatusAccepted, "PENDING")
+		runOperatorStep(t, ctx, tasks)
+		result := taskReceipt(t, annotationPoll(routes, testOperators, consoleToken, objectTask, receipt.Metadata.ID), http.StatusOK, "FAILED")
+		if calls != 0 || result.Metadata.Code != "NO_ALLOWED_ROUTE" || !strings.Contains(result.Metadata.Message, scenario.message) {
+			t.Fatal("解析失败应在外发前结算，并保留可操作的原因")
+		}
+		if !strings.Contains(logs.String(), scenario.reason) || !strings.Contains(logs.String(), receipt.Metadata.ID) {
+			t.Fatal("媒体失败应通过任务编号定位原因")
+		}
+	}
+	caseTable := []struct{ id, fields, expected, instruction string }{
+		{objectTask, objectInput, `{"objects":[{"category":"盒子","instances":[{"id":"obj_001","name":"纸盒","description":"白色","interactions":[{"start":1,"end":2,"arm":"right_arm","evidence":"夹爪抬起纸盒"}]}]}]}`, "dual_wrist"},
+		{actionTask, actionInput, `{"task_description":"移动纸盒","segments":[{"start":1,"end":2,"skill":"Pick","description":"拿起纸盒"}]}`, "动作词表"},
+		{sopTask, sopInput, `{"segments":[{"start":2,"end":3,"description":"放下盒子"}]}`, "候选 SOP 清单"},
+	}
+	for i, scenario := range caseTable {
+		requireStatus(t, submit(scenario.id, clientOperators, "not-verified", scenario.fields, false), http.StatusForbidden)
+		summary, prompt = scenario.expected, scenario.instruction
+		receipt := taskReceipt(t, submit(scenario.id, testOperators, "verify-"+scenario.id, scenario.fields, true), http.StatusAccepted, "PENDING")
+		runOperatorStep(t, ctx, tasks)
+		result := taskReceipt(t, annotationPoll(routes, testOperators, consoleToken, scenario.id, receipt.Metadata.ID), http.StatusOK, "COMPLETED")
+		if calls != i+1 || !strings.Contains(logs.String(), receipt.Metadata.ID) {
+			t.Fatal("验证应只调用一次模型并留下任务关联编号")
+		}
+		var data struct {
+			Summary    string  `json:"final_summary"`
+			Resolution string  `json:"resolution"`
+			Duration   float64 `json:"video_duration"`
+			Usage      []struct {
+				Usage map[string]int `json:"token_usage"`
+			} `json:"token_usages"`
+		}
+		if json.Unmarshal(result.Data, &data) != nil || data.Summary != summary || data.Resolution != "640x480" || data.Duration != 6.1 || len(data.Usage) != 1 || data.Usage[0].Usage["total_tokens"] != 44 {
+			t.Fatal("未按当前场景返回结构化结果和模型报告的用量")
+		}
+		if cached, ok := data.Usage[0].Usage["cached_tokens"]; !ok || cached != 0 {
+			t.Fatal("模型明确报告的零用量应与缺省区分")
+		}
+		requireStatus(t, annotationPoll(routes, memberOperators, consoleToken, scenario.id, receipt.Metadata.ID), http.StatusNotFound)
+	}
+	for _, field := range []string{`"fps":2`, `"start":1`, `"end":3`, `"media_resolution":"high"`, `"reasoning_effort":"low"`, "较远的上下文"} {
+		if !strings.Contains(requests[1], field) {
+			t.Fatalf("推理请求漏传参数 %s", field)
+		}
+	}
+	if !strings.Contains(requests[0], fixtureVideo) || !strings.Contains(requests[2], otherFixtureVideo) {
+		t.Fatal("不同公网域名应无需登记，并保持原视频链接及签名参数")
+	}
+	if !strings.Contains(requests[0], `"model":"fixture-model"`) || !strings.Contains(requests[2], `"model":"another-video-model"`) {
+		t.Fatal("同一连接应转发各请求选定的模型名")
+	}
+	for _, value := range []string{fixtureModelKey, "fixture_signature", "纸盒", "model.example.test", "mixed.example.test", "10.20.30.40"} {
+		if strings.Contains(logs.String(), value) {
+			t.Fatal("执行日志包含样本、凭证或地址")
+		}
+	}
+	summary = caseTable[1].expected
+	prompt = caseTable[2].instruction
+	bad := taskReceipt(t, submit(sopTask, clientOperators, "wrong-scenario", sopInput, false), http.StatusAccepted, "PENDING")
+	runOperatorStep(t, ctx, tasks)
+	failure := taskReceipt(t, annotationPoll(routes, clientOperators, publicToken, sopTask, bad.Metadata.ID), http.StatusOK, "FAILED")
+	if failure.Metadata.Code != "OPERATOR_OUTPUT_INVALID" || calls != 4 {
+		t.Fatal("其他场景的输出不能用于本算子")
+	}
+	if !strings.Contains(logs.String(), "validate_video_result") || !strings.Contains(logs.String(), "invalid_annotation") {
+		t.Fatal("标注校验失败应保留安全的故障阶段和原因")
+	}
+	status = http.StatusServiceUnavailable
+	uncertain := taskReceipt(t, submit(sopTask, clientOperators, "unknown-result", sopInput, false), http.StatusAccepted, "PENDING")
+	runOperatorStep(t, ctx, tasks)
+	failure = taskReceipt(t, annotationPoll(routes, clientOperators, publicToken, sopTask, uncertain.Metadata.ID), http.StatusOK, "FAILED")
+	runOperatorStep(t, ctx, tasks)
+	if failure.Metadata.Code != "MODEL_RESULT_UNKNOWN" || calls != 5 {
+		t.Fatal("模型故障结果未知时不能派发第二次")
+	}
+	for _, rejection := range []struct {
+		status int
+		hint   string
+	}{
+		{http.StatusBadRequest, "支持视频输入"},
+		{http.StatusUnauthorized, "API Key"},
+		{http.StatusNotFound, "Base URL 和 model_name"},
+		{http.StatusUnsupportedMediaType, "短视频格式和大小"},
+		{http.StatusTooManyRequests, "检查配额"},
+	} {
+		status = rejection.status
+		priorCalls := calls
+		key := fmt.Sprintf("model-rejection-%d", status)
+		rejected := taskReceipt(t, submit(sopTask, clientOperators, key, sopInput, false), http.StatusAccepted, "PENDING")
+		runOperatorStep(t, ctx, tasks)
+		response := annotationPoll(routes, clientOperators, publicToken, sopTask, rejected.Metadata.ID)
+		failure = taskReceipt(t, response, http.StatusOK, "FAILED")
+		if failure.Metadata.Code != "OPERATOR_FAILED" || !strings.Contains(failure.Metadata.Message, fmt.Sprintf("HTTP %d", status)) || !strings.Contains(failure.Metadata.Message, rejection.hint) || calls != priorCalls+1 {
+			t.Fatalf("模型明确拒绝时应给出状态和相应提示：HTTP %d", status)
+		}
+		if strings.Contains(response.Body.String(), privateModelError) || strings.Contains(logs.String(), privateModelError) {
+			t.Fatal("上游拒绝正文不得进入回执或日志")
+		}
+		if !strings.Contains(logs.String(), rejected.Metadata.ID) || !strings.Contains(logs.String(), fmt.Sprintf(`"upstream_status":%d`, status)) || !strings.Contains(logs.String(), "upstream_rejected") {
+			t.Fatalf("上游拒绝缺少任务号、状态或故障分类：HTTP %d", status)
+		}
+	}
+	priorCalls := calls
+	queued := taskReceipt(t, submit(sopTask, clientOperators, "will-rotate", sopInput, false), http.StatusAccepted, "PENDING")
+	if _, err := connections.Save(t.Context(), domain.WorkspaceID, modelconnection.Update{BaseURL: "https://model.example.test/v1", APIKey: "rotated-fixture-key"}); err != nil {
+		t.Fatal(err)
+	}
+	runOperatorStep(t, ctx, tasks)
+	failure = taskReceipt(t, annotationPoll(routes, clientOperators, publicToken, sopTask, queued.Metadata.ID), http.StatusOK, "FAILED")
+	if failure.Metadata.Code != "NO_ALLOWED_ROUTE" || calls != priorCalls {
+		t.Fatal("轮换连接后不得用新凭证继续旧任务")
+	}
+	for _, scenario := range caseTable {
+		requireStatus(t, submit(scenario.id, clientOperators, "after-rotation", scenario.fields, false), http.StatusForbidden)
+	}
+}
+
+// annotationPoll 按场景算子 ID 查询平台回执，不触发模型调用。
+func annotationPoll(routes http.Handler, endpoint, token, id, taskID string) *httptest.ResponseRecorder {
+	body := fmt.Sprintf(`{"operator_id":%q,"task_id":%q}`, id, taskID)
+	return call(routes, http.MethodPost, endpoint+"/poll", token, consoleOrigin, "", body)
+}
+
+// mustJSONText 为替身模型装入合法的 JSON 字符串。
+func mustJSONText(t *testing.T, value string) []byte {
+	t.Helper()
+	data, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}

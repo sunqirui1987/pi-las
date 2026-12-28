@@ -49,6 +49,7 @@ func (h *AccountHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.setCookie(w, key, int(account.SessionLifetime.Seconds()))
+	RecordActor(w, account.WorkspaceIdentity(profile))
 	Respond(w, http.StatusOK, profile)
 }
 
@@ -64,6 +65,7 @@ func (h *AccountHandler) Current(w http.ResponseWriter, r *http.Request) {
 		Error(w, err)
 		return
 	}
+	RecordActor(w, account.WorkspaceIdentity(profile))
 	Respond(w, http.StatusOK, profile)
 }
 
@@ -80,7 +82,7 @@ func (h *AccountHandler) Logout(w http.ResponseWriter, r *http.Request) {
 
 // readAccountInput 在通用 JSON 校验之外限制小型账号表单为 4 KiB。
 func readAccountInput(w http.ResponseWriter, r *http.Request, value any) error {
-	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
+	r.Body = limitBody(w, r.Body, 4<<10)
 	body, err := readJSON(w, r)
 	if err != nil {
 		return err

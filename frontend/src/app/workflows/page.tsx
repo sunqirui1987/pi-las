@@ -1,7 +1,9 @@
+/** 装配工作流目录。 */
 import { ConsoleShell } from "../_components/console-shell";
 import { WorkflowList } from "../../features/workflows/workflow-list";
+import "./workflows.css";
 
-/** 工作流入口只装配个人页面框架和列表模块。 */
+/** 共享工作流目录页。 */
 export default function WorkflowsPage() {
   return (
     <ConsoleShell active="workflows">

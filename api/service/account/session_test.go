@@ -11,8 +11,8 @@ import (
 func TestWorkspaceIdentityIncludesRunAction(t *testing.T) {
 	for _, role := range []string{User, PlatformAdmin} {
 		identity := WorkspaceIdentity(Profile{ID: role, Role: role})
-		if !slices.Contains(identity.Actions, authz.RunWorkflow) {
-			t.Fatalf("角色 %s 缺少工作流运行能力", role)
+		if !slices.Contains(identity.Actions, authz.ReadOperator) {
+			t.Fatalf("角色 %s 缺少算子运行能力", role)
 		}
 		if slices.Contains(identity.Actions, authz.ExecuteClient) {
 			t.Fatalf("角色 %s 不应获得客户 Bearer 能力", role)

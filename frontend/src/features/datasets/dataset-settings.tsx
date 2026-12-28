@@ -33,7 +33,7 @@ type SettingsProps = {
   onSaved: () => void;
 };
 
-/** 只有已登记录制允许换绑，保存目标和发布结果的位置保持固定。 */
+/** 只有已登记录制允许换绑。 */
 export function DatasetSettings({
   action,
   onClose,
@@ -42,7 +42,7 @@ export function DatasetSettings({
   const { kind, item } = action;
   const props = { item, onClose, onSaved };
   if (kind === "delete") return <DatasetDeleteDialog {...props} />;
-  if (item.source === "KODO" && !item.published_result && item.location) {
+  if (!item.is_result && item.source === "KODO" && item.location) {
     return <RecordingSettings {...props} original={item.location} />;
   }
   return <DatasetEditDialog {...props} />;
@@ -74,11 +74,10 @@ function RecordingSettings({
   original,
   ...props
 }: SettingsProps & { original: DatasetLocation }) {
-  const directory = useRecordingDirectory(
-    consoleRecordingSource,
-    { kind: "edit", original },
-    props.item.format,
-  );
+  const directory = useRecordingDirectory(consoleRecordingSource, {
+    kind: "edit",
+    original,
+  });
   const recording = { ...directory, original };
   return <DatasetEditDialog {...props} recording={recording} />;
 }

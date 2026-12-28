@@ -60,7 +60,7 @@ export function LoginScreen() {
           <p className="login-hint">没有账号？请联系平台管理员。</p>
         </div>
       </main>
-      <footer className="login-footer">PI-LAS · 数据工作流平台</footer>
+      <footer className="login-footer">PI-LAS · 独立算子工作台</footer>
     </div>
   );
 }

@@ -2,30 +2,22 @@
 "use client";
 
 import { useCallback } from "react";
-import {
-  getOperatorVersion,
-  listOperators,
-  type CatalogScope,
-} from "../../adapters/operators/catalog";
+import { getOperator, listOperators } from "../../adapters/operators/catalog";
 import { ApiError } from "../../adapters/shared/http";
 import { useResource } from "../shared/use-resource";
 
-/** 按当前目录读取算子，切换范围时丢弃上一目录的响应。 */
-export function useCatalog(scope: CatalogScope) {
-  const load = useCallback(
-    (signal: AbortSignal) => listOperators(scope, signal),
-    [scope],
-  );
-  const result = useResource(load);
+/** 读取广场目录，不触发执行。 */
+export function useCatalog() {
+  const result = useResource(listOperators);
   return { ...result, items: result.value ?? [] };
 }
 
-/** 404 表示当前账号不可见或版本不存在，不提示越权重试。 */
-export function useOperatorVersion(operatorID: string, version: string) {
+/** 404 表示当前账号不可见或算子不存在，不提示越权重试。 */
+export function useOperatorDetail(operatorID: string) {
   const load = useCallback(
     async (signal: AbortSignal) => {
       try {
-        return await getOperatorVersion(operatorID, version, signal);
+        return await getOperator(operatorID, signal);
       } catch (error) {
         if (error instanceof ApiError && error.status === 404) {
           return null;
@@ -33,7 +25,7 @@ export function useOperatorVersion(operatorID: string, version: string) {
         throw error;
       }
     },
-    [operatorID, version],
+    [operatorID],
   );
   return useResource(load);
 }

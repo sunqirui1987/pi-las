@@ -1,26 +1,18 @@
 package store
 
-import (
-	"context"
-	"errors"
-	"fmt"
-)
+// 本文件把仓储失败转换为安全的数据库诊断。
 
-// sqlState 提供可安全报告的 PostgreSQL 错误分类，不包含错误详情或输入值。
-type sqlState interface {
-	// SQLState 返回 PostgreSQL 分类码，不读取数据库驱动的原始错误正文。
-	SQLState() string
-}
+import (
+	"github.com/sunqirui1987/pi-las/api/domain"
+	"github.com/sunqirui1987/pi-las/api/logging"
+)
 
 // databaseError 给出操作与失败类型，避免将数据库中的私有数据带入日志。
 func databaseError(operation string, err error) error {
-	var state sqlState
-	switch {
-	case errors.As(err, &state):
-		return fmt.Errorf("%s: PostgreSQL SQLSTATE %s", operation, state.SQLState())
-	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
-		return fmt.Errorf("%s: %w", operation, err)
-	default:
-		return fmt.Errorf("%s: 数据库操作失败", operation)
-	}
+	return logging.DatabaseError(operation, err)
+}
+
+// notFound 统一隐藏其他工作空间或调用者拥有的资源。
+func notFound(field string) error {
+	return domain.Problem("NOT_FOUND", field, "未找到指定资源")
 }

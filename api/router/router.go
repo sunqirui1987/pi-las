@@ -11,13 +11,12 @@ import (
 
 // Handlers 保存入口已装配的 HTTP 处理器，不负责创建业务依赖。
 type Handlers struct {
-	Admin     *admin.Service
-	Accounts  *handler.AccountHandler
-	Workflows *handler.WorkflowHandler
-	Runs      *handler.ExecutionHandler
-	Operators *handler.OperatorHandler
-	Datasets  *handler.DatasetHandler
-	Tokens    *handler.ClientTokenHandler
+	Admin         *admin.Service
+	Accounts      *handler.AccountHandler
+	OperatorTasks *handler.OperatorTaskHandler
+	Datasets      *handler.DatasetHandler
+	Workflows     *handler.WorkflowHandler
+	Tokens        *handler.ClientTokenHandler
 }
 
 // New 注册控制台和客户路由，分别验证会话与客户令牌。
@@ -26,7 +25,7 @@ func New(authenticator *auth.ClientAuthenticator, origin string, handlers Handle
 	registerConsole(mux, origin, handlers)
 	registerPublic(mux, authenticator, handlers)
 	mux.HandleFunc("GET /healthz", health)
-	return mux
+	return observeHTTP(mux)
 }
 
 // health 表示 HTTP 进程已通过启动检查，不探测云服务。

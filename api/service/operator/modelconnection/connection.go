@@ -1,4 +1,4 @@
-// Package modelconnection 提供 OpenAI 兼容连接与有界 HTTPS 传输，不定义具体模型能力。
+// Package modelconnection 提供模型连接配置、凭证类型与受控 HTTPS 传输，不定义推理协议。
 package modelconnection
 
 import "github.com/sunqirui1987/pi-las/api/domain"
@@ -11,14 +11,16 @@ type Connection struct {
 
 // Settings 是管理员可读取的地址和凭证状态，不包含密钥。
 type Settings struct {
-	BaseURL    string
-	Configured bool
+	BaseURL      string
+	Configured   bool
+	DefaultModel string
 }
 
 // Update 是通过权限和格式校验的连接变更，同地址可留空保留密钥。
 type Update struct {
-	BaseURL string
-	APIKey  string
+	BaseURL      string
+	APIKey       string
+	DefaultModel string
 }
 
 // Changed 表示运行固定的模型连接已撤下或轮换。

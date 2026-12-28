@@ -2,11 +2,11 @@ import { expect, test } from "@playwright/test";
 import { credentials, loginAsMember, submitLogin } from "./login";
 
 /** 验证成员会话、深链接恢复和注销。 */
-test("未登录直达画布先进入登录页，退出后清除 Cookie", async ({
+test("未登录打开算子详情先进入登录页，退出后清除 Cookie", async ({
   page,
   context,
 }) => {
-  const deepLink = "/workflows/wf_browser_missing";
+  const deepLink = "/operators/hello_world";
   await page.goto(deepLink);
   await expect(
     page.getByRole("heading", { name: "登录 PI-LAS" }),
@@ -25,7 +25,7 @@ test("未登录直达画布先进入登录页，退出后清除 Cookie", async (
       (await context.cookies()).some(({ name }) => name === "pilas_session"),
     )
     .toBe(true);
-  await page.goto("/workflows");
+  await page.goto("/operators");
   await page.getByRole("button", { name: "退出登录" }).click();
   await expect(page).toHaveURL("/login");
   expect(
@@ -36,13 +36,15 @@ test("未登录直达画布先进入登录页，退出后清除 Cookie", async (
 /** 验证成员没有签发入口，退出后由管理员签发和撤销共享服务令牌。 */
 test("仅管理员可签发和撤销API Key", async ({ page }) => {
   await loginAsMember(page);
-  await expect(page.getByRole("link", { name: "API 接入" })).toHaveCount(0);
+  await expect(
+    page.getByRole("link", { name: "Hello World API 接入" }),
+  ).toBeVisible();
   await expect(
     page.getByRole("link", { name: "API Keys", exact: true }),
   ).toHaveCount(0);
   expect((await page.request.get("/internal/admin/tokens")).status()).toBe(403);
   await page.goto("/api-keys");
-  await expect(page).toHaveURL("/workflows");
+  await expect(page).toHaveURL("/operators");
   const email = process.env.PILAS_ADMIN_E2E_EMAIL;
   const password = process.env.PILAS_ADMIN_E2E_PASSWORD;
   if (!email || !password) throw new Error("请配置隔离平台测试账号");

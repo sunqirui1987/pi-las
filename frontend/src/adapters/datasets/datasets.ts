@@ -1,8 +1,5 @@
-/** 连接控制台数据集接口，区分可读来源和待写入目标。 */
+/** 连接控制台数据集接口。 */
 import { jsonBody, jsonWrite, request, send } from "../shared/http";
-
-/** 当前可预览的样本格式。 */
-export type DatasetFormat = "LEROBOT_V3";
 
 /** 目录引用只包含业务位置，不含地址或凭证。 */
 export type DatasetLocation = {
@@ -11,16 +8,15 @@ export type DatasetLocation = {
   prefix: string;
 };
 
-/** 待绑定记录没有位置；已有录制与结果目标均引用实际位置。 */
+/** 待绑定记录没有位置；已有录制引用实际位置。 */
 export type Dataset = {
   dataset_id: string;
   name: string;
   display_name?: string;
   location?: DatasetLocation;
-  format: DatasetFormat;
-  source: "KODO" | "TARGET" | "UNBOUND";
+  source: "KODO" | "UNBOUND";
   episodes?: number;
-  published_result?: boolean;
+  is_result?: boolean;
 };
 
 /** 选中的目录必须带上预检修订。 */
@@ -29,18 +25,10 @@ export type DirectoryBinding = {
   input_revision: string;
 };
 
-/** 未选目录时只提交名称和格式。 */
+/** 未选目录时只提交名称。 */
 export type DirectoryImport = {
   name: string;
-  format: DatasetFormat;
 } & (DirectoryBinding | { location?: never; input_revision?: never });
-
-/** 创建保存目标时由服务端分配独立目录。 */
-export type DatasetTarget = {
-  name: string;
-  format: DatasetFormat;
-  connection_id: string;
-};
 
 /** 录制换绑携带原位置和已校验的新位置，以拒绝覆盖其他成员的换绑。 */
 export type DatasetEdit = {
@@ -51,10 +39,8 @@ export type DatasetEdit = {
 
 /** 校验通过后返回真实 Episode 数和目录修订。 */
 export type DirectoryCheck = {
-  format: DatasetFormat;
   episodes: number;
   cameras: number;
-  exceeds_run_limit: boolean;
   input_revision: string;
 };
 
@@ -77,17 +63,20 @@ export type Episode = {
   tasks?: string[];
 };
 
+/** 固定结果中单条工作流标注。 */
+export type WorkflowAnnotation = { node: string; field: string; text: string };
+
 /** 列表与视频共用样本修订，防止换绑后播放旧索引指向的录像。 */
 export type PreviewSample = {
   sample_id: string;
   input_revision: string;
   episode: Episode;
+  annotations?: WorkflowAnnotation[];
 };
 
 /** 一页 Episode 概要，不下发轨迹正文、源地址或凭证。 */
 export type DatasetPreview = {
   samples: PreviewSample[];
-  issues: { key: string; reason: string }[];
   empty: boolean;
   page: number;
   total: number;
@@ -114,14 +103,6 @@ export function listLocations(signal: AbortSignal) {
   });
 }
 
-/** 加载服务端已支持的格式选项。 */
-export function listDatasetFormats(signal: AbortSignal) {
-  return request<{ items: { value: DatasetFormat; label: string }[] }>(
-    endpoint() + "/formats",
-    { signal },
-  );
-}
-
 /** 逐层列举当前授权源下的目录。 */
 export function listDatasetDirectories(
   location: DatasetLocation,
@@ -142,31 +123,12 @@ export function listDatasetDirectories(
 /** 校验所选目录，无持久化副作用。 */
 export function checkDatasetDirectory(
   location: DatasetLocation,
-  format: DatasetFormat,
   signal: AbortSignal,
 ) {
   return request<DirectoryCheck>(endpoint() + "/directory-check", {
-    ...jsonBody("POST", { location, format }),
+    ...jsonBody("POST", { location }),
     signal,
   });
-}
-
-/** 列出当前启用的正式结果区。 */
-export function listResultLocations(signal: AbortSignal) {
-  return request<{ items: DatasetLocation[] }>(
-    endpoint() + "/result-locations",
-    {
-      signal,
-    },
-  );
-}
-
-/** 登记待写入目标，不向存储写对象。 */
-export function createDatasetTarget(input: DatasetTarget, key: string) {
-  return request<{ dataset_id: string }>(
-    endpoint() + "/targets",
-    jsonWrite("POST", key, input),
-  );
 }
 
 /** 创建待绑定数据集或直接引用已校验的存储目录。 */
@@ -189,7 +151,7 @@ export function bindDatasetDirectory(
   );
 }
 
-/** 工作流运行与算子独立测试共用候选数据集的可读状态。 */
+/** 判断登记是否已绑定可预览的录制。 */
 export function isReadableDataset(item: Dataset) {
   return item.source === "KODO";
 }
@@ -209,7 +171,7 @@ export function updateDataset(id: string, input: DatasetEdit, key: string) {
   );
 }
 
-/** 只移除登记，服务端会保护已经被引用的数据集。 */
+/** 只移除登记，不写入录制源。 */
 export function deleteDataset(id: string, key: string) {
   return request<{ dataset_id: string }>(
     endpoint() + "/" + encodeURIComponent(id),

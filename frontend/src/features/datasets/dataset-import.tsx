@@ -1,11 +1,9 @@
 "use client";
 
-/** 从对应入口登记录制、绑定目录或预留显式目标。 */
+/** 从对应入口登记录制或绑定目录。 */
 import Link from "next/link";
 import { useId, useState } from "react";
 import {
-  listDatasetFormats,
-  listResultLocations,
   type Dataset,
   type DatasetLocation,
 } from "../../adapters/datasets/datasets";
@@ -13,7 +11,6 @@ import { Feedback } from "../../components/feedback";
 import { Modal } from "../../components/modal";
 import { ResourceFeedback } from "../../components/resource-feedback";
 import { useAccount } from "../accounts/session-boundary";
-import { useResource } from "../shared/use-resource";
 import { locationLabel } from "./dataset-directory-picker";
 import {
   DirectoryStatus,
@@ -22,65 +19,39 @@ import {
 import { consoleRecordingSource } from "./recording-directory";
 import { useRecordingDirectory } from "./use-recording-directory";
 import { useDatasetImport } from "./use-dataset-import";
-import { formatLabel } from "./dataset-metadata";
 import "./dataset-import.css";
-
-/** 录制入口不读取只有保存目标需要的结果区。 */
-function noResultLocations() {
-  return Promise.resolve(undefined);
-}
 
 /** 已确认的目录不随浏览中的路径移动。 */
 export function DatasetImportDialog({
   onClose,
   binding,
-  target = false,
   onBound,
 }: {
   onClose: () => void;
   binding?: Dataset;
-  target?: boolean;
   onBound?: () => void;
 }) {
   const formId = useId();
   const account = useAccount();
   const action = useDatasetImport(onBound);
-  const formats = useResource(listDatasetFormats);
-  const [pickedFormat, setPickedFormat] = useState("");
-  const [targetRootID, setTargetRootID] = useState("");
   const [name, setName] = useState("");
   const [editedName, setEditedName] = useState(false);
   const [skip, setSkip] = useState(false);
-  const chosenFormat =
-    formats.value?.items.find((item) => item.value === pickedFormat)?.value ??
-    formats.value?.items[0]?.value;
-  const format = binding?.format ?? chosenFormat;
-  const recording = useRecordingDirectory(
-    consoleRecordingSource,
-    { kind: "new", enabled: !target && !skip },
-    format,
-  );
-  const resultLocations = useResource(
-    target ? listResultLocations : noResultLocations,
-  );
-  const locations = target ? resultLocations : recording.locations;
+  const recording = useRecordingDirectory(consoleRecordingSource, {
+    kind: "new",
+    enabled: !skip,
+  });
+  const locations = recording.locations;
   const roots = locations.value?.items ?? [];
-  const resultRoot =
-    roots.find((item) => item.connection_id === targetRootID) ??
-    (roots.length === 1 ? roots[0] : undefined);
-  const root = target ? resultRoot : recording.root;
+  const root = recording.root;
   const directory = recording.binding;
   const directoryReady = Boolean(directory);
-  const storageReady = target ? Boolean(root) : skip || directoryReady;
+  const storageReady = skip || directoryReady;
   const enabled = Boolean(
-    format && (binding ? directoryReady : name.trim() && storageReady),
+    binding ? directoryReady : name.trim() && storageReady,
   );
-  const locationLabelText = target ? "结果保存区" : "录制来源";
-  const submitLabel = binding
-    ? "绑定目录"
-    : target
-      ? "创建保存目标"
-      : "登记录制";
+  const locationLabelText = "录制来源";
+  const submitLabel = binding ? "绑定目录" : "登记录制";
 
   /** 浏览选择和手填校验共用同一个目录状态。 */
   function selectDirectory(location: DatasetLocation) {
@@ -93,9 +64,9 @@ export function DatasetImportDialog({
     action.reset();
   }
 
-  /** 只发送引用或目标标识；目录登记附带最近一次有效预检。 */
+  /** 只发送目录引用；目录登记附带最近一次有效预检。 */
   function submit() {
-    if (!format || !enabled) return;
+    if (!enabled) return;
     if (binding) {
       if (!directory) return;
       void action.submit({
@@ -105,15 +76,7 @@ export function DatasetImportDialog({
       });
       return;
     }
-    const base = { name: name.trim(), format };
-    if (target) {
-      if (!root) return;
-      void action.submit({
-        mode: "target",
-        input: { ...base, connection_id: root.connection_id },
-      });
-      return;
-    }
+    const base = { name: name.trim() };
     if (skip) {
       void action.submit({ mode: "directory", input: base });
       return;
@@ -130,10 +93,8 @@ export function DatasetImportDialog({
       title={submitLabel}
       description={
         binding
-          ? `为「${binding.name}」选择已有的 ${formatLabel(binding.format)} 录制根目录。`
-          : target
-            ? "为客户 API 或独立算子测试预留保存位置。"
-            : "引用七牛存储中的 LeRobot V3 录制，保留原目录结构。"
+          ? `为「${binding.name}」选择已有的 LeRobot V3 录制根目录。`
+          : "引用七牛存储中的 LeRobot V3 录制，保留原目录结构。"
       }
       onClose={onClose}
       busy={action.busy}
@@ -165,15 +126,13 @@ export function DatasetImportDialog({
         <fieldset disabled={action.busy} className="dataset-import-fields">
           {!binding && (
             <>
-              <label className="dataset-import-field">
+              <label className="dataset-import-field dataset-import-full">
                 数据集名称
                 <input
                   data-initial-focus
                   required
                   maxLength={120}
-                  placeholder={
-                    target ? "例如：桌面抓取清洗版" : "例如：桌面抓取"
-                  }
+                  placeholder="例如：桌面抓取"
                   value={name}
                   onChange={(event) => {
                     setName(event.target.value);
@@ -182,28 +141,9 @@ export function DatasetImportDialog({
                   }}
                 />
               </label>
-              <label className="dataset-import-field">
-                数据集格式
-                <select
-                  value={format ?? ""}
-                  disabled={!format}
-                  onChange={(event) => {
-                    setPickedFormat(event.target.value);
-                    action.reset();
-                  }}
-                >
-                  {!format && <option value="">暂无可选格式</option>}
-                  {formats.value?.items.map((item) => (
-                    <option key={item.value} value={item.value}>
-                      {item.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <ResourceFeedback {...formats} />
             </>
           )}
-          {!target && !binding && (
+          {!binding && (
             <label className="dataset-import-skip dataset-import-full">
               <input
                 type="checkbox"
@@ -225,9 +165,8 @@ export function DatasetImportDialog({
                   value={root?.connection_id ?? ""}
                   disabled={roots.length === 0}
                   onChange={(event) => {
-                    if (target) setTargetRootID(event.target.value);
-                    else recording.selectRoot(event.target.value);
-                    if (!target && !editedName) setName("");
+                    recording.selectRoot(event.target.value);
+                    if (!editedName) setName("");
                     action.reset();
                   }}
                 >
@@ -258,7 +197,7 @@ export function DatasetImportDialog({
                   )}
                 </p>
               )}
-              {!target && root && (
+              {root && (
                 <>
                   <RecordingDirectoryField
                     root={root}
@@ -266,14 +205,14 @@ export function DatasetImportDialog({
                     relativePath={recording.path}
                     entered={recording.entered}
                     listChildren={recording.listChildren}
-                    checkAvailable={Boolean(format)}
+                    checkAvailable
                     onPathChange={(path) => {
                       recording.editPath(path);
                       action.reset();
                     }}
                     onSelect={selectDirectory}
                   />
-                  {recording.candidate && format && (
+                  {recording.candidate && (
                     <DirectoryStatus
                       checked={recording.checked}
                       onRecheck={() => {
@@ -286,13 +225,9 @@ export function DatasetImportDialog({
               )}
             </>
           )}
-          {target ? (
+          {skip ? (
             <p className="dataset-import-hint">
-              系统会在结果保存区分配一个待写入目录。
-            </p>
-          ) : skip ? (
-            <p className="dataset-import-hint">
-              可以稍后从详情绑定。绑定后才能预览或作为工作流输入。
+              可以稍后从详情绑定。绑定后才能预览。
             </p>
           ) : (
             <details className="dataset-import-full dataset-upload-guide">
