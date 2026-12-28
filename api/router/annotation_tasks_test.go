@@ -104,7 +104,7 @@ func TestIndependentVideoAnnotations(t *testing.T) {
 		}
 		return call(routes, http.MethodPost, endpoint+"/submit", token, consoleOrigin, key, body)
 	}
-	const objectInput = fixtureVideoInput + `,"view":"dual_wrist"`
+	const objectInput = fixtureVideoInput + `,"view":"fixed_camera"`
 	const actionInput = fixtureVideoInput + `,"start":1,"end":3,"fps":2,"media_resolution":"high","reasoning_effort":"low","clip_context":"long","prompt_context":"Pick"`
 	const sopInput = `"video_url":"` + otherFixtureVideo + `","model_name":"another-video-model","candidates":["放下盒子"]`
 	detail := call(routes, http.MethodGet, memberOperators+"/"+objectTask, consoleToken, consoleOrigin, "", "")
@@ -122,6 +122,7 @@ func TestIndependentVideoAnnotations(t *testing.T) {
 	}
 	requireStatus(t, submit(actionTask, testOperators, "no-consent", actionInput, false), http.StatusBadRequest)
 	requireStatus(t, submit(sopTask, testOperators, "no-candidates", fixtureVideoInput, true), http.StatusBadRequest)
+	requireStatus(t, submit(objectTask, testOperators, "bad-view", fixtureVideoInput+`,"view":"unsupported"`, true), http.StatusBadRequest)
 	requireStatus(t, submit(objectTask, testOperators, "private-url", `"video_url":"https://127.0.0.1/video.mp4","model_name":"fixture-model","view":"head_mounted"`, true), http.StatusForbidden)
 	requireStatus(t, submit(actionTask, testOperators, "bad-window", fixtureVideoInput+`,"start":3,"end":2`, true), http.StatusBadRequest)
 	for _, scenario := range []struct{ host, message, reason string }{
@@ -140,7 +141,7 @@ func TestIndependentVideoAnnotations(t *testing.T) {
 		}
 	}
 	caseTable := []struct{ id, fields, expected, instruction string }{
-		{objectTask, objectInput, `{"objects":[{"category":"盒子","instances":[{"id":"obj_001","name":"纸盒","description":"白色","interactions":[{"start":1,"end":2,"arm":"right_arm","evidence":"夹爪抬起纸盒"}]}]}]}`, "dual_wrist"},
+		{objectTask, objectInput, `{"objects":[{"category":"盒子","instances":[{"id":"obj_001","name":"纸盒","description":"白色","interactions":[{"start":1,"end":2,"arm":"right_arm","evidence":"夹爪抬起纸盒"}]}]}]}`, "单路固定机位（fixed_camera）"},
 		{actionTask, actionInput, `{"task_description":"移动纸盒","segments":[{"start":1,"end":2,"skill":"Pick","description":"拿起纸盒"}]}`, "动作词表"},
 		{sopTask, sopInput, `{"segments":[{"start":2,"end":3,"description":"放下盒子"}]}`, "候选 SOP 清单"},
 	}

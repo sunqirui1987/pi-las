@@ -65,6 +65,21 @@ func PublicBaseURL(value string) (string, error) {
 	return target.String(), nil
 }
 
+// SettingsBaseURL 校验管理员填写的是接口前缀，避免把模型请求发往错误的路径。
+func SettingsBaseURL(value string) (string, error) {
+	target, err := parseBaseURL(value)
+	if err != nil {
+		return "", err
+	}
+	if strings.HasSuffix(target.Path, "/chat/completions") {
+		return "", domain.Problem("INVALID_INPUT", "base_url", "请填写接口前缀，不要包含 /chat/completions。")
+	}
+	if strings.EqualFold(target.Hostname(), "api.modelink.ai") && target.Path == "" {
+		return "", domain.Problem("INVALID_INPUT", "base_url", "Modelink 的 API Base URL 缺少 /v1，请填写 https://api.modelink.ai/v1。")
+	}
+	return target.String(), nil
+}
+
 // NewHTTPClient 限定每次模型请求的公网地址和超时，不使用代理或跟随重定向。
 func NewHTTPClient() *http.Client {
 	return &http.Client{

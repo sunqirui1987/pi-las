@@ -10,44 +10,46 @@ import { useModelConnectionSettings } from "./use-model-connection-settings";
 
 const modelinkBaseURL = "https://api.modelink.ai/v1";
 
+/** 比较地址时忽略首尾空格和一个末尾斜杠，与网关的前缀规则一致。 */
+function connectionAddress(value: string) {
+  return value.trim().replace(/\/$/, "");
+}
+
 /** 管理员配置代码算子共用的 OpenAI 兼容连接。 */
 export function ModelConnectionSettings() {
   const { resource, settings, saved, error, saving, submit, clearFeedback } =
     useModelConnectionSettings();
   const [draftURL, setDraftURL] = useState<string>();
   const [draftModel, setDraftModel] = useState<string>();
+  const [draftKey, setDraftKey] = useState<string>();
   const baseURL = draftURL ?? settings?.base_url ?? "";
   const defaultModel = draftModel ?? settings?.default_model ?? "";
-  // 网关保存时会移除地址末尾的斜杠；这种编辑无需更换密钥。
-  const trimmedURL = baseURL.trim();
-  const normalizedURL = trimmedURL.endsWith("/")
-    ? trimmedURL.slice(0, -1)
-    : trimmedURL;
+  const normalizedURL = connectionAddress(baseURL);
   const addressChanged = normalizedURL !== settings?.base_url;
   const keyRequired = !settings?.configured || addressChanged;
+  const savedKey = addressChanged ? "" : (settings?.api_key ?? "");
+  const apiKey = draftKey ?? savedKey;
   const StatusIcon = settings?.configured ? CircleCheck : CircleDashed;
 
-  /** 填入可编辑的地址，等待管理员提交。 */
+  /** 切换地址时丢弃上一个地址的密钥草稿，避免顺带提交给新接口。 */
   function editAddress(value: string) {
+    if (connectionAddress(value) !== normalizedURL) {
+      setDraftKey(undefined);
+    }
     setDraftURL(value);
     clearFeedback();
   }
 
-  /** 只在提交时读取密钥，成功后清空输入，不写入浏览器存储。 */
+  /** 密钥未修改时保留现有连接修订，成功后回填服务端已保存的值。 */
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = event.currentTarget;
-    const values = new FormData(form);
     const success = await submit({
       base_url: baseURL,
-      api_key: String(values.get("api_key") ?? ""),
+      api_key: apiKey.trim() === savedKey ? "" : apiKey,
       default_model: defaultModel,
     });
     if (success) {
-      const key = form.elements.namedItem("api_key");
-      if (key instanceof HTMLInputElement) {
-        key.value = "";
-      }
+      setDraftKey(undefined);
       setDraftURL(undefined);
       setDraftModel(undefined);
     }
@@ -108,7 +110,8 @@ export function ModelConnectionSettings() {
                 spellCheck={false}
               />
               <p id="model-base-url-hint" className="model-connection-hint">
-                填写 HTTPS 接口前缀，保留服务要求的版本路径，例如 /v1。
+                填写 HTTPS 接口前缀。Modelink 使用 /v1，无需填写
+                /chat/completions。
               </p>
             </div>
             <div className="model-connection-field">
@@ -136,18 +139,24 @@ export function ModelConnectionSettings() {
               <input
                 id="model-api-key"
                 name="api_key"
-                type="password"
-                autoComplete="new-password"
+                type="text"
+                autoComplete="off"
+                autoCapitalize="off"
+                spellCheck={false}
                 required={keyRequired}
                 maxLength={4096}
+                value={apiKey}
                 placeholder="输入 API Key"
                 aria-describedby="model-api-key-hint"
-                onChange={clearFeedback}
+                onChange={(event) => {
+                  setDraftKey(event.target.value);
+                  clearFeedback();
+                }}
               />
               <p id="model-api-key-hint" className="model-connection-hint">
                 {keyRequired
                   ? "首次配置或更换地址时，需填写对应的 API Key。"
-                  : "密钥已保存且不会回显。留空可保留原密钥。"}
+                  : "已填入保存的 API Key，可直接修改。留空会保留原密钥。"}
               </p>
             </div>
             {error && <Feedback kind="error">{error}</Feedback>}

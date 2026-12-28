@@ -9,6 +9,8 @@ const actionPath = "/operators/embodied_action_timeline";
 const sopPath = "/operators/embodied_sop_timeline";
 const adminSubmit = "**/internal/admin/operators/submit";
 const adminPoll = "**/internal/admin/operators/poll";
+const exampleVideo =
+  "https://las-ai-cn-beijing-online.tos-cn-beijing.volces.com/operator_cards_serving/public/online/las_embodied_caption/v1/main_480p.mp4";
 
 /** 使用隔离管理员进入指定的在线测试。 */
 async function openAdminTest(page: Page, path: string) {
@@ -118,6 +120,13 @@ test("模型未配置也能编辑 JSON，校验和提交失败都保留原文", 
   const editor = page.getByRole("textbox", { name: "输入 JSON" });
   const send = page.getByRole("button", { name: "运行测试" });
   await expect(editor).toHaveValue(/"model_name": ""/);
+  expect(JSON.parse(await editor.inputValue())).toMatchObject({
+    fps: 1,
+    start: 0,
+    video_url: exampleVideo,
+    prompt_context: expect.stringContaining("Handover"),
+    query: expect.stringContaining("落点不明"),
+  });
   await expect(page.getByText("暂不能提交")).toHaveCount(0);
   await expect(page.getByRole("link", { name: /大模型配置/ })).toHaveCount(0);
   const incomplete = '{"model_name":';
@@ -149,6 +158,26 @@ test("模型未配置也能编辑 JSON，校验和提交失败都保留原文", 
   await expect(editor).toHaveValue(draft);
   await editor.fill(draft.replace("fixture-model", "updated-model"));
   await expect(feedback).toHaveCount(0);
+});
+
+/** 交互物品和 SOP 共用公开视频，并各自预填符合契约的字段。 */
+test("三个视频算子共用双臂清理桌面样例", async ({ page }) => {
+  await openAdminTest(page, videoPath);
+  const editor = page.getByRole("textbox", { name: "输入 JSON" });
+  await expect(editor).toHaveValue(/fixed_camera/);
+  expect(JSON.parse(await editor.inputValue())).toMatchObject({
+    video_url: exampleVideo,
+    view: "fixed_camera",
+    query: expect.stringContaining("原编号"),
+  });
+
+  await page.goto(sopPath + "?view=test");
+  await expect(editor).toHaveValue(/"candidates"/);
+  expect(JSON.parse(await editor.inputValue())).toMatchObject({
+    video_url: exampleVideo,
+    candidates: expect.arrayContaining(["从桌面夹起绿色塑料瓶"]),
+    query: expect.stringContaining("落点"),
+  });
 });
 
 /** 视频失败时保留输入；未确认受理必须使用原正文及原幂等键。 */

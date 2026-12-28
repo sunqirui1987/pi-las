@@ -36,7 +36,7 @@
 | `api/domain`                                       | 跨业务复用的安全错误和资源标识；不依赖 HTTP、GORM 或具体服务。                                                                                                                      |
 | `frontend/src/app`                                 | Next.js 路由、布局与页面入口。`_components/` 放路由层专属的工作台外壳，可装配登录态和导航，不是通用 UI。                                                                            |
 | `frontend/src/features` | 按账号、平台管理、独立算子、数据集与 API Keys 组织业务 UI 和状态。 |
-| `frontend/src/adapters`、`frontend/src/components` | 前者按业务集中 API 和协议转换，复用 `adapters/shared` 的 HTTP 基础设施；后者只存跨业务 UI 基元。业务组件不直接调用 API 或外部服务；仅管理员存储编辑弹窗可临时读取已保存的存储凭证。 |
+| `frontend/src/adapters`、`frontend/src/components` | 前者按业务集中 API 和协议转换，复用 `adapters/shared` 的 HTTP 基础设施；后者只存跨业务 UI 基元。业务组件不直接调用 API 或外部服务；已保存的存储凭证和模型 API Key 仅供管理员在对应配置表单回填。 |
 | `api/router` 的外部测试、`api/testutil/testdb` | 路由测试通过真实路由和 PostgreSQL 验证跨层业务行为；testdb 只提供独立 schema 夹具，不被生产代码引用。结构初始化、约束、回滚测试留在 `api/migration`；网关监听和密钥测试随网关内部包维护。 |
 | `frontend/e2e/` | 浏览器回归；算子协议与模型契约由 Go 测试验证。 |
 | `configs/`、`deploy/`、`Makefile`                  | 分别维护无密钥样例、部署、统一启动与检查入口。                                                                                                                                      |
@@ -84,7 +84,7 @@
 - 资格验证与执行使用同一个算子实现声明的 JSON 输入输出契约。存在外发声明时由管理员逐次确认；回执仅发起管理员可读，成功与资格记录同事务提交。
 - Submit 原子保存任务和幂等回执后返回 202；Poll 只读已保存的状态。外发前提交派发标记；已知上游任务号时只查询原任务；同步调用可直接结算已确认的结果。派发后没有可恢复编号也无法确认结果时，以 `MODEL_RESULT_UNKNOWN` 结束。后台按租约接管，禁止重发未知的外部提交。
 - 外部服务由算子声明和配置限定；无获准路径返回 `NO_ALLOWED_ROUTE`，不擅自降级或切换地址。凭证、签名链接、私有地址和客户样本不得进入日志。
-- 存储只在平台管理配置，数据集登记直接选择共享源目录。大模型连接同样仅由管理员配置 HTTPS Base URL 与只写 API Key，凭证以独立密钥加密。连接契约与公网 HTTPS 规则由 `api/service/operator/modelconnection` 统一维护，模型请求与校验由对应算子实现。管理端负责权限和 HTTP 响应，仓储只依赖连接业务类型。
+- 存储只在平台管理配置，数据集登记直接选择共享源目录。大模型连接同样仅由管理员配置 HTTPS Base URL 与 API Key，凭证以独立密钥加密。已保存的模型 API Key 仅通过管理员专用配置接口回填，响应禁止缓存，不进入算子目录、任务回执或日志。连接契约与公网 HTTPS 规则由 `api/service/operator/modelconnection` 统一维护，模型请求与校验由对应算子实现。管理端负责权限和 HTTP 响应，仓储只依赖连接业务类型。
 - 存储凭证加密材料由网关在配置文件旁的私有状态目录原子生成并复用，使用独立密钥文件，不由页面或 YAML 提供。存储分别配置空间绑定的 HTTP 或 HTTPS 下载域名和七牛官方 HTTPS S3 区域端点，至少填一项；有下载域名时由服务端按所填协议使用七牛原生签名，留空时使用 S3 端点和 SigV4。读取失败不自动切换地址或降级协议。
 
 

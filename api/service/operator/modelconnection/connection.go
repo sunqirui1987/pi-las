@@ -9,9 +9,10 @@ type Connection struct {
 	APIKey  string
 }
 
-// Settings 是管理员可读取的地址和凭证状态，不包含密钥。
+// Settings 是仅供管理员配置表单回填的连接资料。
 type Settings struct {
 	BaseURL      string
+	APIKey       string
 	Configured   bool
 	DefaultModel string
 }

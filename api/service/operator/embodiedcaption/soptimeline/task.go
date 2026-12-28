@@ -25,9 +25,17 @@ func Definition() operator.TaskDefinition {
 		Name: "candidates", Type: "string[]", Required: true, Description: "1 至 128 条互不重复的候选描述，每条最多 1000 字符。",
 	})
 	definition.Example = embodiedcaption.ExampleInput(map[string]any{
-		"candidates": []string{"拿起红色积木", "将红色积木放入右侧托盘", "拿起蓝色积木"},
+		"candidates": []string{
+			"调整浅色圆柱垃圾桶在桌面上的位置",
+			"从桌面夹起绿色塑料瓶",
+			"将塑料瓶从一侧夹爪递交到另一侧夹爪",
+			"松开夹爪并将塑料瓶投入桶内",
+			"抓取透明长方形塑料盒",
+			"松夹后塑料瓶落到桶外桌面",
+		},
+		"query": "在整段视频里逐条匹配候选动作。递交需看到另一侧夹爪接住同一物品；桶内投放与桶外掉落需能确认落点，落点被遮挡时不匹配这两条。重复发生的候选分别记录，忽略未发生的候选。",
 	})
-	definition.ExampleOutput = embodiedcaption.ExampleResult(`{"segments":[{"start":1,"end":2,"description":"拿起红色积木"},{"start":4,"end":5,"description":"将红色积木放入右侧托盘"}]}`)
+	definition.ExampleOutput = embodiedcaption.ExampleResult(`{"segments":[{"start":2,"end":6,"description":"调整浅色圆柱垃圾桶在桌面上的位置"},{"start":16,"end":18,"description":"从桌面夹起绿色塑料瓶"}]}`)
 	return definition
 }
 

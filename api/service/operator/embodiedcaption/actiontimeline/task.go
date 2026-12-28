@@ -17,16 +17,17 @@ type input struct {
 
 // Definition 声明 embodied_action_timeline 及页面可直接编辑的输入示例。
 func Definition() operator.TaskDefinition {
-	definition := embodiedcaption.Definition("embodied_action_timeline", "动作时序标注", "分析第一人称视频，生成任务描述、动作区间和 skill 标签。",
+	definition := embodiedcaption.Definition("embodied_action_timeline", "动作时序标注", "分析操作视频，生成任务描述、动作区间和 skill 标签。",
 		"动作标注的 JSON 字符串：task_description 和 segments[]（start、end、skill、description）。")
+	definition.Dependency.ConfigRevision += "-all-views"
 	definition.Parameters = append(definition.Parameters, operator.Parameter{
 		Name: "prompt_context", Type: "string", Required: false, Description: "补充技能词表或已有物品实例编号。",
 	})
 	definition.Example = embodiedcaption.ExampleInput(map[string]any{
-		"prompt_context": "技能词表：Reach（接近）、Pick（拿起）、Move（移动）、Place（放置）、Release（松开）。",
-		"query":          "按画面证据标注红色积木的操作；忽略等待和无关物体。",
+		"prompt_context": "技能词表：Pick（夹取并抬离桌面）、Move（调整垃圾桶位置或搬运物品）、Handover（同一物品从一侧夹爪转交另一侧）、Drop（松夹后物品自由下落）。",
+		"query":          "沿原视频时间轴标注整段视频中双臂清理桌面的可确认动作，关注浅色圆柱垃圾桶、塑料瓶和透明塑料盒。区分夹取、搬运、递交和松夹；写清物品可见特征与参与的夹爪。仅在能看清落点时写明落入桶内或落到桶外；被遮挡时注明落点不明。跳过等待、无物移动和回位，不输出 None。",
 	})
-	definition.ExampleOutput = embodiedcaption.ExampleResult(`{"task_description":"将红色积木放入右侧托盘。","segments":[{"start":1,"end":2,"skill":"Pick","description":"夹住红色积木"},{"start":2,"end":4,"skill":"Move","description":"移向右侧托盘"},{"start":4,"end":5,"skill":"Place","description":"将积木放进托盘"}]}`)
+	definition.ExampleOutput = embodiedcaption.ExampleResult(`{"task_description":"双臂先调整垃圾桶位置，再依次夹取和投放桌面物品。","segments":[{"start":2,"end":6,"skill":"Move","description":"画面右侧夹爪带动浅色圆柱垃圾桶在桌面移动。"},{"start":16,"end":18,"skill":"Pick","description":"画面左侧夹爪夹住绿色塑料瓶并将其抬离桌面。"}]}`)
 	return definition
 }
 

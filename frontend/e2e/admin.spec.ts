@@ -313,54 +313,75 @@ test("存储弹窗独立滚动并提示 S3 地址填错位置", async ({ page })
   await expect(dialog).toHaveCount(0);
 });
 
-/** 模型连接只允许管理员更新，密钥不回显也不允许跨地址复用。 */
-test("管理员可以填入 Modelink 地址，API Key 不回显", async ({ page }) => {
+/** 管理员保存和刷新后可读密钥；换地址时表单不沿用旧密钥。 */
+test("Modelink 配置保存和刷新后回填 API Key", async ({ page }) => {
   const url = "https://api.modelink.ai/v1";
   await adminLogin(page, "/admin");
   await page.getByRole("link", { name: "大模型配置" }).click();
   await expect(page).toHaveURL("/admin/model-connection");
   await page.setViewportSize({ width: 390, height: 844 });
   const address = page.getByLabel("API Base URL");
-  const key = page.getByLabel("API Key", { exact: true });
+  const key = page.getByRole("textbox", { name: "API Key", exact: true });
   const model = page.getByLabel("默认视频模型（选填）");
   const save = page.getByRole("button", { name: "保存大模型配置" });
+  const alert = page.locator("form").getByRole("alert");
+  const replacement = randomUUID();
+  await address.fill("https://api.modelink.ai/");
+  await key.fill(replacement);
+  await save.click();
+  await expect(alert).toContainText("Modelink 的 API Base URL 缺少 /v1");
+  await expect(key).toHaveValue(replacement);
+  await address.fill(url + "/chat/completions");
+  await key.fill(replacement);
+  await save.click();
+  await expect(alert).toContainText("不要包含 /chat/completions");
+  await expect(key).toHaveValue(replacement);
   await page.getByRole("button", { name: "填入 Modelink 地址" }).click();
   await expect(address).toHaveValue(url);
   await expect(save).toBeInViewport({ ratio: 1 });
-  await expect(key).toHaveAttribute("type", "password");
-  await key.fill(randomUUID());
+  const original = randomUUID();
+  await key.fill(original);
   await model.fill("fixture-video-model");
   await save.click();
   await expect(page.getByText("配置已保存。", { exact: true })).toBeVisible();
   await expect(page.getByText("已配置", { exact: true })).toBeVisible();
-  await expect(key).toBeEmpty();
+  await expect(key).toHaveValue(original);
   await address.fill(url + "/");
   await expect(page.getByText("配置已保存。", { exact: true })).toHaveCount(0);
   await expect(key).not.toHaveAttribute("required");
+  await expect(key).toHaveValue(original);
+  await model.fill("updated-fixture-model");
+  const preferenceSave = page.waitForRequest(
+    (request) =>
+      new URL(request.url()).pathname === "/internal/admin/model-connection" &&
+      request.method() === "PUT",
+  );
   await save.click();
+  expect((await preferenceSave).postDataJSON()).toMatchObject({ api_key: "" });
   await expect(page.getByText("配置已保存。", { exact: true })).toBeVisible();
   await expect(address).toHaveValue(url);
   await page.reload();
   await expect(address).toHaveValue(url);
-  await expect(key).toBeEmpty();
-  await expect(model).toHaveValue("fixture-video-model");
+  await expect(key).toHaveValue(original);
+  await expect(model).toHaveValue("updated-fixture-model");
   const settings = await page.request.get("/internal/admin/model-connection");
   expect(await settings.json()).toEqual({
     base_url: url,
+    api_key: original,
     configured: true,
-    default_model: "fixture-video-model",
+    default_model: "updated-fixture-model",
   });
   await address.fill("https://another-model.example.test/v1");
+  await expect(key).toBeEmpty();
   await save.click();
   await expect(key).toBeFocused();
   await expect(key).toHaveAccessibleDescription(/更换地址/);
+  await address.fill(url);
+  await expect(key).toHaveValue(original);
   await address.fill("http://another-model.example.test/v1");
-  const replacement = randomUUID();
   await key.fill(replacement);
   await save.click();
-  await expect(page.locator("form").getByRole("alert")).toContainText(
-    "HTTPS Base URL",
-  );
+  await expect(alert).toContainText("HTTPS Base URL");
   await expect(key).toHaveValue(replacement);
   expect((await page.goto("/admin/operators"))?.status()).toBe(404);
 });

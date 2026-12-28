@@ -62,25 +62,43 @@ func (r *ModelConnectionRepository) decrypt(row entity.ModelConnection) ([]byte,
 	return r.cipher.Open(nil, nil, row.Credentials, credentialScope(row.WorkspaceID, row.BaseURL))
 }
 
-// Read 返回可编辑的地址以及凭证是否仍可读取。
+// Read 为管理员表单解密已保存的凭证；凭证不可读时允许重新填写。
 func (r *ModelConnectionRepository) Read(ctx context.Context, workspace string) (modelconnection.Settings, error) {
 	row, err := r.read(ctx, workspace)
 	if err != nil {
 		return modelconnection.Settings{}, err
 	}
-	_, keyErr := r.decrypt(row)
-	return modelconnection.Settings{BaseURL: row.BaseURL, Configured: keyErr == nil, DefaultModel: row.DefaultModel}, nil
+	result := modelconnection.Settings{BaseURL: row.BaseURL, DefaultModel: row.DefaultModel}
+	if row.Revision == "" {
+		return result, nil
+	}
+	key, keyErr := r.decrypt(row)
+	if keyErr != nil {
+		// 保留地址供管理员重新配置，并用当前请求编号关联解密故障。
+		logging.FromContext(ctx).WarnContext(ctx, "model.settings_credentials_unreadable",
+			"workspace_id", workspace, "operation", "load_credentials", "reason", "credentials_unreadable")
+		return result, nil
+	}
+	result.APIKey = string(key)
+	result.Configured = true
+	return result, nil
 }
 
 // Save 原子替换连接；写入新密钥时轮换修订，使旧修订的测试结果失效。
 func (r *ModelConnectionRepository) Save(ctx context.Context, workspace string, input modelconnection.Update) (modelconnection.Settings, error) {
-	result := modelconnection.Settings{BaseURL: input.BaseURL, Configured: true, DefaultModel: input.DefaultModel}
+	result := modelconnection.Settings{
+		BaseURL:      input.BaseURL,
+		APIKey:       input.APIKey,
+		Configured:   true,
+		DefaultModel: input.DefaultModel,
+	}
 	if input.APIKey == "" {
 		current, err := r.read(ctx, workspace)
 		if err != nil {
 			return modelconnection.Settings{}, err
 		}
-		if _, keyErr := r.decrypt(current); keyErr != nil || current.BaseURL != input.BaseURL {
+		key, keyErr := r.decrypt(current)
+		if keyErr != nil || current.BaseURL != input.BaseURL {
 			return modelconnection.Settings{}, domain.Problem("INVALID_INPUT", "api_key", "请填写此接口的 API Key")
 		}
 		// 只更新预填偏好；若凭证在读取后轮换，管理员须重新加载设置。
@@ -93,6 +111,7 @@ func (r *ModelConnectionRepository) Save(ctx context.Context, workspace string, 
 		if updated.RowsAffected != 1 {
 			return modelconnection.Settings{}, domain.Problem("CONFLICT", "model_connection", "模型连接已变更，请刷新后重试")
 		}
+		result.APIKey = string(key)
 		return result, nil
 	}
 	row := entity.ModelConnection{

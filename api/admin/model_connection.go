@@ -15,14 +15,15 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/operator/modelconnection"
 )
 
-// modelConnectionResponse 只投影后台可显示的连接状态，不包含凭证或测试结果。
+// modelConnectionResponse 仅用于管理员配置页回填连接与凭证。
 type modelConnectionResponse struct {
 	BaseURL      string `json:"base_url"`
+	APIKey       string `json:"api_key"`
 	Configured   bool   `json:"configured"`
 	DefaultModel string `json:"default_model"`
 }
 
-// modelConnectionRequest 是管理员提交的接口地址和只写密钥。
+// modelConnectionRequest 是管理员提交的接口地址、密钥和模型预填偏好。
 type modelConnectionRequest struct {
 	BaseURL      string `json:"base_url"`
 	APIKey       string `json:"api_key"`
@@ -31,20 +32,22 @@ type modelConnectionRequest struct {
 
 // ModelConnections 保存共享空间的连接设置。
 type ModelConnections interface {
-	// Read 返回指定工作台的脱敏配置及凭证状态。
+	// Read 返回指定工作台的可编辑配置及已保存的密钥。
 	Read(context.Context, string) (modelconnection.Settings, error)
 	// Save 替换指定工作台的连接，同地址才可留空保留密钥。
 	Save(context.Context, string, modelconnection.Update) (modelconnection.Settings, error)
 }
 
-// readModelConnection 返回管理员可见的接口地址和密钥配置状态。
+// readModelConnection 仅向同源管理界面返回可回填的连接配置，统一响应禁止缓存。
 func (h *settingsHandler) readModelConnection(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 	result, err := h.service.readConnection(r.Context())
 	respond(w, http.StatusOK, modelConnectionResponse(result), err)
 }
 
-// saveModelConnection 更新加密连接，不调用或启用算子。
+// saveModelConnection 更新加密连接，向同源管理界面回填已保存的值。
 func (h *settingsHandler) saveModelConnection(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 	var input modelConnectionRequest
 	if !readForm(w, r, &input) {
 		return
@@ -62,13 +65,13 @@ func (s *Service) readConnection(ctx context.Context) (modelconnection.Settings,
 	return s.models.Read(ctx, workspace)
 }
 
-// saveConnection 校验公网 HTTPS 前缀和只写密钥，保存时不请求外部接口。
+// saveConnection 校验公网 HTTPS 前缀和密钥，保存时不请求外部接口。
 func (s *Service) saveConnection(ctx context.Context, input modelconnection.Update) (modelconnection.Settings, error) {
 	workspace, err := modelSettingsWorkspace(ctx)
 	if err != nil {
 		return modelconnection.Settings{}, err
 	}
-	baseURL, err := modelconnection.PublicBaseURL(input.BaseURL)
+	baseURL, err := modelconnection.SettingsBaseURL(input.BaseURL)
 	if err != nil {
 		return modelconnection.Settings{}, err
 	}

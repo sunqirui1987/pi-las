@@ -10,7 +10,7 @@ import {
 } from "../../adapters/admin/model-connection-settings";
 import { useResource } from "../shared/use-resource";
 
-/** 统一管理脱敏读取、保存状态及返回的最新配置。 */
+/** 管理管理员表单的回填和保存状态，配置仅保存在当前页面内存。 */
 export function useModelConnectionSettings() {
   const resource = useResource(readModelConnectionSettings);
   const [latestSettings, setLatestSettings] =

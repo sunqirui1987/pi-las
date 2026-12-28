@@ -1,14 +1,15 @@
 import { jsonBody, request } from "../shared/http";
 import { readAdminSettings } from "./settings-read";
 
-/** 平台连接资料仅在管理员接口可见，不包含密钥。 */
+/** 平台连接及密钥仅供管理员配置表单回填。 */
 export type ModelConnectionSettingsView = {
   configured: boolean;
   base_url: string;
+  api_key: string;
   default_model: string;
 };
 
-/** 密钥只由用户输入，并随同源写请求提交。 */
+/** 同地址时空密钥保留服务器当前保存的值。 */
 export type ModelConnectionSettingsInput = {
   base_url: string;
   api_key: string;
@@ -17,7 +18,7 @@ export type ModelConnectionSettingsInput = {
 
 const path = "/internal/admin/model-connection";
 
-/** 获取不含凭证的配置。 */
+/** 从管理员接口加载当前连接配置。 */
 export function readModelConnectionSettings(signal: AbortSignal) {
   return readAdminSettings<ModelConnectionSettingsView>(path, signal);
 }

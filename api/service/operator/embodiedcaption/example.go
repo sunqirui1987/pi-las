@@ -8,10 +8,13 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/operator"
 )
 
-// ExampleInput 预填场景参数；调用者提供所选模型可直接读取的视频链接。
+// exampleVideoURL 是三个视频标注算子共用的公开双臂清理桌面演示。
+const exampleVideoURL = "https://las-ai-cn-beijing-online.tos-cn-beijing.volces.com/operator_cards_serving/public/online/las_embodied_caption/v1/main_480p.mp4"
+
+// ExampleInput 预填公开视频和场景参数；模型 ID 由平台配置或调用者指定。
 func ExampleInput(scenario map[string]any) json.RawMessage {
 	fields := map[string]any{
-		"video_url":  "",
+		"video_url":  exampleVideoURL,
 		"model_name": operator.ExampleModelPlaceholder,
 		"start":      0,
 		"fps":        1,
