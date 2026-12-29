@@ -1,0 +1,155 @@
+/* 任务中心与画布共享悬浮入口占用的底部空间。 */
+:root {
+  --task-center-bottom: max(1rem, env(safe-area-inset-bottom));
+  --task-center-right: max(1rem, env(safe-area-inset-right));
+  --workspace-overlay-clearance: calc(var(--task-center-bottom) + 3.5rem);
+}
+.task-center-launcher {
+  position: fixed;
+  right: var(--task-center-right);
+  bottom: var(--task-center-bottom);
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2.75rem;
+  border-radius: 999px;
+  padding-inline: 0.9rem;
+  box-shadow: 0 4px 18px #12192233;
+}
+.task-center-panel.modal {
+  position: fixed;
+  inset: auto var(--task-center-right) var(--task-center-bottom) auto;
+  width: min(31rem, calc(100% - var(--task-center-right) - 1rem));
+  max-height: min(43rem, calc(100dvh - var(--task-center-bottom) - 1rem));
+  margin: 0;
+}
+.task-center-panel[open] {
+  display: flex;
+  flex-direction: column;
+}
+.task-center-panel .modal-header {
+  flex: none;
+  align-items: center;
+  padding-block: 0.85rem;
+}
+.task-center-panel .modal-body {
+  overflow-y: auto;
+  padding-block: 1rem;
+}
+.task-center-list,
+.task-center-checks ol {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.task-center-list button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  text-align: left;
+}
+.task-center-row-name,
+.task-center-checks li > div {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+.task-center-row-name small,
+.task-center-checks small {
+  color: var(--muted);
+}
+.task-center-status {
+  align-self: center;
+}
+.task-center-status[data-status="PENDING"] {
+  background: var(--ground);
+  color: var(--muted);
+}
+.task-center-status[data-status="COMPLETED"] {
+  background: var(--success-soft);
+  color: var(--success);
+}
+.task-center-status:is([data-status="FAILED"], [data-status="TIMEOUT"]) {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.task-center-pages,
+.task-center-workflow-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+.task-center-back,
+.task-center-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  justify-self: start;
+}
+.task-center-details {
+  display: grid;
+  gap: 0.85rem;
+  min-width: 0;
+}
+.task-center-details header,
+.task-center-checks li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+.task-center-details h3,
+.task-center-checks h4 {
+  margin: 0;
+}
+.task-center-details dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.45rem 0.7rem;
+  margin: 0;
+  padding: 0.75rem;
+  border-radius: var(--card-radius);
+  background: var(--ground);
+  font-size: 0.875rem;
+}
+.task-center-details dt {
+  color: var(--muted);
+}
+.task-center-details dd {
+  margin: 0;
+}
+.task-center-output {
+  border: 1px solid var(--border);
+  border-radius: var(--card-radius);
+  padding: 0.65rem;
+}
+.task-center-output summary {
+  cursor: pointer;
+}
+.task-center-output pre {
+  max-height: 14rem;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.task-center-checks h4 {
+  margin-bottom: 0.4rem;
+}
+.task-center-checks li {
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--border);
+}
+.task-center-checks .danger {
+  color: var(--danger);
+}
+@media (max-width: 520px) {
+  .task-center-panel .modal-body,
+  .task-center-panel .modal-header {
+    padding-inline: 0.85rem;
+  }
+}

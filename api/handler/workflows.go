@@ -10,41 +10,32 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/worknode"
 )
 
-// WorkflowHandler 仅承接画布与工作节点库请求。
+// WorkflowHandler 承接工作流定义、工作节点与运行请求。
 type WorkflowHandler struct {
 	flows    *workflow.Service
 	nodes    *worknode.Service
 	runs     *workflow.RunService
 	receipts Receipts
-	enabled  bool
 }
 
 // NewWorkflowHandler 注入现有业务服务，不管理数据库或后台任务。
-func NewWorkflowHandler(flows *workflow.Service, nodes *worknode.Service, runs *workflow.RunService, receipts Receipts, enabled bool) *WorkflowHandler {
-	return &WorkflowHandler{flows: flows, nodes: nodes, runs: runs, receipts: receipts, enabled: enabled}
+func NewWorkflowHandler(flows *workflow.Service, nodes *worknode.Service, runs *workflow.RunService, receipts Receipts) *WorkflowHandler {
+	return &WorkflowHandler{flows: flows, nodes: nodes, runs: runs, receipts: receipts}
 }
 
 // ListWorkflow 返回当前成员可见的工作流目录。
 func (h *WorkflowHandler) ListWorkflow(w http.ResponseWriter, r *http.Request) {
-	list, err := h.flows.List(r.Context())
-	respondWorkflow(w, http.StatusOK, workflowItems[workflow.Summary]{Items: list}, err)
+	list, err := h.runs.Directory(r.Context())
+	respondWorkflow(w, http.StatusOK, workflowItems[workflow.DirectoryItem]{Items: list}, err)
 }
 
-// GetWorkflow 读取草稿或一个已发布版本。
+// GetWorkflow 读取共享工作流当前保存的定义。
 func (h *WorkflowHandler) GetWorkflow(w http.ResponseWriter, r *http.Request) {
-	version, err := requestedVersion(r)
-	if err != nil {
-		Error(w, err)
-		return
-	}
-	item, err := h.flows.Get(r.Context(), r.PathValue("workflow_id"), version)
-	respondWorkflow(w, http.StatusOK, struct {
-		workflow.Detail
-		ExecutionEnabled bool `json:"execution_enabled"`
-	}{Detail: item, ExecutionEnabled: h.enabled}, err)
+	item, err := h.flows.Get(r.Context(), r.PathValue("workflow_id"))
+	respondWorkflow(w, http.StatusOK, item, err)
 }
 
-// SaveWorkflow 创建、保存或发布工作流。
+// SaveWorkflow 创建或保存工作流。
 func (h *WorkflowHandler) SaveWorkflow(w http.ResponseWriter, r *http.Request) {
 	var change workflow.Change
 	if err := ReadFormLimit(w, r, &change, 128<<10); err != nil {
@@ -54,6 +45,15 @@ func (h *WorkflowHandler) SaveWorkflow(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("workflow_id")
 	item, err := h.flows.Save(r.Context(), id, change)
 	respondWorkflow(w, saveStatus(id), item, err)
+}
+
+// DeleteWorkflow 只删除有维护权限且未产生运行快照的工作流。
+func (h *WorkflowHandler) DeleteWorkflow(w http.ResponseWriter, r *http.Request) {
+	if err := h.flows.Delete(r.Context(), r.PathValue("workflow_id")); err != nil {
+		Error(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // ListNode 返回可见工作节点和系统默认包装。

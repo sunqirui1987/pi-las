@@ -80,12 +80,16 @@ func SettingsBaseURL(value string) (string, error) {
 	return target.String(), nil
 }
 
+// RequestTimeout 是同步模型请求从连接到读完整个响应的总预算。
+const RequestTimeout = 5 * time.Minute
+
 // NewHTTPClient 限定每次模型请求的公网地址和超时，不使用代理或跟随重定向。
 func NewHTTPClient() *http.Client {
 	return &http.Client{
-		Timeout: 60 * time.Second,
+		Timeout: RequestTimeout,
 		Transport: &http.Transport{
 			DialContext: dialPublicModel, DisableKeepAlives: true,
+			TLSHandshakeTimeout:    10 * time.Second,
 			MaxResponseHeaderBytes: 16 << 10,
 		},
 		CheckRedirect: rejectModelRedirect,
@@ -99,6 +103,9 @@ func rejectModelRedirect(_ *http.Request, _ []*http.Request) error {
 
 // dialPublicModel 检查全部解析结果，再按 IP 拨号，避免校验与连接之间二次解析。
 func dialPublicModel(ctx context.Context, network, address string) (net.Conn, error) {
+	// 独立限制解析和建连；剩余时间用于等待模型和读取结果。
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
 	host, port, err := net.SplitHostPort(address)
 	if err != nil {
 		return nil, err

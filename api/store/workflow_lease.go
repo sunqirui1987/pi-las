@@ -4,45 +4,12 @@ package store
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
-
-// Claim 用下次运行时间兼作租约过期时间，跳过正在被其他进程推进的行。
-func (r *WorkflowRunRepository) Claim(ctx context.Context, workspace string, lease time.Duration) (*entity.WorkflowRun, error) {
-	var claimed *entity.WorkflowRun
-	err := r.database.Transaction(ctx, func(tx context.Context) error {
-		now := time.Now().UTC()
-		var row entity.WorkflowRun
-		query := r.database.Session(tx).Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
-			Where("workspace_id = ? AND status IN ? AND next_at <= ?", workspace, []string{"PENDING", "RUNNING"}, now)
-		err := query.Order("next_at, id").Take(&row).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil
-		}
-		if err != nil {
-			return databaseError("领取工作流运行", err)
-		}
-		token := domain.ID("lease_")
-		result := r.runRow(tx, row).Where("status = ? AND next_at <= ?", row.Status, now).
-			Updates(map[string]any{"status": "RUNNING", "lease": token, "next_at": now.Add(lease)})
-		if err := workflowWrite(result, "登记工作流租约"); err != nil {
-			return err
-		}
-		row.Status = "RUNNING"
-		row.Lease = token
-		claimed = &row
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	return claimed, nil
-}
 
 // Advance 先锁定有效租约，再原子推进子任务、步骤和运行状态。
 func (r *WorkflowRunRepository) Advance(ctx context.Context, row entity.WorkflowRun, change func(context.Context, *entity.WorkflowRun) error) error {
@@ -82,7 +49,7 @@ func (r *WorkflowRunRepository) runRow(ctx context.Context, row entity.WorkflowR
 
 // activeRun 阻止失效或已被替换的 worker 覆盖有效检查点。
 func (r *WorkflowRunRepository) activeRun(ctx context.Context, row entity.WorkflowRun) *gorm.DB {
-	return r.runRow(ctx, row).Where("status = ? AND lease = ? AND next_at > ?", "RUNNING", row.Lease, time.Now().UTC())
+	return r.runRow(ctx, row).Where("status = ? AND lease = ? AND next_at > clock_timestamp()", "RUNNING", row.Lease)
 }
 
 // workflowWrite 区分失效写入与真正的数据库故障。

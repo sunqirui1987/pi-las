@@ -1,18 +1,15 @@
 /** 深色画布的工具按钮、顶部命令以及添加菜单。 */
 import {
   ArrowLeft,
-  Check,
   ChevronDown,
   ChevronRight,
   History,
   Layers3,
   LogIn,
   LogOut,
-  MoreHorizontal,
   Play,
   Puzzle,
   Save,
-  Upload,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -21,6 +18,17 @@ import type {
   Workflow,
   WorkNodeSummary,
 } from "../../adapters/workflows/workflows";
+
+import type { SaveStatus } from "./use-workflow-save";
+
+/** 保存状态用于顶栏提示和键盘读屏。 */
+const saveCaption: Record<SaveStatus, string> = {
+  saved: "已保存",
+  pending: "尚未保存",
+  saving: "正在保存…",
+  failed: "保存失败",
+  conflict: "保存冲突",
+};
 
 /** 图标按钮在紧凑工具栏中仍提供名称和键盘焦点。 */
 export function CanvasButton({
@@ -52,36 +60,50 @@ export function CanvasButton({
   );
 }
 
-/** 画布顶栏放置返回、名称、版本与运行命令，不占据编排区域。 */
+/** 画布顶栏放置返回、名称、保存状态与运行命令，不占据编排区域。 */
 export function StudioHeader({
   item,
   name,
   editable,
   busy,
+  saveStatus,
+  onNavigate,
+  onOpenHistory,
   onName,
   onSave,
+  onRun,
+  runBusy,
 }: {
   item?: Workflow;
   name?: string;
   editable?: boolean;
   busy?: boolean;
+  saveStatus?: SaveStatus;
+  /** 在离开画布前保护尚未保存的编辑。 */
+  onNavigate?: (event: { preventDefault: () => void }) => void;
+  /** 在当前画布查看运行记录。 */
+  onOpenHistory?: () => void;
   /** 更新待保存的工作流名称。 */
   onName?: (name: string) => void;
-  /** 保存草稿或发布精确版本。 */
-  onSave?: (publish: boolean) => void;
+  /** 立即保存当前画布。 */
+  onSave?: () => void;
+  /** 用当前画布中选择的数据集提交运行。 */
+  onRun?: () => void;
+  runBusy?: boolean;
 }) {
-  const [menu, setMenu] = useState<"more" | "run">();
-  const path = "/workflows/" + item?.workflow_id;
-  const history = item?.workflow_id && path + "?tab=runs";
-  const runnable =
-    !!history && !!item?.latest_version && item.execution_enabled;
-  const canSave = editable && !!name?.trim() && !busy;
-  const caption = item?.version ? "v" + item.version : "草稿";
+  const [menu, setMenu] = useState(false);
+  const canSave =
+    editable &&
+    !!name?.trim() &&
+    !busy &&
+    !runBusy &&
+    saveStatus !== "conflict";
+
   return (
     <header
       className="studio-header"
       onKeyDown={(event) => {
-        if (event.key === "Escape") setMenu(undefined);
+        if (event.key === "Escape") setMenu(false);
       }}
     >
       <Link
@@ -89,6 +111,7 @@ export function StudioHeader({
         href="/workflows"
         aria-label="返回工作流"
         title="返回工作流"
+        onNavigate={onNavigate}
       >
         <ArrowLeft size={18} />
       </Link>
@@ -99,124 +122,62 @@ export function StudioHeader({
             placeholder="未命名工作流"
             value={name ?? ""}
             maxLength={80}
-            disabled={busy}
+            disabled={runBusy}
             onChange={(event) => onName?.(event.target.value)}
           />
         ) : (
           <h1>{item?.name ?? "工作流画布"}</h1>
         )}
-        {item && <span className="studio-version">{caption}</span>}
+        {editable && saveStatus && (
+          <span className="studio-save-status" role="status">
+            {saveStatus === "pending" && !name?.trim()
+              ? "请填写名称"
+              : saveCaption[saveStatus]}
+          </span>
+        )}
       </div>
       <div className="studio-head-actions">
         {editable && (
           <CanvasButton
-            label={busy ? "正在保存" : "保存草稿"}
-            disabled={!canSave}
-            onClick={() => onSave?.(false)}
+            label={saveStatus === "saving" ? "正在保存" : "保存工作流"}
+            disabled={!canSave || saveStatus === "saved"}
+            onClick={() => onSave?.()}
           >
             <Save size={17} />
           </CanvasButton>
         )}
         {item && (
           <div className="studio-run-split">
-            {runnable ? (
-              <Link href={history} className="studio-run-command">
-                <Play size={15} fill="currentColor" />
-                运行全部
-              </Link>
-            ) : (
-              <button
-                type="button"
-                className="studio-run-command"
-                disabled
-                title={
-                  item.latest_version
-                    ? "当前环境尚未开放执行"
-                    : "发布版本后可运行"
-                }
-              >
-                <Play size={15} fill="currentColor" />
-                运行全部
-              </button>
-            )}
+            <button
+              type="button"
+              className="studio-run-command"
+              disabled={runBusy}
+              onClick={() => {
+                setMenu(false);
+                onRun?.();
+              }}
+            >
+              <Play size={15} fill="currentColor" />
+              {runBusy ? "正在提交…" : "运行全部"}
+            </button>
             <CanvasButton
               label="运行选项"
-              pressed={menu === "run"}
-              onClick={() => setMenu(menu === "run" ? undefined : "run")}
+              pressed={menu}
+              onClick={() => setMenu(!menu)}
             >
               <ChevronDown size={16} />
             </CanvasButton>
-            {menu === "run" && (
+            {menu && (
               <div
                 className="studio-popover studio-header-popover"
                 aria-label="运行选项"
               >
-                {history && (
-                  <Link href={history}>
+                {onOpenHistory && (
+                  <button type="button" onClick={onOpenHistory}>
                     <History size={17} />
                     运行记录
-                  </Link>
-                )}
-                {!runnable && (
-                  <p>
-                    {item.latest_version
-                      ? "当前环境尚未开放运行"
-                      : "发布版本后可运行"}
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-        {item && (
-          <div className="studio-more">
-            <CanvasButton
-              label="工作流操作"
-              pressed={menu === "more"}
-              onClick={() => setMenu(menu === "more" ? undefined : "more")}
-            >
-              <MoreHorizontal size={21} />
-            </CanvasButton>
-            {menu === "more" && (
-              <div
-                className="studio-popover studio-header-popover"
-                aria-label="工作流操作"
-              >
-                {editable && (
-                  <button
-                    type="button"
-                    disabled={!canSave}
-                    onClick={() => {
-                      setMenu(undefined);
-                      onSave?.(true);
-                    }}
-                  >
-                    <Upload size={17} />
-                    发布版本
                   </button>
                 )}
-                {item.latest_version > 0 && !item.version && (
-                  <Link href={path + "?version=" + item.latest_version}>
-                    <Check size={17} />
-                    查看已发布 v{item.latest_version}
-                  </Link>
-                )}
-                {!!item.version && item.editable && (
-                  <Link href={path}>
-                    <Layers3 size={17} />
-                    返回草稿
-                  </Link>
-                )}
-                {history && (
-                  <Link href={history}>
-                    <History size={17} />
-                    运行记录
-                  </Link>
-                )}
-                <Link href="/workflows/nodes">
-                  <Puzzle size={17} />
-                  工作节点库
-                </Link>
               </div>
             )}
           </div>
@@ -235,6 +196,7 @@ export function CanvasPalette({
   onInsert,
   onEndpoint,
   onClose,
+  onOpenLibrary,
 }: {
   library: WorkNodeSummary[];
   error?: string;
@@ -247,6 +209,8 @@ export function CanvasPalette({
   onEndpoint: (type: "input" | "output") => void;
   /** 关闭菜单并把焦点交还工具栏。 */
   onClose: () => void;
+  /** 打开画布内的节点库，供成员维护可复用节点。 */
+  onOpenLibrary: () => void;
 }) {
   const [group, setGroup] = useState<"nodes" | "io">();
   const [search, setSearch] = useState("");
@@ -333,7 +297,10 @@ export function CanvasPalette({
               </span>
             </button>
           ))}
-          <Link href="/workflows/nodes">打开工作节点库</Link>
+          <button type="button" onClick={onOpenLibrary}>
+            <Puzzle size={17} />
+            打开工作节点库
+          </button>
         </div>
       )}
     </section>

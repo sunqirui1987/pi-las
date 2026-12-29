@@ -1,7 +1,7 @@
-// 本文件保存工作流程的草稿修订及作者。
+// 本文件保存工作流程的当前修订及作者。
 package entity
 
-// WorkflowDefinition 保存共享流程的草稿及发布指针。
+// WorkflowDefinition 保存共享流程的当前定义及运行快照指针。
 type WorkflowDefinition struct {
 	WorkspaceID string `gorm:"column:workspace_id;type:text;primaryKey;not null"`
 	ID          string `gorm:"column:id;type:text;primaryKey;not null"`

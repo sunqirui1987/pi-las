@@ -1,3 +1,4 @@
+// 本文件注册控制台路由并为需要登录的入口附加授权。
 package router
 
 import (
@@ -5,6 +6,12 @@ import (
 
 	"github.com/sunqirui1987/pi-las/api/admin"
 	"github.com/sunqirui1987/pi-las/api/service/operatortask"
+)
+
+const (
+	consoleOperatorPoll = "POST /internal/operators/poll"
+	adminOperatorPoll   = "POST /internal/admin/operators/poll"
+	consoleTaskList     = "GET /internal/tasks"
 )
 
 // registerConsole 注册浏览器接口；业务写入先校验原点，再读取会话。
@@ -25,6 +32,9 @@ func registerConsole(mux *http.ServeMux, origin string, handlers Handlers) {
 		return consoleOrigin(origin, consoleIdentity(accounts, true, next))
 	}
 	admin.Register(mux, handlers.Admin, platform)
+	if center := handlers.TaskCenter; center != nil {
+		mux.Handle(consoleTaskList, protected(center.List))
+	}
 	if flows := handlers.Workflows; flows != nil {
 		registerWorkflows(mux, flows, protected)
 	}
@@ -32,9 +42,9 @@ func registerConsole(mux *http.ServeMux, origin string, handlers Handlers) {
 		mux.Handle("GET /internal/operators", protected(tasks.List))
 		mux.Handle("GET /internal/operators/{operator_id}", protected(tasks.Detail))
 		mux.Handle("POST /internal/operators/submit", protected(tasks.Submit(operatortask.ConsoleTask)))
-		mux.Handle("POST /internal/operators/poll", protected(tasks.Poll(operatortask.ConsoleTask)))
+		mux.Handle(consoleOperatorPoll, protected(tasks.Poll(operatortask.ConsoleTask)))
 		mux.Handle("POST /internal/admin/operators/submit", platform(tasks.Submit(operatortask.TestTask)))
-		mux.Handle("POST /internal/admin/operators/poll", platform(tasks.Poll(operatortask.TestTask)))
+		mux.Handle(adminOperatorPoll, platform(tasks.Poll(operatortask.TestTask)))
 	}
 	mux.Handle("GET /internal/admin/tokens", platform(handlers.Tokens.List))
 	mux.Handle("POST /internal/admin/tokens", platform(handlers.Tokens.Issue))

@@ -518,6 +518,7 @@
 }
 .operator-test-result {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.85rem;
 }
 .operator-test-result .workspace-empty {
@@ -526,8 +527,10 @@
   background: var(--ground);
   border-radius: var(--card-radius);
 }
-.operator-test-result pre {
+.operator-test-result .operator-code pre {
   max-height: 27rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .operator-test [role="alert"] {
   color: var(--danger);

@@ -3,7 +3,7 @@ package entity
 
 import "time"
 
-// WorkflowRun 固定发布版本、发起人、输入与运行状态。
+// WorkflowRun 固定画布快照、发起人、输入与运行状态。
 type WorkflowRun struct {
 	WorkspaceID    string          `gorm:"column:workspace_id;type:text;primaryKey;not null;index:pilas_workflow_claim,priority:1;index:pilas_workflow_history,priority:1"`
 	ID             string          `gorm:"column:id;type:text;primaryKey;not null"`

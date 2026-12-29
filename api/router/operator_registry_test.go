@@ -15,7 +15,7 @@ import (
 // TestOperatorDirectoryUsesWorkspaceRegistry 检查默认装配后的目录、公开契约及工作空间范围。
 func TestOperatorDirectoryUsesWorkspaceRegistry(t *testing.T) {
 	db := newMemberTestDatabase(t).WithContext(t.Context())
-	routes, _, _ := assembleTaskRoutes(t, db, nil)
+	routes, _ := assembleTaskRoutes(t, db, nil)
 	detailPath := memberOperators + "/hello_world"
 	response := call(routes, http.MethodGet, detailPath, consoleToken, "", "", "")
 	requireStatus(t, response, http.StatusOK)

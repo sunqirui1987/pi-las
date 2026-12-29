@@ -26,11 +26,20 @@ export function useAccount(): Account {
 }
 
 /** 登录及邀请兑换是公共入口；其余页面使用同一会话门。 */
-export function SessionBoundary({ children }: { children: ReactNode }) {
+export function SessionBoundary({
+  children,
+  workspaceOverlay,
+}: {
+  children: ReactNode;
+  workspaceOverlay?: ReactNode;
+}) {
   const pathname = usePathname();
   if (pathname === "/login" || pathname === "/invite") return children;
   return (
-    <ProtectedWorkspace pathname={pathname}>{children}</ProtectedWorkspace>
+    <ProtectedWorkspace pathname={pathname}>
+      {children}
+      {workspaceOverlay}
+    </ProtectedWorkspace>
   );
 }
 

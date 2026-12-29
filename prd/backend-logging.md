@@ -9,8 +9,9 @@ Go 网关、迁移和算子任务通过 `api/logging` 的 `slog` 写标准错误
 | `request_id`   | 从 `X-Request-ID` 或错误正文查 `http.request`；进入路由前的故障查 `http.server_diagnostic` |
 | `migration_id` | 关联迁移开始、失败与完成；`migration.operator_registered` 和 `migration.schema_ready` 在事务提交后记录      |
 | `task_id`      | 关联受理、重放、查询和后台事件；后台还携带原受理 `request_id` 和 `operator_id`             |
+| `run_id`       | 关联工作流领取、步骤入队和最终结算；步骤事件通过 `task_id` 接到子算子日志                    |
 
-HTTP 每请求结算一次，记录方法、路由模板（未匹配为 `unmatched`）、状态、耗时、响应字节和结果。认证成功才记录 `actor_id`、`workspace_id`、`auth_kind`；取消且未写响应时 `status=0`。启动与迁移记录连接、校验、监听、就绪和关停结果；清理失败另记，保留主错误。
+HTTP 每请求结算一次，记录方法、路由模板（未匹配为 `unmatched`）、状态、耗时、响应字节和结果。算子回执 Poll（控制台、在线测试、客户 API）、任务中心列表及工作流回执详情的成功查询降为 DEBUG，默认不输出；失败、拒绝和取消仍按原级别记录。认证成功才记录 `actor_id`、`workspace_id`、`auth_kind`；取消且未写响应时 `status=0`。启动与迁移记录连接、校验、监听、就绪和关停结果；清理失败另记，保留主错误。
 
 依赖错误用 `logging.Diagnose` 附安全组件、操作和原因，缺失时用 `DiagnoseIfMissing` 补足；通过 `ErrorAttrs` 输出。区分 SQLSTATE、DNS、TLS、超时、连接拒绝、上游状态和协议错误；没有响应时省略上游状态。七牛按区域发现、列举、元信息、下载选路和修订核验区分操作；FFmpeg 记录阶段与退出码。
 
@@ -20,13 +21,24 @@ INFO 记正常结算和已提交的检查点，WARN 记预期拒绝、暂时查�
 
 | 事件                                                                    | 能确认什么                                                                             |
 | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `operator.submit_receipt` / `operator.poll_receipt`                     | 已提交的受理或幂等回执 / 获准读取的状态                                                |
+| `operator.submit_receipt`                                                | 已提交的受理或幂等回执                                                                |
 | `operator.claimed` / `operator.dispatch_recorded`                       | 领取已提交，读 `dispatched` 和 `resume_upstream` 判断接管路径 / 派发标记已提交，可出站 |
-| `operator.upstream_response`                                            | 已收到 HTTP 响应，仍须校验协议和业务结果                                               |
+| `operator.execution_started` / `operator.upstream_request_started`      | 开始调用算子实现 / 派发标记提交后开始发起模型 HTTP 请求，附脱敏请求结构                  |
+| `operator.upstream_response` / `operator.upstream_body_received`         | 已收到 HTTP 响应头 / 已读完限长的成功 HTTP 正文；记录耗时，正文只记字节数               |
 | `operator.poll_scheduled` / `operator.poll_retry`                       | 已保存原上游编号与下次查询时间 / 查询暂时失败，可重查原编号                            |
 | `operator.completed` / `operator.failed` / `operator.settlement_failed` | 成功终态已提交 / 失败终态已提交 / 无法确认终态落库                                     |
 
-模型明确拒绝时，可用 `upstream_status` 和 `upstream_rejected` 定位；日志和任务回执不保存模型服务的错误正文。遇到 `MODEL_RESULT_UNKNOWN` 先核对持久化检查点，不因日志断档补发。
+模型出站日志记录方法、固定协议端点、请求字节数、请求头类型和正文实际包含的字段名；Authorization 固定为脱敏标记。该事件能确认网关开始发起调用，不能证明上游已收到请求。模型明确拒绝时，可用 `upstream_status` 和 `upstream_rejected` 定位。上游返回 HTTP 401 且机器码明确表示 API Key 已禁用时，记录 `upstream_api_key_disabled`。未收到响应头即超时记 `response_header_timeout`；已读到响应头但正文超时记 `response_body_timeout`。收到完整正文后仍可能因截断标记、空回复或校验失败而无标注可用。任务结算事件记录本次尝试耗时，成功时还记录已保存结果的字节数。日志不写模型正文，已验证的业务输出由原任务回执读取。遇到 `MODEL_RESULT_UNKNOWN` 先核对持久化检查点，不因日志断档补发。
+
+## 工作流事件
+
+运行输入预检遇到无法读取的存储凭证时，HTTP 结算返回 `STORAGE_UNAVAILABLE`，记录 `load_credentials`、`credentials_unreadable` 和连接编号；此时还没有受理运行。管理员读取该连接的编辑配置时，`kodo.settings_credentials_unreadable` 用请求编号关联同一故障，表单仍可提交完整的新凭证。
+
+共享池启动时记录 `task_queue.started` 和实际 `concurrency`，所有 worker 退出后记录 `task_queue.stopped`。数据库领取失败记录 `task_queue.claim_failed`、故障诊断和进程内 `worker` 编号；该编号也随每次领取和执行事件输出。空队列不输出日志。
+
+`workflow.claimed` 表示本次编排租约已提交。`workflow.step_queued` 和 `workflow.step_completed` 都在对应步骤提交后记录；`workflow.completed` 和 `workflow.failed` 只记录已提交的终态。推进未落库时记录 `workflow.advance_incomplete`，尚未提交的状态由原租约到期后接管。
+
+工作流保存和删除提交后分别记录 `workflow.saved` 和 `workflow.deleted`，可用请求编号、操作人编号和工作流编号关联 HTTP 回执。拒绝或数据库写入失败时只记录请求结算及安全诊断，不记录写入成功。
 
 ## 脱敏
 
@@ -35,5 +47,5 @@ INFO 记正常结算和已提交的检查点，WARN 记预期拒绝、暂时查�
 ## 交付前检查
 
 1. 用响应头、错误正文和日志核对请求编号，确保拒绝不附未经认证的身份；用任务号关联受理、重放、查询和后台检查点。
-2. 模拟依赖失败，检查安全操作和原因；用隔离 PostgreSQL 验证提交、回滚、接管、续查原编号、未知不重发，以及结算失败不记成功。
+2. 模拟依赖失败，检查安全操作和原因；用 `make test-db` 验证提交、回滚、接管、续查原编号、未知不重发，以及结算失败不记成功。
 3. 注入假凭证、签名 URL、私有地址和业务载荷检查脱敏；交付时注明运行过的验证和真实云端未验项。

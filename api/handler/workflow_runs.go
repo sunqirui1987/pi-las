@@ -11,11 +11,6 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
 )
 
-// ExecutionEnabled 决定网关是否注册受理入口；关停受理时仍可读取回执。
-func (h *WorkflowHandler) ExecutionEnabled() bool {
-	return h.enabled
-}
-
 // SubmitRun 使用原点、身份和幂等回执保护工作流受理。
 func (h *WorkflowHandler) SubmitRun(w http.ResponseWriter, r *http.Request) {
 	var input workflow.RunRequest

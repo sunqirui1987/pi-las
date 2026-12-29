@@ -20,37 +20,20 @@ import (
 const (
 	tickDelay       = 200 * time.Millisecond
 	runWorkBudget   = 38 * time.Second
-	runLease        = 50 * time.Second
 	runUpdateBudget = 5 * time.Second
 )
 
-// Serve 只在网关存活时领取任务，退出时保留已提交检查点。
-func (s *RunService) Serve(ctx context.Context) {
-	ticker := time.NewTicker(tickDelay)
-	defer ticker.Stop()
-	for ctx.Err() == nil {
-		if err := s.ProcessOne(ctx); err != nil && ctx.Err() == nil {
-			logging.FromContext(ctx).LogAttrs(ctx, slog.LevelError, "workflow.worker_incomplete", logging.ErrorAttrs(err)...)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-	}
-}
+// RunLease 覆盖单次编排预算及取消后的结算窗口。
+const RunLease = 50 * time.Second
 
-// ProcessOne 只推进一个检查点；未成功提交时下一租约可恢复。
-func (s *RunService) ProcessOne(ctx context.Context) error {
+// RunClaimed 只推进已领取运行的一个检查点；等待子任务时归还执行名额。
+func (s *RunService) RunClaimed(ctx context.Context, row *entity.WorkflowRun) {
 	work, cancel := context.WithTimeout(ctx, runWorkBudget)
 	defer cancel()
-	row, err := s.repo.Claim(work, domain.WorkspaceID, runLease)
-	if err != nil || row == nil {
-		return err
-	}
 	logger := logging.FromContext(work).With("request_id", row.RequestID, "workspace_id", row.WorkspaceID,
 		"run_id", row.ID, "workflow_id", row.WorkflowID, "workflow_version", row.ReleaseVersion)
 	work = logging.WithLogger(work, logger)
+	logger.InfoContext(work, "workflow.claimed")
 	steps, err := s.repo.Work(work, *row)
 	if err == nil {
 		err = s.advance(work, *row, steps)
@@ -58,7 +41,6 @@ func (s *RunService) ProcessOne(ctx context.Context) error {
 	if err != nil && ctx.Err() == nil {
 		logger.LogAttrs(work, slog.LevelError, "workflow.advance_incomplete", logging.ErrorAttrs(err)...)
 	}
-	return nil
 }
 
 // advance 根据检查点判定继续原任务、提交新本地任务或发布结果。
@@ -160,7 +142,7 @@ func (s *RunService) publish(ctx context.Context, row entity.WorkflowRun, steps 
 	if err := s.datasets.VerifyWorkflowInput(ctx, row.InputID, snapshot); err != nil {
 		return s.stopIfRejected(ctx, row, nil, err)
 	}
-	release, err := s.flows.Get(ctx, row.WorkflowID, row.ReleaseVersion)
+	release, err := s.flows.release(ctx, row.WorkspaceID, row.WorkflowID, row.ReleaseVersion)
 	if err != nil {
 		return s.stopIfRejected(ctx, row, nil, err)
 	}

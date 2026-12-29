@@ -1,6 +1,5 @@
 # PI-LAS · 具身数据工作台
-
-PI-LAS 提供独立算子和 LeRobot V3 录制管理。算子自定义 JSON 输入输出，通过 Submit 提交、Poll 查结果。
+PI-LAS 提供独立算子、LeRobot V3 录制管理和可视化工作流。算子自定义 JSON 输入输出，通过 Submit 提交、Poll 查结果。
 
 ## 本地启动
 
@@ -27,11 +26,20 @@ make run
 
 网关启动后，可用 [Hello World](prd/developer.md#hello-world) 验证提交和查询，也可用[录制样例](data/README.md)验证数据集预览。
 
+算子、工作流和子算子共用 PostgreSQL 队列。单个网关默认启动 8 个 worker，可在 `configs/config.yaml` 中用 `task_queue.concurrency` 设为 1 至 64；修改后重启网关生效。
+
+## 运行工作流
+
+工作流默认可运行。准备一个当前账号可读取的录制数据集，画布连通后即可提交运行。
+
+1. 在「工作流」列表创建工作流，打开画布，将「输入数据集」的输出端口连到「输出数据集」的输入端口。这个流程无需添加算子，改动会自动保存。
+2. 点击「运行全部」并选择输入数据集。提交前先保存当前画布，数据集选择仅用于本次运行。
+3. 运行成功后，从输出节点打开「查看结果数据集」。输出节点和顶部运行菜单都能在画布内弹窗查看运行记录。
+
 ## 验证
 
-- `make check`：检查后端格式、静态分析和测试，以及前端格式、类型和构建。
-- `make test-db`：设置 `PILAS_TEST_DATABASE_URL` 指向专用 PostgreSQL，验证路由、事务和恢复。
-- `make test-ui`：安装 Chromium（`cd frontend && npx playwright install chromium`），连接已启动的隔离测试控制台。环境变量见 [Playwright 配置](frontend/playwright.config.ts)和[登录夹具](frontend/e2e/login.ts)。
+- `make check`：日常检查入口，检查后端格式、静态分析和测试，以及前端格式、类型和构建，不启动服务。
+- 改动涉及路由、事务或恢复时，再用 `make test-db`。将 `PILAS_TEST_DATABASE_URL` 指向本地 PostgreSQL，可使用 `make pg` 已启动的开发库。测试会自动创建和清理临时 schema，无须另建数据库或准备测试账号。
 
 业务与界面：[产品 PRD](prd/product-prd.md) · [交互 PRD](prd/ued-prd.md)
 

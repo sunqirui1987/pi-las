@@ -1,4 +1,4 @@
-// 本文件保存可运行的不可变画布版本。
+// 本文件保存运行受理时的不可变画布快照。
 package entity
 
 // WorkflowRelease 固定节点引用、参数和连线，不保存运行状态。
@@ -11,7 +11,7 @@ type WorkflowRelease struct {
 	Workflow    WorkflowDefinition `gorm:"foreignKey:WorkspaceID,WorkflowID;references:WorkspaceID,ID;constraint:OnDelete:RESTRICT"`
 }
 
-// TableName 返回工作流发布表名。
+// TableName 返回工作流运行快照表名。
 func (WorkflowRelease) TableName() string {
 	return "pilas_workflow_releases"
 }

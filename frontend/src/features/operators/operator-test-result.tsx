@@ -3,7 +3,7 @@ import { FlaskConical } from "lucide-react";
 import type { OperatorReceipt } from "../../adapters/operators/runs";
 import { EmptyState, Feedback } from "../../components/feedback";
 import { OperatorCode } from "./operator-code";
-import { formatJSON, jsonObject } from "./operator-json";
+import { formatJSON, formatJSONText, jsonObject } from "./operator-json";
 
 /** 将已保存的任务状态转为页面状态。 */
 const taskLabels = {
@@ -18,6 +18,7 @@ const taskLabels = {
 type ResultProps = {
   task?: string;
   receipt?: OperatorReceipt;
+  responseJSON?: string;
   annotationField?: string;
   error: string;
   busy: boolean;
@@ -39,10 +40,23 @@ function readAnnotation(output: unknown, field?: string) {
   }
 }
 
+/** 用回执时间展示从受理到结算的总耗时，包含排队。 */
+function receiptDuration(receipt?: OperatorReceipt) {
+  const end = receipt?.metadata.end_time;
+  const start = receipt?.metadata.submit_time;
+  if (!start || !end) return undefined;
+  const milliseconds = Date.parse(end) - Date.parse(start);
+  if (!Number.isFinite(milliseconds) || milliseconds < 0) return undefined;
+  return new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 1 }).format(
+    milliseconds / 1000,
+  );
+}
+
 /** 结果区依次展示空态、执行进度和已结算的输出。 */
 export function OperatorTestResult({
   task,
   receipt,
+  responseJSON,
   annotationField,
   error,
   busy,
@@ -50,6 +64,8 @@ export function OperatorTestResult({
   next,
 }: ResultProps) {
   const status = receipt?.metadata.task_status;
+  const unknown = receipt?.metadata.business_code === "MODEL_RESULT_UNKNOWN";
+  const duration = receiptDuration(receipt);
   const annotation = readAnnotation(receipt?.data, annotationField);
   const output = formatJSON(receipt?.data) ?? "";
   return (
@@ -61,10 +77,17 @@ export function OperatorTestResult({
       {task ? (
         <>
           <p className="operator-test-status" role="status">
-            <strong>{status ? taskLabels[status] : "正在查询"}</strong>
+            <strong>
+              {unknown
+                ? "结果未确认"
+                : status
+                  ? taskLabels[status]
+                  : "正在查询"}
+            </strong>
           </p>
           <p className="operator-task-id">
             任务 ID <code>{task}</code>
+            {duration !== undefined && <> · 受理至结束 {duration} 秒</>}
           </p>
           {error && <Feedback kind="error">{error}</Feedback>}
           {receipt?.metadata.error_msg && (
@@ -72,26 +95,18 @@ export function OperatorTestResult({
               {receipt.metadata.error_msg}（{receipt.metadata.business_code}）
             </Feedback>
           )}
-          {receipt?.metadata.business_code === "MODEL_RESULT_UNKNOWN" && (
-            <p>请先按任务 ID 核对结果，避免重复调用模型。</p>
+          {unknown && (
+            <p>
+              当前任务没有可展示的标注。请先核对模型服务的调用记录；确认后可缩短视频区间，再手动发起新测试。
+            </p>
           )}
           {status === "COMPLETED" &&
             (annotation ? (
-              <>
-                <OperatorCode
-                  label="复制标注结果"
-                  language="标注结果 · JSON"
-                  code={formatJSON(annotation)}
-                />
-                <details className="operator-doc-disclosure">
-                  <summary>原始输出 JSON</summary>
-                  <OperatorCode
-                    label="复制任务结果"
-                    language="输出 JSON"
-                    code={output}
-                  />
-                </details>
-              </>
+              <OperatorCode
+                label="复制标注结果"
+                language="标注结果 · JSON"
+                code={formatJSON(annotation)}
+              />
             ) : (
               <OperatorCode
                 label="复制任务结果"
@@ -99,6 +114,17 @@ export function OperatorTestResult({
                 code={output}
               />
             ))}
+          {responseJSON && (
+            <details className="operator-doc-disclosure">
+              <summary>完整任务回执 JSON</summary>
+              <OperatorCode
+                label="复制完整任务回执"
+                language="平台回执 · JSON"
+                code={formatJSONText(responseJSON)}
+                copyText={responseJSON}
+              />
+            </details>
+          )}
           {(onRetry || next) && (
             <div className="operator-test-controls">
               {onRetry && (

@@ -2,7 +2,9 @@
 package router_test
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,10 +13,15 @@ import (
 	"github.com/sunqirui1987/pi-las/api/admin"
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
+	"github.com/sunqirui1987/pi-las/api/handler"
+	"github.com/sunqirui1987/pi-las/api/logging"
 	"github.com/sunqirui1987/pi-las/api/migration"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/account"
+	"github.com/sunqirui1987/pi-las/api/service/dataset"
+	"github.com/sunqirui1987/pi-las/api/service/workflow"
 	"github.com/sunqirui1987/pi-las/api/storage"
+	"github.com/sunqirui1987/pi-las/api/storage/kodo"
 	"github.com/sunqirui1987/pi-las/api/store"
 	"github.com/sunqirui1987/pi-las/api/testutil/testdb"
 	"gorm.io/gorm"
@@ -163,9 +170,133 @@ func assertKodoSettings(t *testing.T, response *httptest.ResponseRecorder, endpo
 	if response.Header().Get("Cache-Control") != "no-store" || response.Header().Get("Cross-Origin-Resource-Policy") != "same-origin" {
 		t.Fatal("凭证响应须限制在同源且不能缓存")
 	}
-	var values map[string]string
-	if err := json.Unmarshal(response.Body.Bytes(), &values); err != nil || len(values) != 4 || values["s3_endpoint"] != endpoint || values["download_domain"] != downloadDomain || values["access_key"] != accessKey || values["secret_key"] != secretKey {
+	var values struct {
+		Endpoint    string `json:"s3_endpoint"`
+		Download    string `json:"download_domain"`
+		AccessKey   string `json:"access_key"`
+		SecretKey   string `json:"secret_key"`
+		NeedsUpdate *bool  `json:"credentials_need_update"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &values); err != nil {
+		t.Fatal("无法解析存储编辑配置")
+	}
+	if values.Endpoint != endpoint || values.Download != downloadDomain || values.AccessKey != accessKey || values.SecretKey != secretKey || values.NeedsUpdate == nil || *values.NeedsUpdate != (accessKey == "" && secretKey == "") {
 		t.Fatal("管理区未回填已保存的连接配置")
+	}
+}
+
+// TestKodoCredentialRecovery 验证旧凭证不可读时停止签名，且仅管理员可在原连接恢复访问。
+func TestKodoCredentialRecovery(t *testing.T) {
+	routes, db, platform, first, _ := permissionsFixture(t)
+	reader := loginCookie(t, routes, first.Email, account.User)
+	database := store.NewDatabase(db)
+	repo, err := store.NewKodoRepository(database, []byte(testKodoKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const endpoint = "https://samples.s3.cn-south-1.qiniucs.com"
+	const download = "https://storage-recovery.example.test"
+	const accessKey = "recovery-fixture-ak"
+	const secretKey = "recovery-fixture-sk"
+	location := storage.Location{ConnectionID: "kodo_recovery", Bucket: "samples", Prefix: "recovery-fixture/"}
+	grant := kodo.Connection{
+		WorkspaceID:    domain.WorkspaceID,
+		Location:       location,
+		Purpose:        storage.Recording,
+		S3Endpoint:     endpoint,
+		DownloadDomain: download,
+		AccessKey:      accessKey,
+		SecretKey:      secretKey,
+	}
+	// 模拟已有连接无法用当前网关密钥打开，不访问真实七牛服务。
+	oldRepo, err := store.NewKodoRepository(database, []byte(strings.Repeat("a", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := oldRepo.Save(t.Context(), grant, true); err != nil {
+		t.Fatal(err)
+	}
+	recordings := store.NewDatasetRepository(database)
+	count := 1
+	input := dataset.Dataset{
+		ID:          "ds_credential_recovery",
+		Name:        "credential-recovery",
+		DisplayName: "凭证恢复夹具",
+		Source:      dataset.SourceKodo,
+		Location:    location,
+		Episodes:    &count,
+	}
+	if err := recordings.InsertDataset(t.Context(), domain.WorkspaceID, input); err != nil {
+		t.Fatal(err)
+	}
+	member := auth.WithIdentity(t.Context(), auth.Identity{Subject: first.ID, WorkspaceID: domain.WorkspaceID, Kind: auth.ConsoleSession})
+	client := kodo.NewClient(repo)
+	err = client.AuthorizeRead(member, domain.WorkspaceID, location)
+	var problem *domain.Error
+	if !errors.As(err, &problem) || problem.Code != "STORAGE_UNAVAILABLE" || !strings.Contains(problem.Message, "重新填写") {
+		t.Fatal("无法解密时应拒绝读取，并提供更新凭证的指引")
+	}
+
+	path := "/internal/admin/storage/" + location.ConnectionID
+	requireStatus(t, accountCall(routes, http.MethodGet, path, reader, "", ""), http.StatusForbidden)
+	var logs bytes.Buffer
+	ctx := logging.WithLogger(t.Context(), logging.New(&logs))
+	change := workflow.Change{Name: "凭证恢复测试"}
+	change.Graph.Edges = []workflow.Edge{{From: workflow.InputNode, To: workflow.OutputNode}}
+	created := accountCall(routes, http.MethodPost, consoleWorkflows, reader, consoleOrigin, testDatasetJSON(t, change))
+	flow := workflowResponse[workflow.Detail](t, created, http.StatusCreated)
+	runs := consoleWorkflows + "/" + flow.ID + "/runs"
+	body := testDatasetJSON(t, workflow.RunRequest{Revision: flow.Revision, DatasetID: input.ID})
+	start := httptest.NewRequestWithContext(ctx, http.MethodPost, runs, strings.NewReader(body))
+	start.Header.Set("Content-Type", "application/json")
+	start.Header.Set("Origin", consoleOrigin)
+	start.Header.Set("Idempotency-Key", "credential-recovery")
+	start.AddCookie(reader)
+	failed := httptest.NewRecorder()
+	routes.ServeHTTP(failed, start)
+	runProblem := workflowResponse[domain.Error](t, failed, http.StatusBadGateway)
+	if runProblem.Code != "STORAGE_UNAVAILABLE" || runProblem.RequestID == "" || runProblem.RequestID != failed.Header().Get(handler.RequestIDHeader) {
+		t.Fatal("运行预检应返回可定位的存储错误")
+	}
+	if !strings.Contains(logs.String(), runProblem.RequestID) || !strings.Contains(logs.String(), "credentials_unreadable") {
+		t.Fatal("运行日志须保留请求关联和故障原因")
+	}
+	var rejectedRuns int64
+	if err := db.WithContext(t.Context()).Model(&entity.WorkflowRun{}).
+		Where("workspace_id = ? AND workflow_id = ?", domain.WorkspaceID, flow.ID).Count(&rejectedRuns).Error; err != nil || rejectedRuns != 0 {
+		t.Fatal("预检失败不得写入运行回执")
+	}
+	logs.Reset()
+	request := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
+	request.AddCookie(platform)
+	response := httptest.NewRecorder()
+	routes.ServeHTTP(response, request)
+	assertKodoSettings(t, response, endpoint, download, "", "")
+	requestID := response.Header().Get(handler.RequestIDHeader)
+	for _, item := range []string{requestID, "load_credentials", "credentials_unreadable", location.ConnectionID} {
+		if item == "" || !strings.Contains(logs.String(), item) {
+			t.Fatal("回填日志须提供关联编号和故障原因")
+		}
+	}
+	for _, secret := range []string{accessKey, secretKey, download, endpoint, location.Prefix, platform.Value} {
+		if strings.Contains(logs.String(), secret) {
+			t.Fatal("回填日志不得记录私有配置或会话凭证")
+		}
+	}
+
+	payload := `{"purpose":"recording","bucket":"samples","prefix":"recovery-fixture/","s3_endpoint":"` + endpoint + `","download_domain":"` + download + `","access_key":"replacement-ak","secret_key":"replacement-sk"}`
+	requireStatus(t, accountCall(routes, http.MethodPut, path, reader, consoleOrigin, payload), http.StatusForbidden)
+	incomplete := strings.Replace(payload, "replacement-sk", "", 1)
+	requireStatus(t, accountCall(routes, http.MethodPut, path, platform, consoleOrigin, incomplete), http.StatusBadRequest)
+	assertKodoSettings(t, accountCall(routes, http.MethodGet, path, platform, "", ""), endpoint, download, "", "")
+	requireStatus(t, accountCall(routes, http.MethodPut, path, platform, consoleOrigin, payload), http.StatusNoContent)
+	assertKodoSettings(t, accountCall(routes, http.MethodGet, path, platform, "", ""), endpoint, download, "replacement-ak", "replacement-sk")
+	bound, err := recordings.Dataset(t.Context(), domain.WorkspaceID, input.ID)
+	if err != nil || bound.Location != location {
+		t.Fatal("凭证更新不得改变已有数据集绑定")
+	}
+	if err := client.AuthorizeRead(member, domain.WorkspaceID, bound.Location); err != nil {
+		t.Fatal("已有数据集引用的连接和目录应恢复可用")
 	}
 }
 

@@ -1,4 +1,4 @@
-// Package testdb 为 PostgreSQL 测试提供独立结构，不开放生产连接入口。
+// Package testdb 在本地 PostgreSQL 中为集成测试管理临时 schema。
 package testdb
 
 import (
@@ -14,7 +14,7 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// Open 只接受显式测试库，并为每个用例创建随机命名的独立 schema。
+// Open 使用显式提供的连接，为每个用例创建和清理随机命名的临时 schema。
 func Open(t *testing.T) *gorm.DB {
 	t.Helper()
 	dsn := os.Getenv("PILAS_TEST_DATABASE_URL")
@@ -23,7 +23,7 @@ func Open(t *testing.T) *gorm.DB {
 	}
 	address, err := url.Parse(dsn)
 	if err != nil || (address.Scheme != "postgres" && address.Scheme != "postgresql") {
-		t.Fatal("测试库必须使用 PostgreSQL URL")
+		t.Fatal("PILAS_TEST_DATABASE_URL 必须是 PostgreSQL URL")
 	}
 	admin, err := model.InitDB(t.Context(), address.String())
 	if err != nil {
@@ -37,7 +37,7 @@ func Open(t *testing.T) *gorm.DB {
 	name := domain.ID("pilas_test_")
 	schema := clause.Table{Name: name}
 	if err := admin.WithContext(t.Context()).Exec("CREATE SCHEMA ?", schema).Error; err != nil {
-		t.Fatal("创建隔离 schema 失败")
+		t.Fatal("创建临时测试 schema 失败")
 	}
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

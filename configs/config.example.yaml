@@ -3,12 +3,12 @@ database_url: "postgres://pilas:REPLACE_WITH_LOCAL_PASSWORD@127.0.0.1:54110/pila
 listen_address: "127.0.0.1:8080"
 console_origin: "http://127.0.0.1:3000"
 
+# 算子、工作流和子算子共用，默认 8，允许 1 到 64。
+task_queue:
+  concurrency: 8
+
 # 可选：make migrate 首次初始化平台管理员。无需初始化时可删除整段。
 admin:
   email: ""
   name: ""
   password: ""
-
-# 工作流运行需要单独启用。
-workflows:
-  enabled: false

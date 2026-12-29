@@ -9,8 +9,6 @@ frontend/.next/
 frontend/node_modules/
 frontend/next-env.d.ts
 frontend/tsconfig.tsbuildinfo
-frontend/test-results/
-frontend/playwright-report/
 /data/output/
 /data/*
 !/data/README.md

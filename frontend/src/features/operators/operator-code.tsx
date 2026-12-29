@@ -1,4 +1,4 @@
-/** 复制公开代码示例；不读取剪贴板或任何凭证。 */
+/** 展示和复制代码示例或任务结果；不读取剪贴板。 */
 import { Copy } from "lucide-react";
 import { useState } from "react";
 
@@ -7,18 +7,21 @@ export function OperatorCode({
   language,
   code,
   label,
+  copyText = code,
 }: {
   language: string;
   code: string;
   label: string;
+  /** 有展示格式时，可指定复制的原始文本。 */
+  copyText?: string;
 }) {
   const [status, setStatus] = useState("");
 
-  /** 仅在用户主动点击时写入当前示例，失败时保留手动复制。 */
+  /** 仅在用户主动点击时写入文本，失败时保留手动复制。 */
   async function copy() {
     setStatus("");
     try {
-      await navigator.clipboard.writeText(code);
+      await navigator.clipboard.writeText(copyText);
       setStatus("已复制");
     } catch {
       setStatus("复制失败，请手动选择代码。");

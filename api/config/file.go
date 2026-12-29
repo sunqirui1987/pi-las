@@ -19,11 +19,11 @@ const maxConfigBytes = 1 << 20
 
 // fileConfig 定义共享文件结构；各命令只返回自己使用的字段。
 type fileConfig struct {
-	DatabaseURL   string           `yaml:"database_url"`
-	ListenAddress string           `yaml:"listen_address"`
-	ConsoleOrigin *string          `yaml:"console_origin"`
-	Workflows     workflowSettings `yaml:"workflows"`
-	Admin         adminSettings    `yaml:"admin"`
+	DatabaseURL   string            `yaml:"database_url"`
+	ListenAddress string            `yaml:"listen_address"`
+	ConsoleOrigin *string           `yaml:"console_origin"`
+	TaskQueue     taskQueueSettings `yaml:"task_queue"`
+	Admin         adminSettings     `yaml:"admin"`
 }
 
 // loadFile 严格读取一份 YAML，拒绝未知键、额外文档和空连接串。

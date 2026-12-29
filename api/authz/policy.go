@@ -18,7 +18,7 @@ const (
 	ReadDataset = "dataset:read"
 	// RegisterDataset 允许维护共享数据集登记。
 	RegisterDataset = "dataset:register"
-	// ManageWorkflow 允许成员使用共享流程，具体草稿与回执范围由业务检查。
+	// ManageWorkflow 允许成员使用共享流程，维护权限与回执范围由业务检查。
 	ManageWorkflow = "workflow:use"
 )
 

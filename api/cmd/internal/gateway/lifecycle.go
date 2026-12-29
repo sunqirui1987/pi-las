@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net"
 	"net/http"
-	"sync"
 	"time"
 
 	"github.com/sunqirui1987/pi-las/api/logging"
@@ -19,17 +18,13 @@ type backgroundWorker interface {
 }
 
 // serveStack 在监听成功后启动后台；任一前台服务退出就停止接入和领单。
-func serveStack(ctx context.Context, server *http.Server, listener net.Listener, workers []backgroundWorker, frontend func(context.Context) error) error {
+func serveStack(ctx context.Context, server *http.Server, listener net.Listener, worker backgroundWorker, frontend func(context.Context) error) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	workerDone := make(chan struct{})
-	var active sync.WaitGroup
-	for _, worker := range workers {
-		active.Go(func() { worker.Serve(ctx) })
-	}
 	go func() {
 		defer close(workerDone)
-		active.Wait()
+		worker.Serve(ctx)
 	}()
 	finished := make(chan error, 2)
 	go func() {

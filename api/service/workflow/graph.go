@@ -15,7 +15,7 @@ const (
 	InputNode = "input"
 	// OutputNode 是画布的固定数据集输出端点。
 	OutputNode = "output"
-	// MaxNodes 限定一次发布可包含的工作节点数量。
+	// MaxNodes 限定一次运行可包含的工作节点数量。
 	MaxNodes = 12
 )
 
@@ -50,7 +50,7 @@ type PlannedNode struct {
 // nodeID 限制画布编号，使其可安全用于回执和日志。
 var nodeID = regexp.MustCompile("^[a-zA-Z0-9_-]{1,64}$")
 
-// plan 完整发布时编译一条输入到输出的链；草稿可留空或分段编辑。
+// plan 运行前编译一条输入到输出的链；保存定义时可留空或分段编辑。
 func (s *Service) plan(ctx context.Context, graph Graph, complete bool) ([]PlannedNode, error) {
 	if len(graph.Nodes) > MaxNodes || len(graph.Edges) > MaxNodes+1 {
 		return nil, graphError("", "画布节点或连线超过上限")
@@ -104,7 +104,7 @@ func (s *Service) plan(ctx context.Context, graph Graph, complete bool) ([]Plann
 	chain := make([]PlannedNode, 0, len(indexed))
 	for next := following[InputNode]; next != ""; next = following[next] {
 		if next == OutputNode {
-			if len(chain) > 0 && len(chain) == len(indexed) {
+			if len(chain) == len(indexed) {
 				return chain, nil
 			}
 			break

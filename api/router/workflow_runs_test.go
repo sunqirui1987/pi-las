@@ -22,7 +22,7 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
 	"github.com/sunqirui1987/pi-las/api/service/operator"
 	"github.com/sunqirui1987/pi-las/api/service/operator/modelconnection"
-	"github.com/sunqirui1987/pi-las/api/service/operatortask"
+	"github.com/sunqirui1987/pi-las/api/service/taskqueue"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
 	"github.com/sunqirui1987/pi-las/api/service/worknode"
 	"github.com/sunqirui1987/pi-las/api/storage"
@@ -34,26 +34,15 @@ import (
 const consoleWorkflows = "/internal/workflows"
 
 // workflowFixture 允许重建运行服务，以新的实例继续处理数据库中的检查点。
-func workflowFixture(t *testing.T, db *gorm.DB, objects dataset.Storage, enabled bool) (http.Handler, *workflow.RunService, *operatortask.TaskService) {
+func workflowFixture(t *testing.T, db *gorm.DB, objects dataset.Storage) (http.Handler, *taskqueue.Pool) {
 	t.Helper()
-	var runs *workflow.RunService
-	// 回执、任务、输入绑定和结果必须使用装配传入的同一事务实例。
-	build := func(
-		database *store.Database,
-		catalog *operator.TaskCatalog,
-		tasks *operatortask.TaskService,
-		datasets *dataset.DatasetService,
-		accounts *account.AccountService,
-		receipts *store.ReceiptRepository,
-	) *handler.WorkflowHandler {
-		nodes := worknode.NewService(db, catalog, tasks)
-		flows := workflow.NewService(db, nodes)
-		repo := store.NewWorkflowRunRepository(database)
-		runs = workflow.NewRunService(flows, datasets, accounts, repo, tasks)
-		return handler.NewWorkflowHandler(flows, nodes, runs, receipts, enabled)
-	}
-	routes, tasks, _ := assembleRoutesWithWorkflows(t, db, objects, modelconnection.NewHTTPClient(), net.DefaultResolver, build)
-	return routes, runs, tasks
+	return workflowPoolFixture(t, db, objects, 1)
+}
+
+// workflowPoolFixture 装配两类任务共用的执行池，允许显式注册并发测试算子。
+func workflowPoolFixture(t *testing.T, db *gorm.DB, objects dataset.Storage, concurrency int, extras ...operator.Registration) (http.Handler, *taskqueue.Pool) {
+	t.Helper()
+	return assembleRoutesWithWorkflows(t, db, objects, modelconnection.NewHTTPClient(), net.DefaultResolver, concurrency, extras...)
 }
 
 // workflowResponse 解码真实响应，只在测试失败时报告协议错误。
@@ -98,48 +87,30 @@ func workflowRecording(t *testing.T, db *gorm.DB, routes http.Handler) string {
 	return id
 }
 
-// publishFixtureWorkflow 创建精确版本，并独立发布一个后续版本。
-func publishFixtureWorkflow(t *testing.T, routes http.Handler, tasks *operatortask.TaskService) string {
+// saveFixtureWorkflow 创建可运行定义，算子资格仍须独立验证。
+func saveFixtureWorkflow(t *testing.T, routes http.Handler, pool *taskqueue.Pool) workflow.Detail {
 	t.Helper()
 	taskReceipt(t, submitOperator(routes, testOperators, consoleToken, "qualify", helloTask, robot, false), http.StatusAccepted, "PENDING")
-	runOperatorStep(t, t.Context(), tasks)
+	runQueuedStep(t, t.Context(), pool)
 	change := workflow.Change{
-		Name:    "录制标注 v1",
-		Publish: true,
+		Name: "录制标注",
 		Graph: workflow.Graph{
 			Nodes: []workflow.Node{{ID: "greet", Ref: worknode.Ref{ID: "system:hello_world", Version: 1}}},
 			Edges: []workflow.Edge{{From: "input", To: "greet"}, {From: "greet", To: "output"}},
 		},
 	}
 	created := call(routes, http.MethodPost, consoleWorkflows, consoleToken, consoleOrigin, "", testDatasetJSON(t, change))
-	first := workflowResponse[workflow.Detail](t, created, http.StatusCreated)
-	if first.ID == "" || first.Latest != 1 {
-		t.Fatal("首次发布应生成版本 1")
-	}
-	change.Name = "录制标注 v2"
-	change.Revision = first.Revision
-	response := call(routes, http.MethodPut, consoleWorkflows+"/"+first.ID, consoleToken, consoleOrigin, "", testDatasetJSON(t, change))
-	if workflowResponse[workflow.Detail](t, response, http.StatusOK).Latest != 2 {
-		t.Fatal("第二次发布应生成版本 2")
-	}
-	return first.ID
+	return workflowResponse[workflow.Detail](t, created, http.StatusCreated)
 }
 
-// workflowProgress 推进一个检查点，不绕过后台领取条件。
-func workflowProgress(t *testing.T, ctx context.Context, runs *workflow.RunService) {
-	t.Helper()
-	if err := runs.ProcessOne(ctx); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// TestWorkflowRunRecovery 验证关停边界、并发受理、租约接管、结果发布和共享数据集回读。
+// TestWorkflowRunRecovery 验证默认提交入口的权限、并发受理、租约接管、结果发布和共享数据集回读。
 func TestWorkflowRunRecovery(t *testing.T) {
 	db := newMemberTestDatabase(t)
 	promoteFixtureActor(t, db)
 	objects := newEpisodeStorage(t)
-	routes, runs, tasks := workflowFixture(t, db, objects, true)
-	flowID := publishFixtureWorkflow(t, routes, tasks)
+	routes, pool := workflowFixture(t, db, objects)
+	flow := saveFixtureWorkflow(t, routes, pool)
+	flowID := flow.ID
 	var logs bytes.Buffer
 	logger := logging.New(&logs)
 	ctx := logging.WithLogger(t.Context(), logger)
@@ -147,11 +118,10 @@ func TestWorkflowRunRecovery(t *testing.T) {
 	routes = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		loggedRoutes.ServeHTTP(w, r.WithContext(logging.WithLogger(r.Context(), logger)))
 	})
-	input := workflow.RunRequest{Version: 1, DatasetID: workflowRecording(t, db, routes)}
+	input := workflow.RunRequest{Revision: flow.Revision, DatasetID: workflowRecording(t, db, routes)}
 	path := consoleWorkflows + "/" + flowID + "/runs"
 	body := testDatasetJSON(t, input)
-	disabled, _, _ := workflowFixture(t, db, objects, false)
-	requireStatus(t, call(disabled, http.MethodPost, path, consoleToken, consoleOrigin, "off", body), http.StatusMethodNotAllowed)
+	requireStatus(t, call(routes, http.MethodPost, path, "", consoleOrigin, "anonymous", body), http.StatusUnauthorized)
 	requireStatus(t, call(routes, http.MethodPost, path, publicToken, consoleOrigin, "bearer", body), http.StatusUnauthorized)
 	requireStatus(t, call(routes, http.MethodPost, path, consoleToken, "https://outside.example.test", "origin", body), http.StatusForbidden)
 	responses := parallelCalls(6, func(_ int) *httptest.ResponseRecorder {
@@ -160,7 +130,7 @@ func TestWorkflowRunRecovery(t *testing.T) {
 	first := responses[0]
 	accepted := workflowResponse[workflow.RunView](t, first, http.StatusAccepted)
 	if accepted.ID == "" || accepted.Status != "PENDING" || accepted.Version != 1 {
-		t.Fatal("受理必须固定到请求的 v1")
+		t.Fatal("首次受理必须写入快照和排队回执")
 	}
 	for _, response := range responses[1:] {
 		requireStatus(t, response, http.StatusAccepted)
@@ -168,19 +138,43 @@ func TestWorkflowRunRecovery(t *testing.T) {
 			t.Fatal("并发同参请求没有重放原回执")
 		}
 	}
-	otherVersion := testDatasetJSON(t, workflow.RunRequest{Version: 2, DatasetID: input.DatasetID})
-	requireStatus(t, call(routes, http.MethodPost, path, consoleToken, consoleOrigin, "shared-key", otherVersion), http.StatusConflict)
+	updated := workflow.Change{Name: "录制标注已更新", Revision: flow.Revision, Graph: flow.Graph}
+	response := call(routes, http.MethodPut, consoleWorkflows+"/"+flowID, consoleToken, consoleOrigin, "", testDatasetJSON(t, updated))
+	latest := workflowResponse[workflow.Detail](t, response, http.StatusOK)
+	newRevision := testDatasetJSON(t, workflow.RunRequest{Revision: latest.Revision, DatasetID: input.DatasetID})
+	requireStatus(t, call(routes, http.MethodPost, path, consoleToken, consoleOrigin, "shared-key", newRevision), http.StatusConflict)
+	requireStatus(t, call(routes, http.MethodPost, path, consoleToken, consoleOrigin, "stale-revision", body), http.StatusConflict)
+	replayed := call(routes, http.MethodPost, path, consoleToken, consoleOrigin, "shared-key", body)
+	requireStatus(t, replayed, http.StatusAccepted)
+	if !bytes.Equal(first.Body.Bytes(), replayed.Body.Bytes()) {
+		t.Fatal("更新定义后仍须重放原快照的受理回执")
+	}
 	other := workflowOtherMember(t, db)
+	shared := workflowResponse[workflow.Detail](t, accountCall(routes, http.MethodGet, consoleWorkflows+"/"+flowID, other, "", ""), http.StatusOK)
+	if shared.Editable || shared.Revision != latest.Revision || shared.Name != latest.Name {
+		t.Fatal("其他成员应读取最新保存的定义，但无编辑权限")
+	}
 	runURL := path + "/" + accepted.ID
+	requireDirectoryRunStatus(t, call(routes, http.MethodGet, consoleWorkflows, consoleToken, "", "", ""), flowID, "PENDING")
+	requireDirectoryRunStatus(t, accountCall(routes, http.MethodGet, consoleWorkflows, other, "", ""), flowID, "")
 	requireStatus(t, accountCall(routes, http.MethodGet, runURL, other, "", ""), http.StatusNotFound)
 	list := workflowResponse[struct{ Items []workflow.RunView }](t, accountCall(routes, http.MethodGet, path, other, "", ""), http.StatusOK)
 	if len(list.Items) != 0 {
 		t.Fatal("其他成员不能列出原发起人回执")
 	}
 
-	workflowProgress(t, ctx, runs)
-	repo := store.NewWorkflowRunRepository(store.NewDatabase(db))
-	row, err := repo.Claim(ctx, domain.WorkspaceID, time.Minute)
+	runQueuedStep(t, ctx, pool)
+	database := store.NewDatabase(db)
+	repo := store.NewWorkflowRunRepository(database)
+	// 让编排队首先被领取，模拟 worker 在读取检查点后中断。
+	err := db.WithContext(ctx).Model(&entity.WorkflowRun{}).
+		Where("workspace_id = ? AND id = ?", domain.WorkspaceID, accepted.ID).
+		Update("next_at", time.Now().Add(-time.Second)).Error
+	if err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := store.NewTaskQueueRepository(database).Claim(ctx, domain.WorkspaceID)
+	row := claimed.Workflow
 	if err != nil || row == nil {
 		t.Fatalf("未领取已派发的工作流：%v", err)
 	}
@@ -199,15 +193,16 @@ func TestWorkflowRunRecovery(t *testing.T) {
 		t.Fatalf("受理 Episode 后未保存原任务编号：%v", err)
 	}
 	originalTask := *steps[0].TaskID
+	// 编排租约存续时，另一次领取只处理已关联的子任务。
+	runQueuedStep(t, ctx, pool)
 	expired := db.WithContext(ctx).Model(&entity.WorkflowRun{}).
 		Where("workspace_id = ? AND id = ? AND subject = ? AND lease = ? AND status = ?", row.WorkspaceID, row.ID, row.Subject, row.Lease, row.Status).
 		Update("next_at", time.Now().Add(-time.Second))
 	if expired.Error != nil || expired.RowsAffected != 1 {
 		t.Fatal("未能在隔离库模拟租约到期")
 	}
-	runOperatorStep(t, ctx, tasks)
-	_, restarted, restartedTasks := workflowFixture(t, db, objects, true)
-	workflowProgress(t, ctx, restarted)
+	_, restarted := workflowFixture(t, db, objects)
+	runQueuedStep(t, ctx, restarted)
 	var problem *domain.Error
 	err = repo.Advance(ctx, *row, func(context.Context, *entity.WorkflowRun) error {
 		t.Error("已过期的租约进入了写入回调")
@@ -220,20 +215,26 @@ func TestWorkflowRunRecovery(t *testing.T) {
 	if err != nil || steps[0].TaskID == nil || *steps[0].TaskID != originalTask || steps[0].Status != "COMPLETED" {
 		t.Fatalf("接管没有沿用原来的步骤任务：%v", err)
 	}
-	workflowProgress(t, ctx, restarted)
-	runOperatorStep(t, ctx, restartedTasks)
-	workflowProgress(t, ctx, restarted)
-	workflowProgress(t, ctx, restarted)
-	finished := workflowResponse[workflow.RunView](t, call(disabled, http.MethodGet, runURL, consoleToken, "", "", ""), http.StatusOK)
+	for range 4 {
+		runQueuedStep(t, ctx, restarted)
+	}
+	finished := workflowResponse[workflow.RunView](t, call(routes, http.MethodGet, runURL, consoleToken, "", "", ""), http.StatusOK)
 	if finished.Status != "COMPLETED" || finished.Version != 1 || finished.ResultID == "" || finished.EndedAt == nil {
 		t.Fatal("成功回执没有提交固定版本与结果数据集")
 	}
+	requireDirectoryRunStatus(t, call(routes, http.MethodGet, consoleWorkflows, consoleToken, "", "", ""), flowID, "COMPLETED")
+	requireStatus(t, call(routes, http.MethodDelete, consoleWorkflows+"/"+flowID, consoleToken, consoleOrigin, "", ""), http.StatusConflict)
 	var count int64
 	err = db.WithContext(ctx).Model(&entity.OperatorTask{}).Where("workspace_id = ? AND purpose = ?", domain.WorkspaceID, "workflow").Count(&count).Error
 	if err != nil || count != 2 {
 		t.Fatalf("每条 Episode 只能创建一次内部任务，实际 %d：%v", count, err)
 	}
 	requireStatus(t, pollOperator(routes, memberOperators, consoleToken, helloTask, originalTask), http.StatusNotFound)
+	var snapshot entity.WorkflowRelease
+	err = db.WithContext(ctx).Where("workspace_id = ? AND workflow_id = ? AND version = ?", domain.WorkspaceID, flowID, finished.Version).Take(&snapshot).Error
+	if err != nil || snapshot.Name != flow.Name {
+		t.Fatalf("运行结算必须保留受理前的定义名：%v", err)
+	}
 	previewURL := consoleDatasets + "/" + finished.ResultID + "/preview"
 	preview := workflowResponse[dataset.Preview](t, accountCall(routes, http.MethodGet, previewURL, other, "", ""), http.StatusOK)
 	if len(preview.Samples) != 2 || len(preview.Samples[0].Annotations) != 1 || preview.Samples[0].Annotations[0].Text != "Hello, 0!" {
@@ -253,19 +254,20 @@ func TestWorkflowRunRecovery(t *testing.T) {
 
 	// 结果可作下一次输入；原录制在子步骤结束后变化时不得发布新结果。
 	input.DatasetID = finished.ResultID
+	input.Revision = latest.Revision
 	next := call(routes, http.MethodPost, path, consoleToken, consoleOrigin, "use-result", testDatasetJSON(t, input))
 	nextRun := workflowResponse[workflow.RunView](t, next, http.StatusAccepted)
 	for range 2 {
-		workflowProgress(t, ctx, restarted)
-		runOperatorStep(t, ctx, restartedTasks)
-		workflowProgress(t, ctx, restarted)
+		for range 3 {
+			runQueuedStep(t, ctx, restarted)
+		}
 	}
 	for i, object := range objects.objects {
 		if strings.HasSuffix(object.Key, "meta/info.json") {
 			objects.objects[i].PutTime++
 		}
 	}
-	workflowProgress(t, ctx, restarted)
+	runQueuedStep(t, ctx, restarted)
 	failed := workflowResponse[workflow.RunView](t, call(routes, http.MethodGet, path+"/"+nextRun.ID, consoleToken, "", "", ""), http.StatusOK)
 	if failed.Status != "FAILED" || failed.Code != "INPUT_REVISION_CHANGED" || failed.ResultID != "" {
 		t.Fatalf("输入修订变化应结算失败且没有输出，实际 %s/%s", failed.Status, failed.Code)
@@ -273,10 +275,27 @@ func TestWorkflowRunRecovery(t *testing.T) {
 	if !strings.Contains(logs.String(), "workflow.failed") || !strings.Contains(logs.String(), failed.Code) {
 		t.Fatal("失败日志缺少录制修订变化这一诊断原因")
 	}
+	requireDirectoryRunStatus(t, call(routes, http.MethodGet, consoleWorkflows, consoleToken, "", "", ""), flowID, "FAILED")
+	requireDirectoryRunStatus(t, accountCall(routes, http.MethodGet, consoleWorkflows, other, "", ""), flowID, "")
 	err = db.WithContext(ctx).Model(&entity.DatasetResult{}).Where("workspace_id = ?", domain.WorkspaceID).Count(&count).Error
 	if err != nil || count != 1 {
 		t.Fatalf("失败运行不应登记新结果，实际 %d：%v", count, err)
 	}
+}
+
+// requireDirectoryRunStatus 校验可见流程只投影指定发起人的状态。
+func requireDirectoryRunStatus(t *testing.T, response *httptest.ResponseRecorder, flowID, status string) {
+	t.Helper()
+	items := workflowResponse[struct{ Items []workflow.DirectoryItem }](t, response, http.StatusOK).Items
+	for _, item := range items {
+		if item.ID == flowID {
+			if item.LastRunStatus != status {
+				t.Fatalf("最近运行状态为 %q，应为 %q", item.LastRunStatus, status)
+			}
+			return
+		}
+	}
+	t.Fatal("目录没有可见的工作流")
 }
 
 // workflowOtherMember 发放夹具中的第二个会话，复用真实 Cookie 认证路径。

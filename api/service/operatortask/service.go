@@ -24,8 +24,8 @@ const (
 	ConsoleTask Purpose = "console"
 	// TestTask 只接受发起管理员。
 	TestTask Purpose = "test"
-	// workflowTask 隔离流程内部任务，不能通过独立算子接口读取。
-	workflowTask Purpose = "workflow"
+	// WorkflowTask 隔离流程内部任务，不能通过独立算子接口读取。
+	WorkflowTask Purpose = "workflow"
 )
 
 const (
@@ -42,8 +42,6 @@ type TaskRepository interface {
 	Create(context.Context, entity.OperatorTask) error
 	// Find 在原身份、用途和算子范围内查回执。
 	Find(context.Context, TaskScope) (entity.OperatorTask, error)
-	// Claim 领取排队或超期的任务，租约替换与选择原子提交。
-	Claim(context.Context, string, time.Duration) (*entity.OperatorTask, error)
 	// MarkTaskDispatch 原子校验连接修订并提交单次派发检查点。
 	MarkTaskDispatch(context.Context, entity.OperatorTask) error
 	// SchedulePoll 保存上游编号和下次查询时间，并立即归还租约。
@@ -129,7 +127,7 @@ func AuthorizeTask(ctx context.Context, purpose Purpose) (auth.Identity, error) 
 	if err != nil {
 		return auth.Identity{}, err
 	}
-	if purpose == workflowTask && actor.Kind == auth.ConsoleSession {
+	if purpose == WorkflowTask && actor.Kind == auth.ConsoleSession {
 		return authz.Require(ctx, authz.ManageWorkflow)
 	}
 	if actor.Kind != auth.ConsoleSession || (purpose != ConsoleTask && (purpose != TestTask || actor.Role != "platform_admin")) {
@@ -148,7 +146,7 @@ func (s *TaskService) Submit(ctx context.Context, purpose Purpose, request TaskS
 	if err != nil {
 		return TaskReceipt{}, err
 	}
-	if purpose == workflowTask && entry.Definition.ExternalData != "" {
+	if purpose == WorkflowTask && entry.Definition.ExternalData != "" {
 		return TaskReceipt{}, domain.Problem("NO_ALLOWED_ROUTE", "operator_id", "该工作流不允许外发")
 	}
 	if err := validateTaskData(request.Data); err != nil {
@@ -222,10 +220,10 @@ func receiptForTask(task entity.OperatorTask) TaskReceipt {
 
 // SubmitWorkflow 受理仅可在编排内部运行的子任务。
 func (s *TaskService) SubmitWorkflow(ctx context.Context, request TaskSubmit, requestID string) (TaskReceipt, error) {
-	return s.Submit(ctx, workflowTask, request, requestID)
+	return s.Submit(ctx, WorkflowTask, request, requestID)
 }
 
 // PollWorkflow 只查询原操作人通过编排受理的子任务。
 func (s *TaskService) PollWorkflow(ctx context.Context, request TaskPoll) (TaskReceipt, error) {
-	return s.Poll(ctx, workflowTask, request)
+	return s.Poll(ctx, WorkflowTask, request)
 }

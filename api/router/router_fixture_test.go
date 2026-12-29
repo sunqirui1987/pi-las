@@ -29,6 +29,10 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/operator/embodiedcaption/chatcompletions"
 	"github.com/sunqirui1987/pi-las/api/service/operator/modelconnection"
 	"github.com/sunqirui1987/pi-las/api/service/operatortask"
+	"github.com/sunqirui1987/pi-las/api/service/taskcenter"
+	"github.com/sunqirui1987/pi-las/api/service/taskqueue"
+	"github.com/sunqirui1987/pi-las/api/service/workflow"
+	"github.com/sunqirui1987/pi-las/api/service/worknode"
 	"github.com/sunqirui1987/pi-las/api/storage/kodo"
 	"github.com/sunqirui1987/pi-las/api/store"
 	"github.com/sunqirui1987/pi-las/api/testutil/testdb"
@@ -78,34 +82,24 @@ func seedTokens(t *testing.T, db *gorm.DB) {
 // assembleTestRoutes 针对已迁移的数据库装配业务路由，不预置账号。
 func assembleTestRoutes(t *testing.T, db *gorm.DB, objects dataset.Storage) http.Handler {
 	t.Helper()
-	routes, _, _ := assembleTaskRoutes(t, db, objects)
+	routes, _ := assembleTaskRoutes(t, db, objects)
 	return routes
 }
 
 // assembleTaskRoutes 允许测试控制任务领取和恢复，且只通过实际路由受理和读取。
-func assembleTaskRoutes(t *testing.T, db *gorm.DB, objects dataset.Storage, extras ...operator.Registration) (http.Handler, *operatortask.TaskService, *store.OperatorTaskRepository) {
+func assembleTaskRoutes(t *testing.T, db *gorm.DB, objects dataset.Storage, extras ...operator.Registration) (http.Handler, *taskqueue.Pool) {
 	t.Helper()
 	return assembleVideoTaskRoutes(t, db, objects, modelconnection.NewHTTPClient(), net.DefaultResolver, extras...)
 }
 
 // assembleVideoTaskRoutes 注入显式模型传输和媒体解析器。
-func assembleVideoTaskRoutes(t *testing.T, db *gorm.DB, objects dataset.Storage, client *http.Client, resolver embodiedcaption.VideoResolver, extras ...operator.Registration) (http.Handler, *operatortask.TaskService, *store.OperatorTaskRepository) {
+func assembleVideoTaskRoutes(t *testing.T, db *gorm.DB, objects dataset.Storage, client *http.Client, resolver embodiedcaption.VideoResolver, extras ...operator.Registration) (http.Handler, *taskqueue.Pool) {
 	t.Helper()
-	return assembleRoutesWithWorkflows(t, db, objects, client, resolver, nil, extras...)
+	return assembleRoutesWithWorkflows(t, db, objects, client, resolver, 1, extras...)
 }
 
-// workflowFixtureHandler 装配独立的工作流测试依赖，不改变算子测试的路由范围。
-type workflowFixtureHandler func(
-	*store.Database,
-	*operator.TaskCatalog,
-	*operatortask.TaskService,
-	*dataset.DatasetService,
-	*account.AccountService,
-	*store.ReceiptRepository,
-) *handler.WorkflowHandler
-
-// assembleRoutesWithWorkflows 让专项测试可以在共用的真实路由里独立控制执行开关。
-func assembleRoutesWithWorkflows(t *testing.T, db *gorm.DB, objects dataset.Storage, client *http.Client, resolver embodiedcaption.VideoResolver, workflows workflowFixtureHandler, extras ...operator.Registration) (http.Handler, *operatortask.TaskService, *store.OperatorTaskRepository) {
+// assembleRoutesWithWorkflows 装配与网关一致的工作流路由和共享执行池。
+func assembleRoutesWithWorkflows(t *testing.T, db *gorm.DB, objects dataset.Storage, client *http.Client, resolver embodiedcaption.VideoResolver, concurrency int, extras ...operator.Registration) (http.Handler, *taskqueue.Pool) {
 	t.Helper()
 	database := store.NewDatabase(db)
 	grants, err := store.NewKodoRepository(database, []byte(testKodoKey))
@@ -140,18 +134,20 @@ func assembleRoutesWithWorkflows(t *testing.T, db *gorm.DB, objects dataset.Stor
 	settings := admin.NewService(accounts, grants, provider, testKodoRegions{})
 	taskRepo := store.NewOperatorTaskRepository(database)
 	tasks := operatortask.NewTaskService(catalog, store.NewOperatorVerificationRepository(provider), taskRepo, accounts, tokens)
-	var workflowHandler *handler.WorkflowHandler
-	if workflows != nil {
-		workflowHandler = workflows(database, catalog, tasks, datasets, accounts, receipts)
-	}
+	nodes := worknode.NewService(db, catalog, tasks)
+	flows := workflow.NewService(db, nodes)
+	runs := workflow.NewRunService(flows, datasets, accounts, store.NewWorkflowRunRepository(database), tasks)
+	workflowHandler := handler.NewWorkflowHandler(flows, nodes, runs, receipts)
+	pool := taskqueue.NewPool(store.NewTaskQueueRepository(database), tasks, runs, concurrency)
 	return router.New(authenticator, consoleOrigin, router.Handlers{
 		Admin:         settings,
 		Tokens:        handler.NewClientTokenHandler(clienttoken.NewService(tokens)),
 		Accounts:      handler.NewAccountHandler(accounts, strings.HasPrefix(consoleOrigin, "https://")),
 		OperatorTasks: handler.NewOperatorTaskHandler(catalog, tasks, receipts),
+		TaskCenter:    handler.NewTaskCenterHandler(taskcenter.NewService(store.NewTaskCenterRepository(database), catalog)),
 		Datasets:      datasetHandler,
 		Workflows:     workflowHandler,
-	}), tasks, taskRepo
+	}), pool
 }
 
 // testKodoRegions 模拟 UC 发现，不连接公网或使用云凭证。

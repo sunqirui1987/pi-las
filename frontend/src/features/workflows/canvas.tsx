@@ -4,6 +4,7 @@ import {
   Handle,
   MarkerType,
   MiniMap,
+  NodeToolbar,
   Panel,
   Position,
   ReactFlow,
@@ -54,7 +55,7 @@ const endpoints: CardNode[] = [
     id: "input",
     type: "studioCard",
     position: { x: 0, y: 0 },
-    data: { kind: "input", label: "输入数据集", note: "运行时选择录制" },
+    data: { kind: "input", label: "输入数据集", note: "点击选择数据集" },
     draggable: false,
     deletable: false,
   },
@@ -62,7 +63,7 @@ const endpoints: CardNode[] = [
     id: "output",
     type: "studioCard",
     position: { x: 620, y: 0 },
-    data: { kind: "output", label: "输出数据集", note: "成功后生成结果" },
+    data: { kind: "output", label: "输出数据集", note: "点击查看运行结果" },
     draggable: false,
     deletable: false,
   },
@@ -114,6 +115,9 @@ type CanvasProps = {
   libraryError?: string;
   canUndo: boolean;
   canRedo: boolean;
+  inputNote?: string;
+  outputNote?: string;
+  reveal?: { id: string };
   children?: ReactNode;
   /** 应用新的编排图。 */
   onChange: (graph: Graph) => void;
@@ -123,6 +127,8 @@ type CanvasProps = {
   onInsert: (node: WorkNodeSummary, position: XYPosition) => void;
   /** 重新获取节点库。 */
   onRetryLibrary: () => void;
+  /** 在当前画布上打开节点库弹窗。 */
+  onOpenLibrary: () => void;
   /** 撤销最近的编辑。 */
   onUndo: () => void;
   /** 恢复最近的撤销。 */
@@ -202,11 +208,15 @@ function CanvasSurface({
   libraryError,
   canUndo,
   canRedo,
+  inputNote,
+  outputNote,
+  reveal,
   children,
   onChange,
   onSelect,
   onInsert,
   onRetryLibrary,
+  onOpenLibrary,
   onUndo,
   onRedo,
 }: CanvasProps) {
@@ -224,6 +234,16 @@ function CanvasSurface({
   const nodes = canvasNodes(graph, library).map((node) => ({
     ...node,
     ...cardSize,
+    data: {
+      ...node.data,
+      note:
+        (node.id === "input"
+          ? inputNote
+          : node.id === "output"
+            ? outputNote
+            : undefined) ?? node.data.note,
+    },
+    ariaLabel: node.data.label,
     selected: selected === node.id || markedNodes.includes(node.id),
     position: moving[node.id] ?? node.position,
   }));
@@ -243,6 +263,11 @@ function CanvasSurface({
         : ".studio-connections select";
     root.current?.querySelector<HTMLElement>(control)?.focus();
   }, [overlay, editable]);
+
+  useEffect(() => {
+    if (!reveal) return;
+    void canvas.fitView({ nodes: [reveal], duration: 220, maxZoom: 1.1 });
+  }, [canvas, reveal]);
 
   /** 切换浮层时取消右键插入位置。 */
   function toggle(panel: typeof overlay) {
@@ -359,7 +384,25 @@ function CanvasSurface({
   }
 
   return (
-    <div className="studio-canvas" ref={root} aria-label="工作流画布">
+    <div
+      className="studio-canvas"
+      ref={root}
+      aria-label="工作流画布"
+      onKeyDown={(event) => {
+        // React Flow 让卡片可聚焦；仅卡片自身的键盘操作打开配置。
+        if (event.key !== "Enter" && event.key !== " ") return;
+        if (
+          !(event.target instanceof HTMLElement) ||
+          !event.target.matches(".react-flow__node")
+        )
+          return;
+        const id = event.target.dataset.id;
+        if (!id) return;
+        event.preventDefault();
+        toggle(undefined);
+        onSelect(id);
+      }}
+    >
       <ReactFlow<CardNode>
         nodes={nodes}
         edges={edges}
@@ -460,14 +503,9 @@ function CanvasSurface({
           >
             <Database size={19} />
           </CanvasButton>
-          <Link
-            className="studio-icon"
-            href="/workflows/nodes"
-            aria-label="工作节点库"
-            title="工作节点库"
-          >
+          <CanvasButton label="工作节点库" onClick={onOpenLibrary}>
             <Puzzle size={20} />
-          </Link>
+          </CanvasButton>
         </Panel>
         <Panel position="bottom-center" className="studio-dock-panel">
           {editable && overlay === "add" && (
@@ -479,6 +517,7 @@ function CanvasSurface({
               onInsert={insert}
               onEndpoint={focusEndpoint}
               onClose={closeTools}
+              onOpenLibrary={onOpenLibrary}
             />
           )}
           {editable && overlay === "connect" && (
@@ -614,12 +653,56 @@ function CanvasSurface({
             zoomable
           />
         )}
-        {children && (
-          <Panel position="top-right" className="studio-right-tools">
-            {children}
-          </Panel>
-        )}
+        {children && <CardSettings nodeID={selected}>{children}</CardSettings>}
       </ReactFlow>
     </div>
+  );
+}
+
+/** 设置面板跟随单张卡片，缩放时保持可操作的字号和宽度。 */
+function CardSettings({
+  nodeID,
+  children,
+}: {
+  nodeID: string;
+  children: ReactNode;
+}) {
+  const width = useStore((state) => state.width);
+  const height = useStore((state) => state.height);
+  const zoom = useStore((state) => state.transform[2]);
+  const centerX = useStore((state) => {
+    const node = state.nodeLookup.get(nodeID);
+    return (
+      ((node?.internals.positionAbsolute.x ?? 0) + cardSize.width / 2) *
+        state.transform[2] +
+      state.transform[0]
+    );
+  });
+  const centerY = useStore((state) => {
+    const node = state.nodeLookup.get(nodeID);
+    return (
+      ((node?.internals.positionAbsolute.y ?? 0) + cardSize.height / 2) *
+        state.transform[2] +
+      state.transform[1]
+    );
+  });
+  const halfWidth = Math.min(300, width - 20) / 2;
+  const boundedX = Math.max(
+    halfWidth + 10,
+    Math.min(width - halfWidth - 10, centerX),
+  );
+  const above =
+    height - centerY - (cardSize.height * zoom) / 2 < 235 &&
+    centerY > height / 2;
+  return (
+    <NodeToolbar
+      nodeId={nodeID}
+      position={above ? Position.Top : Position.Bottom}
+      isVisible
+      className="studio-node-settings nodrag nopan nowheel"
+      style={{ marginLeft: boundedX - centerX }}
+    >
+      {children}
+    </NodeToolbar>
   );
 }

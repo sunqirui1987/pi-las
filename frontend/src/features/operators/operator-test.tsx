@@ -169,6 +169,7 @@ function OperatorTestSession({
       <OperatorTestResult
         task={run.task}
         receipt={run.receipt}
+        responseJSON={run.responseJSON}
         annotationField={item.json_result_field}
         busy={run.busy}
         error={run.task ? run.error : ""}

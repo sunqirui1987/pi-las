@@ -32,14 +32,14 @@ type RunScope struct {
 
 // RunRepository 管理编排事务和已提交的检查点。
 type RunRepository interface {
-	// Create 与受理回执共同提交运行及步骤。
-	Create(context.Context, entity.WorkflowRun, []entity.WorkflowRunStep) error
+	// Create 在受理事务内按定义修订固定快照，并提交运行及步骤。
+	Create(ctx context.Context, row *entity.WorkflowRun, revision int, steps []entity.WorkflowRunStep) error
 	// List 按发起人范围列出最近运行。
 	List(context.Context, RunScope) ([]entity.WorkflowRun, error)
+	// LatestStatuses 为指定工作台和发起人返回每个可见流程的最近运行状态。
+	LatestStatuses(ctx context.Context, workspace, subject string, workflows []string) (map[string]string, error)
 	// Get 在一致快照内读取指定运行及步骤。
 	Get(context.Context, RunScope) (entity.WorkflowRun, []entity.WorkflowRunStep, error)
-	// Claim 领取到期任务并接管失效的租约。
-	Claim(context.Context, string, time.Duration) (*entity.WorkflowRun, error)
 	// Work 读取后台当前运行的已持久化步骤。
 	Work(context.Context, entity.WorkflowRun) ([]entity.WorkflowRunStep, error)
 	// Advance 持有效租约推进，并与内部任务、结果登记共享原子事务。
@@ -76,9 +76,9 @@ func NewRunService(flows *Service, datasets *dataset.DatasetService, accounts Ru
 	return &RunService{flows: flows, datasets: datasets, accounts: accounts, repo: repo, tasks: tasks}
 }
 
-// RunRequest 使用精确工作流版本和一个已登记数据集。
+// RunRequest 使用最后保存的工作流修订和一个已登记数据集。
 type RunRequest struct {
-	Version   int    `json:"version"`
+	Revision  int    `json:"revision"`
 	DatasetID string `json:"dataset_id"`
 }
 
@@ -114,20 +114,26 @@ type PreparedRun struct {
 	steps    []entity.WorkflowRunStep
 }
 
-// Prepare 在事务外读取输入录制并校验精确版本与预算。
+// Prepare 在事务外读取输入录制并校验定义修订与预算。
 func (s *RunService) Prepare(ctx context.Context, id string, input RunRequest) (PreparedRun, error) {
 	scope, err := scopeForRun(ctx, id, "")
 	if err != nil {
 		return PreparedRun{}, err
 	}
-	if input.Version <= 0 || input.DatasetID == "" || len(input.DatasetID) > 128 {
-		return PreparedRun{}, domain.Problem("INVALID_INPUT", "dataset_id", "请选择输入数据集和已发布工作流版本")
+	if input.Revision <= 0 {
+		return PreparedRun{}, domain.Problem("INVALID_INPUT", "revision", "请先保存工作流")
 	}
-	release, err := s.flows.Get(ctx, id, input.Version)
+	if input.DatasetID == "" || len(input.DatasetID) > 128 {
+		return PreparedRun{}, domain.Problem("INVALID_INPUT", "dataset_id", "请选择输入数据集")
+	}
+	definition, err := s.flows.Get(ctx, id)
 	if err != nil {
 		return PreparedRun{}, err
 	}
-	plan, err := s.flows.plan(ctx, release.Graph, true)
+	if definition.Revision != input.Revision {
+		return PreparedRun{}, definitionConflict()
+	}
+	plan, err := s.flows.plan(ctx, definition.Graph, true)
 	if err != nil {
 		return PreparedRun{}, err
 	}
@@ -148,7 +154,8 @@ func (s *RunService) Submit(ctx context.Context, input PreparedRun, requestID st
 	if err != nil {
 		return RunView{}, err
 	}
-	if scope != input.scope || len(input.steps) == 0 {
+	// 直连流程不生成算子步骤，但仍须持有服务端预检固定的录制。
+	if scope != input.scope || len(input.snapshot.Samples) == 0 {
 		return RunView{}, domain.Problem("FORBIDDEN", "", "运行预检不适用于当前请求")
 	}
 	if err := s.datasets.CheckWorkflowBinding(ctx, input.request.DatasetID, input.snapshot); err != nil {
@@ -160,13 +167,13 @@ func (s *RunService) Submit(ctx context.Context, input PreparedRun, requestID st
 	}
 	now := time.Now().UTC()
 	row := entity.WorkflowRun{WorkspaceID: scope.Workspace, ID: domain.ID("run_"), WorkflowID: scope.Workflow,
-		ReleaseVersion: input.request.Version, Subject: scope.Subject, InputID: input.request.DatasetID, Snapshot: payload,
+		Subject: scope.Subject, InputID: input.request.DatasetID, Snapshot: payload,
 		RequestID: requestID, Status: runPending, StartedAt: now, NextAt: now, DeadlineAt: now.Add(runLifetime)}
 	for i := range input.steps {
 		input.steps[i].WorkspaceID = scope.Workspace
 		input.steps[i].RunID = row.ID
 	}
-	if err := s.repo.Create(ctx, row, input.steps); err != nil {
+	if err := s.repo.Create(ctx, &row, input.request.Revision, input.steps); err != nil {
 		return RunView{}, err
 	}
 	return runView(row, nil), nil

@@ -6,9 +6,11 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // WorkflowRunRepository 使用回执、录制登记和算子共用的 GORM 事务边界。
@@ -21,16 +23,60 @@ func NewWorkflowRunRepository(database *Database) *WorkflowRunRepository {
 	return &WorkflowRunRepository{database: database}
 }
 
-// Create 仅在受理事务中插入运行和步骤，幂等回执失败时全部回滚。
-func (r *WorkflowRunRepository) Create(ctx context.Context, row entity.WorkflowRun, steps []entity.WorkflowRunStep) error {
+// Create 在受理事务中固定画布并插入运行和步骤，回执失败时全部回滚。
+func (r *WorkflowRunRepository) Create(ctx context.Context, row *entity.WorkflowRun, revision int, steps []entity.WorkflowRunStep) error {
 	if !r.database.InTransaction(ctx) {
 		return errors.New("工作流受理需要幂等事务")
 	}
 	session := r.database.Session(ctx)
-	if err := session.Create(&row).Error; err != nil {
+	if err := pinWorkflowDefinition(session, row, revision); err != nil {
+		return err
+	}
+	if err := session.Create(row).Error; err != nil {
 		return databaseError("登记工作流运行", err)
 	}
+	if len(steps) == 0 {
+		return nil
+	}
 	return databaseError("登记工作流步骤", session.CreateInBatches(&steps, 64).Error)
+}
+
+// pinWorkflowDefinition 锁定当前定义，使修订复核、快照编号及首次受理与删除串行化。
+func pinWorkflowDefinition(tx *gorm.DB, row *entity.WorkflowRun, revision int) error {
+	var definition entity.WorkflowDefinition
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("workspace_id = ? AND id = ?", row.WorkspaceID, row.WorkflowID).Take(&definition).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return notFound("workflow_id")
+	}
+	if err != nil {
+		return databaseError("锁定运行所用的工作流定义", err)
+	}
+	if definition.Revision != revision {
+		return domain.Problem("CONFLICT", "revision", "工作流在准备运行时已更新，请重新读取后运行")
+	}
+	// 快照编号独立于修订，已有快照保持原编号及引用。
+	snapshot := entity.WorkflowRelease{
+		WorkspaceID: row.WorkspaceID,
+		WorkflowID:  row.WorkflowID,
+		Version:     definition.Latest + 1,
+		Name:        definition.Name,
+		Graph:       definition.Graph,
+	}
+	if err := tx.Create(&snapshot).Error; err != nil {
+		return databaseError("保存工作流运行快照", err)
+	}
+	updated := tx.Model(&entity.WorkflowDefinition{}).
+		Where("workspace_id = ? AND id = ? AND revision = ? AND latest = ?", row.WorkspaceID, row.WorkflowID, revision, definition.Latest).
+		Update("latest", snapshot.Version)
+	if updated.Error != nil {
+		return databaseError("更新工作流运行快照指针", updated.Error)
+	}
+	if updated.RowsAffected != 1 {
+		return domain.Problem("CONFLICT", "revision", "工作流在准备运行时已更新，请重新读取后运行")
+	}
+	row.ReleaseVersion = snapshot.Version
+	return nil
 }
 
 // List 返回指定流程和原发起人的最近 50 条回执。
@@ -38,6 +84,27 @@ func (r *WorkflowRunRepository) List(ctx context.Context, scope workflow.RunScop
 	var rows []entity.WorkflowRun
 	err := r.runScope(r.database.Session(ctx), scope).Order("started_at DESC, id DESC").Limit(50).Find(&rows).Error
 	return rows, databaseError("读取运行历史", err)
+}
+
+// LatestStatuses 仅返回原发起人的状态，不读取运行载荷或其他账号的回执。
+func (r *WorkflowRunRepository) LatestStatuses(ctx context.Context, workspace, subject string, workflows []string) (map[string]string, error) {
+	if len(workflows) == 0 {
+		return nil, nil
+	}
+	var rows []entity.WorkflowRun
+	// PostgreSQL DISTINCT ON 在同一查询中按发起时间和编号选出每个流程的首条记录。
+	err := r.database.Session(ctx).Model(&entity.WorkflowRun{}).
+		Select("DISTINCT ON (workflow_id) workflow_id, status").
+		Where("workspace_id = ? AND subject = ? AND workflow_id IN ?", workspace, subject, workflows).
+		Order("workflow_id, started_at DESC, id DESC").Find(&rows).Error
+	if err != nil {
+		return nil, databaseError("读取本人工作流最近运行状态", err)
+	}
+	statuses := make(map[string]string, len(rows))
+	for _, row := range rows {
+		statuses[row.WorkflowID] = row.Status
+	}
+	return statuses, nil
 }
 
 // Get 使用可重复读，使运行终态和步骤检查点同属于一个快照。

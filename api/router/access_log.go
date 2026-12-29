@@ -151,9 +151,21 @@ func (w *responseLog) log(r *http.Request, logger *slog.Logger, start time.Time)
 		level, outcome = slog.LevelWarn, "write_failed"
 	case status >= 400:
 		level, outcome = slog.LevelWarn, "rejected"
+	case isReceiptRefresh(route) && status == http.StatusOK:
+		level = slog.LevelDebug
 	}
 	attrs = append(attrs, slog.String("outcome", outcome))
 	logger.LogAttrs(r.Context(), level, "http.request", attrs...)
+}
+
+// isReceiptRefresh 降低客户端轮询的日志量，不影响后台查上游或其他请求。
+func isReceiptRefresh(route string) bool {
+	switch route {
+	case consoleOperatorPoll, adminOperatorPoll, clientOperatorPoll, consoleTaskList, consoleWorkflowRun:
+		return true
+	default:
+		return false
+	}
 }
 
 // methodForLog 只记录 HTTP 标准方法，拒绝把未知方法值写进日志。

@@ -27,12 +27,13 @@ type Connection struct {
 	SecretKey      string
 }
 
-// ConnectionSettings 是存储编辑所需的两种下载配置和密钥对，不能用于列表投影。
+// ConnectionSettings 仅供管理员编辑；凭证无法读取时保留地址并标记需要重填。
 type ConnectionSettings struct {
-	S3Endpoint     string
-	DownloadDomain string
-	AccessKey      string
-	SecretKey      string
+	S3Endpoint            string
+	DownloadDomain        string
+	AccessKey             string
+	SecretKey             string
+	CredentialsNeedUpdate bool
 }
 
 // Grants 查询当前工作台的目录授权，只有签名时才读取密钥。

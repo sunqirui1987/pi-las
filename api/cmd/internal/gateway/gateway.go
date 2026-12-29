@@ -26,6 +26,8 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/operator/embodiedcaption/chatcompletions"
 	"github.com/sunqirui1987/pi-las/api/service/operator/modelconnection"
 	"github.com/sunqirui1987/pi-las/api/service/operatortask"
+	"github.com/sunqirui1987/pi-las/api/service/taskcenter"
+	"github.com/sunqirui1987/pi-las/api/service/taskqueue"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
 	"github.com/sunqirui1987/pi-las/api/service/worknode"
 	"github.com/sunqirui1987/pi-las/api/storage/kodo"
@@ -117,8 +119,9 @@ func Run(ctx context.Context, configPath string, force, dev bool) (err error) {
 		Tokens:        handler.NewClientTokenHandler(clienttoken.NewService(tokens)),
 		Accounts:      accountHandler,
 		OperatorTasks: handler.NewOperatorTaskHandler(taskCatalog, tasks, receipts),
+		TaskCenter:    handler.NewTaskCenterHandler(taskcenter.NewService(store.NewTaskCenterRepository(database), taskCatalog)),
 		Datasets:      datasetHandler,
-		Workflows:     handler.NewWorkflowHandler(flows, nodes, runs, receipts, cfg.WorkflowRunsEnabled),
+		Workflows:     handler.NewWorkflowHandler(flows, nodes, runs, receipts),
 	}
 	server := &http.Server{
 		Addr:              cfg.ListenAddress,
@@ -137,10 +140,8 @@ func Run(ctx context.Context, configPath string, force, dev bool) (err error) {
 	if dev {
 		frontend = development.runFrontend
 	}
-	workers := []backgroundWorker{tasks}
-	if cfg.WorkflowRunsEnabled {
-		workers = append(workers, runs)
-	}
+	queue := store.NewTaskQueueRepository(database)
+	workers := taskqueue.NewPool(queue, tasks, runs, cfg.TaskConcurrency)
 	return serveStack(ctx, server, listener, workers, frontend)
 }
 

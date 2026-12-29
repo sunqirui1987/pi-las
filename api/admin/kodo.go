@@ -19,12 +19,13 @@ type Grant struct {
 	Disabled bool            `json:"disabled"`
 }
 
-// grantSettings 仅供管理员配置弹窗回填当前地址和密钥对。
+// grantSettings 仅供管理员配置弹窗回填地址、密钥对及是否需要重填。
 type grantSettings struct {
-	S3Endpoint     string `json:"s3_endpoint"`
-	DownloadDomain string `json:"download_domain"`
-	AccessKey      string `json:"access_key"`
-	SecretKey      string `json:"secret_key"`
+	S3Endpoint            string `json:"s3_endpoint"`
+	DownloadDomain        string `json:"download_domain"`
+	AccessKey             string `json:"access_key"`
+	SecretKey             string `json:"secret_key"`
+	CredentialsNeedUpdate bool   `json:"credentials_need_update"`
 }
 
 // grantInput 仅在创建或替换连接时接收凭证。
@@ -94,10 +95,11 @@ func (h *settingsHandler) grantSettings(w http.ResponseWriter, r *http.Request) 
 	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 	settings, err := h.service.grants.Settings(r.Context(), domain.WorkspaceID, r.PathValue("id"))
 	respond(w, http.StatusOK, grantSettings{
-		S3Endpoint:     settings.S3Endpoint,
-		DownloadDomain: settings.DownloadDomain,
-		AccessKey:      settings.AccessKey,
-		SecretKey:      settings.SecretKey,
+		S3Endpoint:            settings.S3Endpoint,
+		DownloadDomain:        settings.DownloadDomain,
+		AccessKey:             settings.AccessKey,
+		SecretKey:             settings.SecretKey,
+		CredentialsNeedUpdate: settings.CredentialsNeedUpdate,
 	}, err)
 }
 

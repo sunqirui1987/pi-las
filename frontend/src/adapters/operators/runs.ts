@@ -1,5 +1,5 @@
 /** 使用统一 Submit / Poll 请求独立算子；data 由算子定义。 */
-import { jsonBody, jsonWrite, request } from "../shared/http";
+import { jsonBody, jsonWrite, request, send } from "../shared/http";
 
 /** 隔离普通运行与管理员资格验证的回执。 */
 export type OperatorRunMode = "run" | "test";
@@ -20,6 +20,12 @@ export interface OperatorReceipt {
     end_time?: string;
   };
   data?: unknown;
+}
+
+/** 同时保留已解析状态与平台回执原文，复制时不重编码业务数字。 */
+interface OperatorPollResult {
+  receipt: OperatorReceipt;
+  responseJSON: string;
 }
 
 /** 从详情链接恢复平台任务编号。 */
@@ -52,14 +58,16 @@ export function submitOperatorTask(
 }
 
 /** Poll 只读原回执，临时查询失败不重新提交。 */
-export function pollOperatorTask(
+export async function pollOperatorTask(
   mode: OperatorRunMode,
   ref: OperatorRef,
   task: string,
   signal: AbortSignal,
-) {
-  return request<OperatorReceipt>(endpoint(mode, "poll"), {
+): Promise<OperatorPollResult> {
+  const response = await send(endpoint(mode, "poll"), {
     ...jsonBody("POST", { ...ref, task_id: task }),
     signal,
   });
+  const responseJSON = await response.text();
+  return { receipt: JSON.parse(responseJSON) as OperatorReceipt, responseJSON };
 }

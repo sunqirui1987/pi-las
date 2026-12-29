@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { SessionBoundary } from "../features/accounts/session-boundary";
+import { TaskCenter } from "../features/task-center/task-center";
 import "./styles.css";
 import "./workspace.css";
 import "./modal.css";
+import "./task-center.css";
 
 export const metadata: Metadata = { title: "PI-LAS · 独立算子工作台" };
 
@@ -12,7 +14,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="zh-CN">
       <body>
-        <SessionBoundary>{children}</SessionBoundary>
+        <SessionBoundary workspaceOverlay={<TaskCenter />}>
+          {children}
+        </SessionBoundary>
       </body>
     </html>
   );

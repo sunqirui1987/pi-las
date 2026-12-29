@@ -13,16 +13,21 @@ export type Grant = {
   disabled: boolean;
 };
 
-/** 管理员编辑当前连接时使用的下载配置和密钥对。 */
-export type ConnectionSettings = {
+/** 存储连接的下载地址和完整密钥对。 */
+type ConnectionAccess = {
   s3_endpoint: string;
   download_domain: string;
   access_key: string;
   secret_key: string;
 };
 
+/** 管理员读取编辑配置时，标记已保存的密钥是否需要重填。 */
+export type ConnectionSettings = ConnectionAccess & {
+  credentials_need_update: boolean;
+};
+
 /** 保存连接时同时提交不可变的范围、用途和当前访问配置。 */
-export type GrantInput = Omit<Grant, "id" | "disabled"> & ConnectionSettings;
+export type GrantInput = Omit<Grant, "id" | "disabled"> & ConnectionAccess;
 
 const usersPath = "/internal/admin/users";
 

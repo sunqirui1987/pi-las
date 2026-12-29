@@ -1,5 +1,6 @@
 "use client";
 
+/** 在画布内查看版本、编辑和发布可复用的工作节点。 */
 import { Boxes } from "lucide-react";
 import { useState } from "react";
 import type {
@@ -12,47 +13,61 @@ import {
   SearchField,
 } from "../../components/collection-panel";
 import { EmptyState, Feedback } from "../../components/feedback";
-import { PageHeading } from "../../components/page-heading";
+import { Modal } from "../../components/modal";
 import { ResourceFeedback } from "../../components/resource-feedback";
 import { useNodeDraft, useNodeLibrary } from "./use-node-library";
 
 /** 系统包装和成员共享版本可查看；草稿由创建者或管理员维护。 */
-export function NodeLibrary() {
-  const screen = useNodeLibrary();
+export function NodeLibrary({
+  nodes,
+  loading,
+  error,
+  onRetry,
+  onRefresh,
+  onClose,
+}: {
+  nodes: WorkNodeSummary[] | undefined;
+  loading: boolean;
+  error?: string;
+  /** 重试读取共享节点列表。 */
+  onRetry: () => void;
+  /** 发布或保存新版本后同时更新画布的节点选择。 */
+  onRefresh: () => void;
+  /** 关闭节点库，回到原有工作流编辑状态。 */
+  onClose: () => void;
+}) {
+  const screen = useNodeLibrary(onRefresh);
   const [query, setQuery] = useState("");
   const [creating, setCreating] = useState(false);
-  const items = screen.list.value?.items.filter((node) =>
+  const items = nodes?.filter((node) =>
     node.name.toLowerCase().includes(query.trim().toLowerCase()),
   );
-  const operators =
-    screen.list.value?.items.filter((node) => node.system) ?? [];
+  const operators = nodes?.filter((node) => node.system) ?? [];
   const item = screen.detail.value;
 
   /** 打开指定已发布版本或成员可编辑的草稿。 */
   function open(node: WorkNodeSummary, version: number) {
+    screen.task.clearError();
     setCreating(false);
     screen.setSelection({ id: node.node_id, version });
   }
 
   return (
-    <>
-      <PageHeading
-        title="工作节点库"
-        description="每个算子版本都有默认工作节点。也可将多个算子按顺序包装成自己的节点。"
-        back={{ href: "/workflows", label: "返回工作流" }}
-        action={
-          <button
-            type="button"
-            className="primary"
-            onClick={() => {
-              screen.setSelection(null);
-              setCreating(true);
-            }}
-          >
-            创建工作节点
-          </button>
-        }
-      />
+    <Modal title="工作节点库" wide busy={screen.task.busy} onClose={onClose}>
+      <div className="workflow-actions">
+        <button
+          type="button"
+          className="primary"
+          disabled={loading || !nodes || screen.task.busy}
+          onClick={() => {
+            screen.task.clearError();
+            screen.setSelection(null);
+            setCreating(true);
+          }}
+        >
+          创建工作节点
+        </button>
+      </div>
       {screen.notice && (
         <p role="status" className="workflow-notice">
           {screen.notice}
@@ -70,7 +85,7 @@ export function NodeLibrary() {
           />
         }
       >
-        <ResourceFeedback {...screen.list} />
+        <ResourceFeedback loading={loading} error={error} retry={onRetry} />
         {items?.length === 0 && (
           <EmptyState
             icon={Boxes}
@@ -113,13 +128,18 @@ export function NodeLibrary() {
                         {node.version > 0 && (
                           <button
                             type="button"
+                            disabled={screen.task.busy}
                             onClick={() => open(node, node.version)}
                           >
                             查看版本
                           </button>
                         )}
                         {node.editable && (
-                          <button type="button" onClick={() => open(node, 0)}>
+                          <button
+                            type="button"
+                            disabled={screen.task.busy}
+                            onClick={() => open(node, 0)}
+                          >
                             编辑草稿
                           </button>
                         )}
@@ -138,10 +158,13 @@ export function NodeLibrary() {
           key={item ? item.node_id + ":" + item.version : "new"}
           initial={item ?? null}
           operators={operators}
+          busy={screen.task.busy}
+          error={screen.task.error}
+          onSubmit={screen.task.run}
           onSave={screen.committed}
         />
       )}
-    </>
+    </Modal>
   );
 }
 
@@ -149,17 +172,24 @@ export function NodeLibrary() {
 function NodeEditor({
   initial,
   operators,
+  busy,
+  error,
+  onSubmit,
   onSave,
 }: {
   initial: WorkNode | null;
   operators: WorkNodeSummary[];
+  busy: boolean;
+  error: string;
+  /** 在提交完成前保持当前节点和弹窗打开。 */
+  onSubmit: (operation: () => Promise<void>) => Promise<void>;
   /** 在成功事务后更新外部节点目录。 */
   onSave: (message: string) => void;
 }) {
-  const draft = useNodeDraft(initial, onSave);
+  const draft = useNodeDraft(initial, onSave, onSubmit);
   const { steps, item } = draft;
   const readonly = !!item?.version;
-  const disabled = readonly || draft.busy;
+  const disabled = readonly || busy;
 
   /** 修改一个步骤的映射字段。 */
   function update(index: number, fields: Partial<NodeStep>) {
@@ -194,12 +224,12 @@ function NodeEditor({
 
   return (
     <section
-      className="card workflow-inspector workflow-node-editor"
+      className="card modal-form workflow-node-editor"
       aria-label="工作节点配置"
     >
       <h2>{readonly ? "工作节点 v" + item?.version : "工作节点草稿"}</h2>
       {item?.blocked_by && <p className="muted">{item.blocked_by}</p>}
-      {draft.error && <Feedback kind="error">{draft.error}</Feedback>}
+      {error && <Feedback kind="error">{error}</Feedback>}
       <label>
         节点名称
         <input
@@ -341,23 +371,23 @@ function NodeEditor({
           <>
             <button
               type="button"
-              disabled={draft.busy || steps.length >= 8}
+              disabled={busy || steps.length >= 8}
               onClick={add}
             >
               添加算子步骤
             </button>
             <button
               type="button"
-              disabled={draft.busy || !draft.name.trim()}
-              onClick={() => void draft.submit(false)}
+              disabled={busy || !draft.name.trim()}
+              onClick={() => draft.submit(false)}
             >
               保存节点草稿
             </button>
             <button
               type="button"
               className="primary"
-              disabled={draft.busy || !draft.name.trim() || !steps.length}
-              onClick={() => void draft.submit(true)}
+              disabled={busy || !draft.name.trim() || !steps.length}
+              onClick={() => draft.submit(true)}
             >
               发布工作节点
             </button>

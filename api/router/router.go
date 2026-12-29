@@ -14,6 +14,7 @@ type Handlers struct {
 	Admin         *admin.Service
 	Accounts      *handler.AccountHandler
 	OperatorTasks *handler.OperatorTaskHandler
+	TaskCenter    *handler.TaskCenterHandler
 	Datasets      *handler.DatasetHandler
 	Workflows     *handler.WorkflowHandler
 	Tokens        *handler.ClientTokenHandler

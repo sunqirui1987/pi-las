@@ -7,8 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/logging"
@@ -123,6 +124,44 @@ func requestFor(call embodiedcaption.InferenceCall) modelRequest {
 	}
 }
 
+// logModelRequest 记录即将发送的请求结构，仅从实际请求读取方法和长度，不记录业务值或完整 URL。
+func logModelRequest(ctx context.Context, request *http.Request, body modelRequest) {
+	fields := []string{"model", "messages[].role", "messages[].content[].type"}
+	if body.ReasoningEffort != "" {
+		fields = append(fields, "reasoning_effort")
+	}
+	for _, message := range body.Messages {
+		for _, part := range message.Content {
+			if part.Text != "" {
+				fields = append(fields, "messages[].content[].text")
+			}
+			if part.Video != nil {
+				fields = append(fields, videoRequestFields(*part.Video)...)
+			}
+		}
+	}
+	logging.FromContext(ctx).InfoContext(ctx, "operator.upstream_request_started", "operation", "infer",
+		slog.Group("request", "method", request.Method, "endpoint", "/chat/completions", "body_bytes", request.ContentLength,
+			slog.Group("headers", "content_type", "application/json", "authorization", "[REDACTED]"),
+			"body_fields", fields))
+}
+
+// videoRequestFields 只列出实际序列化的字段名，隐藏视频地址、样本区间和采样值。
+func videoRequestFields(video videoPart) []string {
+	const prefix = "messages[].content[].video_url."
+	fields := []string{prefix + "url", prefix + "fps"}
+	if video.Start != 0 {
+		fields = append(fields, prefix+"start")
+	}
+	if video.End != nil {
+		fields = append(fields, prefix+"end")
+	}
+	if video.MediaResolution != "" {
+		fields = append(fields, prefix+"media_resolution")
+	}
+	return fields
+}
+
 // Infer 准备固定地址和凭证，持久化派发标记后只做一次模型调用。
 func (m *VideoModel) Infer(ctx context.Context, call embodiedcaption.InferenceCall) (embodiedcaption.InferenceResult, error) {
 	connection, err := m.connections.Connection(ctx, call.Workspace, call.ConnectionRevision)
@@ -133,7 +172,8 @@ func (m *VideoModel) Infer(ctx context.Context, call embodiedcaption.InferenceCa
 	if err != nil {
 		return embodiedcaption.InferenceResult{}, modelconnection.Changed()
 	}
-	payload, err := json.Marshal(requestFor(call))
+	input := requestFor(call)
+	payload, err := json.Marshal(input)
 	if err != nil {
 		return embodiedcaption.InferenceResult{}, err
 	}
@@ -146,51 +186,25 @@ func (m *VideoModel) Infer(ctx context.Context, call embodiedcaption.InferenceCa
 	if err := call.BeforeDispatch(ctx); err != nil {
 		return embodiedcaption.InferenceResult{}, err
 	}
+	logModelRequest(ctx, request, input)
+	started := time.Now()
 	response, err := m.client.Do(request)
 	if err != nil {
 		if modelconnection.DeniedAddress(err) {
 			return embodiedcaption.InferenceResult{}, modelFailure(errors.Join(modelconnection.Changed(), operator.ErrDispatchFinal), "denied_address", 0)
 		}
+		if logging.NetworkReason(err) == "timeout" {
+			return embodiedcaption.InferenceResult{}, unconfirmedResponse(err, "response_header_timeout", 0,
+				"等待模型服务响应超时，平台未收到响应头，因此没有标注结果。未自动重新发起。")
+		}
 		return embodiedcaption.InferenceResult{}, modelFailure(err, logging.NetworkReason(err), 0)
 	}
 	defer response.Body.Close()
-	logging.FromContext(ctx).InfoContext(ctx, "operator.upstream_response", "operation", "infer", "upstream_status", response.StatusCode)
-	if response.StatusCode >= 500 || response.StatusCode == http.StatusRequestTimeout || response.StatusCode == http.StatusAccepted {
-		return embodiedcaption.InferenceResult{}, modelFailure(errors.New("模型未返回明确结果"), "upstream_status", response.StatusCode)
-	}
-	if response.StatusCode != http.StatusOK {
-		return embodiedcaption.InferenceResult{}, modelFailure(errors.Join(operator.ErrDispatchFinal, modelRejection(response.StatusCode)), "upstream_rejected", response.StatusCode)
-	}
-	const maxResponse = 768 << 10
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponse+1))
+	result, err := readModelResponse(ctx, response, started)
 	if err != nil {
-		return embodiedcaption.InferenceResult{}, modelFailure(err, "response_read", response.StatusCode)
-	}
-	var result modelResponse
-	if len(body) > maxResponse || json.Unmarshal(body, &result) != nil || len(result.Choices) != 1 || result.Choices[0].FinishReason != "stop" {
-		return embodiedcaption.InferenceResult{}, responseFailure("invalid_model_response", response.StatusCode)
+		return embodiedcaption.InferenceResult{}, err
 	}
 	return result.output(call.Video.ModelName), nil
-}
-
-// modelRejection 只按上游 HTTP 状态提供排查方向，不引用可能含凭证或样本的错误正文。
-func modelRejection(status int) error {
-	var message string
-	switch status {
-	case http.StatusUnauthorized, http.StatusForbidden:
-		message = "请检查大模型配置的 API Key，以及该账号是否有权调用所填模型。"
-	case http.StatusNotFound:
-		message = "请核对大模型配置的 Base URL 和 model_name，并确认模型服务提供 Chat Completions 接口。"
-	case http.StatusTooManyRequests:
-		message = "模型服务达到调用限制，请检查配额或稍后再试。"
-	case http.StatusRequestEntityTooLarge, http.StatusUnsupportedMediaType:
-		message = "请换成服务支持的短视频格式和大小，确认视频直链可由模型读取。"
-	case http.StatusBadRequest, http.StatusUnprocessableEntity:
-		message = "请确认所选模型支持视频输入，并核对视频链接、编码格式和采样参数。"
-	default:
-		message = "请联系管理员按任务 ID 检查模型连接和上游状态。"
-	}
-	return domain.Problem("OPERATOR_FAILED", "", fmt.Sprintf("模型服务拒绝请求（HTTP %d）。%s", status, message))
 }
 
 // output 仅发布服务明确返回的元数据，不猜测缺失值。
@@ -224,8 +238,14 @@ func knownCount(primary, detail *int64) *int64 {
 }
 
 // responseFailure 表示收到明确但不符合协议的模型结果。
-func responseFailure(reason string, status int) error {
-	return modelFailure(errors.Join(domain.Problem("OPERATOR_OUTPUT_INVALID", "data", "模型输出不符合算子契约"), operator.ErrDispatchFinal), reason, status)
+func responseFailure(reason string, status int, message string) error {
+	return modelFailure(errors.Join(domain.Problem("OPERATOR_OUTPUT_INVALID", "data", message), operator.ErrDispatchFinal), reason, status)
+}
+
+// unconfirmedResponse 描述已派发但无法确认结果的环节，保留底层诊断且禁止自动重发。
+func unconfirmedResponse(err error, reason string, status int, message string) error {
+	problem := domain.Problem("MODEL_RESULT_UNKNOWN", "", message)
+	return modelFailure(errors.Join(problem, err), reason, status)
 }
 
 // modelFailure 只附加安全分类，不记录地址、凭证、HTTP 正文或业务数据。

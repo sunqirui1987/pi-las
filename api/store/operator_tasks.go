@@ -10,7 +10,6 @@ import (
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/operatortask"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 // OperatorTaskRepository 只处理独立算子任务，不访问工作流运行表。
@@ -36,41 +35,6 @@ func (r *OperatorTaskRepository) Find(ctx context.Context, scope operatortask.Ta
 		return task, notFound("task_id")
 	}
 	return task, databaseError("查询独立算子任务", err)
-}
-
-// Claim 原子选择并锁定排队任务或租约已到期的任务。
-func (r *OperatorTaskRepository) Claim(ctx context.Context, workspace string, duration time.Duration) (*entity.OperatorTask, error) {
-	var result *entity.OperatorTask
-	err := r.database.Transaction(ctx, func(tx context.Context) error {
-		var task entity.OperatorTask
-		db := r.database.Session(tx)
-		err := db.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
-			Where("workspace_id = ?", workspace).
-			Where("status IN ? AND (lease_until IS NULL OR lease_until <= clock_timestamp())", []string{"PENDING", "RUNNING"}).
-			Where("next_poll_at <= clock_timestamp() OR deadline_at <= clock_timestamp()").
-			Order("next_poll_at, submitted_at, id").Take(&task).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil
-		}
-		if err != nil {
-			return databaseError("领取独立算子任务", err)
-		}
-		task.LeaseToken = domain.ID("lease_")
-		updated := db.Model(&entity.OperatorTask{}).Where("workspace_id = ? AND id = ?", workspace, task.ID).
-			Updates(map[string]any{
-				"status": "RUNNING", "lease_token": task.LeaseToken,
-				"lease_until": gorm.Expr("clock_timestamp() + (? * interval '1 millisecond')", duration.Milliseconds()),
-			})
-		if err := taskUpdate(updated, "保存独立算子任务租约"); err != nil {
-			return err
-		}
-		result = &task
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	return result, nil
 }
 
 // MarkTaskDispatch 锁定执行连接修订并以有效租约原子写入一次性派发标记。

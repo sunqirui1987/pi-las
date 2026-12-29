@@ -22,6 +22,7 @@ export function ModelConnectionSettings() {
   const [draftURL, setDraftURL] = useState<string>();
   const [draftModel, setDraftModel] = useState<string>();
   const [draftKey, setDraftKey] = useState<string>();
+  const [keyVisible, setKeyVisible] = useState(false);
   const baseURL = draftURL ?? settings?.base_url ?? "";
   const defaultModel = draftModel ?? settings?.default_model ?? "";
   const normalizedURL = connectionAddress(baseURL);
@@ -35,6 +36,7 @@ export function ModelConnectionSettings() {
   function editAddress(value: string) {
     if (connectionAddress(value) !== normalizedURL) {
       setDraftKey(undefined);
+      setKeyVisible(false);
     }
     setDraftURL(value);
     clearFeedback();
@@ -52,6 +54,7 @@ export function ModelConnectionSettings() {
       setDraftKey(undefined);
       setDraftURL(undefined);
       setDraftModel(undefined);
+      setKeyVisible(false);
     }
   }
 
@@ -80,7 +83,7 @@ export function ModelConnectionSettings() {
               }
             >
               <StatusIcon size={14} aria-hidden />
-              {settings.configured ? "已配置" : "未配置"}
+              {settings.configured ? "连接已保存" : "未配置"}
             </span>
           </header>
           <fieldset
@@ -135,11 +138,21 @@ export function ModelConnectionSettings() {
               </p>
             </div>
             <div className="model-connection-field">
-              <label htmlFor="model-api-key">API Key</label>
+              <div className="model-connection-label-row">
+                <label htmlFor="model-api-key">API Key</label>
+                <button
+                  className="model-connection-preset"
+                  type="button"
+                  aria-controls="model-api-key"
+                  onClick={() => setKeyVisible((visible) => !visible)}
+                >
+                  {keyVisible ? "隐藏 API Key" : "显示 API Key"}
+                </button>
+              </div>
               <input
                 id="model-api-key"
                 name="api_key"
-                type="text"
+                type={keyVisible ? "text" : "password"}
                 autoComplete="off"
                 autoCapitalize="off"
                 spellCheck={false}
@@ -170,7 +183,8 @@ export function ModelConnectionSettings() {
           <p className="model-connection-note">
             <Info size={16} aria-hidden />
             <span>
-              保存时不会调用模型。更换地址或密钥后，请到算子详情重新测试。
+              保存配置不会验证 API Key
+              或模型权限。请到算子详情运行在线测试，确认模型可以调用。
             </span>
           </p>
         </form>

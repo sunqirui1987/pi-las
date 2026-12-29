@@ -1,4 +1,4 @@
-// 本文件领取独立任务并按已提交的外发检查点接管。
+// 本文件执行已领取的算子任务，并按已提交的外发检查点恢复。
 package operatortask
 
 import (
@@ -13,62 +13,54 @@ import (
 	"github.com/sunqirui1987/pi-las/api/logging"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/operator"
+	"github.com/sunqirui1987/pi-las/api/service/operator/modelconnection"
 )
 
 const (
 	taskBudget       = 65 * time.Second
 	taskLifetime     = 6 * time.Hour
 	taskPollDelay    = 3 * time.Second
-	taskLease        = taskBudget + 20*time.Second
+	taskLeaseMargin  = 20 * time.Second
 	taskSettleBudget = 5 * time.Second
 )
 
-// Serve 以单个执行循环领取任务；退出后停止领取并为当前尝试留出结算时间。
-func (s *TaskService) Serve(ctx context.Context) {
-	ticker := time.NewTicker(300 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		if ctx.Err() != nil {
-			return
-		}
-		if err := s.ProcessOne(ctx); err != nil && ctx.Err() == nil {
-			logging.FromContext(ctx).LogAttrs(ctx, slog.LevelError, "operator.attempt_incomplete", logging.ErrorAttrs(err)...)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
+// attemptBudget 为首次模型提交留出完整的响应等待时间，以及外发前校验和结果处理时间。
+func attemptBudget(task entity.OperatorTask) time.Duration {
+	if task.ConnectionRevision != "" && !task.Dispatched {
+		return modelconnection.RequestTimeout + 15*time.Second
 	}
+	return taskBudget
 }
 
-// ProcessOne 处理至多一条已受理任务，检查点失败留给下一个有效租约裁决。
-func (s *TaskService) ProcessOne(ctx context.Context) error {
-	claim, cancel := context.WithTimeout(ctx, taskSettleBudget)
-	task, err := s.repository.Claim(claim, domain.WorkspaceID, taskLease)
-	cancel()
-	if err != nil || task == nil {
-		return err
-	}
+// AttemptLease 返回本次尝试所需的租期，覆盖执行预算及独立结算窗口。
+func AttemptLease(task entity.OperatorTask) time.Duration {
+	return attemptBudget(task) + taskLeaseMargin
+}
+
+// RunClaimed 推进一条已领取的算子任务；检查点写入失败时保留租约供接管。
+func (s *TaskService) RunClaimed(ctx context.Context, task *entity.OperatorTask) {
 	logger := logging.FromContext(ctx).With("task_id", task.ID, "request_id", task.RequestID,
 		"workspace_id", task.WorkspaceID, "operator_id", task.OperatorID)
 	ctx = logging.WithLogger(ctx, logger)
-	logger.InfoContext(ctx, "operator.claimed", "dispatched", task.Dispatched, "resume_upstream", task.UpstreamID != "")
-	work, cancel := context.WithTimeout(ctx, taskBudget)
+	started := time.Now()
+	budget := attemptBudget(*task)
+	logger.InfoContext(ctx, "operator.claimed", "dispatched", task.Dispatched, "resume_upstream", task.UpstreamID != "", "budget_ms", budget.Milliseconds())
+	work, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	outcome, failure := s.runTask(work, task)
 	if ctx.Err() != nil && outcome.upstreamID == "" && outcome.finalize == nil {
 		// 关停时保留旧检查点；已收到的编号或已验证的结果仍须尝试保存。
-		return nil
+		return
 	}
 	settle, stop := context.WithTimeout(context.WithoutCancel(ctx), taskSettleBudget)
 	defer stop()
 	if outcome.upstreamID != "" && failure == nil {
 		if err := s.repository.SchedulePoll(settle, *task, outcome.upstreamID, taskPollDelay); err != nil {
-			return err
+			logger.LogAttrs(ctx, slog.LevelError, "operator.settlement_failed", logging.ErrorAttrs(err)...)
+			return
 		}
 		logger.InfoContext(ctx, "operator.poll_scheduled", "resume_upstream", task.UpstreamID != "")
-		return nil
+		return
 	}
 	finalize := outcome.finalize
 	if failure != nil {
@@ -79,21 +71,21 @@ func (s *TaskService) ProcessOne(ctx context.Context) error {
 		var problem *domain.Error
 		if finalize == nil || !errors.As(err, &problem) || (problem.Code != "FORBIDDEN" && problem.Code != "NO_ALLOWED_ROUTE" && problem.Code != "UNAUTHENTICATED") {
 			logger.LogAttrs(ctx, slog.LevelError, "operator.settlement_failed", logging.ErrorAttrs(err)...)
-			return nil
+			return
 		}
 		failure = err
 		setTaskFailure(task, failure)
 		if err := s.repository.Settle(settle, *task, nil); err != nil {
 			logger.LogAttrs(ctx, slog.LevelError, "operator.settlement_failed", logging.ErrorAttrs(err)...)
-			return nil
+			return
 		}
 	}
 	if failure != nil {
-		logger.LogAttrs(ctx, slog.LevelError, "operator.failed", logging.ErrorAttrs(failure)...)
+		attrs := append(logging.ErrorAttrs(failure), slog.Int64("duration_ms", time.Since(started).Milliseconds()))
+		logger.LogAttrs(ctx, slog.LevelError, "operator.failed", attrs...)
 	} else {
-		logger.InfoContext(ctx, "operator.completed")
+		logger.InfoContext(ctx, "operator.completed", "duration_ms", time.Since(started).Milliseconds(), "output_bytes", len(task.Output))
 	}
-	return nil
 }
 
 // setTaskFailure 持久化少量可公开的故障分类，不保留供应商错误正文。
@@ -113,7 +105,7 @@ func setTaskFailure(task *entity.OperatorTask, err error) {
 		switch problem.Code {
 		case "MODEL_RESULT_UNKNOWN":
 			task.Code = problem.Code
-			task.Message = "无法确认上游请求的结果，未重新发起"
+			task.Message = problem.Message
 		case "UPSTREAM_TIMEOUT":
 			task.Status = taskTimeout
 			task.Code = "TIMEOUT"
@@ -129,7 +121,7 @@ func setTaskFailure(task *entity.OperatorTask, err error) {
 			task.Message = problem.Message
 		case "OPERATOR_OUTPUT_INVALID":
 			task.Code = problem.Code
-			task.Message = "算子输出不符合算子约定"
+			task.Message = problem.Message
 		}
 	}
 }
@@ -155,7 +147,7 @@ func (s *TaskService) runTask(ctx context.Context, task *entity.OperatorTask) (w
 	if err != nil {
 		return workResult{}, err
 	}
-	if Purpose(task.Purpose) == workflowTask && entry.Definition.ExternalData != "" {
+	if Purpose(task.Purpose) == WorkflowTask && entry.Definition.ExternalData != "" {
 		return workResult{}, domain.Problem("NO_ALLOWED_ROUTE", "operator_id", "该工作流不允许外发")
 	}
 	access := func(ctx context.Context) error {
@@ -209,6 +201,7 @@ func (s *TaskService) runTask(ctx context.Context, task *entity.OperatorTask) (w
 func (s *TaskService) submitTask(ctx context.Context, task *entity.OperatorTask, entry operator.Registration, access func(context.Context) error) (operator.Submission, error) {
 	dispatched := false
 	external := entry.Definition.ExternalData != ""
+	logging.FromContext(ctx).InfoContext(ctx, "operator.execution_started", "external", external)
 	submission, err := entry.Implementation.Submit(ctx, operator.TaskCall{
 		Workspace: task.WorkspaceID, ConnectionRevision: task.ConnectionRevision, Input: task.Input,
 		BeforeDispatch: func(ctx context.Context) error {
@@ -230,7 +223,7 @@ func (s *TaskService) submitTask(ctx context.Context, task *entity.OperatorTask,
 		return operator.Submission{}, err
 	}
 	if dispatched {
-		if errors.Is(err, operator.ErrDispatchFinal) {
+		if errors.Is(err, operator.ErrDispatchFinal) || isUnknownResult(err) {
 			return operator.Submission{}, err
 		}
 		known := submission.Output != nil && submission.UpstreamID == "" ||
@@ -252,7 +245,7 @@ func isUnknownResult(err error) bool {
 
 // unknownTaskResult 禁止用一个新远端任务替代结果不明的原派发。
 func unknownTaskResult() error {
-	return domain.Problem("MODEL_RESULT_UNKNOWN", "", "无法确认上游请求结果")
+	return domain.Problem("MODEL_RESULT_UNKNOWN", "", "无法确认上游请求的结果，未重新发起")
 }
 
 // checkTaskAccess 复核原身份和当次固定的依赖修订。

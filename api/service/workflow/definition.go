@@ -22,7 +22,7 @@ type Nodes interface {
 	Get(context.Context, worknode.Ref) (worknode.Detail, error)
 }
 
-// Service 管理流程定义与发布版本。
+// Service 管理当前流程定义。
 type Service struct {
 	db    *gorm.DB
 	nodes Nodes
@@ -33,62 +33,48 @@ func NewService(db *gorm.DB, nodes Nodes) *Service {
 	return &Service{db: db, nodes: nodes}
 }
 
-// Summary 投影可访问流程的名称、发布版本与编辑权限。
+// Summary 投影可访问流程的名称与维护权限。
 type Summary struct {
-	ID       string `json:"workflow_id"`
-	Name     string `json:"name"`
-	Creator  string `json:"creator"`
-	Latest   int    `json:"latest_version"`
-	Editable bool   `json:"editable"`
+	ID        string `json:"workflow_id"`
+	Name      string `json:"name"`
+	Creator   string `json:"creator"`
+	Deletable bool   `json:"deletable"`
+	Editable  bool   `json:"editable"`
 }
 
-// Detail 包含已授权的草稿或指定已发布版本。
+// Detail 包含共享工作台最后保存的定义。
 type Detail struct {
 	Summary
-	Revision int   `json:"revision,omitempty"`
-	Version  int   `json:"version,omitempty"`
+	Revision int   `json:"revision"`
 	Graph    Graph `json:"graph"`
 }
 
-// Change 描述草稿条件写入，可在一次事务中保存并发布。
+// Change 描述工作流条件写入。
 type Change struct {
 	Name     string `json:"name"`
 	Revision int    `json:"revision"`
-	Publish  bool   `json:"publish"`
 	Graph    Graph  `json:"graph"`
 }
 
-// List 隐藏其他成员未发布的流程和正在编辑的草稿名称。
+// List 返回当前工作台共享的工作流定义。
 func (s *Service) List(ctx context.Context) ([]Summary, error) {
 	actor, err := authz.Require(ctx, authz.ManageWorkflow)
 	if err != nil {
 		return nil, err
 	}
 	var rows []entity.WorkflowDefinition
-	query := s.db.WithContext(ctx).Where("workspace_id = ?", actor.WorkspaceID)
-	if actor.Role != "platform_admin" {
-		query = query.Where("latest > 0 OR creator = ?", actor.Subject)
-	}
-	if err := query.Order("id DESC").Find(&rows).Error; err != nil {
+	if err := s.db.WithContext(ctx).Where("workspace_id = ?", actor.WorkspaceID).Order("id DESC").Find(&rows).Error; err != nil {
 		return nil, logging.DatabaseError("列举工作流", err)
 	}
 	items := make([]Summary, 0, len(rows))
 	for _, row := range rows {
-		item := summary(row, actor)
-		if !item.Editable {
-			release, err := s.release(ctx, actor.WorkspaceID, row.ID, row.Latest)
-			if err != nil {
-				return nil, err
-			}
-			item.Name = release.Name
-		}
-		items = append(items, item)
+		items = append(items, summary(row, actor))
 	}
 	return items, nil
 }
 
-// Get 默认打开自己的草稿或其他成员的最新发布版本。
-func (s *Service) Get(ctx context.Context, id string, version int) (Detail, error) {
+// Get 返回当前工作台最后保存的定义与修订。
+func (s *Service) Get(ctx context.Context, id string) (Detail, error) {
 	actor, err := authz.Require(ctx, authz.ManageWorkflow)
 	if err != nil {
 		return Detail{}, err
@@ -97,29 +83,14 @@ func (s *Service) Get(ctx context.Context, id string, version int) (Detail, erro
 	if err != nil {
 		return Detail{}, err
 	}
-	item := Detail{Summary: summary(row, actor)}
-	payload := row.Graph
-	if version == 0 && !item.Editable {
-		version = row.Latest
-		if version == 0 {
-			return Detail{}, missingDefinition()
-		}
+	item := Detail{Summary: summary(row, actor), Revision: row.Revision}
+	if err := json.Unmarshal(row.Graph, &item.Graph); err != nil {
+		return Detail{}, err
 	}
-	if version > 0 {
-		release, err := s.release(ctx, actor.WorkspaceID, id, version)
-		if err != nil {
-			return Detail{}, err
-		}
-		payload = release.Graph
-		item.Name = release.Name
-		item.Version = version
-	} else {
-		item.Revision = row.Revision
-	}
-	return item, json.Unmarshal(payload, &item.Graph)
+	return item, nil
 }
 
-// Save 验证图后按原修订写入，并将发布与草稿更新原子提交。
+// Save 验证画布后按原修订保存，允许流程暂未连通。
 func (s *Service) Save(ctx context.Context, id string, change Change) (Detail, error) {
 	actor, err := authz.Require(ctx, authz.ManageWorkflow)
 	if err != nil {
@@ -129,7 +100,7 @@ func (s *Service) Save(ctx context.Context, id string, change Change) (Detail, e
 	if change.Name == "" || len([]rune(change.Name)) > 80 || change.Revision < 0 {
 		return Detail{}, domain.Problem("INVALID_INPUT", "name", "请输入不超过 80 字的名称与有效修订")
 	}
-	if _, err := s.plan(ctx, change.Graph, change.Publish); err != nil {
+	if _, err := s.plan(ctx, change.Graph, false); err != nil {
 		return Detail{}, err
 	}
 	payload, err := json.Marshal(change.Graph)
@@ -146,20 +117,17 @@ func (s *Service) Save(ctx context.Context, id string, change Change) (Detail, e
 		return Detail{}, err
 	}
 	logging.FromContext(ctx).InfoContext(ctx, "workflow.saved", "workspace_id", actor.WorkspaceID, "actor_id", actor.Subject,
-		"workflow_id", row.ID, "revision", row.Revision, "published", change.Publish)
+		"workflow_id", row.ID, "revision", row.Revision)
 	return Detail{Summary: summary(row, actor), Revision: row.Revision, Graph: change.Graph}, nil
 }
 
-// saveDefinition 将状态更新与版本插入绑定在同一个事务。
+// saveDefinition 只更新定义字段，不覆盖受理事务维护的快照指针。
 func saveDefinition(ctx context.Context, tx *gorm.DB, actor auth.Identity, id string, change Change, payload []byte) (entity.WorkflowDefinition, error) {
 	row := entity.WorkflowDefinition{WorkspaceID: actor.WorkspaceID, ID: domain.ID("flow_"), Creator: actor.Subject,
 		Name: change.Name, Revision: 1, Graph: payload}
 	if id == "" {
 		if change.Revision != 0 {
 			return row, definitionConflict()
-		}
-		if change.Publish {
-			row.Latest = 1
 		}
 		if err := tx.Create(&row).Error; err != nil {
 			return row, logging.DatabaseError("创建工作流", err)
@@ -178,31 +146,22 @@ func saveDefinition(ctx context.Context, tx *gorm.DB, actor auth.Identity, id st
 		}
 		row.Revision++
 		row.Name = change.Name
-		if change.Publish {
-			row.Latest++
-		}
 		result := tx.Model(&entity.WorkflowDefinition{}).Where("workspace_id = ? AND id = ? AND revision = ?", actor.WorkspaceID, id, change.Revision).
-			Updates(map[string]any{"name": row.Name, "revision": row.Revision, "latest": row.Latest, "graph": payload})
+			Updates(map[string]any{"name": row.Name, "revision": row.Revision, "graph": payload})
 		if result.Error != nil {
-			return row, logging.DatabaseError("更新工作流草稿", result.Error)
+			return row, logging.DatabaseError("更新工作流", result.Error)
 		}
 		if result.RowsAffected != 1 {
 			return row, definitionConflict()
 		}
 	}
-	if change.Publish {
-		release := entity.WorkflowRelease{WorkspaceID: actor.WorkspaceID, WorkflowID: row.ID, Version: row.Latest, Name: row.Name, Graph: payload}
-		if err := tx.Create(&release).Error; err != nil {
-			return row, logging.DatabaseError("创建工作流版本", err)
-		}
-	}
 	return row, nil
 }
 
-// summary 计算编辑权限；版本查询另行避免草稿信息泄露。
+// summary 计算维护权限和快照对删除的约束。
 func summary(row entity.WorkflowDefinition, actor auth.Identity) Summary {
-	return Summary{ID: row.ID, Name: row.Name, Creator: row.Creator, Latest: row.Latest,
-		Editable: row.Creator == actor.Subject || actor.Role == "platform_admin"}
+	editable := row.Creator == actor.Subject || actor.Role == "platform_admin"
+	return Summary{ID: row.ID, Name: row.Name, Creator: row.Creator, Editable: editable, Deletable: editable && row.Latest == 0}
 }
 
 // findDefinition 按工作台复合键定位流程。
@@ -215,22 +174,22 @@ func findDefinition(ctx context.Context, db *gorm.DB, workspace, id string) (ent
 	return row, logging.DatabaseError("读取工作流", err)
 }
 
-// release 按工作台、流程和精确版本查已发布记录。
+// release 按工作台、流程和编号读取不可变运行快照。
 func (s *Service) release(ctx context.Context, workspace, id string, version int) (entity.WorkflowRelease, error) {
 	var row entity.WorkflowRelease
 	err := s.db.WithContext(ctx).Where("workspace_id = ? AND workflow_id = ? AND version = ?", workspace, id, version).Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return row, missingDefinition()
 	}
-	return row, logging.DatabaseError("读取已发布工作流", err)
+	return row, logging.DatabaseError("读取工作流运行快照", err)
 }
 
-// missingDefinition 隐藏未发布的其他成员草稿。
+// missingDefinition 对不存在或无维护权限的工作流返回相同错误。
 func missingDefinition() error {
-	return domain.Problem("NOT_FOUND", "workflow_id", "未找到工作流或版本")
+	return domain.Problem("NOT_FOUND", "workflow_id", "未找到工作流")
 }
 
-// definitionConflict 保留浏览器本地编辑，避免较旧稿覆盖服务端。
+// definitionConflict 防止旧修订覆盖保存结果或启动运行。
 func definitionConflict() error {
-	return domain.Problem("CONFLICT", "revision", "工作流草稿已变化，请重新读取后保存")
+	return domain.Problem("CONFLICT", "revision", "工作流已变化，请重新读取后再试")
 }

@@ -10,6 +10,9 @@ import {
 } from "../../adapters/operators/runs";
 import { ApiError } from "../../adapters/shared/http";
 
+/** 每次查询返回非终态后，等待 3 秒再读取原回执。 */
+const receiptPollIntervalMs = 3000;
+
 /** 判断是否还需查询后台状态。 */
 export function isPending(receipt?: OperatorReceipt) {
   const state = receipt?.metadata.task_status;
@@ -25,6 +28,7 @@ export function useOperatorRun(
   const [task, setTask] = useState(initialTask);
   const [receiptMode, setReceiptMode] = useState(mode);
   const [receipt, setReceipt] = useState<OperatorReceipt>();
+  const [responseJSON, setResponseJSON] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
@@ -46,7 +50,7 @@ export function useOperatorRun(
     async function poll() {
       if (!task) return;
       try {
-        const next = await pollOperatorTask(
+        const { receipt: next, responseJSON } = await pollOperatorTask(
           receiptMode,
           { operator_id: id },
           task,
@@ -54,8 +58,9 @@ export function useOperatorRun(
         );
         if (controller.signal.aborted) return;
         setReceipt(next);
+        setResponseJSON(responseJSON);
         setError("");
-        if (isPending(next)) timeout = setTimeout(poll, 1500);
+        if (isPending(next)) timeout = setTimeout(poll, receiptPollIntervalMs);
       } catch (err) {
         if (controller.signal.aborted) return;
         setError(err instanceof Error ? err.message : "查询失败，请重试。");
@@ -144,6 +149,7 @@ export function useOperatorRun(
   return {
     task,
     receipt,
+    responseJSON,
     mode: receiptMode,
     busy,
     error,

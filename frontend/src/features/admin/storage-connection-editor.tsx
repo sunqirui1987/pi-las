@@ -60,6 +60,7 @@ export function StorageConnectionEditor({
   );
   const settings = useResource(load);
   const ready = !item || !!settings.value;
+  const credentialsNeedUpdate = settings.value?.credentials_need_update;
   const endpointError = downloadError?.field === "s3_endpoint";
   const domainError = downloadError?.field === "download_domain";
 
@@ -136,6 +137,11 @@ export function StorageConnectionEditor({
       }
     >
       {item && <ResourceFeedback {...settings} />}
+      {credentialsNeedUpdate && (
+        <Feedback kind="error">
+          无法读取已保存的凭证。请重新填写此连接的 Access Key 和 Secret Key。
+        </Feedback>
+      )}
       {ready && (
         <form id={formID} onSubmit={submit}>
           <fieldset
@@ -301,7 +307,7 @@ export function StorageConnectionEditor({
                 </a>
               </div>
               <p id="storage-credentials-hint" className="storage-hint">
-                {item
+                {item && !credentialsNeedUpdate
                   ? "可保留现有密钥；更换时请同时填写同一对 AK 和 SK。"
                   : isResult
                     ? "填写对结果目录有写入权限的 AK 和 SK。保存时不会测试写入。"

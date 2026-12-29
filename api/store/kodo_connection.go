@@ -7,6 +7,7 @@ import (
 	"crypto/cipher"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"strings"
 
 	"github.com/sunqirui1987/pi-las/api/auth"
@@ -61,8 +62,12 @@ func (r *KodoRepository) open(row entity.KodoConnection) (KodoCredentials, error
 	var result KodoCredentials
 	plain, err := r.cipher.Open(nil, nil, row.Credentials, []byte(row.WorkspaceID+"/"+row.ID))
 	if err != nil || json.Unmarshal(plain, &result) != nil {
-		return KodoCredentials{}, logging.Diagnose(errors.New("无法解密存储凭证"), logging.Failure{
-			Component: "kodo", Operation: "load_credentials", Reason: "credentials_unreadable", ConnectionID: row.ID,
+		problem := domain.Problem("STORAGE_UNAVAILABLE", "credentials", "无法读取存储凭证，请联系管理员在「存储管理」中重新填写此连接的 AK 和 SK")
+		return KodoCredentials{}, logging.Diagnose(problem, logging.Failure{
+			Component:    "kodo",
+			Operation:    "load_credentials",
+			Reason:       "credentials_unreadable",
+			ConnectionID: row.ID,
 		})
 	}
 	return result, nil
@@ -125,7 +130,7 @@ func (r *KodoRepository) List(ctx context.Context, workspaceID string) ([]entity
 	return rows, nil
 }
 
-// Settings 按范围读取连接的编辑字段；停用的连接仍可编辑。
+// Settings 按范围读取编辑字段；停用或凭证无法解密的连接仍可编辑。
 func (r *KodoRepository) Settings(ctx context.Context, workspaceID, id string) (kodo.ConnectionSettings, error) {
 	var row entity.KodoConnection
 	err := r.database.Session(ctx).Select("workspace_id", "id", "s3_endpoint", "download_domain", "credentials").
@@ -136,15 +141,21 @@ func (r *KodoRepository) Settings(ctx context.Context, workspaceID, id string) (
 	if err != nil {
 		return kodo.ConnectionSettings{}, databaseError("读取存储连接配置", err)
 	}
+	settings := kodo.ConnectionSettings{
+		S3Endpoint:     row.S3Endpoint,
+		DownloadDomain: row.DownloadDomain,
+	}
 	credentials, err := r.open(row)
 	if err != nil {
-		return kodo.ConnectionSettings{}, err
+		// 保留地址和原授权，方便管理员原地更新已无法读取的凭证。
+		logging.FromContext(ctx).With("workspace_id", workspaceID).
+			LogAttrs(ctx, slog.LevelWarn, "kodo.settings_credentials_unreadable", logging.ErrorAttrs(err)...)
+		settings.CredentialsNeedUpdate = true
+		return settings, nil
 	}
-	return kodo.ConnectionSettings{
-		S3Endpoint: row.S3Endpoint, DownloadDomain: row.DownloadDomain,
-		AccessKey: credentials.AccessKey,
-		SecretKey: credentials.SecretKey,
-	}, nil
+	settings.AccessKey = credentials.AccessKey
+	settings.SecretKey = credentials.SecretKey
+	return settings, nil
 }
 
 // ReadLocations 只返回工作台可见的启用目录，不读取任何密文或原点。

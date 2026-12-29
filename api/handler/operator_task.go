@@ -136,7 +136,6 @@ func (h *OperatorTaskHandler) Poll(purpose operatortask.Purpose) http.HandlerFun
 			Error(w, err)
 			return
 		}
-		logging.FromContext(r.Context()).InfoContext(r.Context(), "operator.poll_receipt", "task_id", item.Metadata.ID, "task_status", item.Metadata.Status)
 		Respond(w, http.StatusOK, item)
 	}
 }

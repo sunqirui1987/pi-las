@@ -2,7 +2,7 @@
 import { useState } from "react";
 import type { Graph } from "../../adapters/workflows/workflows";
 
-/** 历史随当前编辑页面保存，撤销不写入服务器。 */
+/** 撤销栈保留在当前页面；编辑器只持久化当前画布。 */
 export function useCanvasHistory(initial: Graph) {
   const [state, setState] = useState({
     graph: initial,

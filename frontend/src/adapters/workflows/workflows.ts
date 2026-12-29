@@ -1,12 +1,21 @@
 /** 工作流、节点与运行只使用控制台接口。 */
-import { jsonBody, jsonWrite, request } from "../shared/http";
+import {
+  jsonBody,
+  jsonWrite,
+  request,
+  requestWithoutBody,
+} from "../shared/http";
 
-/** 工作流目录中的草稿与最新发布版本。 */
+/** 工作流目录中的名称和维护权限。 */
 export type WorkflowSummary = {
   workflow_id: string;
   name: string;
-  latest_version: number;
+  deletable: boolean;
   editable: boolean;
+};
+/** 目录附带当前账号最近一次运行的状态。 */
+export type WorkflowListItem = WorkflowSummary & {
+  last_run_status?: RunStatus;
 };
 /** 精确工作节点版本引用。 */
 export type NodeRef = { node_id: string; version: number };
@@ -22,12 +31,10 @@ export type FlowNode = {
 export type FlowEdge = { from: string; to: string };
 /** 固定的输入和输出端点不占用节点列表。 */
 export type Graph = { nodes: FlowNode[]; edges: FlowEdge[] };
-/** 编辑视图返回草稿修订，只读视图返回已发布版本。 */
+/** 共享工作流当前保存的修订。 */
 export type Workflow = WorkflowSummary & {
-  version?: number;
-  revision?: number;
+  revision: number;
   graph: Graph;
-  execution_enabled: boolean;
 };
 /** 节点库区分系统包装、可编辑定义和可运行版本。 */
 export type WorkNodeSummary = NodeRef & {
@@ -72,12 +79,11 @@ export type RunStep = {
   node_name: string;
   node_id: string;
   operator_id: string;
-  version: string;
   status: RunStatus;
   code?: string;
 };
-/** 创建运行时明确选择的输入和发布版本。 */
-export type RunInput = { version: number; dataset_id: string };
+/** 创建运行时明确选择的输入与确认的工作流修订。 */
+export type RunInput = { revision: number; dataset_id: string };
 
 const flows = "/internal/workflows";
 const nodes = "/internal/work-nodes";
@@ -87,18 +93,19 @@ function flowPath(id: string) {
   return flows + "/" + encodeURIComponent(id);
 }
 
-/** 工作流目录，含当前成员可编辑的草稿。 */
+/** 工作台共享的工作流目录。 */
 export function listFlows(signal: AbortSignal) {
-  return request<{ items: WorkflowSummary[] }>(flows, { signal });
+  return request<{ items: WorkflowListItem[] }>(flows, { signal });
 }
 
-/** 读取草稿或精确发布版本，并收敛空数组的协议表示。 */
-export async function getFlow(
-  id: string,
-  version: number,
-  signal: AbortSignal,
-) {
-  const item = await request<Workflow>(flowPath(id) + "?version=" + version, {
+/** 删除没有运行快照的工作流，等待服务端确认后再刷新目录。 */
+export function deleteFlow(id: string) {
+  return requestWithoutBody(flowPath(id), { method: "DELETE" });
+}
+
+/** 读取最后保存的定义，并收敛空数组的协议表示。 */
+export async function getFlow(id: string, signal: AbortSignal) {
+  const item = await request<Workflow>(flowPath(id), {
     signal,
   });
   return {
@@ -107,17 +114,25 @@ export async function getFlow(
   };
 }
 
-/** 保存条件草稿或创建一个新发布版本。 */
+/** 从列表创建空白工作流，固定的输入与输出端点由画布呈现。 */
+export function createFlow(name: string) {
+  const graph: Graph = { nodes: [], edges: [] };
+  return request<Workflow>(
+    flows,
+    jsonBody("POST", { name, revision: 0, graph }),
+  );
+}
+
+/** 按修订保存工作流。 */
 export function saveFlow(
   id: string,
   name: string,
   revision: number,
   graph: Graph,
-  publish: boolean,
 ) {
   return request<Workflow>(
-    id ? flowPath(id) : flows,
-    jsonBody(id ? "PUT" : "POST", { name, revision, graph, publish }),
+    flowPath(id),
+    jsonBody("PUT", { name, revision, graph }),
   );
 }
 
