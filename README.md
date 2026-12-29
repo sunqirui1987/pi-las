@@ -32,6 +32,11 @@
   <a href="#文档">文档</a>
 </p>
 
+<p align="center">
+  <a href="https://portal.qiniu.com/las/deployments/new?repo=sunqirui1987%2Fpi-las&amp;source=branch&amp;ref=main"><img src="https://raw.githubusercontent.com/qiniu/deployment/main/assets/button.svg" alt="Deploy on Qiniu" height="36"></a><br>
+  <a href="deploy/qiniu/README.md">七牛 LAS 按量计费 · 首次登录与数据保存</a>
+</p>
+
 [![工作流画布依次连接输入数据集、交互物品识别、动作时序标注、候选 SOP 时序标注和输出数据集，三个步骤均已完成](docs/images/workflow-canvas.png)](docs/images/workflow-canvas.png)
 
 **双臂清理桌面时，两只夹爪何时交接了绿色塑料瓶？** 图中的工作流先识别瓶子，再标出夹取和递交的时间区间，最后与候选 SOP 步骤匹配。打开结果数据集，就能跳到对应片段，核对动作和时间边界。

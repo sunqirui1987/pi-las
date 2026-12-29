@@ -213,6 +213,12 @@
 
 `api/service/dataset` 按已发布快照生成不可变校对副本。输出存储由 `api/store` 按工作台查询，`api/storage/kodo` 仅使用已配置的官方 HTTPS S3 地址，禁止客户端指定对象路径和覆盖异内容。按版本导出录制及标注，最后写完成清单。对中断的导出再次提交可核对并复用已写文件。控制台在 `frontend/src/features/datasets` 和 `frontend/src/features/workflows` 装配操作。验收覆盖跨账号拒绝、修订变化、失败恢复、分窗时间轴、批次上限、原结果不变、对象校验和重入。不开客户写入口。
 
+## 七牛 LAS 一键部署
+
+采用[七牛官方 v1 配置](https://github.com/qiniu/deployment/blob/main/docs/schema.md)及默认的 `.qiniu/deploy.yaml`，复用官方按钮与 Schema。参考 Go 示例的工具链校验与源码构建，替换其示例服务。`deploy/qiniu/` 在平台提供的 Linux 环境内安装依赖并以前台进程管理 PostgreSQL、Go 网关（含后台队列及 FFmpeg）和 Next.js。仅对外提供控制台端口，健康检查经同源代理到达网关。实例终端负责绑定实际 HTTPS 原点和首次管理员迁移，不开放公网初始化接口。
+
+`.github/workflows/qiniu.yml` 验收配置、健康检查、权限、登录、工作流写入和同一实例内重启恢复，不调用云端部署接口。平台实例销毁后不保证保留数据，长期生产部署沿用下方持久化方案。
+
 ## 容器交付与验收
 
 沿用显式初始化、独立服务入口和同源控制台。部署文件集中于 `deploy/`，GitHub 入口放在 `.github/workflows/`。Go 多阶段镜像内含网关、迁移命令及 FFmpeg，控制台使用 Next.js standalone 镜像。只发布控制台回环端口，通过固定的容器服务名转发控制台、客户 API 与健康检查。不复制参考工程的多用途镜像、自动迁移或账号重置。生产 HTTPS 由宿主入口终止，原点与会话策略仍由网关校验。

@@ -1,0 +1,48 @@
+# 只验收公开配置与本地完整服务，不在 GitHub 创建七牛资源。
+name: Qiniu LAS
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: 校验七牛配置与启动命令
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 --max-time 60 https://raw.githubusercontent.com/qiniu/deployment/5653ef7e4cf5081451a46646fc1bba58200f73b3/schemas/v1/deploy.schema.json -o "$RUNNER_TEMP/deploy.schema.json"
+          python3 -m venv "$RUNNER_TEMP/validator"
+          "$RUNNER_TEMP/validator/bin/pip" install --quiet jsonschema==4.25.1 PyYAML==6.0.3
+          "$RUNNER_TEMP/validator/bin/python" - "$RUNNER_TEMP/deploy.schema.json" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          import jsonschema
+          import yaml
+
+          config = yaml.safe_load(Path(".qiniu/deploy.yaml").read_text())
+          jsonschema.validate(config, json.loads(Path(sys.argv[1]).read_text()))
+          assert config["workingDirectory"] == "."
+          assert config["installCommand"] == "python3 deploy/qiniu/install.py"
+          assert config["startCommand"] == "python3 deploy/qiniu/start.py"
+          assert config["port"] == 3000 and config["healthcheck"]["path"] == "/healthz"
+          PY
+      - name: 从源码安装并验证登录、工作流保存与重启恢复
+        run: |
+          python3 deploy/qiniu/install.py
+          python3 deploy/qiniu/smoke.py
+      - name: 显示已验证的部署入口
+        if: github.ref == 'refs/heads/main'
+        run: |
+          echo '[Deploy on Qiniu](https://portal.qiniu.com/las/deployments/new?repo=${{ github.repository_owner }}%2F${{ github.event.repository.name }}&source=branch&ref=main)' >> "$GITHUB_STEP_SUMMARY"

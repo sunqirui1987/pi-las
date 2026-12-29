@@ -26,3 +26,4 @@ frontend/tsconfig.tsbuildinfo
 # 部署者独立生成的数据库口令和网关配置
 /deploy/private/
 /deploy/__pycache__/
+/deploy/qiniu/__pycache__/

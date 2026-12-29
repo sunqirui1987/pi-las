@@ -32,6 +32,11 @@
   <a href="#documentation">Docs</a>
 </p>
 
+<p align="center">
+  <a href="https://portal.qiniu.com/las/deployments/new?repo=sunqirui1987%2Fpi-las&amp;source=branch&amp;ref=main"><img src="https://raw.githubusercontent.com/qiniu/deployment/main/assets/button.svg" alt="Deploy on Qiniu" height="36"></a><br>
+  <a href="deploy/qiniu/README.md#first-login">Metered Qiniu LAS deployment · First login and data retention</a>
+</p>
+
 [![A completed workflow passes a recording through object recognition, action labeling, and SOP matching before publishing a dataset](docs/images/workflow-canvas.png)](docs/images/workflow-canvas.png)
 
 **When did one gripper pass the green bottle to the other?** In this tabletop cleanup example, the first operator identifies the bottle. The next marks the pick and handoff intervals. The last matches those intervals to candidate steps in a standard operating procedure (SOP). Open the resulting dataset to check the timing against the video.
