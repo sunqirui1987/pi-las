@@ -1,6 +1,6 @@
 # 从算子到工作流
 
-以「物品识别与动作时序标注」为例。画布上放一张工作节点卡片。输入有两条 Episode 时，执行顺序是第 0 条识别物品、给第 0 条标动作，再对第 1 条重复。每条的 `objects` 只传给本条的动作算子。运行全部成功后，新数据集包含两个输出字段和动作时间轴。源录制保持不变。
+以「物品识别与动作时序标注」为例。画布上放一张工作节点卡片。同条 Episode 先识别物品再标动作，不同条可以并行。每条的 `objects` 只传给本条的动作算子。运行全部成功后，新数据集包含两个输出字段和动作时间轴。源录制保持不变。
 
 | 要做的改动       | 写在哪里                                                                                                          | 对外约定                                                                |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
@@ -10,24 +10,30 @@
 
 ## 1. 新增算子
 
-以新建本地文本算子 `normalize_text` 为例，参考可直接编译的 [helloworld/task.go](../operator/helloworld/task.go)。视频任务参考 [actiontimeline/task.go](../operator/embodiedcaption/actiontimeline/task.go)。
+以新建本地文本算子 `normalize_text` 为例，目录参考[动作时序标注](../operator/embodiedcaption/actiontimeline)。
 
 ```text
 api/service/operator/
   normalizetext/
-    task.go       声明、构造和一次计算
+    definition.go 算子声明与成对示例
+    examples/
+      input.json  业务输入
+      output.json 对应的成功输出
+    input.go      输入规则
+    output.go     输出规则
+    task.go       构造和执行
     task_test.go  正常值、错误类型、边界值、结果 JSON
     README.md     输入输出样例、依赖、限制和失败语义
   builtin/
     tasks.go      只在 releases() 增加一个条目
 ```
 
-1. 定义 `Definition() operator.TaskDefinition`，填写唯一 ID、名称、`InputType`、合法的 JSON 示例 `Example` 与 `ExampleOutput`。对象的 `Parameters` 应与实际字段名一致。需要自定义默认输出键时设置 `EpisodeMapping.Output`。
-2. 在业务包实现 [TaskExecutor](../operator/task_definition.go)。`ValidateInput(json.RawMessage) error` 做纯校验。`Submit(context.Context, operator.TaskCall) (operator.Submission, error)` 从 `call.Input` 读取一条输入，返回 JSON `Output` 或上游 `UpstreamID`，二选一。`Poll(context.Context, string) (operator.PollResult, error)` 只查询原编号，同步算子遇到续查应明确报错。
-3. 仿照 `localGreeting` 为本地构造函数接入清单。在 `releases()` 增加 `{define: normalizetext.Definition, build: localNormalizeText}`。同协议视频算子可直接登记与 `actiontimeline.NewTask` 同签名的构造函数。
-4. 新增算子 ID 后运行 `make migrate` 登记，再启动网关。核对登记后自动生成 `system:normalize_text` v1。通常无需修改工作流调度、前端或组合声明。Hello World 仅作示例，添加菜单会隐藏它。
+1. 定义 `Definition() operator.TaskDefinition`，填写唯一 ID、名称、`InputType`、合法的 JSON 示例 `ExamplePair.ExampleInput` 与 `ExamplePair.ExampleOutput`。对象的 `Parameters` 应与实际字段名一致。需要自定义默认输出键时设置 `EpisodeMapping.Output`。
+2. 在业务包实现 [TaskExecutor](../operator/task_executor.go)。`ValidateInput(json.RawMessage) error` 做纯校验。`Submit(context.Context, operator.TaskCall) (operator.Submission, error)` 从 `call.Input` 读取一条输入，返回 JSON `Output` 或上游 `UpstreamID`，二选一。`Poll(context.Context, operator.PollCall) (operator.PollResult, error)` 只查询原编号，同步算子遇到续查应明确报错。
+3. 在 `releases` 的返回清单中将 `normalizetext.Definition` 与构造函数配对。视频算子参照 `actiontimeline` 从装配入口接收模型和地址解析器。
+4. 新增算子 ID 后运行 `make migrate` 登记，再启动网关。核对登记后自动生成 `system:normalize_text` v1。通常无需修改工作流调度、前端或组合声明。
 
-外部依赖由服务端装配。视频算子声明 `EpisodeVideo`、对象输入、模型依赖与外发内容，且实现 `EpisodeValidator`。沿用[共享视频任务](../operator/embodiedcaption/task.go)可复用片段校验和派发检查点。自行实现外发时，应在发请求前成功调用 `call.BeforeDispatch(ctx)`。资格测试、幂等与恢复由 [operatortask](../operatortask) 管理。
+外部依赖由服务端装配。视频算子声明 `EpisodeVideo`、对象输入、模型依赖与外发内容，且实现 `EpisodeValidator`。沿用[共享视频任务](../operator/embodiedcaption/task.go)可复用片段校验和派发检查点。自行实现外发时，应在发请求前成功调用 `call.BeforeDispatch(ctx)`。执行依赖、幂等与恢复由 [operatortask](../operatortask) 管理。
 
 ## 2. 用代码组合工作节点
 
@@ -58,13 +64,35 @@ api/service/operator/
 | `SourceParameter` | `Field`  | `Spec.Parameters` 中声明、由画布实例填写的参数 |
 | `SourceLiteral`   | `Text`   | 固定文本或符合输入类型的 JSON 文本             |
 
-网关启动时使用纯校验器检查算子输入示例，并用实际的结果映射检查输出示例。测试用模型名只用于校验字段，不会发起调用或授予资格。
+网关启动时使用纯校验器检查算子输入示例，并用实际的结果映射检查输出示例。测试用模型名只用于校验字段，不会发起调用。
 
 节点 ID、参数名和输出键遵循 `^[a-z][a-z0-9_]{0,47}$`。版本从 1 开始。每个节点有 1 至 8 步、最多 8 个参数，输出键不能重复。错误引用、重复版本、缺失算子会阻止网关启动。变更步骤语义时新增版本并保留仍被引用的定义。添加菜单显示最高版本，现有画布显式升级。算子自身计算或映射变化时更新 `Dependency.ConfigRevision`。
 
 默认输入见 [episode.go](episode.go)。字符串、整数、数字使用 Episode 编号，数组使用任务列表，对象按同名参数选取公开字段，未声明参数时用完整公开索引。`null` 传空值。布尔值和缺失的必填字段需明确绑定。视频按所选机位裁剪，补充提示优先填入 `prompt_context`，其余使用已声明的 `query`。画布还可绑定输入标注或已连接上游节点的同条输出。
 
 输出见 [plan.go](plan.go) 的 `stepOutput`。字符串直接取文本，其他结果默认保留 JSON。`SingleText` 展开单元素字符串数组，`JSONResultField` 提取指定字段内的 JSON 文本。单个标注上限 64 KiB。`ActionSegments` 将校验通过的分段写入结果时间轴。只有确定性本地算子才可声明 `Reusable` 和稳定的执行修订。
+
+### 从结构化输出中选字段
+
+`Step.Select` 是可选的 JSON Pointer。`SourceEpisode` 从公开的 Episode 索引开始，例如 `/tasks/0`。`SourcePrevious` 从本节点前一步的输出开始。假设第一步名为 `actions`，第二步是接收字符串的自定义算子，可以这样只取任务描述。
+
+```go
+worknode.Step{
+    OperatorID: "normalize_text",
+    Source:     worknode.SourcePrevious,
+    Field:      "actions",
+    Select:     "/task_description",
+    Output:     "normalized",
+}
+```
+
+`Select` 最长 512 字节、16 层，`~0` 和 `~1` 分别表示波浪号和斜线。缺少字段、数组下标越界或输入契约不匹配时停止该条处理。画布改用其他来源后不应用原选择器。参见[选择器](selection.go)和[测试](windows_test.go)。
+
+### 让视频算子按段工作
+
+在算子定义的 `EpisodeMapping.WindowKind` 中选择与实际输出一致的 `actions`、`sop` 或 `objects`，其中 `actions` 同时设置 `ActionSegments: true`。沿用三种摘要的字段契约，其他输出形态保持空值，按完整 Episode 处理。新增合并语义需在 [windows.go](windows.go) 定义区间裁剪和合并规则，在 [service.go](service.go) 检查声明并补跨窗测试。
+
+每条视频按 `ceil(秒数 / 8)` 均分，同一条按时间顺序提交。每段是独立调用和恢复检查点。例如 106.9 秒、两个视频步骤将生成 28 次调用。分段算子返回片段内相对秒数，最后一段负责汇总，后续引用指向汇总位置。交互物品跨段重新编号，不推断物品身份。合并后单项标注仍须在 64 KiB 内。
 
 ## 3. 在工作流里使用
 

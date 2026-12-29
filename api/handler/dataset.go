@@ -12,6 +12,16 @@ import (
 
 // datasetConsole 提供控制台所需的登记、换绑和预览操作；准备阶段不写登记。
 type datasetConsole interface {
+	// Quality 汇总已发布结果的标注覆盖情况。
+	Quality(context.Context, string) (dataset.Quality, error)
+	// PrepareReview 校验标注并准备不可变副本。
+	PrepareReview(context.Context, string, dataset.Review) (dataset.PreparedReview, error)
+	// CommitReview 在事务中保存校对结果。
+	CommitReview(context.Context, dataset.PreparedReview) (string, error)
+	// Targets 列出可写的结果连接。
+	Targets(context.Context) ([]storage.Location, error)
+	// Export 写入并回读独立结果目录。
+	Export(context.Context, string, string) (dataset.ExportReceipt, error)
 	// List 按名称筛选共享数据集登记，不读取存储对象。
 	List(context.Context, string) ([]dataset.Dataset, error)
 	// Detail 读取指定登记的元数据；目录当前是否可读取由预览另行检查。

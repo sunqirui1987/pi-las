@@ -91,6 +91,13 @@ export function NodeResults({
               <span>{stepResultStatus(step, run)}</span>
             </div>
             {selected.length > 1 && <small>{step.operator_id}</small>}
+            {step.window_end && (
+              <small>
+                {(step.window_start ?? 0).toFixed(1)}–
+                {step.window_end.toFixed(1)} 秒 ·{" "}
+                {step.partial ? "分段" : "汇总"}
+              </small>
+            )}
             {step.output && (
               <>
                 <small>输出字段 · {step.output.field}</small>

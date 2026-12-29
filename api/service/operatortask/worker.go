@@ -119,7 +119,7 @@ func setTaskFailure(task *entity.OperatorTask, err error) {
 		case "FORBIDDEN", "NO_ALLOWED_ROUTE", "UNAUTHENTICATED":
 			task.Code = "NO_ALLOWED_ROUTE"
 			task.Message = "任务的调用身份或连接已不可用"
-			if problem.Field == "video_url" {
+			if problem.Field == "video_url" || problem.Field == "ark_api_key" {
 				task.Message = problem.Message
 			}
 		case "OPERATOR_FAILED":
@@ -135,7 +135,7 @@ func setTaskFailure(task *entity.OperatorTask, err error) {
 // workResult 记录一次外部操作返回的下次查询编号或本地成功结算动作。
 type workResult struct {
 	upstreamID string
-	// finalize 在终态落库事务中复核授权并记录资格验证结果。
+	// finalize 在终态落库事务中复核原操作人和固定的连接修订。
 	finalize func(context.Context) error
 }
 
@@ -161,7 +161,11 @@ func (s *TaskService) runTask(ctx context.Context, task *entity.OperatorTask) (w
 	}
 	var output json.RawMessage
 	if task.UpstreamID != "" {
-		result, err := entry.Implementation.Poll(work, task.UpstreamID)
+		result, err := entry.Implementation.Poll(work, operator.PollCall{
+			Workspace:          task.WorkspaceID,
+			ConnectionRevision: task.ConnectionRevision,
+			UpstreamID:         task.UpstreamID,
+		})
 		if err != nil {
 			if errors.Is(err, operator.ErrPollRetry) {
 				logging.FromContext(ctx).LogAttrs(ctx, slog.LevelWarn, "operator.poll_retry", logging.ErrorAttrs(err)...)
@@ -189,15 +193,7 @@ func (s *TaskService) runTask(ctx context.Context, task *entity.OperatorTask) (w
 	task.Status = taskCompleted
 	task.Output = output
 	task.Code = "0"
-	return workResult{finalize: func(tx context.Context) error {
-		if err := access(tx); err != nil {
-			return err
-		}
-		if Purpose(task.Purpose) == TestTask {
-			return s.verification.CompleteTest(tx, task.WorkspaceID, task.OperatorID, task.ConnectionRevision, task.ConfigRevision)
-		}
-		return nil
-	}}, nil
+	return workResult{finalize: access}, nil
 }
 
 // submitTask 写入不可重复派发的检查点；外发后只接受明确的结果、失败或编号。
@@ -285,7 +281,7 @@ func (s *TaskService) checkTaskAccess(ctx context.Context, task entity.OperatorT
 	if _, err := AuthorizeTask(auth.WithIdentity(ctx, actor), purpose); err != nil {
 		return err
 	}
-	state, err := s.executionBinding(ctx, purpose, task.WorkspaceID, task.OperatorID, dependency)
+	state, err := s.executionBinding(ctx, task.WorkspaceID, dependency)
 	if err != nil {
 		return err
 	}

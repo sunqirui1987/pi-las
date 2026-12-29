@@ -6,7 +6,6 @@ import (
 	"slices"
 
 	"github.com/sunqirui1987/pi-las/api/auth"
-	"github.com/sunqirui1987/pi-las/api/authz"
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/logging"
 	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/lerobot"
@@ -26,6 +25,9 @@ type VideoSelection struct {
 	Revision string
 	// WaitForSlot 仅供后台任务在读取预算内等待解码名额，控制台预览保持快速返回。
 	WaitForSlot bool
+	// WindowStart 和 WindowEnd 只从服务端固定的执行计划传入，单位为秒。
+	WindowStart float64
+	WindowEnd   float64
 }
 
 // acquireVideoSlot 在读取索引前限流，等待期间不持有数据库事务或源视频。
@@ -56,12 +58,9 @@ func (s *DatasetService) acquireVideoSlot(ctx context.Context, wait bool) error 
 
 // PreviewVideo 按共享范围和现行授权生成所选 MP4；修订失效时要求刷新。
 func (s *DatasetService) PreviewVideo(ctx context.Context, id string, selection VideoSelection) ([]byte, error) {
-	identity, err := authz.Require(ctx, authz.ReadDataset)
+	identity, err := auth.RequireMember(ctx)
 	if err != nil {
 		return nil, err
-	}
-	if identity.Kind != auth.ConsoleSession || identity.WorkspaceID != domain.WorkspaceID || identity.Subject == "" {
-		return nil, domain.Problem("FORBIDDEN", "", "视频预览只对共享工作台开放")
 	}
 	if selection.Episode < 0 || selection.Episode >= lerobot.MaxEpisodes || !lerobot.ValidCameraKey(selection.Camera) || len(selection.Revision) != 64 {
 		return nil, domain.Problem("INVALID_INPUT", "", "请选择有效的 Episode、机位及索引修订")
@@ -96,7 +95,7 @@ func (s *DatasetService) PreviewVideo(ctx context.Context, id string, selection 
 	if index < 0 || samples[index].Revision != selection.Revision {
 		return nil, previewRevisionChanged()
 	}
-	clip, err := s.readPreviewClip(read, identity.WorkspaceID, item.Location, samples[index], selection.Camera)
+	clip, err := s.readPreviewClip(read, identity.WorkspaceID, item.Location, samples[index], selection)
 	if err != nil {
 		return nil, err
 	}
@@ -112,14 +111,21 @@ func (s *DatasetService) PreviewVideo(ctx context.Context, id string, selection 
 }
 
 // readPreviewClip 只下载选中机位的固定分片，返回前复查索引与分片修订。
-func (s *DatasetService) readPreviewClip(ctx context.Context, workspaceID string, location storage.Location, sample recordingSample, key string) ([]byte, error) {
+func (s *DatasetService) readPreviewClip(ctx context.Context, workspaceID string, location storage.Location, sample recordingSample, selection VideoSelection) ([]byte, error) {
 	segment := slices.IndexFunc(sample.Episode.Cameras, func(camera lerobot.CameraSegment) bool {
-		return camera.Key == key
+		return camera.Key == selection.Camera
 	})
 	if segment < 0 {
 		return nil, domain.Problem("NOT_FOUND", "camera_key", "该 Episode 没有这个机位")
 	}
 	camera := sample.Episode.Cameras[segment]
+	if selection.WindowEnd != 0 {
+		if !selection.WaitForSlot || selection.WindowStart < 0 || selection.WindowEnd > camera.To-camera.From || selection.WindowStart >= selection.WindowEnd {
+			return nil, invalidVideo()
+		}
+		camera.To = min(camera.To, camera.From+selection.WindowEnd)
+		camera.From += selection.WindowStart
+	}
 	if err := validateClipWindow(camera); err != nil {
 		return nil, err
 	}
@@ -149,8 +155,8 @@ func WorkflowCamera(sample PreviewSample, key string) (string, float64, error) {
 		if key != "" && camera.Key != key {
 			continue
 		}
-		if err := validateClipWindow(camera); err != nil {
-			return "", 0, err
+		if camera.From < 0 || camera.To <= camera.From || camera.To > 86400 {
+			return "", 0, invalidVideo()
 		}
 		return camera.Key, camera.To - camera.From, nil
 	}

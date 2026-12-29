@@ -122,7 +122,7 @@ function StorageSection({
     >
       {purpose === "result" && (
         <p className="storage-hint">
-          可先保存连接配置；当前工作流尚未向此目录写入结果。
+          在结果数据集详情页选择此目录，即可导出并核验 LeRobot 文件。
         </p>
       )}
       {items?.length === 0 && (

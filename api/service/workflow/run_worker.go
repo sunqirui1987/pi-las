@@ -63,7 +63,7 @@ func (s *RunService) advance(ctx context.Context, row entity.WorkflowRun, steps 
 	snapshot := plan.ResultSnapshot
 	for index, step := range steps {
 		if step.Status != runCompleted {
-			return s.advanceStep(ctx, row, index, steps, plan)
+			return s.advanceBatch(ctx, row, steps, plan, index)
 		}
 	}
 	if err := s.nodes.CheckDependencies(ctx, row.WorkspaceID, plan); err != nil {
@@ -84,9 +84,6 @@ func (s *RunService) advanceStep(ctx context.Context, row entity.WorkflowRun, in
 		return s.fail(ctx, row, &step, domain.Problem("FORBIDDEN", "", "运行缺少有效的算子映射"))
 	}
 	group := nodeGroup(steps, index)
-	if step.TaskID != nil {
-		return s.pollStep(ctx, row, step, group, steps, snapshot, call)
-	}
 	var dependencies []entity.WorkflowRunStep
 	if row.Mode == ModeNode {
 		dependencies = pinnedSteps(steps, row.TargetNodeID)
@@ -115,7 +112,7 @@ func (s *RunService) advanceStep(ctx context.Context, row entity.WorkflowRun, in
 				return err
 			}
 		}
-		taskID, err := s.nodes.SubmitStep(tx, step, steps, call, row.RequestID)
+		taskID, err := s.nodes.SubmitStep(tx, step, steps, plan.Calls, row.RequestID)
 		if err != nil {
 			return err
 		}
@@ -133,22 +130,12 @@ func (s *RunService) advanceStep(ctx context.Context, row entity.WorkflowRun, in
 	return nil
 }
 
-// pollStep 只读取原算子回执，不重新执行算子。
-func (s *RunService) pollStep(ctx context.Context, row entity.WorkflowRun, step entity.WorkflowRunStep, group, steps []entity.WorkflowRunStep, snapshot dataset.ResultSnapshot, call operatortask.EpisodeCall) error {
-	output, err := s.nodes.PollStep(ctx, step, snapshot, call)
-	if err != nil {
-		return s.stopIfRejected(ctx, row, &step, err)
-	}
-	if output == nil {
-		return s.repo.Advance(ctx, row, func(_ context.Context, current *entity.WorkflowRun) error {
-			current.NextAt = time.Now().UTC().Add(tickDelay)
-			return nil
-		})
-	}
-	err = s.repo.Advance(ctx, row, func(tx context.Context, current *entity.WorkflowRun) error {
+// completeStep 在租约内提交已确认的结果，只有完整的本地节点才生成缓存。
+func (s *RunService) completeStep(ctx context.Context, row entity.WorkflowRun, step entity.WorkflowRunStep, group, steps []entity.WorkflowRunStep, snapshot dataset.ResultSnapshot, output string) error {
+	err := s.repo.Advance(ctx, row, func(tx context.Context, current *entity.WorkflowRun) error {
 		current.NextAt = time.Now().UTC()
 		step.Status = runCompleted
-		step.OutputText = *output
+		step.OutputText = output
 		if group[len(group)-1].Position == step.Position && !slices.ContainsFunc(group, func(item entity.WorkflowRunStep) bool {
 			return item.Execution == ""
 		}) {
@@ -184,6 +171,9 @@ func (s *RunService) publish(ctx context.Context, row entity.WorkflowRun, steps 
 		byEpisode[sample.Episode.Index] = index
 	}
 	for _, step := range steps {
+		if plan.Calls[step.Position].Partial {
+			continue
+		}
 		index, found := byEpisode[step.Episode]
 		if !found {
 			return s.fail(ctx, row, nil, domain.Problem("INPUT_REVISION_CHANGED", "episode", "结果没有对应的输入样本"))
@@ -231,6 +221,27 @@ func (s *RunService) fail(ctx context.Context, row entity.WorkflowRun, step *ent
 	code := "WORKFLOW_FAILED"
 	if errors.As(cause, &problem) && problem.Code != "" {
 		code = problem.Code
+	}
+	if step != nil {
+		steps, err := s.repo.Work(ctx, row)
+		if err != nil {
+			return err
+		}
+		for _, other := range steps {
+			if other.Status == runRunning && other.Position != step.Position {
+				prior := step.Status
+				step.Status = runFailed
+				step.Code = code
+				err := s.repo.Advance(ctx, row, func(tx context.Context, current *entity.WorkflowRun) error {
+					current.NextAt = time.Now().UTC()
+					return s.repo.UpdateStep(tx, *step, prior)
+				})
+				if err == nil {
+					logging.FromContext(ctx).WarnContext(ctx, "workflow.step_failed", "node_id", step.NodeID, "episode", step.Episode, "code", code)
+				}
+				return err
+			}
+		}
 	}
 	settle, cancel := context.WithTimeout(context.WithoutCancel(ctx), runUpdateBudget)
 	defer cancel()

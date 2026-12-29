@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sunqirui1987/pi-las/api/admin"
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/handler"
@@ -21,12 +20,12 @@ import (
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/router"
 	"github.com/sunqirui1987/pi-las/api/service/account"
-	"github.com/sunqirui1987/pi-las/api/service/clienttoken"
+	"github.com/sunqirui1987/pi-las/api/service/admin"
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
 	"github.com/sunqirui1987/pi-las/api/service/operator"
 	"github.com/sunqirui1987/pi-las/api/service/operator/builtin"
-	"github.com/sunqirui1987/pi-las/api/service/operator/embodiedcaption"
 	"github.com/sunqirui1987/pi-las/api/service/operator/embodiedcaption/chatcompletions"
+	"github.com/sunqirui1987/pi-las/api/service/operator/las"
 	"github.com/sunqirui1987/pi-las/api/service/operator/modelconnection"
 	"github.com/sunqirui1987/pi-las/api/service/operatortask"
 	"github.com/sunqirui1987/pi-las/api/service/taskcenter"
@@ -36,11 +35,13 @@ import (
 	nodebuiltin "github.com/sunqirui1987/pi-las/api/service/worknode/builtin"
 	"github.com/sunqirui1987/pi-las/api/storage/kodo"
 	"github.com/sunqirui1987/pi-las/api/store"
+	"github.com/sunqirui1987/pi-las/api/testutil/greeting"
 	"github.com/sunqirui1987/pi-las/api/testutil/testdb"
 	"gorm.io/gorm"
 )
 
 const (
+	greetingTask  = greeting.ID
 	consoleOrigin = "https://console.example.test"
 	testKodoKey   = "0123456789abcdef0123456789abcdef"
 	consoleToken  = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -58,8 +59,8 @@ func newMemberTestDatabase(t *testing.T) *gorm.DB {
 	key := digest(consoleToken)
 	expires := time.Now().Add(time.Hour)
 	users := []entity.User{
-		{ID: "alpha", Email: "alpha@example.test", Name: "Alpha", Role: account.User, PasswordHash: []byte("not-used"), AuthKey: &key, AuthExpiresAt: &expires},
-		{ID: "beta", Email: "beta@example.test", Name: "Beta", Role: account.User, PasswordHash: []byte("not-used")},
+		{ID: "alpha", Email: "alpha@example.test", Name: "Alpha", Role: account.Member, PasswordHash: []byte("not-used"), AuthKey: &key, AuthExpiresAt: &expires},
+		{ID: "beta", Email: "beta@example.test", Name: "Beta", Role: account.Member, PasswordHash: []byte("not-used")},
 	}
 	if err := db.WithContext(t.Context()).Create(&users).Error; err != nil {
 		t.Fatal("无法创建测试账号")
@@ -94,19 +95,19 @@ func assembleTaskRoutes(t *testing.T, db *gorm.DB, objects dataset.Storage, extr
 }
 
 // assembleVideoTaskRoutes 注入显式模型传输和媒体解析器。
-func assembleVideoTaskRoutes(t *testing.T, db *gorm.DB, objects dataset.Storage, client *http.Client, resolver embodiedcaption.VideoResolver, extras ...operator.Registration) (http.Handler, *taskqueue.Pool) {
+func assembleVideoTaskRoutes(t *testing.T, db *gorm.DB, objects dataset.Storage, client *http.Client, resolver modelconnection.VideoResolver, extras ...operator.Registration) (http.Handler, *taskqueue.Pool) {
 	t.Helper()
 	return assembleRoutesWithWorkflows(t, db, objects, client, resolver, 1, extras...)
 }
 
 // assembleRoutesWithWorkflows 装配与网关一致的工作流路由和共享执行池。
-func assembleRoutesWithWorkflows(t *testing.T, db *gorm.DB, objects dataset.Storage, client *http.Client, resolver embodiedcaption.VideoResolver, concurrency int, extras ...operator.Registration) (http.Handler, *taskqueue.Pool) {
+func assembleRoutesWithWorkflows(t *testing.T, db *gorm.DB, objects dataset.Storage, client *http.Client, resolver modelconnection.VideoResolver, concurrency int, extras ...operator.Registration) (http.Handler, *taskqueue.Pool) {
 	t.Helper()
 	return assembleRoutesWithNodes(t, db, objects, client, resolver, concurrency, nil, extras...)
 }
 
 // assembleRoutesWithNodes 为组合测试注入额外的代码定义，不提供客户端编辑入口。
-func assembleRoutesWithNodes(t *testing.T, db *gorm.DB, objects dataset.Storage, client *http.Client, resolver embodiedcaption.VideoResolver, concurrency int, definitions []worknode.Definition, extras ...operator.Registration) (http.Handler, *taskqueue.Pool) {
+func assembleRoutesWithNodes(t *testing.T, db *gorm.DB, objects dataset.Storage, client *http.Client, resolver modelconnection.VideoResolver, concurrency int, definitions []worknode.Definition, extras ...operator.Registration) (http.Handler, *taskqueue.Pool) {
 	t.Helper()
 	database := store.NewDatabase(db)
 	grants, err := store.NewKodoRepository(database, []byte(testKodoKey))
@@ -122,25 +123,36 @@ func assembleRoutesWithNodes(t *testing.T, db *gorm.DB, objects dataset.Storage,
 	if err != nil {
 		t.Fatal(err)
 	}
+	lake, err := store.NewLASConnectionRepository(database, []byte(testKodoKey))
+	if err != nil {
+		t.Fatal(err)
+	}
 	videoModel := chatcompletions.NewVideoModel(provider, client)
 	registry := store.NewOperatorRegistry(database)
+	// 仅向临时工作台登记本地夹具，生产发布清单不包含测试算子。
+	extras = append(extras, operator.Registration{
+		Definition:     greeting.Definition(),
+		Implementation: greeting.NewTask(),
+	})
 	for _, extra := range extras {
 		if _, err := registry.Register(t.Context(), domain.WorkspaceID, extra.Definition.ID); err != nil {
 			t.Fatal(err)
 		}
 	}
-	catalog, err := operator.NewTaskCatalog(registry, append(builtin.Tasks(videoModel, resolver), extras...)...)
+	lakeClient := las.NewClient(lake, client, resolver)
+	publishedTasks := builtin.Tasks(videoModel, resolver, lakeClient)
+	catalog, err := operator.NewTaskCatalog(registry, append(publishedTasks, extras...)...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	receipts := store.NewReceiptRepository(database)
 	repository := store.NewDatasetRepository(database)
-	datasets := dataset.NewDatasetService(repository, objects)
+	datasets := dataset.NewDatasetService(repository, objects, kodo.NewResultWriter(grants))
 	datasetHandler := handler.NewDatasetHandler(datasets, receipts)
 	accounts := account.NewAccountService(store.NewAccountRepository(database))
-	settings := admin.NewService(accounts, grants, provider, testKodoRegions{})
+	connections := admin.NewConnectionService(grants, provider, lake, testKodoRegions{})
 	taskRepo := store.NewOperatorTaskRepository(database)
-	tasks := operatortask.NewTaskService(catalog, store.NewOperatorVerificationRepository(provider), taskRepo, accounts, tokens, datasets)
+	tasks := operatortask.NewTaskService(catalog, store.NewOperatorBindingRepository(provider, lake), taskRepo, accounts, tokens, datasets)
 	published, err := catalog.PublishedDefinitions(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -154,8 +166,8 @@ func assembleRoutesWithNodes(t *testing.T, db *gorm.DB, objects dataset.Storage,
 	workflowHandler := handler.NewWorkflowHandler(flows, nodes, runs, receipts)
 	pool := taskqueue.NewPool(store.NewTaskQueueRepository(database), tasks, runs, concurrency)
 	return router.New(authenticator, consoleOrigin, router.Handlers{
-		Admin:         settings,
-		Tokens:        handler.NewClientTokenHandler(clienttoken.NewService(tokens)),
+		Connections:   handler.NewConnectionHandler(connections),
+		Tokens:        handler.NewClientTokenHandler(admin.NewClientTokenService(tokens)),
 		Accounts:      handler.NewAccountHandler(accounts, strings.HasPrefix(consoleOrigin, "https://")),
 		OperatorTasks: handler.NewOperatorTaskHandler(catalog, tasks, receipts),
 		TaskCenter:    handler.NewTaskCenterHandler(taskcenter.NewService(store.NewTaskCenterRepository(database), catalog)),

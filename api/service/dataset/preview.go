@@ -4,7 +4,7 @@ package dataset
 import (
 	"context"
 
-	"github.com/sunqirui1987/pi-las/api/authz"
+	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/lerobot"
 )
 
@@ -30,7 +30,7 @@ type Preview struct {
 
 // PreviewDataset 返回指定的 Episode 页，读取授权在每个请求内重新检查。
 func (s *DatasetService) PreviewDataset(ctx context.Context, id string, page int) (Preview, error) {
-	identity, err := authz.Require(ctx, authz.ReadDataset)
+	identity, err := auth.RequireMember(ctx)
 	if err != nil {
 		return Preview{}, err
 	}
@@ -83,5 +83,5 @@ func previewPage(total, page int) (Preview, int, int) {
 
 // preview 投影可公开的 Episode 摘要，不返回底层对象清单。
 func (sample recordingSample) preview() PreviewSample {
-	return PreviewSample{ID: sample.ID, Revision: sample.Revision, Episode: sample.Episode}
+	return PreviewSample{Annotations: sample.Annotations, ID: sample.ID, Revision: sample.Revision, Episode: sample.Episode}
 }

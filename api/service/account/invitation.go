@@ -31,9 +31,9 @@ type AcceptInput struct {
 
 // IssueInvitation 为管理员指定的邮箱生成一次性邀请。
 func (s *AccountService) IssueInvitation(ctx context.Context, rawEmail string) (IssuedInvitation, error) {
-	identity, ok := auth.FromContext(ctx)
-	if !ok || identity.Kind != auth.ConsoleSession || identity.Role != PlatformAdmin {
-		return IssuedInvitation{}, domain.Problem("FORBIDDEN", "", "仅管理员可签发成员邀请")
+	identity, err := auth.RequireAdmin(ctx)
+	if err != nil {
+		return IssuedInvitation{}, err
 	}
 	email, err := normalizeEmail(rawEmail)
 	if err != nil {
@@ -51,7 +51,7 @@ func (s *AccountService) IssueInvitation(ctx context.Context, rawEmail string) (
 	}
 	token := hex.EncodeToString(random[:])
 	invitation := entity.Invitation{
-		Digest:    sessionDigest(token),
+		Digest:    auth.TokenDigest(token),
 		Email:     email,
 		IssuedBy:  identity.Subject,
 		ExpiresAt: time.Now().Add(invitationLifetime),
@@ -67,7 +67,7 @@ func (s *AccountService) AcceptInvitation(ctx context.Context, input AcceptInput
 	if len(input.Token) != 64 {
 		return invalidInvitation()
 	}
-	digest := sessionDigest(input.Token)
+	digest := auth.TokenDigest(input.Token)
 	invitation, err := s.repository.PendingInvitation(ctx, digest, time.Now())
 	if errors.Is(err, ErrMissing) {
 		return invalidInvitation()
@@ -75,7 +75,7 @@ func (s *AccountService) AcceptInvitation(ctx context.Context, input AcceptInput
 	if err != nil {
 		return err
 	}
-	user, err := s.newUser(ctx, User, CreateInput{
+	user, err := s.newUser(ctx, Member, CreateInput{
 		Name:     input.Name,
 		Email:    invitation.Email,
 		Password: input.Password,

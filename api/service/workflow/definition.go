@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/sunqirui1987/pi-las/api/auth"
-	"github.com/sunqirui1987/pi-las/api/authz"
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/logging"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
@@ -36,13 +35,11 @@ func NewService(db *gorm.DB, nodes Nodes) *Service {
 	return &Service{db: db, nodes: nodes}
 }
 
-// Summary 投影可访问流程的名称与维护权限。
+// Summary 投影共享流程的名称与创建人。
 type Summary struct {
-	ID        string `json:"workflow_id"`
-	Name      string `json:"name"`
-	Creator   string `json:"creator"`
-	Deletable bool   `json:"deletable"`
-	Editable  bool   `json:"editable"`
+	ID      string `json:"workflow_id"`
+	Name    string `json:"name"`
+	Creator string `json:"creator"`
 }
 
 // Detail 包含共享工作台最后保存的定义。
@@ -61,7 +58,7 @@ type Change struct {
 
 // List 从共享定义直接提取缩略图，避免为每张卡片读取完整详情。
 func (s *Service) List(ctx context.Context) ([]DirectoryItem, error) {
-	actor, err := authz.Require(ctx, authz.ManageWorkflow)
+	actor, err := auth.RequireMember(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -72,7 +69,7 @@ func (s *Service) List(ctx context.Context) ([]DirectoryItem, error) {
 	}
 	items := make([]DirectoryItem, 0, len(rows))
 	for _, row := range rows {
-		item := DirectoryItem{Summary: summary(row, actor)}
+		item := DirectoryItem{Summary: summary(row)}
 		if err := json.Unmarshal(row.Graph, &item.Preview); err != nil {
 			return nil, logging.Diagnose(err, logging.Failure{
 				Component: "workflow",
@@ -87,7 +84,7 @@ func (s *Service) List(ctx context.Context) ([]DirectoryItem, error) {
 
 // Get 返回当前工作台最后保存的定义与修订。
 func (s *Service) Get(ctx context.Context, id string) (Detail, error) {
-	actor, err := authz.Require(ctx, authz.ManageWorkflow)
+	actor, err := auth.RequireMember(ctx)
 	if err != nil {
 		return Detail{}, err
 	}
@@ -95,7 +92,7 @@ func (s *Service) Get(ctx context.Context, id string) (Detail, error) {
 	if err != nil {
 		return Detail{}, err
 	}
-	item := Detail{Summary: summary(row, actor), Revision: row.Revision}
+	item := Detail{Summary: summary(row), Revision: row.Revision}
 	if err := json.Unmarshal(row.Graph, &item.Graph); err != nil {
 		return Detail{}, err
 	}
@@ -104,7 +101,7 @@ func (s *Service) Get(ctx context.Context, id string) (Detail, error) {
 
 // Save 验证画布后按原修订保存，允许流程暂未连通。
 func (s *Service) Save(ctx context.Context, id string, change Change) (Detail, error) {
-	actor, err := authz.Require(ctx, authz.ManageWorkflow)
+	actor, err := auth.RequireMember(ctx)
 	if err != nil {
 		return Detail{}, err
 	}
@@ -140,7 +137,7 @@ func (s *Service) Save(ctx context.Context, id string, change Change) (Detail, e
 	}
 	logging.FromContext(ctx).InfoContext(ctx, "workflow.saved", "workspace_id", actor.WorkspaceID, "actor_id", actor.Subject,
 		"workflow_id", row.ID, "revision", row.Revision)
-	return Detail{Summary: summary(row, actor), Revision: row.Revision, Graph: change.Graph}, nil
+	return Detail{Summary: summary(row), Revision: row.Revision, Graph: change.Graph}, nil
 }
 
 // saveDefinition 只更新定义字段，不覆盖受理事务维护的快照指针。
@@ -160,9 +157,6 @@ func saveDefinition(ctx context.Context, tx *gorm.DB, actor auth.Identity, id st
 		if err != nil {
 			return row, err
 		}
-		if !summary(row, actor).Editable {
-			return row, missingDefinition()
-		}
 		if row.Revision != change.Revision {
 			return row, definitionConflict()
 		}
@@ -180,10 +174,13 @@ func saveDefinition(ctx context.Context, tx *gorm.DB, actor auth.Identity, id st
 	return row, nil
 }
 
-// summary 按工作流创建人和当前平台角色计算编辑及删除权限。
-func summary(row entity.WorkflowDefinition, actor auth.Identity) Summary {
-	editable := row.Creator == actor.Subject || actor.Role == "platform_admin"
-	return Summary{ID: row.ID, Name: row.Name, Creator: row.Creator, Editable: editable, Deletable: editable}
+// summary 保留原创建人供追溯，共享工作流不按创建人分配维护权限。
+func summary(row entity.WorkflowDefinition) Summary {
+	return Summary{
+		ID:      row.ID,
+		Name:    row.Name,
+		Creator: row.Creator,
+	}
 }
 
 // findDefinition 按工作台复合键定位未删除的流程定义。
@@ -206,7 +203,7 @@ func (s *Service) release(ctx context.Context, workspace, id string, version int
 	return row, logging.DatabaseError("读取工作流运行快照", err)
 }
 
-// missingDefinition 对不存在或无维护权限的工作流返回相同错误。
+// missingDefinition 对已删除或工作台范围外的流程返回相同错误。
 func missingDefinition() error {
 	return domain.Problem("NOT_FOUND", "workflow_id", "未找到工作流")
 }

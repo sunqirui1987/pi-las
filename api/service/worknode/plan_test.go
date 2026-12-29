@@ -26,10 +26,14 @@ func mappingSample(t *testing.T) dataset.PreviewSample {
 func TestBuiltinEpisodePlan(t *testing.T) {
 	sample := mappingSample(t)
 	state := operatortask.ExecutionBinding{DefaultModel: "fixture"}
-	for _, entry := range builtin.Tasks(nil, nil) {
+	for _, entry := range builtin.Tasks(nil, nil, nil) {
 		def := entry.Definition
 		step := Step{OperatorID: def.ID, Source: "episode", Output: "result"}
 		node := Instance{ID: "fixture"}
+		if def.InputType == "object" && !def.EpisodeVideo {
+			// 结构化输入使用完整示例，不从当前片段猜测资产地址和标注。
+			node.Bindings = map[string]InputBinding{"result": {Source: SourceLiteral, Text: string(def.ExampleInput)}}
+		}
 		if def.EpisodeVideo {
 			node.Bindings = map[string]InputBinding{"result": {Source: "episode", Camera: "side"}}
 		}
@@ -81,12 +85,12 @@ func TestBuiltinEpisodePlan(t *testing.T) {
 func TestEpisodeValues(t *testing.T) {
 	sample := mappingSample(t)
 	for kind, want := range map[string]string{"number": "7", "integer": "7", "string": "7", "array": `["移动"]`, "null": "null"} {
-		value, err := EpisodeInput(sample, operator.TaskDefinition{InputType: kind})
+		value, err := EpisodeInput(sample, operator.TaskDefinition{TaskInput: operator.TaskInput{InputType: kind}})
 		if err != nil || value != want {
 			t.Fatalf("%s 默认映射错误：%v", kind, err)
 		}
 	}
-	if _, err := EpisodeInput(sample, operator.TaskDefinition{InputType: "boolean"}); err == nil {
+	if _, err := EpisodeInput(sample, operator.TaskDefinition{TaskInput: operator.TaskInput{InputType: "boolean"}}); err == nil {
 		t.Fatal("布尔输入需要明确的绑定")
 	}
 	for raw, want := range map[string]string{`""`: "", "false": "false", "[]": "[]", "9007199254740993": "9007199254740993"} {

@@ -38,7 +38,7 @@ func consoleIdentity(accounts *handler.AccountHandler, platform bool, next http.
 		}
 		identity := account.WorkspaceIdentity(profile)
 		handler.RecordActor(w, identity)
-		if platform && profile.Role != account.PlatformAdmin {
+		if platform && !identity.Admin {
 			handler.Error(w, domain.Problem("FORBIDDEN", "", "当前账号无权管理平台"))
 			return
 		}

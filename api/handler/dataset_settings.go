@@ -5,7 +5,6 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/sunqirui1987/pi-las/api/authz"
 	"github.com/sunqirui1987/pi-las/api/logging"
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
 )
@@ -26,7 +25,7 @@ func (h *DatasetHandler) Update(w http.ResponseWriter, r *http.Request) {
 	commit := func(ctx context.Context) (datasetRegistered, error) {
 		return datasetRegistered{ID: id}, h.service.UpdateMetadata(ctx, id, input.Metadata)
 	}
-	writeOnce(w, r, h.receipts, authz.RegisterDataset, "dataset.update_metadata", id, http.StatusOK, input, commit)
+	writeOnce(w, r, h.receipts, "dataset.update_metadata", id, http.StatusOK, input, commit)
 }
 
 // updateRecording 只在需要新提交时复查云端对象，重放沿用原回执。
@@ -44,7 +43,7 @@ func (h *DatasetHandler) updateRecording(w http.ResponseWriter, r *http.Request,
 	commit := func(ctx context.Context) (datasetRegistered, error) {
 		return datasetRegistered{ID: id}, h.service.CommitEditDirectory(ctx, id, prepared)
 	}
-	writeOncePrepared(w, r, h.receipts, authz.RegisterDataset, "dataset.update_metadata", id, http.StatusOK, input, check, commit)
+	writeOncePrepared(w, r, h.receipts, "dataset.update_metadata", id, http.StatusOK, input, check, commit)
 }
 
 // Delete 返回移除登记的回执；重放时无需再次查找已删除的记录。
@@ -53,7 +52,7 @@ func (h *DatasetHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	commit := func(ctx context.Context) (datasetRegistered, error) {
 		return datasetRegistered{ID: id}, h.service.Delete(ctx, id)
 	}
-	saved := writeOncePrepared(w, r, h.receipts, authz.RegisterDataset, "dataset.delete", id, http.StatusOK, nil, nil, commit)
+	saved := writeOncePrepared(w, r, h.receipts, "dataset.delete", id, http.StatusOK, nil, nil, commit)
 	if saved != nil {
 		logging.FromContext(r.Context()).InfoContext(r.Context(), "dataset.delete_receipt", "dataset_id", id)
 	}

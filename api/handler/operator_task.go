@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strconv"
 
-	"github.com/sunqirui1987/pi-las/api/authz"
+	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/logging"
 	"github.com/sunqirui1987/pi-las/api/service/operator"
@@ -29,7 +29,7 @@ func NewOperatorTaskHandler(catalog *operator.TaskCatalog, tasks *operatortask.T
 
 // List 返回工作空间内的公开算子摘要。
 func (h *OperatorTaskHandler) List(w http.ResponseWriter, r *http.Request) {
-	actor, err := authz.Require(r.Context(), authz.ReadOperator)
+	actor, err := auth.RequireMember(r.Context())
 	if err != nil {
 		Error(w, err)
 		return
@@ -62,9 +62,9 @@ func (h *OperatorTaskHandler) List(w http.ResponseWriter, r *http.Request) {
 	}{Items: items, Next: next})
 }
 
-// Detail 返回参数说明、示例和普通运行资格，不暴露私有依赖。
+// Detail 返回参数说明和工作台示例，不暴露私有依赖。
 func (h *OperatorTaskHandler) Detail(w http.ResponseWriter, r *http.Request) {
-	actor, err := authz.Require(r.Context(), authz.ReadOperator)
+	actor, err := auth.RequireMember(r.Context())
 	if err != nil {
 		Error(w, err)
 		return
@@ -105,8 +105,8 @@ func (h *OperatorTaskHandler) Submit(purpose operatortask.Purpose) http.HandlerF
 			Error(w, err)
 			return
 		}
-		if purpose != operatortask.TestTask && request.ConfirmExternal {
-			Error(w, domain.Problem("INVALID_INPUT", "confirm_external", "仅资格验证使用外发确认字段"))
+		if purpose != operatortask.ConsoleTask && request.ConfirmExternal {
+			Error(w, domain.Problem("INVALID_INPUT", "confirm_external", "仅控制台运行使用外发确认字段"))
 			return
 		}
 		requestID := w.Header().Get(RequestIDHeader)

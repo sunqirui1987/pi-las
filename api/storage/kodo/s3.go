@@ -2,9 +2,12 @@
 package kodo
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha1"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"net/http"
 	"net/url"
 	"strings"
@@ -77,23 +80,33 @@ func invalidS3Endpoint() error {
 
 // request 构造后端专用的 SigV4 下载请求；实际发送路径与签名保持同一套转义。
 func (e s3Endpoint) request(ctx context.Context, grant Connection, key, method string) (*http.Request, error) {
-	const emptyPayloadHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+	return e.payloadRequest(ctx, grant, key, method, nil)
+}
+
+// payloadRequest 将写入的内容摘要和防覆盖条件一起签名，签名只允许发送到对应区域。
+func (e s3Endpoint) payloadRequest(ctx context.Context, grant Connection, key, method string, data []byte) (*http.Request, error) {
+	digest := sha256.Sum256(data)
+	payloadHash := hex.EncodeToString(digest[:])
 	path := "/" + key
 	if e.bucket == "" {
 		path = "/" + grant.Bucket + path
 	}
 	address := grant.S3Endpoint + httpbinding.EscapePath(path, false)
-	req, err := http.NewRequestWithContext(ctx, method, address, nil)
+	req, err := http.NewRequestWithContext(ctx, method, address, bytes.NewReader(data))
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Accept-Encoding", "identity")
-	req.Header.Set("X-Amz-Content-Sha256", emptyPayloadHash)
+	req.Header.Set("X-Amz-Content-Sha256", payloadHash)
+	if method == http.MethodPut {
+		req.Header.Set("If-None-Match", "*")
+		req.Header.Set("Content-Type", "application/octet-stream")
+	}
 	credentials := aws.Credentials{AccessKeyID: grant.AccessKey, SecretAccessKey: grant.SecretKey}
 	signer := v4.NewSigner(func(options *v4.SignerOptions) {
 		options.DisableURIPathEscaping = true
 	})
-	if err := signer.SignHTTP(ctx, credentials, req, emptyPayloadHash, "s3", e.region, time.Now()); err != nil {
+	if err := signer.SignHTTP(ctx, credentials, req, payloadHash, "s3", e.region, time.Now()); err != nil {
 		return nil, err
 	}
 	return req, nil

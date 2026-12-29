@@ -1,7 +1,11 @@
-// Package auth 将客户凭证或控制台会话解析为同一份工作台身份，不授予额外权限。
+// Package auth 统一管理工作台身份、凭证认证与动作授权，不依赖 HTTP 或具体业务服务。
 package auth
 
-import "context"
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+)
 
 // SessionCookie 是控制台会话的唯一 Cookie 名称。
 const SessionCookie = "pilas_session"
@@ -10,19 +14,18 @@ const SessionCookie = "pilas_session"
 type Kind string
 
 const (
-	// ClientToken 只用于客户 Bearer 认证。
-	ClientToken Kind = "client_token"
+	// APIKey 只用于客户 Bearer 认证，不代表任何控制台账号。
+	APIKey Kind = "client_token"
 	// ConsoleSession 只用于控制台会话 Cookie。
 	ConsoleSession Kind = "console_session"
 )
 
-// Identity 保存服务端授权配置中的调用方、工作台和动作，不包含原始凭证。
+// Identity 记录服务端解析的调用方和工作台，只有登录会话可以管理平台。
 type Identity struct {
 	Subject     string
 	WorkspaceID string
-	Actions     []string
 	Kind        Kind
-	Role        string
+	Admin       bool
 }
 
 // identityKey 隔离认证上下文键。
@@ -37,4 +40,10 @@ func WithIdentity(ctx context.Context, identity Identity) context.Context {
 func FromContext(ctx context.Context) (Identity, bool) {
 	identity, ok := ctx.Value(identityKey{}).(Identity)
 	return identity, ok
+}
+
+// TokenDigest 计算凭证摘要，不持久化明文。
+func TokenDigest(token string) string {
+	digest := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(digest[:])
 }

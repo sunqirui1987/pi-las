@@ -4,17 +4,21 @@ import { formatJSON, jsonObject } from "./operator-json";
 
 /** 使用算子示例初始化编辑区；没有默认模型时清空示例中的占位值。 */
 export function initialTestDraft(item: OperatorDetailData) {
-  const sample = jsonObject(item.example_input);
+  const input = item.example_input;
+  const sample = jsonObject(input);
   if (sample && item.example_model_field) {
     return formatJSON({ ...sample, [item.example_model_field]: "" });
   }
-  return formatJSON(item.example_input) ?? "";
+  return formatJSON(input) ?? "";
 }
 
 /** 在弹出外发确认前检查公开契约。提交仍使用原始 JSON，以免损失数字精度。 */
 export function validateTestJSON(
   draft: string,
-  item: Pick<OperatorDetailData, "input_type" | "example_model_field">,
+  item: Pick<
+    OperatorDetailData,
+    "input_type" | "example_model_field" | "parameters"
+  >,
 ) {
   if (new TextEncoder().encode(draft.trim()).byteLength > 512 * 1024) {
     return "输入 JSON 不能超过 512 KiB。";
@@ -27,6 +31,34 @@ export function validateTestJSON(
   }
   if (!matchesType(data, draft, item.input_type)) {
     return "输入应为 JSON " + item.input_type + " 类型。";
+  }
+  for (const field of item.parameters ?? []) {
+    if (field.format !== "tos_directory") {
+      continue;
+    }
+    const output = jsonObject(data)?.[field.name];
+    if (output === undefined && !field.required) {
+      continue;
+    }
+    if (
+      typeof output !== "string" ||
+      !/^tos:\/\/[a-z0-9][a-z0-9.-]*[a-z0-9]\/+[^/?#\s\\][^?#\s\\]*$/.test(
+        output,
+      ) ||
+      output.split("/").some((part) => part === "." || part === "..")
+    ) {
+      return (
+        field.name +
+        " 须填写可读写的 tos://bucket/path 目录，不能使用七牛云地址、查询参数或片段。"
+      );
+    }
+    if (output.startsWith("tos://your-bucket/")) {
+      return (
+        "请将 " +
+        field.name +
+        " 中的示例桶 your-bucket 换成已授权的火山 TOS 桶。"
+      );
+    }
   }
   if (item.example_model_field) {
     const model = jsonObject(data)?.[item.example_model_field];

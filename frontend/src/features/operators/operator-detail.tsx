@@ -16,8 +16,16 @@ import { OperatorMark } from "./operator-mark";
 import { useOperatorDetail } from "./use-catalog";
 
 /** 按当前 API 操作通用的章节跳转，不改变 Submit 或 Poll。 */
-function SectionLinks() {
+function SectionLinks({
+  comparison,
+  limits,
+}: {
+  comparison: boolean;
+  limits: boolean;
+}) {
   const sections = [
+    ...(comparison ? [["video-comparison", "效果展示"]] : []),
+    ...(limits ? [["operator-limits", "算子限制"]] : []),
     ["api-request", "请求正文"],
     ["api-parameters", "请求参数"],
     ["api-auth", "鉴权与请求头"],
@@ -69,7 +77,9 @@ export function OperatorDetail({
   testParams.set("view", "test");
   const apiParams = new URLSearchParams(query.toString());
   apiParams.delete("view");
-  if (apiParams.has("task")) apiParams.set("view", "api");
+  if (apiParams.has("task")) {
+    apiParams.set("view", "api");
+  }
   const apiQuery = apiParams.toString();
   const apiLink = apiQuery ? path + "?" + apiQuery : path;
   const testLink = path + "?" + testParams.toString();
@@ -141,14 +151,20 @@ export function OperatorDetail({
                 </span>
               </div>
             </div>
-            {!testing && <SectionLinks />}
+            {!testing && (
+              <SectionLinks
+                comparison={Boolean(item.video_demo || item.result_view)}
+                limits={Boolean(item.limits?.length)}
+              />
+            )}
           </div>
           <div className="operator-detail-main">
             <div hidden={testing}>
-              <OperatorApiGuide item={item} admin={admin} />
+              <OperatorApiGuide item={item} admin={admin} visible={!testing} />
             </div>
             <div hidden={!testing}>
               <OperatorTest
+                visible={testing}
                 item={item}
                 admin={admin}
                 initialTask={initialTask}

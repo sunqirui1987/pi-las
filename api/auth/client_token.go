@@ -1,9 +1,8 @@
+// 本文件验证客户 Bearer 凭证，按摘要重新查询可用身份。
 package auth
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"strings"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
@@ -26,12 +25,6 @@ type ClientAuthenticator struct {
 // NewClientAuthenticator 注入客户令牌查询。
 func NewClientAuthenticator(lookup ClientTokenLookup) *ClientAuthenticator {
 	return &ClientAuthenticator{lookup: lookup}
-}
-
-// TokenDigest 计算凭证摘要，不持久化明文。
-func TokenDigest(token string) string {
-	digest := sha256.Sum256([]byte(token))
-	return hex.EncodeToString(digest[:])
 }
 
 // Authenticate 只从客户令牌解析工作台身份，不从请求读取角色或范围。

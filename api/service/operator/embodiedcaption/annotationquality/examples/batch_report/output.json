@@ -1,0 +1,14 @@
+{
+  "template_name": "batch_report",
+  "execution_status": "completed",
+  "result": {
+    "summary": "两个案例中一个未通过，请优先复核未通过的案例。",
+    "batch_report": {
+      "total_cases": 2,
+      "passed_cases": 1,
+      "rejected_cases": 1,
+      "review_cases": 0,
+      "pass_rate": 0.5
+    }
+  }
+}

@@ -25,14 +25,14 @@ type LatestRun struct {
 	LastRunAt     time.Time `json:"last_run_at,omitzero"`
 }
 
-// DirectoryItem 分别展示共享定义、维护权限和本人运行摘要。
+// DirectoryItem 分别展示共享定义和本人运行摘要。
 type DirectoryItem struct {
 	Summary
 	LatestRun
 	Preview GraphPreview `json:"preview"`
 }
 
-// Directory 只读取可见定义，维护权限不扩大运行摘要的读取范围。
+// Directory 展示共享定义，最近运行只按当前发起人查询。
 func (s *RunService) Directory(ctx context.Context) ([]DirectoryItem, error) {
 	scope, err := scopeForRun(ctx, "", "")
 	if err != nil {

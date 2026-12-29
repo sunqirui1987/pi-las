@@ -17,7 +17,7 @@ func TestConsoleDatasetSettings(t *testing.T) {
 	db := newMemberTestDatabase(t)
 	location := datasetRoot
 	location.Prefix += "project1/"
-	storage := localRecordingStorage(t, location, "project1")
+	storage := twoCameraStorage(t, location, 2)
 	storage.offline.Store(true)
 	routes := assembleTestRoutes(t, db, storage)
 	repo := store.NewDatasetRepository(store.NewDatabase(db))

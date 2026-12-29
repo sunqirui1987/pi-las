@@ -5,6 +5,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/storage"
 )
@@ -30,7 +31,7 @@ type PreparedImport struct {
 
 // ValidateImport 在重放回执前校验目录授权。
 func (s *DatasetService) ValidateImport(ctx context.Context, input DirectoryImport) error {
-	if _, err := consoleDatasetIdentity(ctx); err != nil {
+	if _, err := auth.RequireMember(ctx); err != nil {
 		return err
 	}
 	if !validDatasetName(input.Name) {
@@ -61,7 +62,7 @@ func (s *DatasetService) PrepareImport(ctx context.Context, input DirectoryImpor
 
 // CommitImport 只写共享数据集，由调用方和回执原子提交。
 func (s *DatasetService) CommitImport(ctx context.Context, prepared PreparedImport) (string, error) {
-	identity, err := consoleDatasetIdentity(ctx)
+	identity, err := auth.RequireMember(ctx)
 	if err != nil {
 		return "", err
 	}

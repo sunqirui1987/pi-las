@@ -176,8 +176,17 @@ func TestWorkflowVideoRun(t *testing.T) {
 	// 模拟记录派发后进程退出，接管必须沿用原任务并拒绝重发。
 	interrupted := submit("interrupted")
 	runQueuedStep(t, ctx, restarted)
+	// 接管测试只推进当前运行的子任务时钟，避免应用与数据库的微小时差导致空领。
+	var interruptedStep entity.WorkflowRunStep
+	err = db.WithContext(ctx).
+		Where("workspace_id = ? AND run_id = ? AND task_id IS NOT NULL", domain.WorkspaceID, interrupted.ID).
+		Take(&interruptedStep).Error
+	if err != nil || interruptedStep.TaskID == nil {
+		t.Fatalf("缺少视频子任务检查点：%v", err)
+	}
+	expireTaskClock(t, db, *interruptedStep.TaskID, "next_poll_at")
 	claimed, err := store.NewTaskQueueRepository(database).Claim(ctx, domain.WorkspaceID)
-	if err != nil || claimed.Operator == nil || claimed.Operator.Purpose != "workflow" {
+	if err != nil || claimed.Operator == nil || claimed.Operator.Purpose != "workflow" || claimed.Operator.ID != *interruptedStep.TaskID {
 		t.Fatalf("没有领取视频子任务：%v", err)
 	}
 	task := *claimed.Operator
@@ -191,6 +200,17 @@ func TestWorkflowVideoRun(t *testing.T) {
 	if failure.Status != "FAILED" || failure.Code != "MODEL_RESULT_UNKNOWN" || failure.ResultID != "" || model.clips != 2 {
 		t.Fatal("接管结果不明的子任务不得重发或发布")
 	}
+	// 手工续跑也不能重新提交结果未知的请求，即使发起人和录制均一致。
+	resume := input
+	resume.ResumeID = interrupted.ID
+	request := httptest.NewRequest(http.MethodPost, path+"/runs", strings.NewReader(testDatasetJSON(t, resume)))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Origin", consoleOrigin)
+	request.Header.Set("Idempotency-Key", "resume-unknown")
+	request.AddCookie(other)
+	denied := httptest.NewRecorder()
+	routes.ServeHTTP(denied, request)
+	requireStatus(t, denied, http.StatusConflict)
 	// 运行只绑定原连接，不能将未派发的片段交给新连接。
 	rotated := submit("rotated")
 	runQueuedStep(t, ctx, restarted)

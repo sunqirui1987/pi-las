@@ -1,0 +1,16 @@
+# 仅源码构建时叠加。迁移与网关复用同一个 api 镜像。
+x-source: &source
+  org.opencontainers.image.source: "${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-sunqirui1987/pi-las}"
+  org.opencontainers.image.revision: "${GITHUB_SHA:-local}"
+
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.api
+      labels: *source
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+      labels: *source

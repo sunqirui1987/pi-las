@@ -10,6 +10,7 @@ import (
 
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/service/operator"
+	"github.com/sunqirui1987/pi-las/api/service/operator/builtin"
 	"github.com/sunqirui1987/pi-las/api/service/operator/embodiedcaption"
 	"github.com/sunqirui1987/pi-las/api/service/operator/embodiedcaption/actiontimeline"
 )
@@ -84,5 +85,35 @@ func TestSharedVideoRules(t *testing.T) {
 				t.Fatalf("失败分类或输出不正确：%v", err)
 			}
 		})
+	}
+}
+
+// TestVideoExamplePairs 用发布的输出代替模型响应，让成对样例经过实际场景校验。
+func TestVideoExamplePairs(t *testing.T) {
+	var reply embodiedcaption.InferenceResult
+	model := inferenceFunc(func(ctx context.Context, call embodiedcaption.InferenceCall) (embodiedcaption.InferenceResult, error) {
+		return reply, call.BeforeDispatch(ctx)
+	})
+	resolver := fixtureResolver{netip.MustParseAddr("8.8.8.8")}
+	for _, entry := range builtin.Tasks(model, resolver, nil) {
+		if !entry.Definition.EpisodeVideo {
+			continue
+		}
+		def, err := entry.Definition.WithExampleModel("offline")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(def.ExampleOutput, &reply); err != nil {
+			t.Fatal(err)
+		}
+		result, err := entry.Implementation.Submit(t.Context(), operator.TaskCall{
+			Input: def.ExampleInput,
+			BeforeDispatch: func(context.Context) error {
+				return nil
+			},
+		})
+		if err != nil || string(result.Output) != string(def.ExampleOutput) {
+			t.Fatalf("%s 示例输入与场景输出不匹配：%v", def.ID, err)
+		}
 	}
 }

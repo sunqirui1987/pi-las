@@ -6,7 +6,11 @@ import { useState, type FormEvent } from "react";
 import { Feedback } from "../../components/feedback";
 import { PageHeading } from "../../components/page-heading";
 import { ResourceFeedback } from "../../components/resource-feedback";
-import { useModelConnectionSettings } from "./use-model-connection-settings";
+import {
+  readModelConnectionSettings,
+  saveModelConnectionSettings,
+} from "../../adapters/admin/model-connection-settings";
+import { useConnectionSettings } from "./use-connection-settings";
 
 const modelinkBaseURL = "https://api.modelink.ai/v1";
 
@@ -18,7 +22,10 @@ function connectionAddress(value: string) {
 /** 管理员配置代码算子共用的 OpenAI 兼容连接。 */
 export function ModelConnectionSettings() {
   const { resource, settings, saved, error, saving, submit, clearFeedback } =
-    useModelConnectionSettings();
+    useConnectionSettings(
+      readModelConnectionSettings,
+      saveModelConnectionSettings,
+    );
   const [draftURL, setDraftURL] = useState<string>();
   const [draftModel, setDraftModel] = useState<string>();
   const [draftKey, setDraftKey] = useState<string>();

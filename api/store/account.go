@@ -109,7 +109,7 @@ func (r *AccountRepository) SetUserDisabled(ctx context.Context, id string, disa
 		changes["auth_expires_at"] = nil
 	}
 	result := r.database.Session(ctx).Model(&entity.User{}).
-		Where("role = ? AND id = ?", account.User, id).Updates(changes)
+		Where("role = ? AND id = ?", account.Member, id).Updates(changes)
 	return accountUpdateError("更新成员状态", result)
 }
 

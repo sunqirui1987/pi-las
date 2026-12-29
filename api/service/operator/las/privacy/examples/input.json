@@ -1,0 +1,10 @@
+{
+  "url": "https://las-ai-cn-beijing-online.tos-cn-beijing.volces.com/operator_cards_serving/public/online/las_privacy_blur/card.MOV",
+  "categories": [
+    "card",
+    "screen"
+  ],
+  "output_tos_path": "tos://your-bucket/privacy-results",
+  "render": true,
+  "blur_sigma_ratio": 0.04
+}

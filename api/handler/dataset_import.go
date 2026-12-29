@@ -5,7 +5,6 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/sunqirui1987/pi-las/api/authz"
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
 )
 
@@ -45,7 +44,7 @@ func (h *DatasetHandler) BindDirectory(w http.ResponseWriter, r *http.Request) {
 	commit := func(ctx context.Context) (datasetRegistered, error) {
 		return datasetRegistered{ID: id}, h.service.CommitBinding(ctx, id, prepared)
 	}
-	writeOncePrepared(w, r, h.receipts, authz.RegisterDataset, "dataset.bind_directory", id, http.StatusOK, input, check, commit)
+	writeOncePrepared(w, r, h.receipts, "dataset.bind_directory", id, http.StatusOK, input, check, commit)
 }
 
 // importDataset 在回执事务外读取存储，成功只提交资源和回执。
@@ -60,5 +59,5 @@ func (h *DatasetHandler) importDataset(w http.ResponseWriter, r *http.Request, i
 		id, err := h.service.CommitImport(ctx, prepared)
 		return datasetRegistered{ID: id}, err
 	}
-	writeOncePrepared(w, r, h.receipts, authz.RegisterDataset, "dataset.import", "", http.StatusCreated, input, check, commit)
+	writeOncePrepared(w, r, h.receipts, "dataset.import", "", http.StatusCreated, input, check, commit)
 }

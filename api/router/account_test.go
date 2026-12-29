@@ -11,7 +11,7 @@ import (
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/migration"
 	"github.com/sunqirui1987/pi-las/api/service/account"
-	"github.com/sunqirui1987/pi-las/api/service/clienttoken"
+	"github.com/sunqirui1987/pi-las/api/service/admin"
 	"github.com/sunqirui1987/pi-las/api/store"
 	"github.com/sunqirui1987/pi-las/api/testutil/testdb"
 )
@@ -71,7 +71,7 @@ func TestAccountHTTP(t *testing.T) {
 		t.Fatal("平台管理员没有出现在用户列表")
 	}
 	member := addTestUser(t, routes, current, "member@example.test")
-	memberCookie := loginCookie(t, routes, member.Email, account.User)
+	memberCookie := loginCookie(t, routes, member.Email, account.Member)
 	requireStatus(t, accountCall(routes, "GET", usersPath, memberCookie, "", ""), http.StatusForbidden)
 	const tokensPath = "/internal/admin/tokens"
 	const tokenInput = `{"name":"CI"}`
@@ -79,7 +79,7 @@ func TestAccountHTTP(t *testing.T) {
 	requireStatus(t, accountCall(routes, "GET", tokensPath, memberCookie, "", ""), http.StatusForbidden)
 	issued := accountCall(routes, "POST", tokensPath, current, consoleOrigin, tokenInput)
 	requireStatus(t, issued, http.StatusCreated)
-	var token clienttoken.IssuedToken
+	var token admin.IssuedToken
 	if err := json.Unmarshal(issued.Body.Bytes(), &token); err != nil || token.Secret == "" {
 		t.Fatal("令牌创建响应缺少明文")
 	}
@@ -89,13 +89,13 @@ func TestAccountHTTP(t *testing.T) {
 		t.Fatal("列表返回了明文令牌")
 	}
 	const missingTask = "task_missing"
-	requireStatus(t, pollOperator(routes, clientOperators, token.Secret, helloTask, missingTask), http.StatusNotFound)
+	requireStatus(t, pollOperator(routes, clientOperators, token.Secret, greetingTask, missingTask), http.StatusNotFound)
 	requireStatus(t, accountCall(routes, "DELETE", tokensPath+"/"+token.ID, memberCookie, consoleOrigin, ""), http.StatusForbidden)
 	requireStatus(t, accountCall(routes, "PATCH", usersPath+"/"+member.ID, current, consoleOrigin, `{"disabled":true}`), http.StatusNoContent)
 	requireStatus(t, accountCall(routes, "GET", currentPath, memberCookie, "", ""), http.StatusUnauthorized)
-	requireStatus(t, pollOperator(routes, clientOperators, token.Secret, helloTask, missingTask), http.StatusNotFound)
+	requireStatus(t, pollOperator(routes, clientOperators, token.Secret, greetingTask, missingTask), http.StatusNotFound)
 	requireStatus(t, accountCall(routes, "DELETE", tokensPath+"/"+token.ID, current, consoleOrigin, ""), http.StatusNoContent)
-	requireStatus(t, pollOperator(routes, clientOperators, token.Secret, helloTask, missingTask), http.StatusUnauthorized)
+	requireStatus(t, pollOperator(routes, clientOperators, token.Secret, greetingTask, missingTask), http.StatusUnauthorized)
 	requireStatus(t, accountCall(routes, "POST", logoutPath, current, consoleOrigin, ""), http.StatusNoContent)
 	requireStatus(t, accountCall(routes, "GET", currentPath, current, "", ""), http.StatusUnauthorized)
 }

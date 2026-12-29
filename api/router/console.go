@@ -4,13 +4,11 @@ package router
 import (
 	"net/http"
 
-	"github.com/sunqirui1987/pi-las/api/admin"
 	"github.com/sunqirui1987/pi-las/api/service/operatortask"
 )
 
 const (
 	consoleOperatorPoll = "POST /internal/operators/poll"
-	adminOperatorPoll   = "POST /internal/admin/operators/poll"
 	consoleTaskList     = "GET /internal/tasks"
 )
 
@@ -31,7 +29,7 @@ func registerConsole(mux *http.ServeMux, origin string, handlers Handlers) {
 	platform := func(next http.HandlerFunc) http.Handler {
 		return consoleOrigin(origin, consoleIdentity(accounts, true, next))
 	}
-	admin.Register(mux, handlers.Admin, platform)
+	registerAdmin(mux, handlers, platform)
 	if center := handlers.TaskCenter; center != nil {
 		mux.Handle(consoleTaskList, protected(center.List))
 	}
@@ -43,13 +41,12 @@ func registerConsole(mux *http.ServeMux, origin string, handlers Handlers) {
 		mux.Handle("GET /internal/operators/{operator_id}", protected(tasks.Detail))
 		mux.Handle("POST /internal/operators/submit", protected(tasks.Submit(operatortask.ConsoleTask)))
 		mux.Handle(consoleOperatorPoll, protected(tasks.Poll(operatortask.ConsoleTask)))
-		mux.Handle("POST /internal/admin/operators/submit", platform(tasks.Submit(operatortask.TestTask)))
-		mux.Handle(adminOperatorPoll, platform(tasks.Poll(operatortask.TestTask)))
 	}
-	mux.Handle("GET /internal/admin/tokens", platform(handlers.Tokens.List))
-	mux.Handle("POST /internal/admin/tokens", platform(handlers.Tokens.Issue))
-	mux.Handle("DELETE /internal/admin/tokens/{id}", platform(handlers.Tokens.Revoke))
 
+	mux.Handle("GET /internal/datasets/result-targets", protected(datasets.Targets))
+	mux.Handle("GET /internal/datasets/{dataset_id}/quality", protected(datasets.Quality))
+	mux.Handle("POST /internal/datasets/{dataset_id}/reviews", protected(datasets.Review))
+	mux.Handle("PUT /internal/datasets/{dataset_id}/export", protected(datasets.Export))
 	mux.Handle("GET /internal/datasets", protected(datasets.List))
 	mux.Handle("POST /internal/datasets", protected(datasets.ImportDirectory))
 	mux.Handle("GET /internal/datasets/locations", protected(datasets.Locations))

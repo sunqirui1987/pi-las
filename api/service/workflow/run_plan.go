@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	maxRunSteps           = 256
+	maxRunSteps           = 4096
 	maxEpisodeAnnotations = 64
 )
 
@@ -22,7 +22,7 @@ func (s *RunService) compileSteps(ctx context.Context, workspace string, plan []
 		count += len(node.Spec.Steps)
 	}
 	if count*len(snapshot.Samples) > maxRunSteps {
-		return nil, domain.Problem("DATASET_LIMIT", "dataset_id", "每次运行最多处理 256 个算子步骤")
+		return nil, domain.Problem("DATASET_LIMIT", "dataset_id", "每次运行最多处理 4096 个算子步骤")
 	}
 	for _, sample := range snapshot.Samples {
 		if mode == ModeAll && len(sample.Annotations)+count > maxEpisodeAnnotations {
@@ -44,6 +44,9 @@ func (s *RunService) compileSteps(ctx context.Context, workspace string, plan []
 			located.NodeID = node.ID
 			return nil, errors.Join(&located, err)
 		}
+	}
+	if err := compiled.SplitVideo(snapshot.Samples, maxRunSteps); err != nil {
+		return nil, err
 	}
 	return compiled, nil
 }

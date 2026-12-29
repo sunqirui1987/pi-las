@@ -70,7 +70,7 @@ func (o *blockingOperator) Submit(ctx context.Context, call operator.TaskCall) (
 }
 
 // Poll 拒绝同步替身不应收到的上游查询。
-func (*blockingOperator) Poll(context.Context, string) (operator.PollResult, error) {
+func (*blockingOperator) Poll(context.Context, operator.PollCall) (operator.PollResult, error) {
 	return operator.PollResult{}, errors.New("测试算子没有上游任务")
 }
 
@@ -137,25 +137,28 @@ func waitQueueReceipt(t *testing.T, fetch func() string) {
 	}
 }
 
-// queueOperatorStatus 通过发起管理员的真实 Poll 读取任务状态。
+// queueOperatorStatus 通过发起成员的真实 Poll 读取任务状态。
 func queueOperatorStatus(t *testing.T, routes http.Handler, operatorID, taskID string) string {
 	t.Helper()
-	response := pollOperator(routes, testOperators, consoleToken, operatorID, taskID)
+	response := pollOperator(routes, memberOperators, consoleToken, operatorID, taskID)
 	return workflowResponse[operatortask.TaskReceipt](t, response, http.StatusOK).Metadata.Status
 }
 
 // TestSharedQueueConcurrency 验证七个算子和一个工作流共用八个名额，第九项不会提前运行。
 func TestSharedQueueConcurrency(t *testing.T) {
 	db := newMemberTestDatabase(t)
-	promoteFixtureActor(t, db)
 	gate := &queueGate{entered: make(chan string, 16), release: make(chan struct{})}
 	objects := &blockingRecording{Storage: newEpisodeStorage(t), gate: gate}
 	registration := operator.Registration{
 		Definition: operator.TaskDefinition{
-			TaskSummary:   operator.TaskSummary{ID: blockingTask, Name: "本地并发替身", Category: "测试"},
-			InputType:     "string",
-			Example:       json.RawMessage(`"fixture"`),
-			ExampleOutput: json.RawMessage(`"fixture"`),
+			TaskSummary: operator.TaskSummary{ID: blockingTask, Name: "本地并发替身", Category: "测试"},
+			TaskInput: operator.TaskInput{
+				InputType: "string",
+			},
+			ExamplePair: operator.ExamplePair{
+				ExampleInput:  json.RawMessage(`"fixture"`),
+				ExampleOutput: json.RawMessage(`"fixture"`),
+			},
 		},
 		Implementation: &blockingOperator{gate: gate},
 	}
@@ -173,7 +176,7 @@ func TestSharedQueueConcurrency(t *testing.T) {
 	var operatorIDs []string
 	for index := range 7 {
 		key := fmt.Sprintf("job-%d", index)
-		receipt := submitOperator(routes, testOperators, consoleToken, key, blockingTask, testDatasetJSON(t, key), false)
+		receipt := submitOperator(routes, memberOperators, consoleToken, key, blockingTask, testDatasetJSON(t, key), false)
 		operatorIDs = append(operatorIDs, taskReceipt(t, receipt, http.StatusAccepted, "PENDING").Metadata.ID)
 	}
 	objects.armed.Store(true)
@@ -196,7 +199,7 @@ func TestSharedQueueConcurrency(t *testing.T) {
 	if !entered["workflow"] {
 		t.Fatal("工作流没有使用共享执行名额")
 	}
-	ninth := submitOperator(routes, testOperators, consoleToken, "overflow", helloTask, robot, false)
+	ninth := submitOperator(routes, memberOperators, consoleToken, "overflow", greetingTask, robot, false)
 	ninthID := taskReceipt(t, ninth, http.StatusAccepted, "PENDING").Metadata.ID
 	// 等待超过一次空队列查询间隔，确认没有额外 worker 领取第九项。
 	window := time.NewTimer(650 * time.Millisecond)
@@ -206,14 +209,14 @@ func TestSharedQueueConcurrency(t *testing.T) {
 		t.Fatalf("占满后仍有任务进入执行段：%s", job)
 	case <-window.C:
 	}
-	if status := queueOperatorStatus(t, routes, helloTask, ninthID); status != "PENDING" {
+	if status := queueOperatorStatus(t, routes, greetingTask, ninthID); status != "PENDING" {
 		t.Fatalf("释放名额前第九项应保持排队，实际 %s", status)
 	}
 	close(gate.release)
 	for _, id := range operatorIDs {
 		waitQueueReceipt(t, func() string { return queueOperatorStatus(t, routes, blockingTask, id) })
 	}
-	waitQueueReceipt(t, func() string { return queueOperatorStatus(t, routes, helloTask, ninthID) })
+	waitQueueReceipt(t, func() string { return queueOperatorStatus(t, routes, greetingTask, ninthID) })
 	waitQueueReceipt(t, func() string {
 		return workflowResponse[workflow.RunView](t, call(routes, http.MethodGet, path+"/"+run.ID, consoleToken, "", "", ""), http.StatusOK).Status
 	})
@@ -232,7 +235,6 @@ func TestSharedQueueConcurrency(t *testing.T) {
 // TestSharedQueueSingleWorker 验证空闲池能领取新提交的任务，父流程不会占着唯一执行名额等子任务。
 func TestSharedQueueSingleWorker(t *testing.T) {
 	db := newMemberTestDatabase(t)
-	promoteFixtureActor(t, db)
 	routes, pool := workflowPoolFixture(t, db, newEpisodeStorage(t), 1)
 	flow := saveFixtureWorkflow(t, routes)
 	flowID := flow.ID
@@ -242,9 +244,9 @@ func TestSharedQueueSingleWorker(t *testing.T) {
 	stop := startQueueWorkers(t, pool, &logs)
 	accepted := call(routes, http.MethodPost, path, consoleToken, consoleOrigin, "single-run", testDatasetJSON(t, input))
 	run := workflowResponse[workflow.RunView](t, accepted, http.StatusAccepted)
-	acceptedTask := submitOperator(routes, testOperators, consoleToken, "single-op", helloTask, robot, false)
+	acceptedTask := submitOperator(routes, memberOperators, consoleToken, "single-op", greetingTask, robot, false)
 	taskID := taskReceipt(t, acceptedTask, http.StatusAccepted, "PENDING").Metadata.ID
-	waitQueueReceipt(t, func() string { return queueOperatorStatus(t, routes, helloTask, taskID) })
+	waitQueueReceipt(t, func() string { return queueOperatorStatus(t, routes, greetingTask, taskID) })
 	waitQueueReceipt(t, func() string {
 		current := workflowResponse[workflow.RunView](t, call(routes, http.MethodGet, path+"/"+run.ID, consoleToken, "", "", ""), http.StatusOK)
 		if current.Status == "COMPLETED" && current.ResultID == "" {

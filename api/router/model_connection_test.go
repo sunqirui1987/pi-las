@@ -9,18 +9,19 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sunqirui1987/pi-las/api/service/account"
+
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/handler"
 	"github.com/sunqirui1987/pi-las/api/logging"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
-	"github.com/sunqirui1987/pi-las/api/service/account"
 )
 
 // TestModelConnectionSettingsIsolation 验证只有管理员能读取密钥，以及故障后可重新配置。
 func TestModelConnectionSettingsIsolation(t *testing.T) {
 	routes, db, admin, first, _ := permissionsFixture(t)
 	seedTokens(t, db)
-	member := loginCookie(t, routes, first.Email, account.User)
+	member := loginCookie(t, routes, first.Email, account.Member)
 	var logs bytes.Buffer
 	logger := logging.New(&logs)
 	logged := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

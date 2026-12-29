@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sunqirui1987/pi-las/api/admin"
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/handler"
@@ -18,6 +17,7 @@ import (
 	"github.com/sunqirui1987/pi-las/api/migration"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/account"
+	"github.com/sunqirui1987/pi-las/api/service/admin"
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
 	"github.com/sunqirui1987/pi-las/api/storage"
@@ -87,8 +87,8 @@ func acceptTestInvitation(routes http.Handler, token string) *httptest.ResponseR
 // TestKodoPermissionIsolation 验证管理员编辑凭证及共享录制源的读权限；七牛路由查询为模拟。
 func TestKodoPermissionIsolation(t *testing.T) {
 	routes, db, platform, first, second := permissionsFixture(t)
-	reader := loginCookie(t, routes, first.Email, account.User)
-	writer := loginCookie(t, routes, second.Email, account.User)
+	reader := loginCookie(t, routes, first.Email, account.Member)
+	writer := loginCookie(t, routes, second.Email, account.Member)
 	alpha := "/internal/admin/storage"
 	beta := usersPath + "/" + second.ID + "/storage"
 	const endpoint = "https://samples.s3.cn-south-1.qiniucs.com"
@@ -140,7 +140,7 @@ func TestKodoPermissionIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	automation := auth.WithIdentity(t.Context(), auth.Identity{Subject: "client", WorkspaceID: domain.WorkspaceID, Kind: auth.ClientToken})
+	automation := auth.WithIdentity(t.Context(), auth.Identity{Subject: "client", WorkspaceID: domain.WorkspaceID, Kind: auth.APIKey})
 	location := storage.Location{ConnectionID: id, Bucket: "samples", Prefix: "lab/sub/"}
 	member := auth.WithIdentity(t.Context(), auth.Identity{Subject: first.ID, WorkspaceID: domain.WorkspaceID, Kind: auth.ConsoleSession})
 	if _, err := repo.ReadConnection(automation, domain.WorkspaceID, location); err == nil {
@@ -188,7 +188,7 @@ func assertKodoSettings(t *testing.T, response *httptest.ResponseRecorder, endpo
 // TestKodoCredentialRecovery 验证旧凭证不可读时停止签名，且仅管理员可在原连接恢复访问。
 func TestKodoCredentialRecovery(t *testing.T) {
 	routes, db, platform, first, _ := permissionsFixture(t)
-	reader := loginCookie(t, routes, first.Email, account.User)
+	reader := loginCookie(t, routes, first.Email, account.Member)
 	database := store.NewDatabase(db)
 	repo, err := store.NewKodoRepository(database, []byte(testKodoKey))
 	if err != nil {
@@ -328,5 +328,37 @@ func assertOperators(t *testing.T, body string, present, absent []string) {
 		if strings.Contains(body, item) {
 			t.Fatalf("目录泄露了不可见字段或条目 %s", item)
 		}
+	}
+}
+
+// TestPlatformSettingsBoundary 验证平台设置全部拒绝普通成员、客户凭证和跨原点写入。
+func TestPlatformSettingsBoundary(t *testing.T) {
+	db := newMemberTestDatabase(t)
+	routes := assembleTestRoutes(t, db, nil)
+	for _, pattern := range []string{
+		"GET /internal/admin/model-connection",
+		"PUT /internal/admin/model-connection",
+		"GET /internal/admin/las-connection",
+		"PUT /internal/admin/las-connection",
+		"GET /internal/admin/users",
+		"POST /internal/admin/invitations",
+		"PATCH /internal/admin/users/beta",
+		"GET /internal/admin/storage",
+		"GET /internal/admin/storage/example",
+		"POST /internal/admin/storage",
+		"PUT /internal/admin/storage/example",
+		"PATCH /internal/admin/storage/example",
+		"GET /internal/admin/tokens",
+		"POST /internal/admin/tokens",
+		"DELETE /internal/admin/tokens/client",
+	} {
+		t.Run(pattern, func(t *testing.T) {
+			method, path, _ := strings.Cut(pattern, " ")
+			requireStatus(t, call(routes, method, path, consoleToken, consoleOrigin, "", "{}"), http.StatusForbidden)
+			requireStatus(t, call(routes, method, path, publicToken, consoleOrigin, "", "{}"), http.StatusUnauthorized)
+			if method != http.MethodGet {
+				requireStatus(t, call(routes, method, path, publicToken, otherOrigin, "", "{}"), http.StatusForbidden)
+			}
+		})
 	}
 }

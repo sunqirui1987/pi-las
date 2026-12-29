@@ -1,7 +1,9 @@
 /** 展示在线测试进度、可复制结果和原任务的恢复操作。 */
 import { FlaskConical } from "lucide-react";
+import type { ResultView } from "../../adapters/operators/catalog";
 import type { OperatorReceipt } from "../../adapters/operators/runs";
 import { EmptyState, Feedback } from "../../components/feedback";
+import { OperatorReport } from "./operator-report";
 import { OperatorCode } from "./operator-code";
 import { formatJSON, formatJSONText, jsonObject } from "./operator-json";
 
@@ -16,6 +18,7 @@ const taskLabels = {
 
 /** 回执面板只接收任务状态与可用操作，不发起请求。 */
 type ResultProps = {
+  resultView?: ResultView;
   task?: string;
   receipt?: OperatorReceipt;
   responseJSON?: string;
@@ -25,14 +28,22 @@ type ResultProps = {
   /** 查询原任务号。 */
   onRetry?: () => void;
   /** 离开当前回执，开始编辑新任务。 */
-  next?: { label: string; onClick: () => void };
+  next?: {
+    label: string;
+    /** 按界面提示打开编辑区。 */
+    onClick: () => void;
+  };
 };
 
 /** 标注结果内嵌 JSON 文本，能展开时单独展示，同时保留原始输出。 */
 function readAnnotation(output: unknown, field?: string) {
-  if (!field) return undefined;
+  if (!field) {
+    return undefined;
+  }
   const summary = jsonObject(output)?.[field];
-  if (typeof summary !== "string") return undefined;
+  if (typeof summary !== "string") {
+    return undefined;
+  }
   try {
     return jsonObject(JSON.parse(summary));
   } catch {
@@ -44,9 +55,13 @@ function readAnnotation(output: unknown, field?: string) {
 function receiptDuration(receipt?: OperatorReceipt) {
   const end = receipt?.metadata.end_time;
   const start = receipt?.metadata.submit_time;
-  if (!start || !end) return undefined;
+  if (!start || !end) {
+    return undefined;
+  }
   const milliseconds = Date.parse(end) - Date.parse(start);
-  if (!Number.isFinite(milliseconds) || milliseconds < 0) return undefined;
+  if (!Number.isFinite(milliseconds) || milliseconds < 0) {
+    return undefined;
+  }
   return new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 1 }).format(
     milliseconds / 1000,
   );
@@ -54,6 +69,7 @@ function receiptDuration(receipt?: OperatorReceipt) {
 
 /** 结果区依次展示空态、执行进度和已结算的输出。 */
 export function OperatorTestResult({
+  resultView,
   task,
   receipt,
   responseJSON,
@@ -97,8 +113,11 @@ export function OperatorTestResult({
           )}
           {unknown && (
             <p>
-              当前任务没有可展示的标注。请先核对模型服务的调用记录；确认后可缩短视频区间，再手动发起新测试。
+              平台未自动重发。请先核对上游服务的调用记录，再决定是否发起新任务。
             </p>
+          )}
+          {status === "COMPLETED" && (
+            <OperatorReport view={resultView} data={receipt?.data} />
           )}
           {status === "COMPLETED" &&
             (annotation ? (

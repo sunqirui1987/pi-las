@@ -16,23 +16,23 @@ import (
 func TestOperatorDirectoryUsesWorkspaceRegistry(t *testing.T) {
 	db := newMemberTestDatabase(t).WithContext(t.Context())
 	routes, _ := assembleTaskRoutes(t, db, nil)
-	detailPath := memberOperators + "/hello_world"
+	detailPath := memberOperators + "/" + greetingTask
 	response := call(routes, http.MethodGet, detailPath, consoleToken, "", "", "")
 	requireStatus(t, response, http.StatusOK)
 	var detail operatortask.TaskDetail
-	if err := json.Unmarshal(response.Body.Bytes(), &detail); err != nil || detail.Availability != "UNAVAILABLE" || len(detail.ExampleOutput) == 0 {
-		t.Fatalf("登记不能等同于可运行，且公开契约应有示例：%v", err)
+	if err := json.Unmarshal(response.Body.Bytes(), &detail); err != nil || detail.ID != greetingTask || len(detail.ExampleOutput) == 0 {
+		t.Fatalf("已登记的算子详情应有对应示例：%v", err)
 	}
 	var item entity.OperatorRegistration
 	scope := "workspace_id = ? AND operator_id = ?"
-	if err := db.Where(scope, domain.WorkspaceID, helloTask).Take(&item).Error; err != nil {
+	if err := db.Where(scope, domain.WorkspaceID, greetingTask).Take(&item).Error; err != nil {
 		t.Fatal(err)
 	}
 	item.WorkspaceID = "fixture_other_workspace"
 	if err := db.Create(&item).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Where(scope, domain.WorkspaceID, helloTask).Delete(&entity.OperatorRegistration{}).Error; err != nil {
+	if err := db.Where(scope, domain.WorkspaceID, greetingTask).Delete(&entity.OperatorRegistration{}).Error; err != nil {
 		t.Fatal(err)
 	}
 	response = call(routes, http.MethodGet, memberOperators, consoleToken, "", "", "")
@@ -40,14 +40,14 @@ func TestOperatorDirectoryUsesWorkspaceRegistry(t *testing.T) {
 	var list struct {
 		Items []operator.TaskSummary `json:"items"`
 	}
-	if err := json.Unmarshal(response.Body.Bytes(), &list); err != nil || len(list.Items) != 3 {
+	if err := json.Unmarshal(response.Body.Bytes(), &list); err != nil || len(list.Items) != 7 {
 		t.Fatalf("目录必须只返回工作空间内的登记：%v", err)
 	}
 	for _, item := range list.Items {
-		if item.ID == helloTask {
+		if item.ID == greetingTask {
 			t.Fatal("工作空间外的登记不能进入目录")
 		}
 	}
 	requireStatus(t, call(routes, http.MethodGet, detailPath, consoleToken, "", "", ""), http.StatusNotFound)
-	requireStatus(t, submitOperator(routes, clientOperators, publicToken, "missing", helloTask, robot, false), http.StatusNotFound)
+	requireStatus(t, submitOperator(routes, clientOperators, publicToken, "missing", greetingTask, robot, false), http.StatusNotFound)
 }

@@ -11,8 +11,44 @@
 | 读取录制索引，生成 Episode 标识和修订 | [recording.go](recording.go)、[LeRobot 解析](internal/lerobot/index.go) |
 | 浏览 Episode 或播放一个机位 | [preview.go](preview.go)、[preview_video.go](preview_video.go)；FFmpeg 裁剪见 [episode_clip.go](episode_clip.go) |
 | 固定工作流输入或发布结果数据集 | [workflow_result.go](workflow_result.go) |
+| 校对、检查覆盖、另存新版本 | [review.go](review.go) |
+| 导出到七牛、生成标注列 | [export.go](export.go)、[Parquet 重写](internal/lerobot/export.go)、[写入与回读](../../storage/kodo/results.go) |
 | 查看注入的仓储和存储能力 | [service.go](service.go) |
 
 登记、绑定和换绑都有三步：先校验请求与目录授权，再查回执；没有回执时，在事务外读取录制并对比预检修订；最后在回执事务内确认授权并写入。绑定只接受已复核的目录，换绑还要求数据库中的目录与编辑时记录的原目录一致。
 
 目录修订覆盖预检时列举的全部对象。Episode 修订只覆盖该 Episode 引用的对象，用于核对视频和工作流输入。工作流结果的概览按保存的索引与标注分页；读取视频或将结果用作工作流输入时，还需要核对实际录制。
+
+## 运行与交付契约
+
+控制台使用同源会话，下列操作均在 `/internal/datasets` 下。校对与导出只开放给能读取结果及其录制的工作台成员。
+
+| 方法和相对路径 | 数据与约束 |
+| --- | --- |
+| `GET /{id}/quality` | 返回总条数 `total`、含标注条数 `annotated`、动作段数 `actions`、空输出待检查编号 `inspect`。覆盖数不衡量语义准确性。 |
+| `POST /{id}/reviews` | 传 `Idempotency-Key`，请求体为 `{"name":"复核版","changes":[{"episode":0,"id":"原标注 ID","text":"修正后的完整值"}]}`。删除改用 `"remove":true` 且省略 `text`。整批成功后返回新 `dataset_id`。最多 1000 项、请求体 4 MiB。 |
+| `GET /result-targets` | 返回启用的结果存储根列表。 |
+| `PUT /{id}/export` | 请求体 `{"connection_id":"所选结果存储编号"}`。同步回读核验后返回 `bucket`、`prefix`、`files`、`reused`、`bytes`。断线可再次提交同一目标，已确认文件不重写。 |
+
+工作流受理时可填 `parallelism`（1–4，省略按 1，画布初始为 2）。每次最多 1000 条 Episode、4096 个展开步骤、32 MiB 运行计划，总时限 24 小时。同条最多保留 64 个标注，各 64 KiB。预览单段上限 120 秒、12 MiB，源媒体或导出源分片上限 128 MiB，Episode 索引单文件上限 32 MiB。超限时在源侧按标准录制目录拆批。续跑在原提交上增加 `resume_run_id` 并使用新的幂等键，服务端复核本人、相同输入修订、工作流版本、执行声明和依赖。结果未知时禁止续跑。
+
+### 使用导出文件
+
+把 `<结果根>/<dataset_id>/` 作为独立目录，先检查 `_SUCCESS.json` 中每一项的 `path`、`size`、`sha256`。用 LeRobot 读取原有数据、视频、任务和帧索引。标注可从 `meta/annotations.jsonl` 按行读取，也可从 `meta/episodes/` 下 Parquet 的 `pi_las/annotations` 和 `pi_las/action_segments` 两列解码 JSON。起止秒数相对当前 Episode。再次登记时管理员需单独授权录制读取目录。以下命令从已下载的目录运行。
+
+```python
+import hashlib
+import json
+from pathlib import Path
+
+manifest = json.loads(Path("_SUCCESS.json").read_text())
+for item in manifest["files"]:
+    path = Path(item["path"])
+    assert path.stat().st_size == item["size"]
+    with path.open("rb") as stream:
+        assert hashlib.file_digest(stream, "sha256").hexdigest() == item["sha256"]
+with Path("meta/annotations.jsonl").open() as rows:
+    for row in rows:
+        sample = json.loads(row)
+        print(sample["episode"]["episode_index"], len(sample.get("annotations", [])))
+```

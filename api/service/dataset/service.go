@@ -50,13 +50,15 @@ type Storage interface {
 type DatasetService struct {
 	repository Repository
 	storage    Storage
+	writer     ResultWriter
 	videoSlots chan struct{}
 }
 
 // NewDatasetService 注入工作台仓储和读适配器；构造时不访问外部存储。
-func NewDatasetService(repository Repository, storage Storage) *DatasetService {
+func NewDatasetService(repository Repository, storage Storage, writer ResultWriter) *DatasetService {
 	return &DatasetService{
 		repository: repository,
+		writer:     writer,
 		storage:    storage,
 		videoSlots: make(chan struct{}, parallelPreviewVideos),
 	}

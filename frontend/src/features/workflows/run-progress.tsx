@@ -38,12 +38,15 @@ export function RunOverview({
   run,
   progress,
   historical,
+  onResume,
   onLocate,
   onNavigate,
 }: {
   run: Run;
   progress: RunProgress;
   historical: boolean;
+  /** 只在同一画布和输入下继续已确认失败的整链运行。 */
+  onResume?: () => void;
   /** 前往结果数据集之前检查是否还有未保存内容。 */
   onNavigate: (event: { preventDefault: () => void }) => void;
   /** 在当前画布中定位正在执行或失败的卡片。 */
@@ -102,6 +105,25 @@ export function RunOverview({
           {workflowFailure(run.code)}
         </span>
       )}
+      {!historical &&
+        onResume &&
+        run.mode === "all" &&
+        run.status === "FAILED" &&
+        run.code !== "MODEL_RESULT_UNKNOWN" &&
+        run.steps?.some((step) => step.status === "FAILED") &&
+        !run.steps.some(
+          (step) =>
+            step.status === "RUNNING" || step.code === "MODEL_RESULT_UNKNOWN",
+        ) && (
+          <button
+            type="button"
+            className="studio-locate"
+            onClick={onResume}
+            title="沿用本次成功步骤，只处理失败和未执行的部分"
+          >
+            继续未完成步骤
+          </button>
+        )}
       {run.result_dataset_id && (
         <Link
           className="studio-locate"

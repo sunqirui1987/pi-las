@@ -1,0 +1,98 @@
+/* 校对与交付在视频同页完成，窄屏仅在 JSON 区域内部换行。 */
+.review-panel,
+.annotation-edit,
+.review-segments,
+.review-segment {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.review-panel,
+.review-segment {
+  padding: 14px;
+  background: var(--surface-muted, #f5f8f8);
+  border-radius: 10px;
+}
+.review-panel {
+  margin: 12px 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr));
+  align-items: center;
+}
+.review-panel p,
+.review-panel [role="alert"] {
+  grid-column: 1/-1;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.review-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.review-row select,
+.review-row input {
+  flex: 1;
+  min-width: 110px;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+.review-row button,
+.review-segments button {
+  min-height: 34px;
+  padding: 6px 12px;
+}
+.annotation-edit {
+  border: 1px solid var(--line, #dbe4e6);
+  padding: 14px;
+  margin: 12px 0 0;
+  border-radius: 10px;
+}
+.annotation-edit legend {
+  padding: 0 6px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.annotation-edit pre,
+.review-json {
+  margin: 0;
+  max-height: 260px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font:
+    13px/1.65 ui-monospace,
+    monospace;
+}
+.annotation-edit label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  font-size: 13px;
+}
+.annotation-edit input,
+.annotation-edit textarea {
+  width: 100%;
+  min-width: 0;
+}
+.annotation-edit textarea {
+  min-height: 75px;
+  resize: vertical;
+}
+.annotation-edit .review-json {
+  min-height: 230px;
+}
+.review-time {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
+}
+.annotation-edit summary {
+  cursor: pointer;
+}
+.review-panel :focus-visible,
+.annotation-edit :focus-visible {
+  outline: 2px solid var(--accent, #117761);
+  outline-offset: 3px;
+}

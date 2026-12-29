@@ -1,48 +1,84 @@
-// 本文件维护视频算子共享的参数说明和示例包络；它们只用于接入页面。
+// 本文件集中维护视频标注的公共参数、输出包络及外发规则。
 package embodiedcaption
 
 import (
 	"encoding/json"
-	"strconv"
 
 	"github.com/sunqirui1987/pi-las/api/service/operator"
 )
 
-// ExampleResult 把内层 JSON 文本包装成接口实际返回的字段。
+const (
+	// PolicyRevision 标记视频外发规则，变更后需重新验证。
+	PolicyRevision = "episode-video-prompts-v3"
+	// ExternalData 用于每次外发前的授权确认。
+	ExternalData = "视频地址、提示词和标注参数会发送给平台配置的视频模型服务。"
+	// InputHint 说明独立调用时的视频来源。
+	InputHint = "请填写模型可直接读取的公网 HTTPS 视频直链。标注提示词已内置。"
+)
+
+// ExampleResult 按真实回执将结构化示例编码为 JSON 字符串字段。
 func ExampleResult(summary string) json.RawMessage {
-	return json.RawMessage("{\"final_summary\":" + strconv.Quote(summary) + "}")
+	var compact json.RawMessage
+	if !DecodeSummary(summary, &compact) {
+		return nil
+	}
+	data, err := json.Marshal(InferenceResult{Summary: string(compact)})
+	if err != nil {
+		panic("视频标注输出示例无法编码")
+	}
+	return data
 }
 
-// videoPolicyRevision 标记当前外发规则，变化后需要重新验证。
-const videoPolicyRevision = "episode-video-prompts-v3"
-
-// Definition 填写视频算子的共享展示信息和服务端连接要求。
-func Definition(id, name, description, summary string) operator.TaskDefinition {
-	return operator.TaskDefinition{
-		TaskSummary:     operator.TaskSummary{ID: id, Name: name, Description: description, Category: "视频理解", Icon: "video"},
-		InputType:       "object",
-		EpisodeVideo:    true,
-		Parameters:      videoParameters(),
-		OutputHint:      summary,
-		JSONResultField: "final_summary",
-		ModelField:      "model_name",
-		ExternalData:    "视频地址、提示词和标注参数会发送给平台配置的视频模型服务。",
-		ExternalAction:  "发送并运行",
-		Dependency:      operator.Dependency{RequiresModelConnection: true, ConfigRevision: videoPolicyRevision},
+// Parameters 按文档顺序返回公共字段和当前场景的专属字段。
+func Parameters(fields ...operator.Parameter) []operator.Parameter {
+	common := []operator.Parameter{
+		{
+			Name:        "video_url",
+			Type:        "string",
+			Required:    true,
+			Description: "模型可直接读取的公网 HTTPS 视频链接。",
+		},
+		{
+			Name:        "model_name",
+			Type:        "string",
+			Required:    true,
+			Description: "平台连接支持的视频模型名称或 ID。",
+		},
+		{
+			Name:        "query",
+			Type:        "string",
+			Description: "可选的附加标注要求；省略时使用内置提示词。",
+		},
+		{
+			Name:        "start",
+			Type:        "number",
+			Description: "原视频开始时间（秒），默认 0。",
+		},
+		{
+			Name:        "end",
+			Type:        "number",
+			Description: "原视频结束时间（秒），须大于开始时间；省略时到视频末尾。",
+		},
+		{
+			Name:        "fps",
+			Type:        "number",
+			Description: "每秒采样帧数，范围 1/60 至 10，默认 1。",
+		},
+		{
+			Name:        "media_resolution",
+			Type:        "string",
+			Description: "分辨率档位：low、medium、high、xhigh。",
+		},
+		{
+			Name:        "reasoning_effort",
+			Type:        "string",
+			Description: "推理强度：minimal、low、medium、high。",
+		},
+		{
+			Name:        "clip_context",
+			Type:        "string",
+			Description: "区间上下文长度：medium、long。",
+		},
 	}
-}
-
-// videoParameters 以阅读顺序列出通用字段；取值范围由视频实现校验。
-func videoParameters() []operator.Parameter {
-	return []operator.Parameter{
-		{Name: "video_url", Type: "string", Required: true, Description: "模型可直接读取的公网 HTTPS 视频链接。"},
-		{Name: "model_name", Type: "string", Required: true, Description: "平台连接支持的视频模型名称或 ID。"},
-		{Name: "query", Type: "string", Description: "可选的附加标注要求；省略时使用内置提示词。"},
-		{Name: "start", Type: "number", Description: "原视频开始时间（秒），默认 0。"},
-		{Name: "end", Type: "number", Description: "原视频结束时间（秒），须大于开始时间；省略时到视频末尾。"},
-		{Name: "fps", Type: "number", Description: "每秒采样帧数，范围 1/60 至 10，默认 1。"},
-		{Name: "media_resolution", Type: "string", Description: "分辨率档位：low、medium、high、xhigh。"},
-		{Name: "reasoning_effort", Type: "string", Description: "推理强度：minimal、low、medium、high。"},
-		{Name: "clip_context", Type: "string", Description: "区间上下文长度：medium、long。"},
-	}
+	return append(common, fields...)
 }

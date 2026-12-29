@@ -10,12 +10,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sunqirui1987/pi-las/api/admin"
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/logging"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/account"
+	"github.com/sunqirui1987/pi-las/api/service/admin"
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
 	"github.com/sunqirui1987/pi-las/api/storage"
 	"github.com/sunqirui1987/pi-las/api/store"
@@ -24,7 +24,7 @@ import (
 // TestResultStorageIsolation 覆盖配置校验、管理员权限、脱敏及录制用途隔离。
 func TestResultStorageIsolation(t *testing.T) {
 	routes, db, platform, first, _ := permissionsFixture(t)
-	reader := loginCookie(t, routes, first.Email, account.User)
+	reader := loginCookie(t, routes, first.Email, account.Member)
 	const path = "/internal/admin/storage"
 	const endpoint = "https://s3.cn-south-1.qiniucs.com"
 	const payload = `{"purpose":"result","bucket":"fixture-space","prefix":"fixture-output/","s3_endpoint":"` + endpoint + `","download_domain":"","access_key":"result-test-ak","secret_key":"result-test-sk"}`

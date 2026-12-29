@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os/exec"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -12,12 +14,13 @@ import (
 
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/logging"
+	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/lerobot"
 )
 
 // busyVideoService 占满全部名额，模拟已有两条工作流同时裁剪。
 func busyVideoService(t *testing.T) *DatasetService {
 	t.Helper()
-	service := NewDatasetService(nil, nil)
+	service := NewDatasetService(nil, nil, nil)
 	for range parallelPreviewVideos {
 		if err := service.acquireVideoSlot(t.Context(), false); err != nil {
 			t.Fatal(err)
@@ -79,4 +82,41 @@ func TestVideoSlotDeadline(t *testing.T) {
 			t.Fatal("等待改变了预算或其他任务持有的名额")
 		}
 	})
+}
+
+// TestWindowDecodedFrames 检查解码后的可见帧。只数 MP4 包无法发现编辑列表引起的末帧丢失。
+func TestWindowDecodedFrames(t *testing.T) {
+	for _, name := range []string{"ffmpeg", "ffprobe"} {
+		if _, err := exec.LookPath(name); err != nil {
+			t.Skip("需要视频工具 " + name)
+		}
+	}
+	source, err := exec.CommandContext(t.Context(), "ffmpeg", "-v", "error", "-f", "lavfi",
+		"-i", "color=size=32x32:rate=30:duration=16", "-c:v", "libx264",
+		"-movflags", "frag_keyframe+empty_moov", "-bf", "0", "-f", "mp4", "pipe:1").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bounds := []float64{0, 106.9 / 14, 2 * 106.9 / 14, 16}
+	total := 0
+	for i, end := range bounds[1:] {
+		clip, err := extractEpisodeClip(t.Context(), source, lerobot.CameraSegment{From: bounds[i], To: end})
+		if err != nil {
+			t.Fatal(err)
+		}
+		command := exec.CommandContext(t.Context(), "ffprobe", "-v", "error", "-count_frames", "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", "pipe:0")
+		command.Stdin = bytes.NewReader(clip)
+		raw, err := command.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		frames, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		total += frames
+	}
+	if total != 480 {
+		t.Fatalf("三段共解码 %d 帧，应为 480 帧", total)
+	}
 }

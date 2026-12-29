@@ -71,10 +71,9 @@ func (annotationResolver) LookupNetIP(_ context.Context, _, host string) ([]neti
 	}
 }
 
-// TestIndependentVideoAnnotations 覆盖各自的公开契约、模型调用、终态和资格范围。
+// TestIndependentVideoAnnotations 覆盖各自的公开契约、模型调用、终态和回执范围。
 func TestIndependentVideoAnnotations(t *testing.T) {
 	db := newMemberTestDatabase(t)
-	promoteFixtureActor(t, db)
 	connections, err := store.NewModelConnectionRepository(store.NewDatabase(db), []byte(testKodoKey))
 	if err != nil {
 		t.Fatal(err)
@@ -146,10 +145,10 @@ func TestIndependentVideoAnnotations(t *testing.T) {
 	const sopInput = `"video_url":"` + otherFixtureVideo + `","model_name":"another-video-model","candidates":["放下盒子"]`
 	detail := call(routes, http.MethodGet, memberOperators+"/"+objectTask, consoleToken, consoleOrigin, "", "")
 	requireStatus(t, detail, http.StatusOK)
-	if strings.Contains(detail.Body.String(), `"test_blocker"`) || !strings.Contains(detail.Body.String(), `"availability":"UNAVAILABLE"`) {
-		t.Fatal("详情应返回普通运行资格，由提交接口判断连接是否可用")
+	if strings.Contains(detail.Body.String(), `"test_blocker"`) || strings.Contains(detail.Body.String(), `"availability"`) {
+		t.Fatal("详情不应包含启用状态，由提交接口判断连接是否可用")
 	}
-	missing := submit(objectTask, testOperators, "not-configured", objectInput, true)
+	missing := submit(objectTask, memberOperators, "not-configured", objectInput, true)
 	requireStatus(t, missing, http.StatusForbidden)
 	if calls != 0 || !strings.Contains(missing.Body.String(), `"code":"NO_ALLOWED_ROUTE"`) || !strings.Contains(missing.Body.String(), "未配置模型连接") {
 		t.Fatal("缺少模型连接应在受理时明确拒绝，且不调用模型")
@@ -157,19 +156,19 @@ func TestIndependentVideoAnnotations(t *testing.T) {
 	if _, err := connections.Save(t.Context(), domain.WorkspaceID, modelconnection.Update{BaseURL: "https://model.example.test/v1", APIKey: fixtureModelKey}); err != nil {
 		t.Fatal(err)
 	}
-	requireStatus(t, submit(actionTask, testOperators, "no-consent", actionInput, false), http.StatusBadRequest)
-	requireStatus(t, submit(sopTask, testOperators, "no-candidates", fixtureVideoInput, true), http.StatusBadRequest)
-	requireStatus(t, submit(objectTask, testOperators, "bad-view", fixtureVideoInput+`,"view":"unsupported"`, true), http.StatusBadRequest)
-	requireStatus(t, submit(objectTask, testOperators, "private-url", `"video_url":"https://127.0.0.1/video.mp4","model_name":"fixture-model","view":"head_mounted"`, true), http.StatusForbidden)
-	requireStatus(t, submit(actionTask, testOperators, "bad-window", fixtureVideoInput+`,"start":3,"end":2`, true), http.StatusBadRequest)
+	requireStatus(t, submit(actionTask, memberOperators, "no-consent", actionInput, false), http.StatusBadRequest)
+	requireStatus(t, submit(sopTask, memberOperators, "no-candidates", fixtureVideoInput, true), http.StatusBadRequest)
+	requireStatus(t, submit(objectTask, memberOperators, "bad-view", fixtureVideoInput+`,"view":"unsupported"`, true), http.StatusBadRequest)
+	requireStatus(t, submit(objectTask, memberOperators, "private-url", `"video_url":"https://127.0.0.1/video.mp4","model_name":"fixture-model","view":"head_mounted"`, true), http.StatusForbidden)
+	requireStatus(t, submit(actionTask, memberOperators, "bad-window", fixtureVideoInput+`,"start":3,"end":2`, true), http.StatusBadRequest)
 	for _, scenario := range []struct{ host, message, reason string }{
 		{"mixed.example.test", "不能指向回环、私网或保留地址", "video_non_public_address"},
 		{"missing.example.test", "视频域名无法解析", "video_dns_unavailable"},
 	} {
 		fields := strings.ReplaceAll(objectInput, "video.example.test", scenario.host)
-		receipt := taskReceipt(t, submit(objectTask, testOperators, scenario.host, fields, true), http.StatusAccepted, "PENDING")
+		receipt := taskReceipt(t, submit(objectTask, memberOperators, scenario.host, fields, true), http.StatusAccepted, "PENDING")
 		runQueuedStep(t, ctx, tasks)
-		result := taskReceipt(t, annotationPoll(routes, testOperators, consoleToken, objectTask, receipt.Metadata.ID), http.StatusOK, "FAILED")
+		result := taskReceipt(t, annotationPoll(routes, memberOperators, consoleToken, objectTask, receipt.Metadata.ID), http.StatusOK, "FAILED")
 		if calls != 0 || result.Metadata.Code != "NO_ALLOWED_ROUTE" || !strings.Contains(result.Metadata.Message, scenario.message) {
 			t.Fatal("解析失败应在外发前结算，并保留可操作的原因")
 		}
@@ -183,13 +182,12 @@ func TestIndependentVideoAnnotations(t *testing.T) {
 		{sopTask, sopInput, `{"segments":[{"start":2,"end":3,"description":"放下盒子"}]}`, "候选 SOP 清单"},
 	}
 	for i, scenario := range caseTable {
-		requireStatus(t, submit(scenario.id, clientOperators, "not-verified", scenario.fields, false), http.StatusForbidden)
 		summary, prompt = scenario.expected, scenario.instruction
-		receipt := taskReceipt(t, submit(scenario.id, testOperators, "verify-"+scenario.id, scenario.fields, true), http.StatusAccepted, "PENDING")
+		receipt := taskReceipt(t, submit(scenario.id, memberOperators, "run-"+scenario.id, scenario.fields, true), http.StatusAccepted, "PENDING")
 		runQueuedStep(t, ctx, tasks)
-		result := taskReceipt(t, annotationPoll(routes, testOperators, consoleToken, scenario.id, receipt.Metadata.ID), http.StatusOK, "COMPLETED")
+		result := taskReceipt(t, annotationPoll(routes, memberOperators, consoleToken, scenario.id, receipt.Metadata.ID), http.StatusOK, "COMPLETED")
 		if calls != i+1 || !strings.Contains(logs.String(), receipt.Metadata.ID) {
-			t.Fatal("验证应只调用一次模型并留下任务关联编号")
+			t.Fatal("独立运行应只调用一次模型并留下任务关联编号")
 		}
 		if !strings.Contains(logs.String(), "operator.upstream_body_received") || !strings.Contains(logs.String(), "output_bytes") {
 			t.Fatal("需区分完整响应与已保存结果，并记录各自大小")
@@ -208,7 +206,7 @@ func TestIndependentVideoAnnotations(t *testing.T) {
 		if cached, ok := data.Usage[0].Usage["cached_tokens"]; !ok || cached != 0 {
 			t.Fatal("模型明确报告的零用量应与缺省区分")
 		}
-		requireStatus(t, annotationPoll(routes, memberOperators, consoleToken, scenario.id, receipt.Metadata.ID), http.StatusNotFound)
+		requireStatus(t, annotationPoll(routes, clientOperators, publicToken, scenario.id, receipt.Metadata.ID), http.StatusNotFound)
 	}
 	for _, field := range []string{`"fps":2`, `"start":1`, `"end":3`, `"media_resolution":"high"`, `"reasoning_effort":"low"`, "较远的上下文"} {
 		if !strings.Contains(requests[1], field) {
@@ -334,7 +332,7 @@ func TestIndependentVideoAnnotations(t *testing.T) {
 		t.Fatal("轮换连接后不得用新凭证继续旧任务")
 	}
 	for _, scenario := range caseTable {
-		requireStatus(t, submit(scenario.id, clientOperators, "after-rotation", scenario.fields, false), http.StatusForbidden)
+		requireStatus(t, submit(scenario.id, clientOperators, "after-rotation-"+scenario.id, scenario.fields, false), http.StatusAccepted)
 	}
 }
 

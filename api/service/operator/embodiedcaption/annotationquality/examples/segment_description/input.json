@@ -1,0 +1,19 @@
+{
+  "template_name": "segment_description",
+  "assets": [
+    {
+      "asset_id": "video",
+      "kind": "video",
+      "uri": "https://las-ai-cn-beijing-online.tos-cn-beijing.volces.com/operator_cards_serving/public/online/las_embodied_annotation_quality_check/v1/input.mp4"
+    }
+  ],
+  "inputs": {
+    "annotation_format": "segment_annotation",
+    "annotation": {
+      "segment_id": "board-01",
+      "start": 0,
+      "end": 2.566667,
+      "description": "右手用棉签接触并处理左手持有的绿色电路板。"
+    }
+  }
+}

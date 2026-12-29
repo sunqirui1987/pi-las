@@ -33,15 +33,15 @@ func TestWorkflowPreview(t *testing.T) {
 	updateCacheGraph(t, routes, flow)
 	response := accountCall(routes, http.MethodGet, consoleWorkflows, other, "", "")
 	items := workflowResponse[struct{ Items []workflow.DirectoryItem }](t, response, http.StatusOK).Items
-	if len(items) != 1 || items[0].ID != flow.ID || items[0].Editable || items[0].Deletable {
-		t.Fatal("共享缩略图不得改变维护权限")
+	if len(items) != 1 || items[0].ID != flow.ID {
+		t.Fatal("其他成员应看到同一工作流")
 	}
 	preview := items[0].Preview
 	expected := workflow.PreviewNode{ID: node.ID, X: node.X, Y: node.Y}
 	if len(preview.Nodes) != 1 || preview.Nodes[0] != expected || !slices.Equal(preview.Edges, flow.Graph.Edges) {
 		t.Fatal("缩略图应投影最后保存的节点位置和连线")
 	}
-	for _, field := range []string{"private-example-input", "bindings", "parameters", "system:hello_world", "last_run_at", "last_run_status"} {
+	for _, field := range []string{"private-example-input", "bindings", "parameters", "system:" + greetingTask, "last_run_at", "last_run_status"} {
 		if strings.Contains(response.Body.String(), field) {
 			t.Fatalf("工作流目录不应包含 %s", field)
 		}
@@ -79,7 +79,7 @@ func TestWorkflowPreviewFailure(t *testing.T) {
 	}
 }
 
-// TestDeleteWorkflow 验证跨源和非维护者被拒绝，创建人及管理员可删除工作流。
+// TestDeleteWorkflow 验证成员可以删除其他成员的工作流，拒绝跨源写入并记录真实操作人。
 func TestDeleteWorkflow(t *testing.T) {
 	db := newMemberTestDatabase(t)
 	other := workflowOtherMember(t, db)
@@ -95,14 +95,14 @@ func TestDeleteWorkflow(t *testing.T) {
 	flow := workflowResponse[workflow.Detail](t, created, http.StatusCreated)
 	path := consoleWorkflows + "/" + flow.ID
 	requireStatus(t, accountCall(logged, http.MethodDelete, path, other, "https://outside.example.test", ""), http.StatusForbidden)
-	requireStatus(t, call(logged, http.MethodDelete, path, consoleToken, consoleOrigin, "", ""), http.StatusNotFound)
+	requireStatus(t, call(logged, http.MethodDelete, path, publicToken, consoleOrigin, "", ""), http.StatusUnauthorized)
 	requireStatus(t, accountCall(logged, http.MethodGet, path, other, "", ""), http.StatusOK)
-	deleted := accountCall(logged, http.MethodDelete, path, other, consoleOrigin, "")
+	deleted := call(logged, http.MethodDelete, path, consoleToken, consoleOrigin, "", "")
 	requireStatus(t, deleted, http.StatusNoContent)
 	requireStatus(t, accountCall(logged, http.MethodGet, path, other, "", ""), http.StatusNotFound)
 	requireStatus(t, accountCall(logged, http.MethodDelete, path, other, consoleOrigin, ""), http.StatusNotFound)
 
-	if strings.Contains(logs.String(), name) || strings.Contains(logs.String(), other.Value) {
+	if strings.Contains(logs.String(), name) || strings.Contains(logs.String(), other.Value) || strings.Contains(logs.String(), consoleToken) {
 		t.Fatal("删除流程日志包含名称或会话凭证")
 	}
 	requestID := deleted.Header().Get(handler.RequestIDHeader)
@@ -114,7 +114,7 @@ func TestDeleteWorkflow(t *testing.T) {
 		}
 		if event["msg"] == "workflow.deleted" {
 			removed++
-			if requestID == "" || event["request_id"] != requestID || event["workflow_id"] != flow.ID || event["actor_id"] != "beta" {
+			if requestID == "" || event["request_id"] != requestID || event["workflow_id"] != flow.ID || event["actor_id"] != "alpha" {
 				t.Fatal("删除日志缺少请求、工作流或操作人编号")
 			}
 		}
@@ -174,4 +174,29 @@ func TestFirstWorkflowRunAndDeleteRace(t *testing.T) {
 		return
 	}
 	requireStatus(t, responses[0], http.StatusNotFound)
+}
+
+// TestSharedWorkflowEdits 验证受邀成员可修改他人画布，保留创建记录并拒绝过期保存。
+func TestSharedWorkflowEdits(t *testing.T) {
+	db := newMemberTestDatabase(t)
+	other := workflowOtherMember(t, db)
+	routes, _ := workflowFixture(t, db, nil)
+	flow := saveFixtureWorkflow(t, routes)
+	path := consoleWorkflows + "/" + flow.ID
+	change := workflow.Change{
+		Name:     "成员协作修改",
+		Revision: flow.Revision,
+		Graph:    flow.Graph,
+	}
+	body := testDatasetJSON(t, change)
+	updated := accountCall(routes, http.MethodPut, path, other, consoleOrigin, body)
+	shared := workflowResponse[workflow.Detail](t, updated, http.StatusOK)
+	if shared.Creator != "alpha" || shared.Revision != flow.Revision+1 || shared.Name != change.Name {
+		t.Fatal("协作保存必须保留原创建人并推进修订")
+	}
+	requireStatus(t, call(routes, http.MethodPut, path, consoleToken, consoleOrigin, "", body), http.StatusConflict)
+	current := workflowResponse[workflow.Detail](t, call(routes, http.MethodGet, path, consoleToken, "", "", ""), http.StatusOK)
+	if current.Name != shared.Name || current.Revision != shared.Revision {
+		t.Fatal("原创建人应能读到协作成员已保存的最新内容")
+	}
 }

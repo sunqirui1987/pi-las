@@ -10,13 +10,14 @@ import (
 )
 
 const (
-	// PlatformAdmin 管理共享工作台的设置；任务回执仍按发起人和用途授权。
+	// PlatformAdmin 是唯一可维护平台设置的账号。
 	PlatformAdmin = "platform_admin"
-	// User 是无平台管理权限的账号。
-	User = "user"
-	// SessionLifetime 是登录会话的绝对有效期。
-	SessionLifetime = 12 * time.Hour
+	// Member 是由管理员邀请的工作台成员。
+	Member = "user"
 )
+
+// SessionLifetime 是登录会话的绝对有效期。
+const SessionLifetime = 12 * time.Hour
 
 // ErrMissing 表示账号或会话不存在，不包含查询条件。
 var ErrMissing = errors.New("账号或会话不存在")

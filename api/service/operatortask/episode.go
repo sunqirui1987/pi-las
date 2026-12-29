@@ -17,11 +17,19 @@ import (
 // WorkflowSnapshot 的步骤映射仅供运行使用，发布时只提取结果清单。
 type WorkflowSnapshot struct {
 	dataset.ResultSnapshot
-	Calls map[int]EpisodeCall `json:"calls"`
+	Parallelism int
+	ResumeID    string
+	Calls       map[int]EpisodeCall `json:"calls"`
 }
 
 // EpisodeCall 以步骤位置固定单条输入和外发边界；动态文本只从同条前序检查点获取。
 type EpisodeCall struct {
+	// Select 固定当前工作节点声明的 JSON 子字段。
+	Select string
+	// WindowStart 和 WindowEnd 是相对 Episode 的秒数，结束值为零表示整段。
+	WindowStart float64
+	WindowEnd   float64
+	Partial     bool
 	InputType   string
 	Mapping     operator.EpisodeMapping
 	Operator    string
@@ -43,7 +51,7 @@ func (s *TaskService) WorkflowOperator(ctx context.Context, workspace, id string
 	if err != nil {
 		return entry, ExecutionBinding{}, err
 	}
-	state, err := s.executionBinding(ctx, WorkflowTask, workspace, id, entry.Definition.Dependency)
+	state, err := s.executionBinding(ctx, workspace, entry.Definition.Dependency)
 	return entry, state, err
 }
 
@@ -118,11 +126,19 @@ func (s *TaskService) workflowInput(ctx context.Context, task entity.OperatorTas
 			return nil, 0, err
 		}
 		logging.FromContext(ctx).InfoContext(ctx, "workflow.clip_requested", "run_id", row.ID, "node_id", step.NodeID, "episode", step.Episode, "task_id", task.ID)
+		if call.WindowEnd > 0 {
+			if call.WindowEnd > duration || call.WindowStart < 0 || call.WindowStart >= call.WindowEnd {
+				return nil, 0, forbiddenEpisode()
+			}
+			duration = call.WindowEnd - call.WindowStart
+		}
 		clip, err := s.datasets.PreviewVideo(ctx, row.InputID, dataset.VideoSelection{
 			Episode:     int(step.Episode),
 			Camera:      camera,
 			Revision:    sample.Revision,
 			WaitForSlot: true,
+			WindowStart: call.WindowStart,
+			WindowEnd:   call.WindowEnd,
 		})
 		return clip, duration, err
 	}

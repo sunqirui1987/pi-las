@@ -155,3 +155,33 @@ func errorStatus(code string) int {
 		return http.StatusInternalServerError
 	}
 }
+
+// readStatus 区分缺少状态与显式启用。
+func readStatus(w http.ResponseWriter, r *http.Request) (bool, bool) {
+	var input struct {
+		Disabled *bool `json:"disabled"`
+	}
+	if err := ReadForm(w, r, &input); err != nil {
+		Error(w, err)
+		return false, false
+	}
+	if input.Disabled == nil {
+		Error(w, domain.Problem("INVALID_INPUT", "disabled", "请指定启用或停用状态"))
+		return false, false
+	}
+	return *input.Disabled, true
+}
+
+// respondResult 在成功时写入投影或空响应，失败时统一映射领域错误。
+func respondResult(w http.ResponseWriter, status int, result any, err error) {
+	if err != nil {
+		Error(w, err)
+		return
+	}
+	if status == http.StatusNoContent {
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(status)
+		return
+	}
+	Respond(w, status, result)
+}

@@ -15,7 +15,7 @@ type tokenLookup struct {
 func (l *tokenLookup) ClientIdentity(_ context.Context, digest string) (Identity, error) {
 	l.called = true
 	l.digest = digest
-	return Identity{Subject: "client", Kind: ClientToken}, nil
+	return Identity{Subject: "client", Kind: APIKey}, nil
 }
 
 // TestClientAuthenticatorAcceptsOnlyClientFormat 验证只按统一客户格式查询摘要。
@@ -33,7 +33,7 @@ func TestClientAuthenticatorAcceptsOnlyClientFormat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if identity.Kind != ClientToken || lookup.digest != TokenDigest(secret) {
+	if identity.Kind != APIKey || lookup.digest != TokenDigest(secret) {
 		t.Fatal("客户令牌没有按摘要解析为客户身份")
 	}
 }

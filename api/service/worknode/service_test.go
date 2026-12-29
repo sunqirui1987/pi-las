@@ -5,10 +5,9 @@ import (
 	"testing"
 
 	"github.com/sunqirui1987/pi-las/api/auth"
-	"github.com/sunqirui1987/pi-las/api/authz"
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/service/operator"
-	"github.com/sunqirui1987/pi-las/api/service/operator/helloworld"
+	"github.com/sunqirui1987/pi-las/api/testutil/greeting"
 )
 
 // greetingDefinition 为版本和输入来源检查准备本地算子组合。
@@ -19,8 +18,8 @@ func greetingDefinition(version int) Definition {
 		Spec: Spec{
 			Parameters: []string{"name"},
 			Steps: []Step{
-				{OperatorID: "hello_world", Source: "parameter", Field: "name", Output: "first"},
-				{OperatorID: "hello_world", Source: "previous", Field: "first", Output: "second"},
+				{OperatorID: greeting.ID, Source: "parameter", Field: "name", Output: "first"},
+				{OperatorID: greeting.ID, Source: "previous", Field: "first", Output: "second"},
 			},
 		},
 	}
@@ -28,7 +27,7 @@ func greetingDefinition(version int) Definition {
 
 // TestNodeDefinitions 校验未登记算子、来源冲突和失效定义在启动阶段被拒绝。
 func TestNodeDefinitions(t *testing.T) {
-	operators := []operator.TaskDefinition{helloworld.Definition()}
+	operators := []operator.TaskDefinition{greeting.Definition()}
 	first := greetingDefinition(1)
 	if _, err := NewService(nil, operators, first, first); err == nil {
 		t.Fatal("重复定义同一版本应被拒绝")
@@ -56,14 +55,14 @@ func TestNodeDefinitions(t *testing.T) {
 func TestNodeVersionSelection(t *testing.T) {
 	v1 := greetingDefinition(1)
 	v2 := greetingDefinition(2)
-	service, err := NewService(nil, []operator.TaskDefinition{helloworld.Definition()}, v2, v1)
+	service, err := NewService(nil, []operator.TaskDefinition{greeting.Definition()}, v2, v1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	actor := auth.Identity{
+		Subject:     "test-member",
 		Kind:        auth.ConsoleSession,
 		WorkspaceID: domain.WorkspaceID,
-		Actions:     []string{authz.ManageWorkflow},
 	}
 	ctx := auth.WithIdentity(t.Context(), actor)
 	list, err := service.List(ctx)
@@ -96,9 +95,9 @@ func TestNodeVersionSelection(t *testing.T) {
 
 // TestNodeExampleOutputs 示例必须能走通执行时的输出投影，不接受错误的输出键和数组形状。
 func TestNodeExampleOutputs(t *testing.T) {
-	badKey := helloworld.Definition()
+	badKey := greeting.Definition()
 	badKey.EpisodeMapping.Output = "bad key"
-	badArray := helloworld.Definition()
+	badArray := greeting.Definition()
 	badArray.ExampleOutput = []byte(`[]`)
 	for _, def := range []operator.TaskDefinition{badKey, badArray} {
 		if _, err := NewService(nil, []operator.TaskDefinition{def}); err == nil {

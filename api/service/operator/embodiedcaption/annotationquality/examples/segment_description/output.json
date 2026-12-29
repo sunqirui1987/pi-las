@@ -1,0 +1,30 @@
+{
+  "template_name": "segment_description",
+  "execution_status": "completed",
+  "result": {
+    "verdict": "PASS",
+    "decision_basis": "confirmed_consistent",
+    "evidence_status": "sufficient",
+    "summary": "所选检查项均通过。",
+    "metrics": {
+      "total_segments": 1,
+      "passed_segments": 1,
+      "rejected_segments": 0,
+      "review_segments": 0,
+      "pass_rate": 1,
+      "missing_split_segments": 0
+    },
+    "segment_results": [
+      {
+        "index": 1,
+        "segment_id": "board-01",
+        "start": 0,
+        "end": 2.566667,
+        "description": "右手用棉签接触并处理左手持有的绿色电路板。",
+        "verdict": "PASS",
+        "evidence": "片段内可见右手持棉签接触左手持有的电路板。",
+        "issues": []
+      }
+    ]
+  }
+}

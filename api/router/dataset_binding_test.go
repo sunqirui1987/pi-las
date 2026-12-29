@@ -5,12 +5,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
-	"github.com/sunqirui1987/pi-las/api/storage"
 )
 
 // TestConsoleDatasetBinding 验证离线创建、失败后保持待绑定及并发绑定只成功一次。
@@ -18,7 +15,7 @@ func TestConsoleDatasetBinding(t *testing.T) {
 	db := newMemberTestDatabase(t)
 	loc := datasetRoot
 	loc.Prefix += "project1/"
-	fixture := localRecordingStorage(t, loc, "project1")
+	fixture := twoCameraStorage(t, loc, 2)
 	routes := assembleTestRoutes(t, db, fixture)
 	name := "待放入录制"
 	input := testDatasetJSON(t, dataset.DirectoryImport{Name: name})
@@ -124,34 +121,6 @@ func TestConsoleDatasetBinding(t *testing.T) {
 	fixture.revoked.Store(true)
 	requireStatus(t, call(routes, http.MethodGet, detailPath+"/preview", consoleToken, "", "", ""), http.StatusForbidden)
 	requireStatus(t, bind(first.key, payload), http.StatusForbidden)
-}
-
-// localRecordingStorage 将可下载的本地样例原样映射到测试授权前缀。
-func localRecordingStorage(t *testing.T, location storage.Location, name string) *datasetStorage {
-	t.Helper()
-	source := filepath.Join("..", "..", "data", "input", name)
-	fixture := &datasetStorage{bodies: make(map[string][]byte)}
-	err := filepath.WalkDir(source, func(file string, entry os.DirEntry, err error) error {
-		if err != nil || entry.IsDir() {
-			return err
-		}
-		relative, err := filepath.Rel(source, file)
-		if err != nil {
-			return err
-		}
-		body, err := os.ReadFile(file)
-		if err != nil {
-			return err
-		}
-		key := location.Prefix + filepath.ToSlash(relative)
-		fixture.bodies[key] = body
-		fixture.objects = append(fixture.objects, storage.Object{Key: key, Hash: "fixture", Size: int64(len(body)), PutTime: 1})
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return fixture
 }
 
 // testDatasetJSON 将测试输入编码成真实控制台请求。

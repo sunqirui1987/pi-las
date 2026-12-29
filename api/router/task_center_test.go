@@ -23,19 +23,18 @@ import (
 func TestTaskCenterReceipts(t *testing.T) {
 	const path = "/internal/tasks"
 	db := newMemberTestDatabase(t)
-	promoteFixtureActor(t, db)
 	other := workflowOtherMember(t, db)
 	routes, pool := workflowFixture(t, db, newEpisodeStorage(t))
 	flow := saveFixtureWorkflow(t, routes)
-	taskReceipt(t, submitOperator(routes, testOperators, consoleToken, "qualify", helloTask, robot, false), http.StatusAccepted, "PENDING")
+	taskReceipt(t, submitOperator(routes, memberOperators, consoleToken, "first-run", greetingTask, robot, false), http.StatusAccepted, "PENDING")
 	runQueuedStep(t, t.Context(), pool)
-	qualified := workflowResponse[taskcenter.Page](t, call(routes, http.MethodGet, path, consoleToken, "", "", ""), http.StatusOK)
-	if len(qualified.Items) != 1 || qualified.Items[0].Kind != "test" || qualified.Items[0].Name != "Hello World" {
-		t.Fatal("管理员应看到本人已完成的算子资格测试和名称")
+	completed := workflowResponse[taskcenter.Page](t, call(routes, http.MethodGet, path, consoleToken, "", "", ""), http.StatusOK)
+	if len(completed.Items) != 1 || completed.Items[0].Kind != "console" || completed.Items[0].Name != "本地问候夹具" {
+		t.Fatal("成员应看到本人已完成的算子任务和名称")
 	}
-	testID := qualified.Items[0].ID
-	userTask := taskReceipt(t, submitOperator(routes, memberOperators, consoleToken, "center-run", helloTask, robot, false), http.StatusAccepted, "PENDING")
-	clientTask := taskReceipt(t, submitOperator(routes, clientOperators, publicToken, "center-client", helloTask, robot, false), http.StatusAccepted, "PENDING")
+	completedID := completed.Items[0].ID
+	userTask := taskReceipt(t, submitOperator(routes, memberOperators, consoleToken, "center-run", greetingTask, robot, false), http.StatusAccepted, "PENDING")
+	clientTask := taskReceipt(t, submitOperator(routes, clientOperators, publicToken, "center-client", greetingTask, robot, false), http.StatusAccepted, "PENDING")
 	input := workflow.RunRequest{Revision: flow.Revision, DatasetID: workflowRecording(t, db, routes)}
 	flowPath := consoleWorkflows + "/" + flow.ID + "/runs"
 	queued := call(routes, http.MethodPost, flowPath, consoleToken, consoleOrigin, "center-workflow", testDatasetJSON(t, input))
@@ -55,9 +54,9 @@ func TestTaskCenterReceipts(t *testing.T) {
 		t.Fatal("测试需要已创建的内部子算子")
 	}
 	memberTask := centerFixtureTask(domain.WorkspaceID, "beta", "console", domain.ID("task_"), run.StartedAt)
-	memberTest := centerFixtureTask(domain.WorkspaceID, "beta", "test", domain.ID("task_"), run.StartedAt)
+	memberClient := centerFixtureTask(domain.WorkspaceID, "beta", "client", domain.ID("task_"), run.StartedAt)
 	foreignTask := centerFixtureTask("different-workspace", "alpha", "console", domain.ID("task_"), run.StartedAt)
-	rows := []entity.OperatorTask{memberTask, memberTest, foreignTask}
+	rows := []entity.OperatorTask{memberTask, memberClient, foreignTask}
 	for i := range 20 {
 		id := fmt.Sprintf("task_%032x", i+1)
 		rows = append(rows, centerFixtureTask(domain.WorkspaceID, "alpha", "console", id, run.StartedAt))
@@ -91,7 +90,7 @@ func TestTaskCenterReceipts(t *testing.T) {
 		}
 		seen[item.ID] = item
 	}
-	if seen[testID].Status != "COMPLETED" || seen[userTask.Metadata.ID].Status != "COMPLETED" || seen[run.ID].ResourceID != flow.ID {
+	if seen[completedID].Status != "COMPLETED" || seen[userTask.Metadata.ID].Status != "COMPLETED" || seen[run.ID].ResourceID != flow.ID {
 		t.Fatal("列表必须显示当前已保存的状态和原业务编号")
 	}
 	if seen[children[0].ID].ID != "" || seen[clientTask.Metadata.ID].ID != "" || seen[memberTask.ID].ID != "" || seen[foreignTask.ID].ID != "" {
@@ -105,7 +104,7 @@ func TestTaskCenterReceipts(t *testing.T) {
 	memberResponse := accountCall(observed, http.MethodGet, path, other, "", "")
 	member := workflowResponse[taskcenter.Page](t, memberResponse, http.StatusOK)
 	if len(member.Items) != 1 || member.Items[0].ID != memberTask.ID {
-		t.Fatal("普通成员只能看到本人普通运行，不可读取资格测试")
+		t.Fatal("成员不能读取客户入口的任务")
 	}
 	requireStatus(t, accountCall(routes, http.MethodGet, flowPath+"/"+run.ID, other, "", ""), http.StatusNotFound)
 	requireStatus(t, call(routes, http.MethodGet, path, publicToken, "", "", ""), http.StatusUnauthorized)
@@ -140,7 +139,7 @@ func centerFixtureTask(workspace, subject, purpose, id string, at time.Time) ent
 		Subject:     subject,
 		Purpose:     purpose,
 		ID:          id,
-		OperatorID:  helloTask,
+		OperatorID:  greetingTask,
 		Status:      "COMPLETED",
 		SubmittedAt: at,
 		Input:       []byte("private-input"),

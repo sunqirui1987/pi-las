@@ -1,0 +1,8 @@
+{
+  "video_url": "https://las-ai-cn-beijing-online.tos-cn-beijing.volces.com/operator_cards_serving/public/online/las_embodied_caption/v1/main_480p.mp4",
+  "model_name": "YOUR_VIDEO_MODEL_ID",
+  "start": 0,
+  "fps": 1,
+  "view": "fixed_camera",
+  "query": "在固定单路画面中识别实际被夹爪操作的物品，重点区分浅色圆柱垃圾桶、各个塑料瓶和透明塑料盒。用可见颜色、瓶盖或标签区分同类实例；同一物品经双臂递交、掉落或再夹取仍使用原编号。分别记录可确认的接触、握持或位移区间和证据，无法判断机械臂时填 unknown。"
+}

@@ -8,7 +8,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/sunqirui1987/pi-las/api/auth"
-	"github.com/sunqirui1987/pi-las/api/authz"
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/storage"
 )
@@ -37,7 +36,7 @@ const (
 
 // List 返回当前工作台数据集，可按名称筛选。
 func (s *DatasetService) List(ctx context.Context, query string) ([]Dataset, error) {
-	identity, err := authz.Require(ctx, authz.ReadDataset)
+	identity, err := auth.RequireMember(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -46,7 +45,7 @@ func (s *DatasetService) List(ctx context.Context, query string) ([]Dataset, err
 
 // Detail 读取当前工作台的数据集登记元数据，不访问 Kodo。
 func (s *DatasetService) Detail(ctx context.Context, id string) (Dataset, error) {
-	identity, err := authz.Require(ctx, authz.ReadDataset)
+	identity, err := auth.RequireMember(ctx)
 	if err != nil {
 		return Dataset{}, err
 	}
@@ -68,7 +67,7 @@ func (input Metadata) Normalized() Metadata {
 
 // UpdateMetadata 仅允许共享工作台成员编辑指定登记的名称。
 func (s *DatasetService) UpdateMetadata(ctx context.Context, id string, input Metadata) error {
-	identity, err := consoleDatasetIdentity(ctx)
+	identity, err := auth.RequireMember(ctx)
 	if err != nil {
 		return err
 	}
@@ -91,7 +90,7 @@ func validateMetadata(input Metadata) error {
 
 // Delete 移除指定登记及其结果索引，存储对象保留在原目录。
 func (s *DatasetService) Delete(ctx context.Context, id string) error {
-	identity, err := consoleDatasetIdentity(ctx)
+	identity, err := auth.RequireMember(ctx)
 	if err != nil {
 		return err
 	}
@@ -109,16 +108,4 @@ func (item Dataset) requireReadable() error {
 // validDatasetName 约束登记名称长度及字符。
 func validDatasetName(name string) bool {
 	return name != "" && utf8.ValidString(name) && utf8.RuneCountInString(name) <= 120 && !strings.ContainsFunc(name, unicode.IsControl)
-}
-
-// consoleDatasetIdentity 限制写操作使用共享工作台中的会话身份。
-func consoleDatasetIdentity(ctx context.Context) (auth.Identity, error) {
-	identity, err := authz.Require(ctx, authz.RegisterDataset)
-	if err != nil {
-		return auth.Identity{}, err
-	}
-	if identity.Kind != auth.ConsoleSession || identity.WorkspaceID != domain.WorkspaceID || identity.Subject == "" {
-		return auth.Identity{}, domain.Problem("FORBIDDEN", "", "此数据集操作只对共享工作台开放")
-	}
-	return identity, nil
 }

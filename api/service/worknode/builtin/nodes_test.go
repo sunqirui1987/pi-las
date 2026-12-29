@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/sunqirui1987/pi-las/api/auth"
-	"github.com/sunqirui1987/pi-las/api/authz"
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/service/operator"
 	operatorbuiltin "github.com/sunqirui1987/pi-las/api/service/operator/builtin"
@@ -16,7 +15,7 @@ import (
 func TestPublishedNodes(t *testing.T) {
 	var operators []operator.TaskDefinition
 	expected := make(map[worknode.Ref]int)
-	for _, task := range operatorbuiltin.Tasks(nil, nil) {
+	for _, task := range operatorbuiltin.Tasks(nil, nil, nil) {
 		operators = append(operators, task.Definition)
 		expected[worknode.Ref{ID: "system:" + task.Definition.ID, Version: 1}] = 1
 	}
@@ -29,9 +28,9 @@ func TestPublishedNodes(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := auth.WithIdentity(t.Context(), auth.Identity{
+		Subject:     "test-member",
 		Kind:        auth.ConsoleSession,
 		WorkspaceID: domain.WorkspaceID,
-		Actions:     []string{authz.ManageWorkflow},
 	})
 	for ref, count := range expected {
 		node, err := nodes.Get(ctx, ref)

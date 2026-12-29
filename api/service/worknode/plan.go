@@ -122,6 +122,9 @@ func compileStep(node Instance, sample dataset.PreviewSample, step Step, positio
 		External:    def.ExternalData,
 		ResultField: def.JSONResultField,
 	}
+	if binding.Source == step.Source {
+		call.Select = step.Select
+	}
 	result := entity.WorkflowRunStep{
 		Episode:       sample.Episode.Index,
 		NodeID:        node.ID,
@@ -135,8 +138,19 @@ func compileStep(node Instance, sample dataset.PreviewSample, step Step, positio
 		RecipeID:      node.Ref.ID,
 		RecipeVersion: node.Ref.Version,
 	}
+	if call.Select != "" {
+		result.InputField += call.Select
+	}
 	switch binding.Source {
 	case SourceEpisode:
+		if call.Select != "" {
+			raw, err := json.Marshal(sample.Episode)
+			if err != nil {
+				return result, call, err
+			}
+			result.InputText = string(raw)
+			break
+		}
 		value, err := EpisodeInput(sample, def)
 		if err != nil {
 			return result, call, err
@@ -199,7 +213,11 @@ func compileStep(node Instance, sample dataset.PreviewSample, step Step, positio
 	}
 	// 动态来源到执行时才有值，视频的模型和场景参数仍须提前校验。
 	if result.Previous == 0 || call.Kind == "video" {
-		data, err := stepPayload(call, result.InputText)
+		checkCall := call
+		if result.Previous != 0 {
+			checkCall.Select = ""
+		}
+		data, err := stepPayload(checkCall, result.InputText)
 		if err != nil {
 			return result, call, err
 		}
@@ -221,6 +239,13 @@ type videoParameters struct {
 
 // stepPayload 预检与派发共用转换，使用已固定的同条上游值。
 func stepPayload(call operatortask.EpisodeCall, text string) (json.RawMessage, error) {
+	if call.Select != "" {
+		value, err := selectJSON(text, call.Select, call.Kind)
+		if err != nil {
+			return nil, err
+		}
+		text = value
+	}
 	switch call.Kind {
 	case TextType:
 		return json.Marshal(text)

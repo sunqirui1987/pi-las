@@ -1,0 +1,22 @@
+{
+  "objects": [
+    {
+      "category": "垃圾桶",
+      "instances": [
+        {
+          "id": "obj_001",
+          "name": "浅色圆柱垃圾桶",
+          "description": "圆柱形桶身，桶口边缘带浅紫色。",
+          "interactions": [
+            {
+              "start": 2,
+              "end": 6,
+              "arm": "right_arm",
+              "evidence": "画面右侧夹爪接触桶口附近并带动桶身移动。"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -17,12 +17,16 @@ import type {
 } from "../../adapters/datasets/datasets";
 import { EmptyState, Feedback } from "../../components/feedback";
 import { cameraLabel, clock } from "./episode-time";
+import { reviewTimeline } from "./result-draft";
+import { AnnotationReview } from "./annotation-review";
+import type { ReviewDraft } from "./use-result-review";
 import { EpisodeTimeline } from "./episode-timeline";
 import { useDatasetVideo } from "./use-dataset-video";
 import { useEpisodePlayback } from "./use-episode-playback";
 
 /** 预览仅消费已经过授权的样本概要；修订变化交给外层重读。 */
 type EpisodePreviewProps = {
+  draft?: ReviewDraft;
   id: string;
   sample: PreviewSample;
   /** 重读预览目录、授权和录制修订。 */
@@ -33,7 +37,12 @@ type EpisodePreviewProps = {
 const multiViewLimit = 3;
 
 /** 切换样本时重置播放，切换机位时保留相对时刻和倍速。 */
-export function EpisodePreview({ id, sample, onRefresh }: EpisodePreviewProps) {
+export function EpisodePreview({
+  id,
+  sample,
+  onRefresh,
+  draft,
+}: EpisodePreviewProps) {
   const { episode, annotations } = sample;
   const { cameras } = episode;
   const [selected, setSelected] = useState(cameras[0]?.camera_key);
@@ -201,7 +210,7 @@ export function EpisodePreview({ id, sample, onRefresh }: EpisodePreviewProps) {
         <EmptyState icon={Video} title="该 Episode 没有相机视频" />
       )}
       <EpisodeTimeline
-        segments={episode.action_segments}
+        segments={reviewTimeline(sample, draft?.changes)}
         duration={duration}
         fps={episode.fps}
         time={playback.time}
@@ -214,7 +223,18 @@ export function EpisodePreview({ id, sample, onRefresh }: EpisodePreviewProps) {
           </h3>
           <span className="muted">{annotations?.length ?? 0} 条</span>
         </header>
-        {annotations?.length ? (
+        {draft && annotations?.length ? (
+          annotations.map((entry) => (
+            <AnnotationReview
+              key={entry.id}
+              draft={draft}
+              entry={entry}
+              episode={episode.episode_index}
+              duration={duration}
+              seek={playback.seek}
+            />
+          ))
+        ) : annotations?.length ? (
           <dl>
             {annotations.map((entry) => (
               <div key={entry.id}>

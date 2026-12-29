@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/sunqirui1987/pi-las/api/authz"
+	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/service/operator"
 	"github.com/sunqirui1987/pi-las/api/service/operatortask"
@@ -39,6 +39,15 @@ func NewService(tasks OperatorTasks, registered []operator.TaskDefinition, defin
 	}
 	operators := make(map[string]operator.TaskDefinition, len(registered))
 	for _, def := range registered {
+		switch def.EpisodeMapping.WindowKind {
+		case "":
+		case "actions", "objects", "sop":
+			if !def.EpisodeVideo || (def.EpisodeMapping.WindowKind == "actions") != def.EpisodeMapping.ActionSegments {
+				return nil, fmt.Errorf("算子 %s 的视频合并声明与契约不一致", def.ID)
+			}
+		default:
+			return nil, fmt.Errorf("算子 %s 的视频合并规则未知", def.ID)
+		}
 		if def.EpisodeMapping.Output != "" && !ValidField(def.EpisodeMapping.Output) {
 			return nil, fmt.Errorf("算子 %s 的默认输出键无效", def.ID)
 		}
@@ -106,7 +115,7 @@ type Detail struct {
 
 // List 返回当前工作台可选择的节点，不暴露内部切片。
 func (s *Service) List(ctx context.Context) ([]Summary, error) {
-	if err := requireWorkspace(ctx); err != nil {
+	if _, err := auth.RequireMember(ctx); err != nil {
 		return nil, err
 	}
 	return slices.Clone(s.choices), nil
@@ -114,7 +123,7 @@ func (s *Service) List(ctx context.Context) ([]Summary, error) {
 
 // Get 读取明确版本，浏览时省略版本才选取最新定义。
 func (s *Service) Get(ctx context.Context, ref Ref) (Detail, error) {
-	if err := requireWorkspace(ctx); err != nil {
+	if _, err := auth.RequireMember(ctx); err != nil {
 		return Detail{}, err
 	}
 	if ref.Version == 0 {
@@ -128,16 +137,4 @@ func (s *Service) Get(ctx context.Context, ref Ref) (Detail, error) {
 	item.Spec.Parameters = slices.Clone(item.Spec.Parameters)
 	item.Fields = slices.Clone(item.Fields)
 	return item, nil
-}
-
-// requireWorkspace 限定为装配时读取登记的同一工作台。
-func requireWorkspace(ctx context.Context) error {
-	actor, err := authz.Require(ctx, authz.ManageWorkflow)
-	if err != nil {
-		return err
-	}
-	if actor.WorkspaceID != domain.WorkspaceID {
-		return domain.Problem("FORBIDDEN", "", "无权访问此工作台")
-	}
-	return nil
 }

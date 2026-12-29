@@ -1,0 +1,17 @@
+{
+  "task_description": "双臂先调整垃圾桶位置，再依次夹取和投放桌面物品。",
+  "segments": [
+    {
+      "start": 2,
+      "end": 6,
+      "skill": "Move",
+      "description": "画面右侧夹爪带动浅色圆柱垃圾桶在桌面移动。"
+    },
+    {
+      "start": 16,
+      "end": 18,
+      "skill": "Pick",
+      "description": "画面左侧夹爪夹住绿色塑料瓶并将其抬离桌面。"
+    }
+  ]
+}

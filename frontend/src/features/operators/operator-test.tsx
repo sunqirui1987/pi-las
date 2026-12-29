@@ -3,22 +3,29 @@
 
 import { Play } from "lucide-react";
 import { useEffect, useId, useState, type FormEvent } from "react";
-import type { OperatorDetailData } from "../../adapters/operators/catalog";
+import {
+  operatorExample,
+  type OperatorDetailData,
+} from "../../adapters/operators/catalog";
 import type { OperatorRunMode } from "../../adapters/operators/runs";
 import { Feedback } from "../../components/feedback";
 import { Modal } from "../../components/modal";
 import { initialTestDraft, validateTestJSON } from "./operator-test-input";
+import { OperatorExampleSelect } from "./operator-example-select";
+import { OperatorDemo, OperatorLimits } from "./operator-demo";
 import { OperatorTestResult } from "./operator-test-result";
 import { isPending, useOperatorRun } from "./use-operator-run";
 
 /** 按原用途恢复已有回执；新任务使用当前普通运行资格选择入口。 */
 export function OperatorTest({
+  visible,
   item,
   admin,
   initialTask,
   initialMode,
   onRefresh,
 }: {
+  visible: boolean;
   item: OperatorDetailData;
   admin: boolean;
   initialTask?: string;
@@ -38,6 +45,7 @@ export function OperatorTest({
       <h2 id="operator-test-title">在线测试</h2>
       <OperatorTestSession
         key={session.sequence}
+        visible={visible}
         item={item}
         mode={session.task ? initialMode : nextMode}
         initialTask={session.task}
@@ -53,6 +61,7 @@ export function OperatorTest({
 
 /** 编辑草稿；明确定下的请求与原回执独立于后续详情刷新。 */
 function OperatorTestSession({
+  visible,
   item,
   mode,
   initialTask,
@@ -60,6 +69,7 @@ function OperatorTestSession({
   onRefresh,
   onNewTask,
 }: {
+  visible: boolean;
   item: OperatorDetailData;
   mode: OperatorRunMode;
   initialTask?: string;
@@ -73,6 +83,8 @@ function OperatorTestSession({
   const [draft, setDraft] = useState(
     () => initialDraft ?? initialTestDraft(item),
   );
+  const [template, setTemplate] = useState(initialDraft ? -1 : 0);
+  const [drafts, setDrafts] = useState<Record<number, string>>({});
   const [confirmation, setConfirmation] = useState<string>();
   const [inputError, setInputError] = useState("");
   const run = useOperatorRun(mode, item.operator_id, initialTask);
@@ -80,6 +92,8 @@ function OperatorTestSession({
   const verify = run.mode === "test";
   const needsAdmin = mode === "run" && item.availability === "UNAVAILABLE";
   const locked = Boolean(run.task) || run.busy || run.unconfirmed;
+  const demo =
+    visible && !locked ? operatorExample(item, template).video_demo : undefined;
   const readyForNext = Boolean(run.task) && !isPending(run.receipt);
 
   useEffect(() => {
@@ -120,6 +134,21 @@ function OperatorTestSession({
           onSubmit={submit}
         >
           <h3>测试输入</h3>
+          <OperatorExampleSelect
+            examples={item.test_examples}
+            value={template}
+            previous={Boolean(initialDraft)}
+            disabled={locked}
+            onSelect={(next) => {
+              setDrafts({ ...drafts, [template]: draft });
+              setDraft(
+                drafts[next] ?? initialTestDraft(operatorExample(item, next)),
+              );
+              setTemplate(next);
+              setInputError("");
+              run.clearSubmitError();
+            }}
+          />
           <div className="operator-test-field">
             <label htmlFor={inputID}>输入 JSON</label>
             <small id={inputID + "-hint"}>
@@ -148,6 +177,7 @@ function OperatorTestSession({
               }}
             />
           </div>
+          <OperatorLimits item={item} compact />
           {!run.task && (inputError || run.error) && (
             <Feedback kind="error">{inputError || run.error}</Feedback>
           )}
@@ -184,29 +214,41 @@ function OperatorTestSession({
           )}
         </form>
       )}
-      <OperatorTestResult
-        task={run.task}
-        receipt={run.receipt}
-        responseJSON={run.responseJSON}
-        annotationField={item.json_result_field}
-        busy={run.busy}
-        error={run.task ? run.error : ""}
-        onRetry={run.task && run.error ? run.retryPoll : undefined}
-        next={
-          run.task && (readyForNext || (initialTask && run.error))
-            ? {
-                label:
-                  initialTask || status === "COMPLETED"
-                    ? "新建任务"
-                    : "修改输入",
-                onClick: () => {
-                  run.clearReceiptLink();
-                  onNewTask(initialTask ? undefined : draft);
-                },
-              }
-            : undefined
-        }
-      />
+      {demo ? (
+        <section
+          className="operator-test-panel operator-demo-panel"
+          aria-label="公开样片"
+        >
+          <h3>{demo.title}</h3>
+          <p>{demo.description}提交后这里显示本次任务结果。</p>
+          <OperatorDemo item={item} />
+        </section>
+      ) : (
+        <OperatorTestResult
+          resultView={item.result_view}
+          task={run.task}
+          receipt={run.receipt}
+          responseJSON={run.responseJSON}
+          annotationField={item.json_result_field}
+          busy={run.busy}
+          error={run.task ? run.error : ""}
+          onRetry={run.task && run.error ? run.retryPoll : undefined}
+          next={
+            run.task && (readyForNext || (initialTask && run.error))
+              ? {
+                  label:
+                    initialTask || status === "COMPLETED"
+                      ? "新建任务"
+                      : "修改输入",
+                  onClick: () => {
+                    run.clearReceiptLink();
+                    onNewTask(initialTask ? undefined : draft);
+                  },
+                }
+              : undefined
+          }
+        />
+      )}
       {confirmation && (
         <Modal
           title="确认发送本次输入"
@@ -229,7 +271,7 @@ function OperatorTestSession({
                 void run.submit(confirmation, true);
               }}
             >
-              确认并运行
+              {item.external_action ?? "确认并运行"}
             </button>
           </div>
         </Modal>

@@ -4,6 +4,7 @@ package dataset
 import (
 	"context"
 
+	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/storage"
 )
@@ -16,7 +17,7 @@ type DirectoryBinding struct {
 
 // ValidateBinding 在回执重放前校验共享身份、登记存在性和现行目录授权。
 func (s *DatasetService) ValidateBinding(ctx context.Context, id string, input DirectoryBinding) error {
-	identity, err := consoleDatasetIdentity(ctx)
+	identity, err := auth.RequireMember(ctx)
 	if err != nil {
 		return err
 	}
@@ -40,7 +41,7 @@ func (s *DatasetService) PrepareBinding(ctx context.Context, id string, input Di
 
 // CommitBinding 在回执事务内重新授权，并以条件更新裁决并发绑定。
 func (s *DatasetService) CommitBinding(ctx context.Context, id string, prepared PreparedDirectory) error {
-	identity, err := consoleDatasetIdentity(ctx)
+	identity, err := auth.RequireMember(ctx)
 	if err != nil {
 		return err
 	}
@@ -79,7 +80,7 @@ type RecordingEdit struct {
 
 // ValidateEditDirectory 在重放回执前检查当前的新源授权，不访问云端对象。
 func (s *DatasetService) ValidateEditDirectory(ctx context.Context, input Edit) error {
-	if _, err := consoleDatasetIdentity(ctx); err != nil {
+	if _, err := auth.RequireMember(ctx); err != nil {
 		return err
 	}
 	if err := validateMetadata(input.Metadata); err != nil {
@@ -116,7 +117,7 @@ func (s *DatasetService) PrepareEditDirectory(ctx context.Context, id string, in
 
 // CommitEditDirectory 由仓储在回执事务内锁定新目录授权，并核对原目录后更新。
 func (s *DatasetService) CommitEditDirectory(ctx context.Context, id string, input RecordingEdit) error {
-	identity, err := consoleDatasetIdentity(ctx)
+	identity, err := auth.RequireMember(ctx)
 	if err != nil {
 		return err
 	}

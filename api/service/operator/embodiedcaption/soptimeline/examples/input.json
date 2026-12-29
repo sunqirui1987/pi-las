@@ -1,0 +1,15 @@
+{
+  "video_url": "https://las-ai-cn-beijing-online.tos-cn-beijing.volces.com/operator_cards_serving/public/online/las_embodied_caption/v1/main_480p.mp4",
+  "model_name": "YOUR_VIDEO_MODEL_ID",
+  "start": 0,
+  "fps": 1,
+  "query": "在整段视频里逐条匹配候选动作。递交需看到另一侧夹爪接住同一物品；桶内投放与桶外掉落需能确认落点，落点被遮挡时不匹配这两条。重复发生的候选分别记录，忽略未发生的候选。",
+  "candidates": [
+    "调整浅色圆柱垃圾桶在桌面上的位置",
+    "从桌面夹起绿色塑料瓶",
+    "将塑料瓶从一侧夹爪递交到另一侧夹爪",
+    "松开夹爪并将塑料瓶投入桶内",
+    "抓取透明长方形塑料盒",
+    "松夹后塑料瓶落到桶外桌面"
+  ]
+}

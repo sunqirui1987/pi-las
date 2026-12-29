@@ -1,0 +1,15 @@
+{
+  "template_name": "video_annotation",
+  "execution_status": "completed",
+  "result": {
+    "verdict": "PASS",
+    "decision_basis": "confirmed_consistent",
+    "evidence_status": "sufficient",
+    "summary": "所选检查项均通过。",
+    "video_result": {
+      "verdict": "PASS",
+      "evidence": "右手用棉签处理电路板，随后左手将电路板放下。",
+      "issues": []
+    }
+  }
+}

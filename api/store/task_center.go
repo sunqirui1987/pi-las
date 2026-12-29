@@ -5,6 +5,7 @@ import (
 	"context"
 
 	"github.com/sunqirui1987/pi-las/api/model/entity"
+	"github.com/sunqirui1987/pi-las/api/service/operatortask"
 	"github.com/sunqirui1987/pi-las/api/service/taskcenter"
 	"gorm.io/gorm"
 )
@@ -25,7 +26,7 @@ func (r *TaskCenterRepository) Recent(ctx context.Context, scope taskcenter.Scop
 	var tasks []taskcenter.Summary
 	operators := r.database.Session(ctx).Model(&entity.OperatorTask{}).
 		Select("id, purpose AS kind, operator_id AS resource_id, status, submitted_at").
-		Where("workspace_id = ? AND subject = ? AND purpose IN ?", scope.Workspace, scope.Subject, scope.Purposes)
+		Where("workspace_id = ? AND subject = ? AND purpose = ?", scope.Workspace, scope.Subject, operatortask.ConsoleTask)
 	if err := receiptPage(operators, "submitted_at", "id", before, limit).Find(&tasks).Error; err != nil {
 		return nil, databaseError("读取任务中心算子摘要", err)
 	}

@@ -43,23 +43,33 @@ func (*episodeProjection) Submit(_ context.Context, call operator.TaskCall) (ope
 }
 
 // Poll 同步测试算子不应进入续查路径。
-func (*episodeProjection) Poll(context.Context, string) (operator.PollResult, error) {
+func (*episodeProjection) Poll(context.Context, operator.PollCall) (operator.PollResult, error) {
 	return operator.PollResult{}, errors.New("同步步骤不应续查")
 }
 
-// TestWorkflowEpisodeMapping 验证新增算子的资格、同条前序传递、类型拒绝与结果归属。
+// TestWorkflowEpisodeMapping 验证新增算子的直接调用、同条前序传递、类型拒绝与结果归属。
 func TestWorkflowEpisodeMapping(t *testing.T) {
 	db := newMemberTestDatabase(t)
-	promoteFixtureActor(t, db)
 	const id = "test.Projection"
 	const example = `{"episode_index":0}`
 	registration := operator.Registration{
 		Definition: operator.TaskDefinition{
-			TaskSummary:   operator.TaskSummary{ID: id, Name: "投影样本"},
-			InputType:     "object",
-			Parameters:    []operator.Parameter{{Name: "episode_index", Type: "number", Required: true}},
-			Example:       json.RawMessage(example),
-			ExampleOutput: json.RawMessage(example),
+			TaskSummary: operator.TaskSummary{ID: id, Name: "投影样本"},
+			TaskInput: operator.TaskInput{
+				InputType: "object",
+				Parameters: []operator.Parameter{
+					{
+						Name:        "episode_index",
+						Type:        "number",
+						Required:    true,
+						Description: "录制索引。",
+					},
+				},
+			},
+			ExamplePair: operator.ExamplePair{
+				ExampleInput:  json.RawMessage(example),
+				ExampleOutput: json.RawMessage(example),
+			},
 		},
 		Implementation: &episodeProjection{},
 	}
@@ -78,7 +88,6 @@ func TestWorkflowEpisodeMapping(t *testing.T) {
 		response := call(routes, http.MethodGet, "/internal/work-nodes/system:"+id, consoleToken, "", "", "")
 		return workflowResponse[worknode.Detail](t, response, http.StatusOK)
 	}
-	requireStatus(t, submitOperator(routes, memberOperators, consoleToken, "before-node", id, example, false), http.StatusForbidden)
 	node := readNode()
 	if !node.Ready || len(node.Fields) != 1 || node.Fields[0].JSONType != "object" || !worknode.ValidField(node.Fields[0].Output) {
 		t.Fatal("默认节点应按契约生成可绑定的字段")
@@ -128,19 +137,18 @@ func TestWorkflowEpisodeMapping(t *testing.T) {
 		t.Fatal("预检应定位类型不匹配的步骤和样本")
 	}
 	assertWorkflowTaskCount(t, db, 4)
-	// 工作节点运行成功不会给同一算子开通独立接口。
-	requireStatus(t, submitOperator(routes, memberOperators, consoleToken, "after-node", id, example, false), http.StatusForbidden)
+	// 同一算子也可以在工作台单独提交。
+	requireStatus(t, submitOperator(routes, memberOperators, consoleToken, "after-node", id, example, false), http.StatusAccepted)
 }
 
 // TestWorkflowAsyncMapping 模拟无视频的异步算子，直接执行后仅续查已确认的上游编号。
 func TestWorkflowAsyncMapping(t *testing.T) {
 	db := newMemberTestDatabase(t)
-	promoteFixtureActor(t, db)
 	objects := newEpisodeStorage(t)
 	remote := &resumableOperator{}
 	registration := operator.Registration{Definition: resumableDefinition(), Implementation: remote}
 	routes, pool := workflowPoolFixture(t, db, objects, 1, registration)
-	test := submitOperator(routes, testOperators, consoleToken, "remote", remoteTask, "null", true)
+	test := submitOperator(routes, memberOperators, consoleToken, "remote", remoteTask, "null", true)
 	receipt := taskReceipt(t, test, http.StatusAccepted, "PENDING")
 	runQueuedStep(t, t.Context(), pool)
 	for range 2 {
@@ -192,7 +200,6 @@ func TestWorkflowAsyncMapping(t *testing.T) {
 // TestWorkflowFieldPreflight 失效引用要在访问数据集前定位到消费节点，且不阻止上游局部运行。
 func TestWorkflowFieldPreflight(t *testing.T) {
 	db := newMemberTestDatabase(t)
-	promoteFixtureActor(t, db)
 	routes, pool := workflowFixture(t, db, newEpisodeStorage(t))
 	flow := saveFixtureWorkflow(t, routes)
 	flow.Graph.Nodes = append(flow.Graph.Nodes, workflow.Node{
@@ -230,5 +237,5 @@ func TestWorkflowFieldPreflight(t *testing.T) {
 	accepted := workflowResponse[workflow.RunView](t, response, http.StatusAccepted)
 	result := finishCacheRun(t, t.Context(), routes, pool, path, accepted.ID)
 	assertCacheRun(t, result, []bool{false, false}, "Hello, 1!", false)
-	requireStatus(t, submitOperator(routes, memberOperators, consoleToken, "still-private", helloTask, robot, false), http.StatusForbidden)
+	requireIdleQueue(t, t.Context(), pool)
 }

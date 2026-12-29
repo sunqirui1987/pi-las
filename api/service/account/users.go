@@ -1,3 +1,4 @@
+// 本文件负责账号初始化、成员列表与停用时的会话撤销。
 package account
 
 import (
@@ -7,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"golang.org/x/crypto/bcrypt"
@@ -63,7 +65,9 @@ func (s *AccountService) newUser(ctx context.Context, role string, input CreateI
 	if err := s.acquirePasswordSlot(ctx); err != nil {
 		return entity.User{}, err
 	}
-	defer func() { <-s.passwordSlots }()
+	defer func() {
+		<-s.passwordSlots
+	}()
 	hash, err := bcrypt.GenerateFromPassword([]byte(input.Password), bcrypt.DefaultCost)
 	if err != nil {
 		return entity.User{}, errors.New("无法生成账号密码摘要")
@@ -79,6 +83,9 @@ func (s *AccountService) newUser(ctx context.Context, role string, input CreateI
 
 // ListUsers 只投影平台用户列表所需信息。
 func (s *AccountService) ListUsers(ctx context.Context) ([]Profile, error) {
+	if _, err := auth.RequireAdmin(ctx); err != nil {
+		return nil, err
+	}
 	users, err := s.repository.ListUsers(ctx)
 	if err != nil {
 		return nil, err
@@ -92,6 +99,9 @@ func (s *AccountService) ListUsers(ctx context.Context) ([]Profile, error) {
 
 // SetUserDisabled 原子更新账号状态和会话，不修改平台账号。
 func (s *AccountService) SetUserDisabled(ctx context.Context, id string, disabled bool) error {
+	if _, err := auth.RequireAdmin(ctx); err != nil {
+		return err
+	}
 	err := s.repository.SetUserDisabled(ctx, id, disabled)
 	if errors.Is(err, ErrMissing) {
 		return domain.Problem("NOT_FOUND", "user_id", "未找到可修改的账号")

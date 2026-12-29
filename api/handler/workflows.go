@@ -26,13 +26,13 @@ func NewWorkflowHandler(flows *workflow.Service, nodes *worknode.Service, runs *
 // ListWorkflow 返回当前成员可见的工作流目录。
 func (h *WorkflowHandler) ListWorkflow(w http.ResponseWriter, r *http.Request) {
 	list, err := h.runs.Directory(r.Context())
-	respondWorkflow(w, http.StatusOK, workflowItems[workflow.DirectoryItem]{Items: list}, err)
+	respondResult(w, http.StatusOK, workflowItems[workflow.DirectoryItem]{Items: list}, err)
 }
 
 // GetWorkflow 读取共享工作流当前保存的定义。
 func (h *WorkflowHandler) GetWorkflow(w http.ResponseWriter, r *http.Request) {
 	item, err := h.flows.Get(r.Context(), r.PathValue("workflow_id"))
-	respondWorkflow(w, http.StatusOK, item, err)
+	respondResult(w, http.StatusOK, item, err)
 }
 
 // SaveWorkflow 创建或保存工作流。
@@ -44,7 +44,7 @@ func (h *WorkflowHandler) SaveWorkflow(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("workflow_id")
 	item, err := h.flows.Save(r.Context(), id, change)
-	respondWorkflow(w, saveStatus(id), item, err)
+	respondResult(w, saveStatus(id), item, err)
 }
 
 // DeleteWorkflow 从工作台移除有维护权限的工作流，保留已受理的运行回执。
@@ -59,7 +59,7 @@ func (h *WorkflowHandler) DeleteWorkflow(w http.ResponseWriter, r *http.Request)
 // ListNode 返回可见工作节点和系统默认包装。
 func (h *WorkflowHandler) ListNode(w http.ResponseWriter, r *http.Request) {
 	list, err := h.nodes.List(r.Context())
-	respondWorkflow(w, http.StatusOK, workflowItems[worknode.Summary]{Items: list}, err)
+	respondResult(w, http.StatusOK, workflowItems[worknode.Summary]{Items: list}, err)
 }
 
 // GetNode 按代码版本读取工作节点，省略版本时读取最新版。
@@ -70,7 +70,7 @@ func (h *WorkflowHandler) GetNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	item, err := h.nodes.Get(r.Context(), worknode.Ref{ID: r.PathValue("node_id"), Version: version})
-	respondWorkflow(w, http.StatusOK, item, err)
+	respondResult(w, http.StatusOK, item, err)
 }
 
 // workflowItems 是列表接口的稳定包络。
@@ -97,13 +97,4 @@ func saveStatus(id string) int {
 		return http.StatusCreated
 	}
 	return http.StatusOK
-}
-
-// respondWorkflow 保留公共响应与安全错误处理。
-func respondWorkflow(w http.ResponseWriter, status int, result any, err error) {
-	if err != nil {
-		Error(w, err)
-		return
-	}
-	Respond(w, status, result)
 }

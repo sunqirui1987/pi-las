@@ -136,7 +136,6 @@ const nodeTypes = { studioCard: StudioCard };
 type CanvasProps = {
   graph: Graph;
   nodeCatalog: WorkNodeSummary[];
-  insertableNodes: WorkNodeSummary[];
   selected: string;
   selectedSummary?: WorkNodeSummary;
   editable: boolean;
@@ -241,7 +240,6 @@ function connectionError(graph: Graph, edge: FlowEdge) {
 function CanvasSurface({
   graph,
   nodeCatalog,
-  insertableNodes,
   selected,
   selectedSummary,
   editable,
@@ -609,7 +607,7 @@ function CanvasSurface({
         <Panel position="bottom-center" className="studio-dock-panel">
           {editable && overlay === "add" && (
             <CanvasPalette
-              availableNodes={insertableNodes}
+              availableNodes={nodeCatalog}
               error={nodesError}
               retry={onRetryNodes}
               limit={graph.nodes.length >= 12}

@@ -13,6 +13,7 @@ import (
 
 const (
 	kodoKeyFile            = "kodo.key"
+	lasConnectionKeyFile   = "las-connection.key"
 	modelConnectionKeyFile = "model-connection.key"
 	credentialKeyBytes     = 32
 )

@@ -1,4 +1,4 @@
-// Package operatortask 受理算子任务并维护授权、资格和可恢复回执。
+// Package operatortask 受理算子任务并维护授权、依赖和可恢复回执。
 package operatortask
 
 import (
@@ -7,14 +7,13 @@ import (
 	"time"
 
 	"github.com/sunqirui1987/pi-las/api/auth"
-	"github.com/sunqirui1987/pi-las/api/authz"
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
 	"github.com/sunqirui1987/pi-las/api/service/operator"
 )
 
-// Purpose 隔离同一算子在客户、工作台、资格测试和编排入口的任务回执。
+// Purpose 隔离同一算子在客户、工作台和编排入口的任务回执。
 type Purpose string
 
 const (
@@ -22,8 +21,6 @@ const (
 	ClientTask Purpose = "client"
 	// ConsoleTask 接受共享工作台账号。
 	ConsoleTask Purpose = "console"
-	// TestTask 只接受发起管理员。
-	TestTask Purpose = "test"
 	// WorkflowTask 隔离流程内部任务，不能通过独立算子接口读取。
 	WorkflowTask Purpose = "workflow"
 )
@@ -48,11 +45,11 @@ type TaskRepository interface {
 	WorkflowParent(context.Context, entity.OperatorTask, bool) (entity.WorkflowRun, entity.WorkflowRunStep, error)
 	// SchedulePoll 保存上游编号和下次查询时间，并立即归还租约。
 	SchedulePoll(context.Context, entity.OperatorTask, string, time.Duration) error
-	// Settle 校验未失效的租约，并在同一事务提交结果及资格验证。
+	// Settle 校验未失效的租约，并在同一事务复核权限并提交结果。
 	Settle(context.Context, entity.OperatorTask, func(context.Context) error) error
 }
 
-// TaskAccounts 验证已受理任务的操作账号仍有资格。
+// TaskAccounts 验证已受理任务的操作账号仍可用。
 type TaskAccounts interface {
 	// ResolveWorkspace 重新读取当前账号和工作空间授权。
 	ResolveWorkspace(context.Context, string, string) (auth.Identity, error)
@@ -66,17 +63,24 @@ type TaskTokens interface {
 
 // TaskService 按用途管理独立调用和工作节点内部任务的受理、访问与后台状态。
 type TaskService struct {
-	datasets     *dataset.DatasetService
-	catalog      *operator.TaskCatalog
-	verification VerificationStore
-	repository   TaskRepository
-	accounts     TaskAccounts
-	tokens       TaskTokens
+	datasets   *dataset.DatasetService
+	catalog    *operator.TaskCatalog
+	bindings   BindingStore
+	repository TaskRepository
+	accounts   TaskAccounts
+	tokens     TaskTokens
 }
 
 // NewTaskService 注入准备好的依赖，不启动后台执行。
-func NewTaskService(catalog *operator.TaskCatalog, verification VerificationStore, repository TaskRepository, accounts TaskAccounts, tokens TaskTokens, datasets *dataset.DatasetService) *TaskService {
-	return &TaskService{datasets: datasets, catalog: catalog, verification: verification, repository: repository, accounts: accounts, tokens: tokens}
+func NewTaskService(catalog *operator.TaskCatalog, bindings BindingStore, repository TaskRepository, accounts TaskAccounts, tokens TaskTokens, datasets *dataset.DatasetService) *TaskService {
+	return &TaskService{
+		datasets:   datasets,
+		catalog:    catalog,
+		bindings:   bindings,
+		repository: repository,
+		accounts:   accounts,
+		tokens:     tokens,
+	}
 }
 
 // TaskRef 是所有请求必须显式指定的算子 ID。
@@ -124,20 +128,14 @@ type TaskMetadata struct {
 
 // AuthorizeTask 只信任由认证中间件或后台授权解析绑定的身份。
 func AuthorizeTask(ctx context.Context, purpose Purpose) (auth.Identity, error) {
-	if purpose == ClientTask {
-		return authz.Require(ctx, authz.ExecuteClient)
+	switch purpose {
+	case ClientTask:
+		return auth.RequireAPIKey(ctx)
+	case ConsoleTask, WorkflowTask:
+		return auth.RequireMember(ctx)
+	default:
+		return auth.Identity{}, domain.Problem("FORBIDDEN", "", "未知的算子调用用途")
 	}
-	actor, err := authz.Require(ctx, authz.ReadOperator)
-	if err != nil {
-		return auth.Identity{}, err
-	}
-	if purpose == WorkflowTask && actor.Kind == auth.ConsoleSession {
-		return authz.Require(ctx, authz.ManageWorkflow)
-	}
-	if actor.Kind != auth.ConsoleSession || (purpose != ConsoleTask && (purpose != TestTask || actor.Role != "platform_admin")) {
-		return auth.Identity{}, domain.Problem("FORBIDDEN", "", "没有权限访问此算子任务")
-	}
-	return actor, nil
 }
 
 // Submit 校验算子、权限、外发确认及自定义输入，在调用者的幂等事务内入队。
@@ -156,10 +154,10 @@ func (s *TaskService) Submit(ctx context.Context, purpose Purpose, request TaskS
 	if err := validateTaskInput(entry.Definition, request.Data, "data"); err != nil {
 		return TaskReceipt{}, err
 	}
-	if purpose == TestTask && entry.Definition.ExternalData != "" && !request.ConfirmExternal {
+	if purpose == ConsoleTask && entry.Definition.ExternalData != "" && !request.ConfirmExternal {
 		return TaskReceipt{}, domain.Problem("INVALID_INPUT", "confirm_external", "须确认本次样本外发")
 	}
-	state, err := s.executionBinding(ctx, purpose, actor.WorkspaceID, request.OperatorID, entry.Definition.Dependency)
+	state, err := s.executionBinding(ctx, actor.WorkspaceID, entry.Definition.Dependency)
 	if err != nil {
 		return TaskReceipt{}, err
 	}

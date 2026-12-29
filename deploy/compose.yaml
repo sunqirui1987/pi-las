@@ -1,0 +1,88 @@
+# 生产入口。迁移由部署者显式执行，普通启动只读校验结构。
+name: pi-las
+x-backend: &backend
+  image: ${PILAS_REGISTRY:-pi-las}-api:${PILAS_TAG:-local}
+  user: "${PILAS_UID:-10001}:${PILAS_GID:-10001}"
+  depends_on:
+    postgres:
+      condition: service_healthy
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs:
+    - /tmp:mode=1777,size=512m
+  networks: [backend]
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password, app_password]
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./init-db.sql:/docker-entrypoint-initdb.d/10-pilas.sql:ro
+    networks: [backend]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "pilas"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    <<: *backend
+    profiles: [tools]
+    command: ["migrate", "-config", "/app/config.yaml"]
+    volumes:
+      - ${PILAS_PRIVATE:-./private}/config.yaml:/app/config.yaml:ro
+
+  api:
+    <<: *backend
+    restart: unless-stopped
+    stop_grace_period: 40s
+    networks: [backend, console]
+    volumes:
+      - ${PILAS_PRIVATE:-./private}/config.yaml:/app/config.yaml:ro
+      - type: bind
+        source: ${PILAS_PRIVATE:-./private}/config.yaml.state
+        target: /app/config.yaml.state
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--max-time", "3", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+      retries: 5
+
+  web:
+    image: ${PILAS_REGISTRY:-pi-las}-web:${PILAS_TAG:-local}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${PILAS_PORT:-3000}:3000"
+    networks: [console]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r => process.exit(r.status === 204 ? 0 : 1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 5
+
+networks:
+  backend:
+  console:
+
+volumes:
+  postgres-data:
+
+secrets:
+  postgres_password:
+    file: ${PILAS_PRIVATE:-./private}/postgres_password
+  app_password:
+    file: ${PILAS_PRIVATE:-./private}/app_password

@@ -84,7 +84,9 @@ export function DatasetDetail({ id }: { id: string }) {
               </p>
             )}
           </section>
-          {isReadableDataset(item) && <DatasetBrowser key={id} id={id} />}
+          {isReadableDataset(item) && (
+            <DatasetBrowser key={id} id={id} result={!!item.is_result} />
+          )}
           {binding && item.source === "UNBOUND" && (
             <DatasetImportDialog
               binding={item}

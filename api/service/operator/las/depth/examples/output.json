@@ -1,0 +1,14 @@
+{
+  "clazz": "las_video_depth",
+  "template": {
+    "id": "depth"
+  },
+  "frame_count": 300,
+  "fps": 15,
+  "artifacts": [
+    {
+      "name": "input_depth_manifest.json",
+      "url": "https://example.com/input_depth_manifest.json"
+    }
+  ]
+}

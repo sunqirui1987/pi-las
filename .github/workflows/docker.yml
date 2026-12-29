@@ -1,0 +1,97 @@
+# 先执行工程验收和真实容器测试。PR 与手动检查不持有发布权限。
+name: Docker
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: pilas
+          POSTGRES_DB: pilas
+          POSTGRES_PASSWORD: ci-temporary
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pilas -d pilas"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: "1.25.x"
+          check-latest: true
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: 安装测试依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg lsof
+          npm --prefix frontend ci --no-fund --no-audit --replace-registry-host=always --registry=https://registry.npmjs.org
+      - name: 验证格式、契约、临时数据库、竞态与前端构建
+        env:
+          PILAS_TEST_DATABASE_URL: postgres://pilas:ci-temporary@127.0.0.1:5432/pilas?sslmode=disable
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: make verify
+
+      - name: 构建并验证本地镜像
+        if: github.event_name != 'push'
+        run: |
+          docker compose -f deploy/compose.yaml -f deploy/compose.build.yaml build --pull api web
+          python3 deploy/smoke.py
+
+  publish:
+    if: github.event_name == 'push'
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: 构建并验证待发布镜像
+        run: |
+          docker compose -f deploy/compose.yaml -f deploy/compose.build.yaml build --pull api web
+          python3 deploy/smoke.py
+      - name: 发布通过验收的镜像到 GHCR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
+          version="sha-$GITHUB_SHA"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]] || exit 1
+            version="$GITHUB_REF_NAME"
+          fi
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          for service in api web; do
+            image="$prefix-$service:$version"
+            docker tag "pi-las-$service:local" "$image"
+            docker push "$image"
+          done
+          printf 'PILAS_REGISTRY=%s\nPILAS_TAG=%s\n' "$prefix" "$version" >> "$GITHUB_STEP_SUMMARY"

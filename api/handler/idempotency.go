@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/sunqirui1987/pi-las/api/auth"
-	"github.com/sunqirui1987/pi-las/api/authz"
 	"github.com/sunqirui1987/pi-las/api/domain"
 )
 
@@ -22,13 +21,13 @@ type Receipts interface {
 }
 
 // writeOnce 先验证当下权限，再从规范化正文和资源 ID 计算摘要并提交写入。
-func writeOnce[T any](w http.ResponseWriter, r *http.Request, receipts Receipts, action, operation, resourceID string, status int, request any, work func(context.Context) (T, error)) {
-	writeOncePrepared(w, r, receipts, action, operation, resourceID, status, request, nil, work)
+func writeOnce[T any](w http.ResponseWriter, r *http.Request, receipts Receipts, operation, resourceID string, status int, request any, work func(context.Context) (T, error)) {
+	writeOncePrepared(w, r, receipts, operation, resourceID, status, request, nil, work)
 }
 
 // writeOncePrepared 在外部校验前查询已有回执；回执事务仅用于本地业务写入。
-func writeOncePrepared[T any](w http.ResponseWriter, r *http.Request, receipts Receipts, action, operation, resourceID string, status int, request any, prepare func(context.Context) error, work func(context.Context) (T, error)) json.RawMessage {
-	identity, err := authz.Require(r.Context(), action)
+func writeOncePrepared[T any](w http.ResponseWriter, r *http.Request, receipts Receipts, operation, resourceID string, status int, request any, prepare func(context.Context) error, work func(context.Context) (T, error)) json.RawMessage {
+	identity, err := auth.RequireMember(r.Context())
 	if err != nil {
 		Error(w, err)
 		return nil

@@ -60,7 +60,9 @@ func extractEpisodeClip(ctx context.Context, body []byte, camera lerobot.CameraS
 		"-protocol_whitelist", "file", "-f", "mov", "-enable_drefs", "0", "-i", source,
 		"-map", "0:V:0", "-an", "-sn", "-dn", "-map_metadata", "-1", "-map_chapters", "-1", "-vf", filter,
 		"-fps_mode", "passthrough", "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-maxrate", "750k", "-bufsize", "1500k",
-		"-threads", "1", "-pix_fmt", "yuv420p", "-movflags", "+faststart", output,
+		// 输出从零开始，不使用 B 帧重排和 MP4 编辑列表，避免微秒舍入把末帧标为丢弃。
+		"-threads", "1", "-pix_fmt", "yuv420p", "-bf", "0", "-use_editlist", "0",
+		"-movflags", "+faststart", output,
 	)
 	if err := command.Run(); err != nil {
 		return nil, mediaProcessError(ctx, "extract_clip", err)

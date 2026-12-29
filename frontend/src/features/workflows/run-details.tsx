@@ -133,7 +133,16 @@ function RunSteps({ steps, run }: { steps: RunStep[]; run: Run }) {
             {steps.map((step) => (
               <tr key={step.position}>
                 <td>{step.node_name}</td>
-                <td>{step.episode}</td>
+                <td>
+                  {step.episode}
+                  {step.window_end && (
+                    <small>
+                      {" "}
+                      · {(step.window_start ?? 0).toFixed(1)}–
+                      {step.window_end.toFixed(1)} 秒
+                    </small>
+                  )}
+                </td>
                 <td>{step.operator_id}</td>
                 <td
                   data-state={step.status}

@@ -2,6 +2,7 @@
 package router_test
 
 import (
+	"encoding/json"
 	"net/http"
 	"testing"
 )
@@ -20,10 +21,46 @@ func TestOperatorCatalogHTTP(t *testing.T) {
 
 	listed := call(routes, http.MethodGet, catalogPath, consoleToken, "", "", "")
 	requireStatus(t, listed, http.StatusOK)
-	assertOperators(t, listed.Body.String(), []string{helloTask, objectTask, actionTask, sopTask}, []string{"base_url", "api_key"})
+	assertOperators(t, listed.Body.String(), []string{greetingTask, objectTask, actionTask, sopTask}, []string{"base_url", "api_key", "hello_world"})
+	requireStatus(t, call(routes, http.MethodGet, catalogPath+"/hello_world", consoleToken, "", "", ""), http.StatusNotFound)
 	for _, test := range []struct{ id, field string }{{objectTask, "view"}, {actionTask, "prompt_context"}, {sopTask, "candidates"}} {
 		detail := call(routes, http.MethodGet, catalogPath+"/"+test.id, consoleToken, "", "", "")
 		requireStatus(t, detail, http.StatusOK)
 		assertOperators(t, detail.Body.String(), []string{test.id, test.field}, []string{"base_url", "api_key", "task_template"})
 	}
+}
+
+// TestOperatorTemplatePairs 按浏览器读取的字段核对模板配对和演示开关，执行配置不应序列化。
+func TestOperatorTemplatePairs(t *testing.T) {
+	db := newMemberTestDatabase(t)
+	routes := assembleTestRoutes(t, db, nil)
+	path := memberOperators + "/embodied_annotation_quality_check"
+	response := call(routes, http.MethodGet, path, consoleToken, "", "", "")
+	requireStatus(t, response, http.StatusOK)
+	var detail struct {
+		ResultView string `json:"result_view"`
+		Examples   []struct {
+			Input struct {
+				Template string `json:"template_name"`
+			} `json:"example_input"`
+			Output struct {
+				Template string `json:"template_name"`
+			} `json:"example_output"`
+			ShowVideo bool `json:"show_video"`
+		} `json:"test_examples"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &detail); err != nil {
+		t.Fatal(err)
+	}
+	if detail.ResultView != "annotation_quality" || len(detail.Examples) != 5 {
+		t.Fatal("质检详情缺少报告类型或示例")
+	}
+	for _, sample := range detail.Examples {
+		name := sample.Input.Template
+		video := name != "batch_report" && name != "hand_pose"
+		if name == "" || name != sample.Output.Template || sample.ShowVideo != video {
+			t.Fatal("示例模板、输出或样片不匹配")
+		}
+	}
+	assertOperators(t, response.Body.String(), []string{"external_action", "setup_hint"}, []string{"TaskExecution", "ConfigRevision", "annotation-quality-seed-v1", "api_key"})
 }

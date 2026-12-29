@@ -74,6 +74,8 @@ export type Episode = {
 
 /** 固定结果中单条工作流标注。 */
 export type WorkflowAnnotation = {
+  kind?: string;
+  operator_id?: string;
   id: string;
   node: string;
   field: string;
@@ -223,4 +225,59 @@ export async function getDatasetVideo(
     { signal },
   );
   return response.blob();
+}
+
+/** 每项校对只修改原 Episode 下的一个输出，不信任客户端提供的新字段。 */
+export type Correction = {
+  episode: number;
+  id: string;
+  text?: string;
+  remove?: boolean;
+};
+
+/** 只有全部对象读回校验通过才返回的交付记录。 */
+export type Delivery = {
+  bucket: string;
+  prefix: string;
+  files: number;
+  bytes: number;
+  reused: number;
+};
+
+/** 提交校对副本，使用同一批草稿的幂等键。 */
+export function saveReview(
+  id: string,
+  name: string,
+  changes: Correction[],
+  key: string,
+) {
+  return request<{ dataset_id: string }>(
+    endpoint() + "/" + encodeURIComponent(id) + "/reviews",
+    jsonWrite("POST", key, { name, changes }),
+  );
+}
+
+/** 读取已授权的独立结果根。 */
+export function resultTargets(signal: AbortSignal) {
+  return request<{ items: DatasetLocation[] }>(endpoint() + "/result-targets", {
+    signal,
+  });
+}
+
+/** 按不可变结果 ID 写入唯一目录，重入核对已完成内容。 */
+export function deliverResult(id: string, connection_id: string) {
+  return request<Delivery>(
+    endpoint() + "/" + encodeURIComponent(id) + "/export",
+    jsonBody("PUT", { connection_id }),
+  );
+}
+
+/** 汇总全量结果的标注覆盖和空输出位置。 */
+export function resultQuality(id: string, signal: AbortSignal) {
+  return request<{
+    total: number;
+    annotated: number;
+    actions: number;
+    inspect: number[];
+  }>(endpoint() + "/" + encodeURIComponent(id) + "/quality", { signal });
 }

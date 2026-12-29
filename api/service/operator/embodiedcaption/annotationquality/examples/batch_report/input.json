@@ -1,0 +1,21 @@
+{
+  "template_name": "batch_report",
+  "inputs": {
+    "batch": {
+      "results": [
+        {
+          "case_id": "case-01",
+          "audit_result": {
+            "verdict": "PASS"
+          }
+        },
+        {
+          "case_id": "case-02",
+          "audit_result": {
+            "verdict": "REJECT"
+          }
+        }
+      ]
+    }
+  }
+}

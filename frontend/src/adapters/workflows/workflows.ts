@@ -121,6 +121,9 @@ export type Run = {
 };
 /** 单个 Episode 在某个工作节点内执行的算子步骤。 */
 export type RunStep = {
+  window_start?: number;
+  window_end?: number;
+  partial?: boolean;
   position: number;
   episode: number;
   node_name: string;
@@ -133,6 +136,8 @@ export type RunStep = {
 };
 /** 创建运行时明确选择的输入与确认的工作流修订。 */
 export type RunInput = {
+  parallelism?: number;
+  resume_run_id?: string;
   revision: number;
   dataset_id: string;
   mode: RunMode;

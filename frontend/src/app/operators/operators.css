@@ -127,6 +127,7 @@
   text-decoration: underline;
 }
 .operator-id {
+  overflow-wrap: anywhere;
   color: var(--muted);
   font-size: 0.75rem;
 }
@@ -297,6 +298,34 @@
 .operator-test p {
   color: var(--muted);
   line-height: 1.6;
+}
+/* 演示视频在窄容器中按处理顺序排列，封面与播放时尺寸一致。 */
+.operator-comparison {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: 1rem;
+}
+.operator-comparison figure {
+  margin: 0;
+  min-width: 0;
+}
+.operator-comparison figcaption {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.5rem;
+  font-size: 0.88rem;
+}
+.operator-comparison figcaption a {
+  color: var(--operator-ink);
+  font-size: 0.82rem;
+}
+.operator-comparison video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  border-radius: 0.65rem;
 }
 .operator-api-operation {
   display: grid;
@@ -601,4 +630,85 @@
   .operator-api-fields > div {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* 参考报告和在线结果共用检查组的视觉层级。 */
+.operator-demo-report {
+  display: grid;
+  align-content: center;
+  gap: 0.85rem;
+  min-width: 0;
+  padding: var(--operator-inset);
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+  background: var(--operator-wash);
+}
+.operator-demo-report a {
+  justify-self: start;
+  color: var(--operator-ink);
+  font-size: 0.85rem;
+}
+.operator-demo-report p {
+  margin: 0;
+}
+.operator-precheck-group {
+  display: grid;
+  gap: 0.6rem;
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+.operator-precheck-group ul {
+  margin: 0;
+  padding-left: 1.15rem;
+  max-height: 12rem;
+  overflow: auto;
+  line-height: 1.6;
+}
+/* 统计常驻在证据列表上方，长时间线只滚动明细。 */
+.quality-report {
+  display: grid;
+  gap: 0.6rem;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.quality-report ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 18rem;
+  overflow: auto;
+}
+.quality-report li {
+  border-top: 1px solid var(--border);
+  padding-block: 0.6rem;
+}
+.quality-report li p {
+  margin-top: 0.35rem;
+}
+.quality-report li strong {
+  color: var(--text);
+}
+.operator-test-field select {
+  width: 100%;
+  min-width: 0;
+}
+
+/* 演示始终与本次回执分开。测试栏按可用宽度决定对照视频是否并排。 */
+.operator-demo-panel {
+  display: grid;
+  gap: 0.85rem;
+}
+.operator-demo-panel p {
+  margin: 0;
+  font-size: 0.85rem;
+}
+.operator-demo-panel .operator-comparison {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+}
+.operator-task-form .operator-doc-disclosure {
+  margin-top: 0;
+  font-size: 0.86rem;
+}
+.operator-task-form .operator-api-fields > div {
+  grid-template-columns: minmax(0, 1fr);
 }

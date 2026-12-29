@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sunqirui1987/pi-las/api/admin"
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/config"
 	"github.com/sunqirui1987/pi-las/api/handler"
@@ -19,11 +18,12 @@ import (
 	"github.com/sunqirui1987/pi-las/api/model"
 	"github.com/sunqirui1987/pi-las/api/router"
 	"github.com/sunqirui1987/pi-las/api/service/account"
-	"github.com/sunqirui1987/pi-las/api/service/clienttoken"
+	"github.com/sunqirui1987/pi-las/api/service/admin"
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
 	"github.com/sunqirui1987/pi-las/api/service/operator"
 	"github.com/sunqirui1987/pi-las/api/service/operator/builtin"
 	"github.com/sunqirui1987/pi-las/api/service/operator/embodiedcaption/chatcompletions"
+	"github.com/sunqirui1987/pi-las/api/service/operator/las"
 	"github.com/sunqirui1987/pi-las/api/service/operator/modelconnection"
 	"github.com/sunqirui1987/pi-las/api/service/operatortask"
 	"github.com/sunqirui1987/pi-las/api/service/taskcenter"
@@ -86,11 +86,21 @@ func Run(ctx context.Context, configPath string, force, dev bool) (err error) {
 	if err != nil {
 		return gatewayFailure(err, "configure_model_repository", "assembly_failed", "")
 	}
-	verification := store.NewOperatorVerificationRepository(modelConnections)
+	lakeKey, err := credentialKey(configPath, lasConnectionKeyFile)
+	if err != nil {
+		return gatewayFailure(err, "load_las_key", "credential_key_unavailable", err.Error())
+	}
+	lake, err := store.NewLASConnectionRepository(database, lakeKey)
+	if err != nil {
+		return gatewayFailure(err, "configure_las_repository", "assembly_failed", "")
+	}
+	bindings := store.NewOperatorBindingRepository(modelConnections, lake)
 	receipts := store.NewReceiptRepository(database)
 	videoModel := chatcompletions.NewVideoModel(modelConnections, modelconnection.NewHTTPClient())
 	registry := store.NewOperatorRegistry(database)
-	taskCatalog, err := operator.NewTaskCatalog(registry, builtin.Tasks(videoModel, net.DefaultResolver)...)
+	lakeClient := las.NewClient(lake, modelconnection.NewHTTPClient(), net.DefaultResolver)
+	publishedTasks := builtin.Tasks(videoModel, net.DefaultResolver, lakeClient)
+	taskCatalog, err := operator.NewTaskCatalog(registry, publishedTasks...)
 	if err != nil {
 		return gatewayFailure(err, "configure_operator_tasks", "assembly_failed", "")
 	}
@@ -109,19 +119,19 @@ func Run(ctx context.Context, configPath string, force, dev bool) (err error) {
 	}
 	objects := kodo.NewClient(grants)
 	repository := store.NewDatasetRepository(database)
-	datasets := dataset.NewDatasetService(repository, objects)
+	datasets := dataset.NewDatasetService(repository, objects, kodo.NewResultWriter(grants))
 	datasetHandler := handler.NewDatasetHandler(datasets, receipts)
-	tasks := operatortask.NewTaskService(taskCatalog, verification, store.NewOperatorTaskRepository(database), accounts, tokens, datasets)
+	tasks := operatortask.NewTaskService(taskCatalog, bindings, store.NewOperatorTaskRepository(database), accounts, tokens, datasets)
 	nodes, err := worknode.NewService(tasks, published, nodebuiltin.Definitions()...)
 	if err != nil {
 		return gatewayFailure(err, "configure_work_nodes", "assembly_failed", "")
 	}
 	flows := workflow.NewService(db, nodes)
 	runs := workflow.NewRunService(flows, datasets, accounts, store.NewWorkflowRunRepository(database), nodes)
-	settings := admin.NewService(accounts, grants, modelConnections, kodo.NewRegionResolver())
+	connections := admin.NewConnectionService(grants, modelConnections, lake, kodo.NewRegionResolver())
 	routes := router.Handlers{
-		Admin:         settings,
-		Tokens:        handler.NewClientTokenHandler(clienttoken.NewService(tokens)),
+		Connections:   handler.NewConnectionHandler(connections),
+		Tokens:        handler.NewClientTokenHandler(admin.NewClientTokenService(tokens)),
 		Accounts:      accountHandler,
 		OperatorTasks: handler.NewOperatorTaskHandler(taskCatalog, tasks, receipts),
 		TaskCenter:    handler.NewTaskCenterHandler(taskcenter.NewService(store.NewTaskCenterRepository(database), taskCatalog)),

@@ -65,9 +65,10 @@ type datasetInfo struct {
 
 // Record 将 Episode 摘要和组成它的对象关联，首个对象是 Episode 索引分片。
 type Record struct {
-	Episode    Episode
-	Objects    []storage.Object
-	frameStart int64
+	Annotations []Annotation
+	Episode     Episode
+	Objects     []storage.Object
+	frameStart  int64
 }
 
 // ValidCameraKey 判定机位键是否能安全用作 LeRobot 对象路径的一段。
@@ -234,7 +235,11 @@ func episodeFromRow(columns parquetColumns, row parquet.Row, info datasetInfo, c
 		objects = append(objects, video)
 		episode.Cameras = append(episode.Cameras, CameraSegment{Key: key, From: from, To: to, Object: video})
 	}
-	return Record{Episode: episode, Objects: objects, frameStart: start}, nil
+	annotations, err := readAnnotations(columns, row)
+	if err != nil {
+		return Record{}, err
+	}
+	return Record{Episode: episode, Objects: objects, frameStart: start, Annotations: annotations}, nil
 }
 
 // episodeTaskLabels 从 SDK 的 Episode 索引读取可选任务文本，仅显示有界摘要。

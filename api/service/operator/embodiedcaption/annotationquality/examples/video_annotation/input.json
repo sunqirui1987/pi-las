@@ -1,0 +1,23 @@
+{
+  "template_name": "video_annotation",
+  "assets": [
+    {
+      "asset_id": "video",
+      "kind": "video",
+      "uri": "https://las-ai-cn-beijing-online.tos-cn-beijing.volces.com/operator_cards_serving/public/online/las_embodied_annotation_quality_check/v1/input.mp4"
+    }
+  ],
+  "inputs": {
+    "annotation_format": "video_annotation",
+    "annotation": {
+      "result": "完成"
+    },
+    "audit_rule": "右手用棉签处理左手持有的电路板，随后将电路板放下，才算完成。",
+    "options": {
+      "annotation_label_map": {
+        "完成": true,
+        "未完成": false
+      }
+    }
+  }
+}

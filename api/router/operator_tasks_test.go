@@ -13,11 +13,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sunqirui1987/pi-las/api/service/account"
+
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/handler"
 	"github.com/sunqirui1987/pi-las/api/logging"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
-	"github.com/sunqirui1987/pi-las/api/service/account"
 	"github.com/sunqirui1987/pi-las/api/service/operator"
 	"github.com/sunqirui1987/pi-las/api/service/operatortask"
 	"github.com/sunqirui1987/pi-las/api/service/taskqueue"
@@ -28,8 +29,6 @@ import (
 const (
 	clientOperators = "/v1/operators"
 	memberOperators = "/internal/operators"
-	testOperators   = "/internal/admin/operators"
-	helloTask       = "hello_world"
 	remoteTask      = "remote_fixture"
 	robot           = "\"Robo\""
 )
@@ -111,26 +110,24 @@ func promoteFixtureActor(t *testing.T, db *gorm.DB) {
 	}
 }
 
-// TestIndependentOperatorAccessAndReplay 验证默认路由鉴权、资格验证、幂等及隔离。
+// TestIndependentOperatorAccessAndReplay 验证默认路由鉴权、首次调用、幂等及隔离。
 func TestIndependentOperatorAccessAndReplay(t *testing.T) {
 	db := newMemberTestDatabase(t)
 	routes, tasks := assembleTaskRoutes(t, db, nil)
-	requireStatus(t, submitOperator(routes, clientOperators, "", "anonymous", helloTask, robot, false), http.StatusUnauthorized)
+	requireStatus(t, submitOperator(routes, clientOperators, "", "anonymous", greetingTask, robot, false), http.StatusUnauthorized)
 	for _, path := range []string{"/v1/runs/old", "/internal/admin/operators/old/versions/v1/runs"} {
 		requireStatus(t, call(routes, http.MethodGet, path, consoleToken, "", "", ""), http.StatusNotFound)
 	}
-	requireStatus(t, submitOperator(routes, memberOperators, consoleToken, "unverified", helloTask, robot, false), http.StatusForbidden)
-	requireStatus(t, submitOperator(routes, testOperators, consoleToken, "member-test", helloTask, robot, false), http.StatusForbidden)
+	for _, action := range []string{"submit", "poll"} {
+		requireStatus(t, call(routes, http.MethodPost, "/internal/admin/operators/"+action, consoleToken, consoleOrigin, "retired", "{}"), http.StatusNotFound)
+	}
+	requireStatus(t, submitOperator(routes, memberOperators, publicToken, "client-on-console", greetingTask, robot, false), http.StatusUnauthorized)
+	requireStatus(t, submitOperator(routes, clientOperators, consoleToken, "console-on-client", greetingTask, robot, false), http.StatusUnauthorized)
 	requireStatus(t, call(routes, http.MethodPost, memberOperators+"/submit", consoleToken, "https://outside.example.test", "cross-origin", "{}"), http.StatusForbidden)
-	promoteFixtureActor(t, db)
-	requireStatus(t, submitOperator(routes, testOperators, consoleToken, "invalid-shape", helloTask, "null", false), http.StatusBadRequest)
-	verified := taskReceipt(t, submitOperator(routes, testOperators, consoleToken, "verify", helloTask, robot, false), http.StatusAccepted, "PENDING")
-	requireStatus(t, pollOperator(routes, memberOperators, consoleToken, helloTask, verified.Metadata.ID), http.StatusNotFound)
-	runQueuedStep(t, t.Context(), tasks)
-	taskReceipt(t, pollOperator(routes, testOperators, consoleToken, helloTask, verified.Metadata.ID), http.StatusOK, "COMPLETED")
-
+	requireStatus(t, submitOperator(routes, memberOperators, consoleToken, "invalid-shape", greetingTask, "null", false), http.StatusBadRequest)
+	// 客户 Key 首次调用前没有管理员操作，也没有先提交控制台任务。
 	responses := parallelCalls(12, func(_ int) *httptest.ResponseRecorder {
-		return submitOperator(routes, clientOperators, publicToken, "same-key", helloTask, robot, false)
+		return submitOperator(routes, clientOperators, publicToken, "same-key", greetingTask, robot, false)
 	})
 	accepted := taskReceipt(t, responses[0], http.StatusAccepted, "PENDING")
 	for _, response := range responses[1:] {
@@ -139,12 +136,12 @@ func TestIndependentOperatorAccessAndReplay(t *testing.T) {
 			t.Fatal("并发重放未返回原回执")
 		}
 	}
-	requireStatus(t, submitOperator(routes, clientOperators, publicToken, "same-key", helloTask, "\"other\"", false), http.StatusConflict)
-	requireStatus(t, pollOperator(routes, memberOperators, consoleToken, helloTask, accepted.Metadata.ID), http.StatusNotFound)
-	requireStatus(t, pollOperator(routes, clientOperators, otherToken, helloTask, accepted.Metadata.ID), http.StatusUnauthorized)
-	taskReceipt(t, pollOperator(routes, clientOperators, publicToken, helloTask, accepted.Metadata.ID), http.StatusOK, "PENDING")
+	requireStatus(t, submitOperator(routes, clientOperators, publicToken, "same-key", greetingTask, "\"other\"", false), http.StatusConflict)
+	requireStatus(t, pollOperator(routes, memberOperators, consoleToken, greetingTask, accepted.Metadata.ID), http.StatusNotFound)
+	requireStatus(t, pollOperator(routes, clientOperators, otherToken, greetingTask, accepted.Metadata.ID), http.StatusUnauthorized)
+	taskReceipt(t, pollOperator(routes, clientOperators, publicToken, greetingTask, accepted.Metadata.ID), http.StatusOK, "PENDING")
 	runQueuedStep(t, t.Context(), tasks)
-	finished := taskReceipt(t, pollOperator(routes, clientOperators, publicToken, helloTask, accepted.Metadata.ID), http.StatusOK, "COMPLETED")
+	finished := taskReceipt(t, pollOperator(routes, clientOperators, publicToken, greetingTask, accepted.Metadata.ID), http.StatusOK, "COMPLETED")
 	if string(finished.Data) != "[\"Hello, Robo!\"]" || finished.Metadata.EndedAt == nil {
 		t.Fatal("字符串输入未返回该版本声明的数组输出")
 	}
@@ -159,7 +156,7 @@ func TestIndependentOperatorAccessAndReplay(t *testing.T) {
 		ctx := logging.WithLogger(r.Context(), logging.New(&logs))
 		routes.ServeHTTP(w, r.WithContext(ctx))
 	})
-	console := taskReceipt(t, submitOperator(routes, memberOperators, consoleToken, "console-run", helloTask, robot, false), http.StatusAccepted, "PENDING")
+	console := taskReceipt(t, submitOperator(routes, memberOperators, consoleToken, "console-run", greetingTask, robot, false), http.StatusAccepted, "PENDING")
 	for _, query := range []struct {
 		endpoint string
 		token    string
@@ -167,16 +164,15 @@ func TestIndependentOperatorAccessAndReplay(t *testing.T) {
 		status   string
 	}{
 		{memberOperators, consoleToken, console.Metadata.ID, "PENDING"},
-		{testOperators, consoleToken, verified.Metadata.ID, "COMPLETED"},
 		{clientOperators, publicToken, accepted.Metadata.ID, "COMPLETED"},
 	} {
-		response := pollOperator(logPoll, query.endpoint, query.token, helloTask, query.id)
+		response := pollOperator(logPoll, query.endpoint, query.token, greetingTask, query.id)
 		taskReceipt(t, response, http.StatusOK, query.status)
 		if !strings.HasPrefix(response.Header().Get(handler.RequestIDHeader), "req_") || logs.Len() != 0 {
 			t.Fatalf("%s 成功查询应返回请求编号，且默认日志静默", query.endpoint)
 		}
 	}
-	rejected := pollOperator(logPoll, memberOperators, consoleToken, helloTask, verified.Metadata.ID)
+	rejected := pollOperator(logPoll, memberOperators, consoleToken, greetingTask, accepted.Metadata.ID)
 	requireStatus(t, rejected, http.StatusNotFound)
 	var event map[string]any
 	if err := json.Unmarshal(logs.Bytes(), &event); err != nil {
@@ -198,11 +194,15 @@ type resumableOperator struct {
 // resumableDefinition 用 null 输入和字符串输出覆盖其他 JSON 类型。
 func resumableDefinition() operator.TaskDefinition {
 	return operator.TaskDefinition{
-		TaskSummary:   operator.TaskSummary{ID: remoteTask, Name: "远端替身", Category: "测试"},
-		ExternalData:  "模拟外发",
-		InputType:     "null",
-		Example:       json.RawMessage("null"),
-		ExampleOutput: json.RawMessage("\"fixture\""),
+		TaskSummary:  operator.TaskSummary{ID: remoteTask, Name: "远端替身", Category: "测试"},
+		ExternalData: "模拟外发",
+		TaskInput: operator.TaskInput{
+			InputType: "null",
+		},
+		ExamplePair: operator.ExamplePair{
+			ExampleInput:  json.RawMessage("null"),
+			ExampleOutput: json.RawMessage("\"fixture\""),
+		},
 	}
 }
 
@@ -221,9 +221,9 @@ func (a *resumableOperator) Submit(ctx context.Context, call operator.TaskCall) 
 }
 
 // Poll 先模拟暂时失败，并拒绝任何替换编号。
-func (a *resumableOperator) Poll(_ context.Context, id string) (operator.PollResult, error) {
+func (a *resumableOperator) Poll(_ context.Context, call operator.PollCall) (operator.PollResult, error) {
 	a.polls++
-	if id != "upstream_fixture_id" {
+	if call.UpstreamID != "upstream_fixture_id" {
 		return operator.PollResult{}, errors.New("测试收到不匹配的上游编号")
 	}
 	if a.polls == 1 {
@@ -248,18 +248,17 @@ func expireTaskClock(t *testing.T, db *gorm.DB, id, field string) {
 // TestIndependentOperatorRecovery 覆盖只续查、未知不重发、事务回滚和结果校验。
 func TestIndependentOperatorRecovery(t *testing.T) {
 	db := newMemberTestDatabase(t)
-	promoteFixtureActor(t, db)
 	remote := &resumableOperator{}
 	registration := operator.Registration{Definition: resumableDefinition(), Implementation: remote}
 	routes, tasks := assembleTaskRoutes(t, db, nil, registration)
-	requireStatus(t, submitOperator(routes, testOperators, consoleToken, "no-confirm", remoteTask, "null", false), http.StatusBadRequest)
+	requireStatus(t, submitOperator(routes, memberOperators, consoleToken, "no-confirm", remoteTask, "null", false), http.StatusBadRequest)
 	// 测试实现刻意接受任意 JSON，平台仍须执行注册的 null 契约。
-	requireStatus(t, submitOperator(routes, testOperators, consoleToken, "wrong-type", remoteTask, `{}`, true), http.StatusBadRequest)
+	requireStatus(t, submitOperator(routes, memberOperators, consoleToken, "wrong-type", remoteTask, `{}`, true), http.StatusBadRequest)
 	requireIdleQueue(t, t.Context(), tasks)
-	// create 通过同一管理员入口登记带外发声明的替身任务。
+	// create 通过普通成员入口登记带外发声明的替身任务。
 	create := func(key string) string {
 		t.Helper()
-		return taskReceipt(t, submitOperator(routes, testOperators, consoleToken, key, remoteTask, "null", true), http.StatusAccepted, "PENDING").Metadata.ID
+		return taskReceipt(t, submitOperator(routes, memberOperators, consoleToken, key, remoteTask, "null", true), http.StatusAccepted, "PENDING").Metadata.ID
 	}
 	pending := create("recoverable")
 	var logs bytes.Buffer
@@ -268,16 +267,16 @@ func TestIndependentOperatorRecovery(t *testing.T) {
 	if remote.submits != 1 || remote.polls != 0 {
 		t.Fatal("一次领取应只执行一次上游提交")
 	}
-	local := taskReceipt(t, submitOperator(routes, testOperators, consoleToken, "other-queued", helloTask, robot, false), http.StatusAccepted, "PENDING")
+	local := taskReceipt(t, submitOperator(routes, memberOperators, consoleToken, "other-queued", greetingTask, robot, false), http.StatusAccepted, "PENDING")
 	runQueuedStep(t, ctx, tasks)
-	taskReceipt(t, pollOperator(routes, testOperators, consoleToken, helloTask, local.Metadata.ID), http.StatusOK, "COMPLETED")
+	taskReceipt(t, pollOperator(routes, memberOperators, consoleToken, greetingTask, local.Metadata.ID), http.StatusOK, "COMPLETED")
 	_, restarted := assembleTaskRoutes(t, db, nil, registration)
 	expireTaskClock(t, db, pending, "next_poll_at")
 	runQueuedStep(t, ctx, restarted)
-	taskReceipt(t, pollOperator(routes, testOperators, consoleToken, remoteTask, pending), http.StatusOK, "RUNNING")
+	taskReceipt(t, pollOperator(routes, memberOperators, consoleToken, remoteTask, pending), http.StatusOK, "RUNNING")
 	expireTaskClock(t, db, pending, "next_poll_at")
 	runQueuedStep(t, ctx, restarted)
-	result := taskReceipt(t, pollOperator(routes, testOperators, consoleToken, remoteTask, pending), http.StatusOK, "COMPLETED")
+	result := taskReceipt(t, pollOperator(routes, memberOperators, consoleToken, remoteTask, pending), http.StatusOK, "COMPLETED")
 	if remote.submits != 1 || remote.polls != 2 || string(result.Data) != "\"private-result-fixture\"" {
 		t.Fatal("接管后应只通过原编号查询结果")
 	}
@@ -320,13 +319,13 @@ func TestIndependentOperatorRecovery(t *testing.T) {
 	}
 	claimed.Status = "COMPLETED"
 	claimed.Output = json.RawMessage("null")
-	if err := repository.Settle(t.Context(), *claimed, failQualification); err == nil {
+	if err := repository.Settle(t.Context(), *claimed, failAccessCheck); err == nil {
 		t.Fatal("结算副作用失败未回滚")
 	}
-	taskReceipt(t, pollOperator(routes, testOperators, consoleToken, remoteTask, uncertain), http.StatusOK, "RUNNING")
+	taskReceipt(t, pollOperator(routes, memberOperators, consoleToken, remoteTask, uncertain), http.StatusOK, "RUNNING")
 	expireTaskClock(t, db, uncertain, "lease_until")
 	runQueuedStep(t, ctx, restarted)
-	failure := taskReceipt(t, pollOperator(routes, testOperators, consoleToken, remoteTask, uncertain), http.StatusOK, "FAILED")
+	failure := taskReceipt(t, pollOperator(routes, memberOperators, consoleToken, remoteTask, uncertain), http.StatusOK, "FAILED")
 	if remote.submits != 1 || remote.polls != 2 || failure.Metadata.Code != "MODEL_RESULT_UNKNOWN" || failure.Data != nil {
 		t.Fatal("已经派发且没有编号的任务不得重发")
 	}
@@ -336,13 +335,13 @@ func TestIndependentOperatorRecovery(t *testing.T) {
 	runQueuedStep(t, ctx, restarted)
 	expireTaskClock(t, db, invalid, "next_poll_at")
 	runQueuedStep(t, ctx, restarted)
-	result = taskReceipt(t, pollOperator(routes, testOperators, consoleToken, remoteTask, invalid), http.StatusOK, "FAILED")
+	result = taskReceipt(t, pollOperator(routes, memberOperators, consoleToken, remoteTask, invalid), http.StatusOK, "FAILED")
 	if result.Metadata.Code != "OPERATOR_OUTPUT_INVALID" || result.Data != nil {
 		t.Fatal("不符合 Schema 的结果不能存为成功")
 	}
 }
 
-// failQualification 模拟完成副作用失败，检查任务终态会回滚。
-func failQualification(context.Context) error {
+// failAccessCheck 模拟结算时权限复核失败，检查任务终态会回滚。
+func failAccessCheck(context.Context) error {
 	return errors.New("模拟事务失败")
 }

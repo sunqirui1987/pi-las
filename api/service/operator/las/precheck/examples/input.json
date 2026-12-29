@@ -1,0 +1,17 @@
+{
+  "inputs": [
+    {
+      "id": "video1",
+      "type": "input_video",
+      "video_uri": "https://las-ai-cn-beijing-online.tos-cn-beijing.volces.com/operator_cards_serving/public/online/las_embodied_precheck/v1/black_screen_10s.mp4"
+    }
+  ],
+  "preset_checks": [
+    {
+      "type": "video_basic_v2",
+      "include": [
+        "blackScreen"
+      ]
+    }
+  ]
+}

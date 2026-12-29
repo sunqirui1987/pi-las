@@ -3,7 +3,6 @@ package operator
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"regexp"
 	"sort"
@@ -12,7 +11,7 @@ import (
 	"github.com/sunqirui1987/pi-las/api/domain"
 )
 
-// Registry 读取工作空间登记。它不提供可执行代码，也不授予执行资格。
+// Registry 读取工作空间登记。它不提供可执行代码或连接凭证。
 type Registry interface {
 	// List 返回工作空间登记的 ID。
 	List(context.Context, string) ([]string, error)
@@ -56,15 +55,24 @@ func NewTaskCatalog(registry Registry, tasks ...Registration) (*TaskCatalog, err
 	if err != nil {
 		return nil, err
 	}
-	catalog := &TaskCatalog{tasks: make(map[string]Registration, len(tasks)), ids: ids, registry: registry}
+	catalog := &TaskCatalog{
+		tasks:    make(map[string]Registration, len(tasks)),
+		ids:      ids,
+		registry: registry,
+	}
 	for _, task := range tasks {
-		// 只调用纯输入校验器。占位模型仅供离线校验，不能用于提交或写入资格。
-		example, err := task.Definition.ExampleWithModel("offline-example")
+		// 只调用纯输入校验器。占位模型仅供离线校验，不能用于提交。
+		example, err := task.Definition.WithExampleModel("offline-example")
 		if err != nil {
 			return nil, err
 		}
-		if err := task.Implementation.ValidateInput(example); err != nil {
+		if err := task.Implementation.ValidateInput(example.ExampleInput); err != nil {
 			return nil, fmt.Errorf("算子 %s 的输入示例未通过业务校验", task.Definition.ID)
+		}
+		for _, sample := range example.TestExamples {
+			if err := task.Implementation.ValidateInput(sample.ExampleInput); err != nil {
+				return nil, fmt.Errorf("算子 %s 的模板示例未通过业务校验", task.Definition.ID)
+			}
 		}
 		catalog.tasks[task.Definition.ID] = task
 	}
@@ -82,20 +90,19 @@ func PublishedIDs(definitions []TaskDefinition) ([]string, error) {
 		if _, exists := seen[definition.ID]; exists {
 			return nil, fmt.Errorf("算子 ID 重复：%s", definition.ID)
 		}
-		if len(definition.Example) > MaxTaskData || len(definition.ExampleOutput) > MaxTaskData {
-			return nil, fmt.Errorf("算子输入或输出示例超过限制：%s", definition.ID)
+		if err := definition.validatePresentation(); err != nil {
+			return nil, fmt.Errorf("算子 %s 的展示契约无效：%w", definition.ID, err)
 		}
-		if !json.Valid(definition.Example) || !json.Valid(definition.ExampleOutput) {
-			return nil, fmt.Errorf("算子示例不是有效 JSON：%s", definition.ID)
-		}
-		if !definition.MatchesInputType(definition.Example) {
-			return nil, fmt.Errorf("算子输入示例与声明类型不符：%s", definition.ID)
-		}
-		if definition.EpisodeVideo && (definition.InputType != "object" || !definition.Dependency.RequiresModelConnection) {
+		if definition.EpisodeVideo && (definition.InputType != "object" || definition.Dependency.Connection != ModelConnection) {
 			return nil, fmt.Errorf("视频算子须声明对象输入及模型依赖：%s", definition.ID)
 		}
-		if definition.Dependency.RequiresModelConnection && definition.ExternalData == "" {
-			return nil, fmt.Errorf("模型算子缺少外发说明：%s", definition.ID)
+		switch definition.Dependency.Connection {
+		case "", ModelConnection, LASConnection, LASArkConnection:
+		default:
+			return nil, fmt.Errorf("算子声明了未知连接：%s", definition.ID)
+		}
+		if definition.Dependency.Connection != "" && definition.ExternalData == "" {
+			return nil, fmt.Errorf("连接算子缺少外发说明：%s", definition.ID)
 		}
 		mapping := definition.EpisodeMapping
 		if mapping.SingleText && definition.JSONResultField != "" {
@@ -103,13 +110,6 @@ func PublishedIDs(definitions []TaskDefinition) ([]string, error) {
 		}
 		if mapping.Reusable && (definition.ExternalData != "" || strings.TrimSpace(definition.Dependency.ConfigRevision) == "") {
 			return nil, fmt.Errorf("可复用算子必须为声明了执行修订的本地计算：%s", definition.ID)
-		}
-		parameters := make(map[string]bool, len(definition.Parameters))
-		for _, parameter := range definition.Parameters {
-			if strings.TrimSpace(parameter.Name) == "" || parameters[parameter.Name] {
-				return nil, fmt.Errorf("算子参数名为空或重复：%s", definition.ID)
-			}
-			parameters[parameter.Name] = true
 		}
 		seen[definition.ID] = struct{}{}
 		ids = append(ids, definition.ID)

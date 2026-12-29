@@ -1,0 +1,19 @@
+{
+  "template_name": "hand_pose",
+  "execution_status": "completed",
+  "result": {
+    "summary": "右手轨迹连续缺失两帧，请核对遮挡情况和跟踪结果。",
+    "hand_pose_summary": {
+      "sampled_frames": 4,
+      "tracks": 1,
+      "gaps": [
+        {
+          "track_id": "right",
+          "start": 0.03333333333333333,
+          "end": 0.1,
+          "missing_frames": 2
+        }
+      ]
+    }
+  }
+}

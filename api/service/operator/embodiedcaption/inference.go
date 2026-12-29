@@ -15,6 +15,8 @@ type InferenceCall struct {
 	ConnectionRevision string
 	Video              Input
 	Prompt             string
+	// TextOnly 只向模型发送本地统计，不创建空视频附件。
+	TextOnly bool
 	// BeforeDispatch 在网络请求发出前复核权限并持久化派发标记。
 	BeforeDispatch func(context.Context) error
 }

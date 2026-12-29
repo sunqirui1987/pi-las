@@ -18,7 +18,8 @@ const (
 )
 
 // SubmitStep 在父运行事务中绑定当前 Episode 的实际输入，不允许跨条或读取未提交值。
-func (s *Service) SubmitStep(ctx context.Context, step entity.WorkflowRunStep, steps []entity.WorkflowRunStep, call operatortask.EpisodeCall, requestID string) (string, error) {
+func (s *Service) SubmitStep(ctx context.Context, step entity.WorkflowRunStep, steps []entity.WorkflowRunStep, calls map[int]operatortask.EpisodeCall, requestID string) (string, error) {
+	call := calls[step.Position]
 	text := step.InputText
 	if step.Previous != 0 {
 		if step.Previous < 1 || step.Previous >= step.Position || step.Previous > len(steps) {
@@ -29,6 +30,13 @@ func (s *Service) SubmitStep(ctx context.Context, step entity.WorkflowRunStep, s
 			return "", domain.Problem("INVALID_INPUT", "source", "本条 Episode 缺少前序结果")
 		}
 		text = previous.OutputText
+		if call.WindowEnd > 0 && calls[previous.Position].Mapping.WindowKind != "" {
+			selected, err := windowContext(text, call)
+			if err != nil {
+				return "", err
+			}
+			text = selected
+		}
 	}
 	payload, err := stepPayload(call, text)
 	if err != nil {
@@ -46,7 +54,7 @@ func (s *Service) SubmitStep(ctx context.Context, step entity.WorkflowRunStep, s
 }
 
 // PollStep 只查询原子任务。nil 表示继续等待，空文本仍然是完整结果。
-func (s *Service) PollStep(ctx context.Context, step entity.WorkflowRunStep, snapshot dataset.ResultSnapshot, call operatortask.EpisodeCall) (*string, error) {
+func (s *Service) PollStep(ctx context.Context, step entity.WorkflowRunStep, steps []entity.WorkflowRunStep, snapshot operatortask.WorkflowSnapshot, call operatortask.EpisodeCall) (*string, error) {
 	task, err := s.tasks.PollWorkflow(ctx, operatortask.TaskPoll{
 		TaskRef: operatortask.TaskRef{OperatorID: step.OperatorID},
 		ID:      *step.TaskID,
@@ -61,6 +69,12 @@ func (s *Service) PollStep(ctx context.Context, step entity.WorkflowRunStep, sna
 		output, err := stepOutput(call, task.Data)
 		if err != nil {
 			return nil, err
+		}
+		if call.WindowEnd > 0 && !call.Partial {
+			output, err = mergeWindows(steps, step, snapshot.Calls, output)
+			if err != nil {
+				return nil, err
+			}
 		}
 		if !call.Mapping.ActionSegments {
 			return &output, nil
@@ -88,10 +102,12 @@ func ApplyResult(sample *dataset.PreviewSample, step entity.WorkflowRunStep, cal
 		}
 	}
 	sample.Annotations = append(sample.Annotations, dataset.Annotation{
-		ID:    step.RunID + "/" + step.NodeID + "/" + step.OutputField,
-		Node:  step.NodeName,
-		Field: step.OutputField,
-		Text:  step.OutputText,
+		ID:         step.RunID + "/" + step.NodeID + "/" + step.OutputField,
+		Node:       step.NodeName,
+		Field:      step.OutputField,
+		Kind:       call.Mapping.WindowKind,
+		OperatorID: step.OperatorID,
+		Text:       step.OutputText,
 	})
 	return nil
 }

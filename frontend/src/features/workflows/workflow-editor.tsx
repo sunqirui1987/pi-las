@@ -29,9 +29,6 @@ import {
   useWorkflowSubmit,
 } from "./use-workflow-run";
 
-/** Hello World 保留为算子和已引用的节点版本，不再作为可复用节点展示。 */
-const exampleNodeID = "system:hello_world";
-
 /** 加载最后保存的工作流，运行记录在画布上方打开。 */
 export function WorkflowPageContent({ id, run }: { id: string; run: string }) {
   const load = useCallback((signal: AbortSignal) => getFlow(id, signal), [id]);
@@ -62,9 +59,6 @@ function WorkflowEditor({
   const availableNodes = useResource(listNodes);
   const [historyRun, setHistoryRun] = useState<string>();
   const nodeCatalog = availableNodes.value?.items ?? [];
-  const reusableNodes = availableNodes.value?.items.filter(
-    (node) => node.node_id !== exampleNodeID,
-  );
   const item = initial;
   const [chosenDataset, setChosenDataset] = useState<string>();
   const [accepted, setAccepted] = useState<Run>();
@@ -95,6 +89,7 @@ function WorkflowEditor({
   const bindings = useBindingChoices(graph, selected?.id ?? "", datasetID);
   const dataset = inputs.value?.find((entry) => entry.dataset_id === datasetID);
   const preparing = useRef(false);
+  const [parallelism, setParallelism] = useState(2);
   const [runBusy, setRunBusy] = useState(false);
   const active =
     currentRun?.status === "PENDING" || currentRun?.status === "RUNNING";
@@ -176,7 +171,7 @@ function WorkflowEditor({
   }
 
   /** 缺少数据集时保留执行范围，受理后定位执行目标。 */
-  async function run(mode: RunMode = "all", target?: string) {
+  async function run(mode: RunMode = "all", target?: string, resume?: string) {
     if (preparing.current) return;
     if (active) {
       setHistoryRun(runID);
@@ -201,6 +196,8 @@ function WorkflowEditor({
         dataset_id: dataset.dataset_id,
         mode,
         target_node_id: target,
+        parallelism,
+        resume_run_id: resume,
       });
       if (!result || window.location.href !== url.href) return;
       setAccepted(result);
@@ -292,6 +289,13 @@ function WorkflowEditor({
             currentRun &&
             progress && (
               <RunOverview
+                onResume={
+                  !runUnavailable &&
+                  datasetID === currentRun.input_dataset_id &&
+                  !editor.unsaved
+                    ? () => void run("all", undefined, currentRun.run_id)
+                    : undefined
+                }
                 run={currentRun}
                 progress={progress}
                 historical={previousResult}
@@ -304,7 +308,6 @@ function WorkflowEditor({
             <Canvas
               graph={graph}
               nodeCatalog={nodeCatalog}
-              insertableNodes={reusableNodes ?? []}
               nodesError={availableNodes.error}
               selected={selectedID}
               editable={editable}
@@ -352,6 +355,8 @@ function WorkflowEditor({
               >
                 {input && (
                   <InputDatasetSettings
+                    parallelism={parallelism}
+                    onParallelism={setParallelism}
                     datasets={inputs}
                     episodes={
                       previousResult ? undefined : currentRun?.layout?.episodes

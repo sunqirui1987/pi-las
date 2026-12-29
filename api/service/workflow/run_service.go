@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/sunqirui1987/pi-las/api/auth"
-	"github.com/sunqirui1987/pi-las/api/authz"
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
@@ -20,7 +19,7 @@ const (
 	runRunning   = "RUNNING"
 	runCompleted = "COMPLETED"
 	runFailed    = "FAILED"
-	runLifetime  = time.Hour
+	runLifetime  = 24 * time.Hour
 	// ModeAll 计算完整链并发布共享结果。
 	ModeAll = "all"
 	// ModeNode 只重新计算选中节点。
@@ -83,6 +82,8 @@ func NewRunService(flows *Service, datasets *dataset.DatasetService, accounts Ru
 
 // RunRequest 使用最后保存的工作流修订和一个已登记数据集。
 type RunRequest struct {
+	Parallelism  int    `json:"parallelism,omitempty"`
+	ResumeID     string `json:"resume_run_id,omitempty"`
 	Mode         string `json:"mode,omitempty"`
 	TargetNodeID string `json:"target_node_id,omitempty"`
 	Revision     int    `json:"revision"`
@@ -109,15 +110,18 @@ type RunView struct {
 
 // RunStepView 只公开已提交的适配结果和安全步骤状态。
 type RunStepView struct {
-	Output     *OutputValue `json:"output,omitempty"`
-	Reused     bool         `json:"reused,omitempty"`
-	Position   int          `json:"position"`
-	Episode    int64        `json:"episode"`
-	NodeID     string       `json:"node_id"`
-	NodeName   string       `json:"node_name"`
-	OperatorID string       `json:"operator_id"`
-	Status     string       `json:"status"`
-	Code       string       `json:"code,omitempty"`
+	WindowStart float64      `json:"window_start,omitempty"`
+	WindowEnd   float64      `json:"window_end,omitempty"`
+	Partial     bool         `json:"partial,omitempty"`
+	Output      *OutputValue `json:"output,omitempty"`
+	Reused      bool         `json:"reused,omitempty"`
+	Position    int          `json:"position"`
+	Episode     int64        `json:"episode"`
+	NodeID      string       `json:"node_id"`
+	NodeName    string       `json:"node_name"`
+	OperatorID  string       `json:"operator_id"`
+	Status      string       `json:"status"`
+	Code        string       `json:"code,omitempty"`
 }
 
 // PreparedRun 传递已固定的录制清单与有界步骤，只由服务端生成。
@@ -134,6 +138,9 @@ func (s *RunService) Prepare(ctx context.Context, id string, input RunRequest) (
 	scope, err := scopeForRun(ctx, id, "")
 	if err != nil {
 		return PreparedRun{}, err
+	}
+	if input.Parallelism < 0 || input.Parallelism > 4 || len(input.ResumeID) > 128 {
+		return PreparedRun{}, domain.Problem("INVALID_INPUT", "parallelism", "并发条数应为 1 至 4")
 	}
 	if input.Revision <= 0 {
 		return PreparedRun{}, domain.Problem("INVALID_INPUT", "revision", "请先保存工作流")
@@ -183,6 +190,11 @@ func (s *RunService) Prepare(ctx context.Context, id string, input RunRequest) (
 			return PreparedRun{}, err
 		}
 	}
+	if input.ResumeID != "" {
+		if err := s.resume(ctx, prepared); err != nil {
+			return PreparedRun{}, err
+		}
+	}
 	return prepared, nil
 }
 
@@ -199,13 +211,21 @@ func (s *RunService) Submit(ctx context.Context, input PreparedRun, requestID st
 	if err := s.datasets.CheckWorkflowBinding(ctx, input.request.DatasetID, input.snapshot); err != nil {
 		return RunView{}, err
 	}
-	plan := operatortask.WorkflowSnapshot{ResultSnapshot: input.snapshot, Calls: input.calls}
+	plan := operatortask.WorkflowSnapshot{
+		ResultSnapshot: input.snapshot,
+		Calls:          input.calls,
+		Parallelism:    max(1, input.request.Parallelism),
+		ResumeID:       input.request.ResumeID,
+	}
 	if err := s.nodes.CheckDependencies(ctx, scope.Workspace, plan); err != nil {
 		return RunView{}, err
 	}
 	payload, err := json.Marshal(plan)
 	if err != nil {
 		return RunView{}, err
+	}
+	if len(payload) > 32<<20 {
+		return RunView{}, domain.Problem("DATASET_LIMIT", "dataset_id", "运行计划过大，请分批处理")
 	}
 	now := time.Now().UTC()
 	row := entity.WorkflowRun{WorkspaceID: scope.Workspace, ID: domain.ID("run_"), WorkflowID: scope.Workflow,
@@ -227,7 +247,7 @@ func (s *RunService) Submit(ctx context.Context, input PreparedRun, requestID st
 	if err := s.repo.Create(ctx, &row, input.request.Revision, input.steps); err != nil {
 		return RunView{}, err
 	}
-	return runView(row, nil), nil
+	return runView(row, nil, nil), nil
 }
 
 // List 返回原发起人在指定流程中的最近运行。
@@ -242,7 +262,7 @@ func (s *RunService) List(ctx context.Context, id string) ([]RunView, error) {
 	}
 	views := make([]RunView, 0, len(rows))
 	for _, row := range rows {
-		views = append(views, runView(row, nil))
+		views = append(views, runView(row, nil, nil))
 	}
 	return views, nil
 }
@@ -257,8 +277,12 @@ func (s *RunService) Get(ctx context.Context, workflow, id string) (RunView, err
 	if err != nil {
 		return RunView{}, err
 	}
-	view := runView(row, steps)
-	layout, err := s.runLayout(ctx, row)
+	var plan operatortask.WorkflowSnapshot
+	if err := json.Unmarshal(row.Snapshot, &plan); err != nil {
+		return RunView{}, err
+	}
+	view := runView(row, steps, plan.Calls)
+	layout, err := s.runLayout(ctx, row, plan.ResultSnapshot)
 	if err != nil {
 		return RunView{}, err
 	}
@@ -268,18 +292,15 @@ func (s *RunService) Get(ctx context.Context, workflow, id string) (RunView, err
 
 // scopeForRun 只接受共享控制台身份，不使用工作流创建人代理。
 func scopeForRun(ctx context.Context, workflow, id string) (RunScope, error) {
-	actor, err := authz.Require(ctx, authz.ManageWorkflow)
+	actor, err := auth.RequireMember(ctx)
 	if err != nil {
 		return RunScope{}, err
-	}
-	if actor.Kind != auth.ConsoleSession || actor.WorkspaceID != domain.WorkspaceID || actor.Subject == "" {
-		return RunScope{}, domain.Problem("FORBIDDEN", "", "只有共享工作台成员可发起或查看工作流运行")
 	}
 	return RunScope{Workspace: actor.WorkspaceID, Workflow: workflow, Subject: actor.Subject, ID: id}, nil
 }
 
 // runView 从回执中排除原录制和内部任务正文。
-func runView(row entity.WorkflowRun, steps []entity.WorkflowRunStep) RunView {
+func runView(row entity.WorkflowRun, steps []entity.WorkflowRunStep, calls map[int]operatortask.EpisodeCall) RunView {
 	view := RunView{ID: row.ID, Version: row.ReleaseVersion, Revision: row.Revision, InputID: row.InputID, ResultID: row.ResultID, Mode: row.Mode, TargetNodeID: row.TargetNodeID,
 		Status: row.Status, Code: row.Code, StartedAt: row.StartedAt, EndedAt: row.EndedAt}
 	// 全部运行成功时原子发布结果；回执投影会省略已删除的共享结果编号。
@@ -287,9 +308,13 @@ func runView(row entity.WorkflowRun, steps []entity.WorkflowRunStep) RunView {
 	for _, step := range steps {
 		item := RunStepView{Position: step.Position, Episode: step.Episode, NodeID: step.NodeID,
 			NodeName: step.NodeName, OperatorID: step.OperatorID, Status: step.Status, Code: step.Code}
+		call := calls[step.Position]
+		item.WindowStart = call.WindowStart
+		item.WindowEnd = call.WindowEnd
+		item.Partial = call.Partial
 		if step.Status == runCompleted {
 			item.Output = &OutputValue{Field: step.OutputField, Type: worknode.TextType, Text: step.OutputText}
-			item.Reused = step.ArtifactID != nil && step.TaskID == nil
+			item.Reused = step.TaskID == nil
 		}
 		view.Steps = append(view.Steps, item)
 	}

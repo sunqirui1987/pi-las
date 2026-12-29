@@ -36,8 +36,8 @@ func TestConsoleRecordingRebind(t *testing.T) {
 	original, replacement := datasetRoot, datasetRoot
 	original.Prefix += "project1/"
 	replacement.Prefix += "project2/"
-	storage := localRecordingStorage(t, original, "project1")
-	other := localRecordingStorage(t, replacement, "project2")
+	storage := twoCameraStorage(t, original, 2)
+	other := twoCameraStorage(t, replacement, 3)
 	newObjectIndex := len(storage.objects)
 	storage.objects = append(storage.objects, other.objects...)
 	maps.Copy(storage.bodies, other.bodies)

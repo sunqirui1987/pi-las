@@ -6,7 +6,6 @@ import (
 	"errors"
 
 	"github.com/sunqirui1987/pi-las/api/auth"
-	"github.com/sunqirui1987/pi-las/api/authz"
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"gorm.io/gorm"
@@ -61,7 +60,11 @@ func (r *ClientTokenRepository) ResolveToken(ctx context.Context, id, scope stri
 
 // clientTokenIdentity 投影当前授权，后台与 Bearer 请求保留相同身份类型。
 func clientTokenIdentity(token entity.ClientToken) auth.Identity {
-	return auth.Identity{Subject: token.ID, WorkspaceID: token.WorkspaceID, Actions: []string{authz.ExecuteClient}, Kind: auth.ClientToken}
+	return auth.Identity{
+		Subject:     token.ID,
+		WorkspaceID: token.WorkspaceID,
+		Kind:        auth.APIKey,
+	}
 }
 
 // Insert 创建令牌摘要，调用方在提交成功后才可返回明文。

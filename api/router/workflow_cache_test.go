@@ -24,7 +24,6 @@ func TestWorkflowNodeCache(t *testing.T) {
 	db := newMemberTestDatabase(t)
 	var events bytes.Buffer
 	ctx := logging.WithLogger(t.Context(), logging.New(&events))
-	promoteFixtureActor(t, db)
 	objects := newEpisodeStorage(t)
 	routes, pool := workflowFixture(t, db, objects)
 	flow := saveFixtureWorkflow(t, routes)

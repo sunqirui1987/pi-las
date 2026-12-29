@@ -9,11 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sunqirui1987/pi-las/api/authz"
+	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
-	"github.com/sunqirui1987/pi-las/api/service/account"
 	"github.com/sunqirui1987/pi-las/api/service/operator"
-	"github.com/sunqirui1987/pi-las/api/service/operatortask"
 )
 
 const (
@@ -50,7 +48,6 @@ type Cursor struct {
 type Scope struct {
 	Workspace string
 	Subject   string
-	Purposes  []operatortask.Purpose
 }
 
 // Repository 只读取现有执行回执的摘要。
@@ -70,26 +67,17 @@ func NewService(repository Repository, catalog *operator.TaskCatalog) *Service {
 	return &Service{repository: repository, catalog: catalog}
 }
 
-// List 读取当前账号发起的工作流、独立算子及获准的资格测试。
+// List 读取当前账号发起的工作流与独立算子运行。
 func (s *Service) List(ctx context.Context, token string) (Page, error) {
-	actor, err := operatortask.AuthorizeTask(ctx, operatortask.ConsoleTask)
+	actor, err := auth.RequireMember(ctx)
 	if err != nil {
 		return Page{}, err
-	}
-	if _, err := authz.Require(ctx, authz.ManageWorkflow); err != nil {
-		return Page{}, err
-	}
-	if actor.WorkspaceID != domain.WorkspaceID || actor.Subject == "" {
-		return Page{}, domain.Problem("FORBIDDEN", "", "只有共享工作台成员可查看执行任务")
 	}
 	before, err := parseCursor(token)
 	if err != nil {
 		return Page{}, err
 	}
-	scope := Scope{Workspace: actor.WorkspaceID, Subject: actor.Subject, Purposes: []operatortask.Purpose{operatortask.ConsoleTask}}
-	if actor.Role == account.PlatformAdmin {
-		scope.Purposes = append(scope.Purposes, operatortask.TestTask)
-	}
+	scope := Scope{Workspace: actor.WorkspaceID, Subject: actor.Subject}
 	items, err := s.repository.Recent(ctx, scope, before, pageSize+1)
 	if err != nil {
 		return Page{}, err

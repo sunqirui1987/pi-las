@@ -26,17 +26,13 @@ type RunNode struct {
 }
 
 // runLayout 仅对已经通过本人回执查询的不可变编号读取布局。
-func (s *RunService) runLayout(ctx context.Context, row entity.WorkflowRun) (RunLayout, error) {
+func (s *RunService) runLayout(ctx context.Context, row entity.WorkflowRun, snapshot dataset.ResultSnapshot) (RunLayout, error) {
 	release, err := s.flows.release(ctx, row.WorkspaceID, row.WorkflowID, row.ReleaseVersion)
 	if err != nil {
 		return RunLayout{}, err
 	}
 	var graph Graph
 	if err := json.Unmarshal(release.Graph, &graph); err != nil {
-		return RunLayout{}, err
-	}
-	var snapshot dataset.ResultSnapshot
-	if err := json.Unmarshal(row.Snapshot, &snapshot); err != nil {
 		return RunLayout{}, err
 	}
 	view := RunLayout{Nodes: make([]RunNode, 0, len(graph.Nodes)), Edges: graph.Edges, Episodes: make([]int64, 0, len(snapshot.Samples))}

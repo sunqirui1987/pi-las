@@ -10,6 +10,8 @@ import { runStatusText } from "./run-status";
 /** 选择可读取的数据集并提交当前画布。 */
 export function InputDatasetSettings({
   datasets,
+  parallelism,
+  onParallelism,
   episodes,
   datasetID,
   busy,
@@ -25,6 +27,9 @@ export function InputDatasetSettings({
     /** 重新读取共享数据集。 */
     retry: () => void;
   };
+  parallelism: number;
+  /** 调整不同 Episode 的执行并发，不改变同条算子顺序。 */
+  onParallelism: (count: number) => void;
   episodes?: number[];
   datasetID: string;
   busy: boolean;
@@ -64,6 +69,23 @@ export function InputDatasetSettings({
             ))}
           </select>
         </label>
+        <label>
+          同时处理的 Episode
+          <select
+            value={parallelism}
+            disabled={busy}
+            onChange={(event) => onParallelism(Number(event.target.value))}
+          >
+            {[1, 2, 3, 4].map((n) => (
+              <option key={n} value={n}>
+                {n} 条{n === 1 ? " · 逐条执行" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+        <small>
+          视频标注每 8 秒左右分段调用，按原时间轴合并。并发仅影响不同 Episode。
+        </small>
         {!!episodes?.length && (
           <details className="studio-input-episodes">
             <summary>本次输入 · {episodes.length} 条 Episode</summary>

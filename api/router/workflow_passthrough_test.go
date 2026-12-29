@@ -72,8 +72,8 @@ func TestWorkflowDatasetPassthrough(t *testing.T) {
 	queued := workflowResponse[workflow.RunView](t, second, http.StatusAccepted)
 	directory := call(routes, http.MethodGet, consoleWorkflows, consoleToken, "", "", "")
 	items := workflowResponse[struct{ Items []workflow.DirectoryItem }](t, directory, http.StatusOK).Items
-	if len(items) != 1 || items[0].ID != flow.ID || !items[0].Deletable {
-		t.Fatal("已有快照的工作流应保留删除入口")
+	if len(items) != 1 || items[0].ID != flow.ID {
+		t.Fatal("已有快照的共享工作流应保留在目录")
 	}
 	requireStatus(t, call(routes, http.MethodDelete, path, consoleToken, consoleOrigin, "", ""), http.StatusNoContent)
 	directory = call(routes, http.MethodGet, consoleWorkflows, consoleToken, "", "", "")

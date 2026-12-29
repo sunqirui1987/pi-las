@@ -10,7 +10,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/sunqirui1987/pi-las/api/authz"
+	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/lerobot"
 	"github.com/sunqirui1987/pi-las/api/storage"
@@ -34,7 +34,7 @@ var directoryRevision = regexp.MustCompile("^[0-9a-f]{64}$")
 
 // Locations 列出当前工作台可用于预览的授权根目录。
 func (s *DatasetService) Locations(ctx context.Context) ([]storage.Location, error) {
-	identity, err := authz.Require(ctx, authz.ReadDataset)
+	identity, err := auth.RequireMember(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -43,7 +43,7 @@ func (s *DatasetService) Locations(ctx context.Context) ([]storage.Location, err
 
 // Directories 只允许在当前授权的源目录范围内按层浏览。
 func (s *DatasetService) Directories(ctx context.Context, location storage.Location, marker string) (storage.DirectoryPage, error) {
-	identity, err := authz.Require(ctx, authz.ReadDataset)
+	identity, err := auth.RequireMember(ctx)
 	if err != nil {
 		return storage.DirectoryPage{}, err
 	}
@@ -58,7 +58,7 @@ func (s *DatasetService) CheckDirectory(ctx context.Context, location storage.Lo
 	if err := s.authorizeDirectory(ctx, location); err != nil {
 		return DirectoryCheck{}, err
 	}
-	identity, err := authz.Require(ctx, authz.RegisterDataset)
+	identity, err := auth.RequireMember(ctx)
 	if err != nil {
 		return DirectoryCheck{}, err
 	}
@@ -93,7 +93,7 @@ func (s *DatasetService) validateDirectorySelection(ctx context.Context, locatio
 
 // authorizeDirectory 核对登记权限、目录路径与当前连接授权，不下载正文。
 func (s *DatasetService) authorizeDirectory(ctx context.Context, location storage.Location) error {
-	identity, err := authz.Require(ctx, authz.RegisterDataset)
+	identity, err := auth.RequireMember(ctx)
 	if err != nil {
 		return err
 	}

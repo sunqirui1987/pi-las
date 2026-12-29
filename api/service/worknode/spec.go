@@ -29,6 +29,8 @@ const (
 
 // Step 固定算子 ID 并描述如何读取输入、保存结果。
 type Step struct {
+	// Select 是默认来源上的 JSON Pointer，读取公开 Episode 或前一步的结构化子字段。
+	Select     string `json:"select,omitempty"`
 	OperatorID string `json:"operator_id"`
 	Source     string `json:"source"`
 	Field      string `json:"field,omitempty"`
@@ -72,7 +74,7 @@ func Contract(def operator.TaskDefinition, output string) FieldContract {
 		ActionSegments: def.EpisodeMapping.ActionSegments,
 	}
 	switch {
-	case def.EpisodeVideo && def.ExternalData != "" && def.Dependency.RequiresModelConnection:
+	case def.EpisodeVideo && def.ExternalData != "" && def.Dependency.Connection == operator.ModelConnection:
 		field.InputType = "video"
 		for _, param := range def.Parameters {
 			switch param.Name {
@@ -163,6 +165,9 @@ func compileDefinition(def Definition, operators map[string]operator.TaskDefinit
 	for _, step := range spec.Steps {
 		if !fieldName.MatchString(step.Output) || outputs[step.Output] {
 			return Detail{}, domain.Problem("INVALID_INPUT", "output", "结果必须是唯一的小写英文字段名")
+		}
+		if step.Select != "" && (!validPointer(step.Select) || (step.Source != SourceEpisode && step.Source != SourcePrevious)) {
+			return Detail{}, domain.Problem("INVALID_INPUT", "select", "字段路径必须指向当前 Episode 或前一步的 JSON 子字段")
 		}
 		if !validSource(step, parameters, outputs) {
 			return Detail{}, domain.Problem("INVALID_INPUT", "source", "请选择逐条映射、固定值、已声明参数或前一步输出")

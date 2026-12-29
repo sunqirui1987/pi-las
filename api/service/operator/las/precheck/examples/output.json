@@ -1,0 +1,48 @@
+{
+  "inputs": [
+    {
+      "id": "video1",
+      "type": "video",
+      "duration_seconds": 10.0,
+      "resolution": "640x360"
+    }
+  ],
+  "preset_checks": [
+    {
+      "type": "video_basic_v2",
+      "items": [
+        {
+          "name": "blackScreen",
+          "description": "Black or near-black frames with no discernible scene content.",
+          "input_id": "video1",
+          "view_id": "video1",
+          "status": "flagged",
+          "interval_seconds": [
+            [
+              0.0,
+              10.0
+            ]
+          ]
+        }
+      ],
+      "summary": {
+        "total_count": 1,
+        "passed_count": 0,
+        "review_count": 0,
+        "flagged_count": 1,
+        "error_count": 0,
+        "not_evaluated_count": 0
+      },
+      "metrics": {
+        "effective_seconds": 10.0
+      }
+    }
+  ],
+  "custom_checks": [],
+  "metrics": [
+    {
+      "name": "duration_ms",
+      "value": 10000
+    }
+  ]
+}

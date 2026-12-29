@@ -4,14 +4,13 @@ package router
 import (
 	"net/http"
 
-	"github.com/sunqirui1987/pi-las/api/admin"
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/handler"
 )
 
 // Handlers 保存入口已装配的 HTTP 处理器，不负责创建业务依赖。
 type Handlers struct {
-	Admin         *admin.Service
+	Connections   *handler.ConnectionHandler
 	Accounts      *handler.AccountHandler
 	OperatorTasks *handler.OperatorTaskHandler
 	TaskCenter    *handler.TaskCenterHandler

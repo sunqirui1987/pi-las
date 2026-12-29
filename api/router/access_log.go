@@ -161,7 +161,7 @@ func (w *responseLog) log(r *http.Request, logger *slog.Logger, start time.Time)
 // isReceiptRefresh 降低客户端轮询的日志量，不影响后台查上游或其他请求。
 func isReceiptRefresh(route string) bool {
 	switch route {
-	case consoleOperatorPoll, adminOperatorPoll, clientOperatorPoll, consoleTaskList, consoleWorkflowList, consoleWorkflowRun:
+	case consoleOperatorPoll, clientOperatorPoll, consoleTaskList, consoleWorkflowList, consoleWorkflowRun:
 		return true
 	default:
 		return false

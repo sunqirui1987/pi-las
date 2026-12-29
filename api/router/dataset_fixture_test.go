@@ -4,6 +4,7 @@ package router_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -75,6 +76,77 @@ func newEpisodeStorage(t *testing.T) *datasetStorage {
 		}),
 		root + "videos/cam/chunk-000/file-000.mp4": []byte("视频引用测试，不解码"),
 	}
+	return storageFromBodies(bodies)
+}
+
+// twoCameraRow 定义双机位共享分片的物理列，时间单位为秒。
+type twoCameraRow struct {
+	Index      int64   `parquet:"episode_index"`
+	Length     int64   `parquet:"length"`
+	Start      int64   `parquet:"dataset_from_index"`
+	End        int64   `parquet:"dataset_to_index"`
+	DataChunk  int64   `parquet:"data/chunk_index"`
+	DataFile   int64   `parquet:"data/file_index"`
+	FrontChunk int64   `parquet:"videos/observation.images.front/chunk_index"`
+	FrontFile  int64   `parquet:"videos/observation.images.front/file_index"`
+	FrontFrom  float64 `parquet:"videos/observation.images.front/from_timestamp"`
+	FrontTo    float64 `parquet:"videos/observation.images.front/to_timestamp"`
+	WristChunk int64   `parquet:"videos/observation.images.wrist/chunk_index"`
+	WristFile  int64   `parquet:"videos/observation.images.wrist/file_index"`
+	WristFrom  float64 `parquet:"videos/observation.images.wrist/from_timestamp"`
+	WristTo    float64 `parquet:"videos/observation.images.wrist/to_timestamp"`
+}
+
+// twoCameraStorage 为绑定和换绑生成指定条数的独立索引，无需本机录制或云端账号。
+func twoCameraStorage(t *testing.T, location storage.Location, count int) *datasetStorage {
+	t.Helper()
+	root := location.Prefix
+	index := make([]twoCameraRow, count)
+	frames := make([]frameRow, count)
+	for i := range index {
+		id := int64(i)
+		from := float64(i) / 10
+		to := float64(i+1) / 10
+		index[i] = twoCameraRow{
+			Index:     id,
+			Length:    1,
+			Start:     id,
+			End:       id + 1,
+			FrontFrom: from,
+			FrontTo:   to,
+			WristFrom: from,
+			WristTo:   to,
+		}
+		frames[i] = frameRow{
+			Episode: id,
+			Global:  id,
+			State:   []float64{0},
+			Action:  []float64{1},
+		}
+	}
+	info := fmt.Sprintf(`{
+		"codebase_version":"v3.0", "fps":10, "total_episodes":%d, "total_frames":%d, "total_tasks":1,
+		"data_path":"data/chunk-{chunk_index:03d}/file-{file_index:03d}.parquet",
+		"video_path":"videos/{video_key}/chunk-{chunk_index:03d}/file-{file_index:03d}.mp4",
+		"features":{
+			"observation.state":{"dtype":"float64","shape":[1]},
+			"action":{"dtype":"float64","shape":[1]},
+			"observation.images.front":{"dtype":"video","shape":[3,8,8]},
+			"observation.images.wrist":{"dtype":"video","shape":[3,8,8]}
+		}
+	}`, count, count)
+	return storageFromBodies(map[string][]byte{
+		root + "meta/info.json":                                         []byte(info),
+		root + "meta/tasks.parquet":                                     parquetBytes(t, []taskRow{{Text: "Pick up"}}),
+		root + "meta/episodes/chunk-000/file-000.parquet":               parquetBytes(t, index),
+		root + "data/chunk-000/file-000.parquet":                        parquetBytes(t, frames),
+		root + "videos/observation.images.front/chunk-000/file-000.mp4": []byte("前置机位索引测试"),
+		root + "videos/observation.images.wrist/chunk-000/file-000.mp4": []byte("手腕机位索引测试"),
+	})
+}
+
+// storageFromBodies 为测试分片生成可独立变更修订的对象清单。
+func storageFromBodies(bodies map[string][]byte) *datasetStorage {
 	fixture := &datasetStorage{bodies: bodies}
 	for key, body := range bodies {
 		fixture.objects = append(fixture.objects, storage.Object{Key: key, Hash: "fixture", Size: int64(len(body)), PutTime: 1})

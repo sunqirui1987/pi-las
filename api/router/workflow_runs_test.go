@@ -93,7 +93,7 @@ func saveFixtureWorkflow(t *testing.T, routes http.Handler) workflow.Detail {
 	change := workflow.Change{
 		Name: "录制标注",
 		Graph: workflow.Graph{
-			Nodes: []workflow.Node{{ID: "greet", Ref: worknode.Ref{ID: "system:hello_world", Version: 1}}},
+			Nodes: []workflow.Node{{ID: "greet", Ref: worknode.Ref{ID: "system:" + greetingTask, Version: 1}}},
 			Edges: []workflow.Edge{{From: "input", To: "greet"}, {From: "greet", To: "output"}},
 		},
 	}
@@ -104,7 +104,6 @@ func saveFixtureWorkflow(t *testing.T, routes http.Handler) workflow.Detail {
 // TestWorkflowRunRecovery 验证默认提交入口的权限、并发受理、租约接管、结果发布和共享数据集回读。
 func TestWorkflowRunRecovery(t *testing.T) {
 	db := newMemberTestDatabase(t)
-	promoteFixtureActor(t, db)
 	objects := newEpisodeStorage(t)
 	routes, pool := workflowFixture(t, db, objects)
 	flow := saveFixtureWorkflow(t, routes)
@@ -149,8 +148,8 @@ func TestWorkflowRunRecovery(t *testing.T) {
 	}
 	other := workflowOtherMember(t, db)
 	shared := workflowResponse[workflow.Detail](t, accountCall(routes, http.MethodGet, consoleWorkflows+"/"+flowID, other, "", ""), http.StatusOK)
-	if shared.Editable || shared.Revision != latest.Revision || shared.Name != latest.Name {
-		t.Fatal("其他成员应读取最新保存的定义，但无编辑权限")
+	if shared.Revision != latest.Revision || shared.Name != latest.Name {
+		t.Fatal("其他成员应读取最新保存的共享定义")
 	}
 	runURL := path + "/" + accepted.ID
 	requireDirectoryRunStatus(t, call(routes, http.MethodGet, consoleWorkflows, consoleToken, "", "", ""), flowID, "PENDING")
@@ -226,7 +225,7 @@ func TestWorkflowRunRecovery(t *testing.T) {
 	if err != nil || count != 2 {
 		t.Fatalf("每条 Episode 只能创建一次内部任务，实际 %d：%v", count, err)
 	}
-	requireStatus(t, pollOperator(routes, memberOperators, consoleToken, helloTask, originalTask), http.StatusNotFound)
+	requireStatus(t, pollOperator(routes, memberOperators, consoleToken, greetingTask, originalTask), http.StatusNotFound)
 	var snapshot entity.WorkflowRelease
 	err = db.WithContext(ctx).Where("workspace_id = ? AND workflow_id = ? AND version = ?", domain.WorkspaceID, flowID, finished.Version).Take(&snapshot).Error
 	if err != nil || snapshot.Name != flow.Name {
@@ -311,7 +310,7 @@ func requireDirectoryRunStatus(t *testing.T, response *httptest.ResponseRecorder
 func workflowOtherMember(t *testing.T, db *gorm.DB) *http.Cookie {
 	t.Helper()
 	const token = "9876543210abcdef9876543210abcdef9876543210abcdef9876543210abcdef"
-	result := db.WithContext(t.Context()).Model(&entity.User{}).Where("id = ? AND role = ?", "beta", account.User).
+	result := db.WithContext(t.Context()).Model(&entity.User{}).Where("id = ? AND role = ?", "beta", account.Member).
 		Updates(map[string]any{"auth_key": digest(token), "auth_expires_at": time.Now().Add(time.Hour)})
 	if result.Error != nil || result.RowsAffected != 1 {
 		t.Fatal("无法在临时测试 schema 设置第二个测试会话")

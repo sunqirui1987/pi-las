@@ -1,4 +1,4 @@
-// 本文件统一处理共享资源的后台重新授权。
+// 本文件将控制台会话和后台重新授权绑定到同一个工作台。
 package account
 
 import (
@@ -22,4 +22,14 @@ func (s *AccountService) ResolveWorkspace(ctx context.Context, userID, scope str
 		return auth.Identity{}, err
 	}
 	return WorkspaceIdentity(profile(user)), nil
+}
+
+// WorkspaceIdentity 将已认证成员绑定到唯一工作台，保留真实操作人。
+func WorkspaceIdentity(user Profile) auth.Identity {
+	return auth.Identity{
+		Subject:     user.ID,
+		WorkspaceID: domain.WorkspaceID,
+		Kind:        auth.ConsoleSession,
+		Admin:       user.Role == PlatformAdmin,
+	}
 }

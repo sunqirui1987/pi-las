@@ -221,8 +221,8 @@ func (r *KodoRepository) readableConnections(ctx context.Context, workspaceID st
 func readableKodoConnections(ctx context.Context, db *gorm.DB, workspaceID string) *gorm.DB {
 	db = db.Model(&entity.KodoConnection{}).
 		Where("workspace_id = ? AND purpose = ? AND disabled = ?", workspaceID, storage.Recording, false)
-	identity, ok := auth.FromContext(ctx)
-	if !ok || identity.Kind != auth.ConsoleSession || identity.WorkspaceID != workspaceID || workspaceID != domain.WorkspaceID {
+	identity, err := auth.RequireMember(ctx)
+	if err != nil || identity.WorkspaceID != workspaceID {
 		return db.Where("FALSE")
 	}
 	return db

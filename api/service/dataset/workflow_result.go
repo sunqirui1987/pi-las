@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"slices"
 
-	"github.com/sunqirui1987/pi-las/api/authz"
+	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/lerobot"
 	"github.com/sunqirui1987/pi-las/api/storage"
@@ -19,12 +19,7 @@ type ResultSnapshot struct {
 }
 
 // Annotation 是步骤写回的可浏览文本。
-type Annotation struct {
-	ID    string `json:"id"`
-	Node  string `json:"node"`
-	Field string `json:"field"`
-	Text  string `json:"text"`
-}
+type Annotation = lerobot.Annotation
 
 // ApplyActionSummary 将已校验的动作摘要应用于结果副本，允许空分段清空此前的轨道。
 func (sample *PreviewSample) ApplyActionSummary(text string) error {
@@ -45,11 +40,11 @@ func (sample *PreviewSample) ApplyActionSummary(text string) error {
 }
 
 // MaxWorkflowEpisodes 限制首版每次运行接纳的 Episode 数量，不会静默截断。
-const MaxWorkflowEpisodes = 100
+const MaxWorkflowEpisodes = 1000
 
 // CaptureWorkflowInput 固定整个输入；对结果数据集先校验底层录制仍匹配。
 func (s *DatasetService) CaptureWorkflowInput(ctx context.Context, id string) (ResultSnapshot, error) {
-	identity, err := authz.Require(ctx, authz.ReadDataset)
+	identity, err := auth.RequireMember(ctx)
 	if err != nil {
 		return ResultSnapshot{}, err
 	}
@@ -67,7 +62,7 @@ func (s *DatasetService) CaptureWorkflowInput(ctx context.Context, id string) (R
 		return ResultSnapshot{}, err
 	}
 	if len(samples) == 0 || len(samples) > MaxWorkflowEpisodes {
-		return ResultSnapshot{}, domain.Problem("DATASET_LIMIT", "dataset_id", "每次工作流运行需要 1 至 100 条 Episode")
+		return ResultSnapshot{}, domain.Problem("DATASET_LIMIT", "dataset_id", "每次工作流运行需要 1 至 1000 条 Episode")
 	}
 	snapshot := ResultSnapshot{Location: item.Location, Samples: make([]PreviewSample, 0, len(samples))}
 	for _, sample := range samples {
@@ -96,7 +91,7 @@ func (s *DatasetService) VerifyWorkflowInput(ctx context.Context, id string, sna
 
 // CheckWorkflowBinding 在业务事务内仅检查目录绑定，持有行锁直到提交。
 func (s *DatasetService) CheckWorkflowBinding(ctx context.Context, id string, snapshot ResultSnapshot) error {
-	identity, err := authz.Require(ctx, authz.ReadDataset)
+	identity, err := auth.RequireMember(ctx)
 	if err != nil {
 		return err
 	}
@@ -105,7 +100,7 @@ func (s *DatasetService) CheckWorkflowBinding(ctx context.Context, id string, sn
 
 // PublishWorkflowResult 在运行结算事务中登记共享索引与标注。
 func (s *DatasetService) PublishWorkflowResult(ctx context.Context, id, name string, snapshot ResultSnapshot) error {
-	identity, err := consoleDatasetIdentity(ctx)
+	identity, err := auth.RequireMember(ctx)
 	if err != nil {
 		return err
 	}

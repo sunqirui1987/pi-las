@@ -9,6 +9,7 @@ export function AdminLinks() {
   const links = [
     ["/admin", "成员管理"],
     ["/admin/model-connection", "大模型配置"],
+    ["/admin/las-connection", "火山数据湖"],
     ["/admin/storage", "存储管理"],
   ];
   return (

@@ -91,15 +91,15 @@ func TestRejectsSchemaDrift(t *testing.T) {
 	if err := migration.Apply(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Exec("ALTER TABLE pilas_operator_verifications ADD CONSTRAINT unexpected_check CHECK (true)").Error; err != nil {
+	if err := db.Exec("ALTER TABLE pilas_operators ADD CONSTRAINT unexpected_check CHECK (true)").Error; err != nil {
 		t.Fatal("无法建立多余约束夹具")
 	}
 	for _, err := range []error{migration.Check(ctx, db), migration.Apply(ctx, db)} {
-		if err == nil || !strings.Contains(err.Error(), "存在未声明约束 pilas_operator_verifications") {
+		if err == nil || !strings.Contains(err.Error(), "存在未声明约束 pilas_operators") {
 			t.Fatalf("多余约束应使结构检查失败：%v", err)
 		}
 	}
-	if !db.Migrator().HasConstraint(&entity.OperatorVerification{}, "unexpected_check") {
+	if !db.Migrator().HasConstraint(&entity.OperatorRegistration{}, "unexpected_check") {
 		t.Fatal("不匹配的约束不得自动删除")
 	}
 }

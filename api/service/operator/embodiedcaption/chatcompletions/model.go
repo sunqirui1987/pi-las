@@ -114,13 +114,14 @@ func requestFor(call embodiedcaption.InferenceCall) modelRequest {
 		End:             data.End,
 		MediaResolution: data.MediaResolution,
 	}
+	content := []inputPart{{Type: "text", Text: call.Prompt}}
+	if !call.TextOnly {
+		content = append([]inputPart{{Type: "video_url", Video: video}}, content...)
+	}
 	return modelRequest{
 		Model:           data.ModelName,
 		ReasoningEffort: data.ReasoningEffort,
-		Messages: []modelMessage{{Role: "user", Content: []inputPart{
-			{Type: "video_url", Video: video},
-			{Type: "text", Text: call.Prompt},
-		}}},
+		Messages:        []modelMessage{{Role: "user", Content: content}},
 	}
 }
 

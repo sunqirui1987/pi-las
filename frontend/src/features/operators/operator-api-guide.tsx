@@ -3,9 +3,13 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useId, useState } from "react";
 import {
+  operatorExample,
   operatorSubmitExample,
   type OperatorDetailData,
 } from "../../adapters/operators/catalog";
+import { OperatorExampleSelect } from "./operator-example-select";
+import { OperatorDemo, OperatorLimits } from "./operator-demo";
+import { OperatorReport } from "./operator-report";
 import { OperatorCode } from "./operator-code";
 import { formatJSON, jsonObject } from "./operator-json";
 
@@ -206,12 +210,16 @@ function ParameterTable({ rows }: { rows: Parameter[] }) {
 
 /** 使用同一个示例正文渲染请求、命令和参数，文档浏览不提交任务。 */
 export function OperatorApiGuide({
-  item,
+  item: definition,
   admin,
+  visible,
 }: {
   item: OperatorDetailData;
   admin: boolean;
+  visible: boolean;
 }) {
+  const [template, setTemplate] = useState(0);
+  const item = operatorExample(definition, template);
   const [operation, setOperation] = useState<ApiOperation>("submit");
   const submit = operation === "submit";
   const title = submit ? "Submit" : "Poll";
@@ -235,6 +243,35 @@ export function OperatorApiGuide({
         <h2>REST API 接入</h2>
         <p>{item.description}</p>
       </div>
+      <OperatorExampleSelect
+        examples={item.test_examples}
+        value={template}
+        onSelect={setTemplate}
+      />
+      {visible && (item.video_demo || item.result_view) && (
+        <section
+          className="operator-subsection"
+          id="video-comparison"
+          aria-labelledby="comparison-title"
+        >
+          <h3 id="comparison-title">效果展示</h3>
+          <OperatorDemo item={item}>
+            {!item.video_demo?.after && item.result_view && (
+              <div className="operator-demo-report">
+                <strong>参考结果</strong>
+                <OperatorReport
+                  view={item.result_view}
+                  data={item.example_output}
+                />
+                <a href="#api-response" onClick={() => setOperation("poll")}>
+                  查看 Poll 返回示例 ↓
+                </a>
+              </div>
+            )}
+          </OperatorDemo>
+        </section>
+      )}
+      <OperatorLimits item={item} />
       <div className="operator-api-operation">
         <div className="operator-api-switch" role="group" aria-label="API 操作">
           <button
@@ -266,18 +303,18 @@ export function OperatorApiGuide({
         <section className="operator-subsection" id="api-request">
           <h3>请求正文</h3>
           <OperatorCode
-            key={operation}
+            key={operation + template}
             language="请求正文 · JSON"
             label={"复制 " + title + " 请求 JSON"}
             code={formatJSON(body)}
           />
-          {submit && item.external_data && (
+          {submit && (item.input_hint || item.example_model_field) && (
             <p>
-              提交前填写模型可直接读取的公网 HTTPS 视频直链。标注提示词已内置。
+              {item.input_hint}
               {item.example_model_field && (
                 <>
-                  调用前，请将 <code>YOUR_VIDEO_MODEL_ID</code>{" "}
-                  替换为可用的视频模型 ID。
+                  调用前，请在 <code>{item.example_model_field}</code>{" "}
+                  中填入可用的模型 ID。
                 </>
               )}
             </p>
@@ -289,16 +326,18 @@ export function OperatorApiGuide({
         {submit && (
           <p>
             正文中的 <code>data</code> 是算子的业务输入，上限 512 KiB。
-            {item.external_data &&
-              "视频地址可来自任意公网 HTTPS 域名，须能被所选模型直接读取。"}
           </p>
         )}
-        <ParameterTable key={operation} rows={parameters(item, operation)} />
+        <ParameterTable
+          key={operation + template}
+          rows={parameters(item, operation)}
+        />
       </section>
       <details className="operator-doc-disclosure" id="api-auth">
         <summary>鉴权与请求头</summary>
         <section className="operator-subsection" id="api-setup">
           <h3>接入准备</h3>
+          {item.setup_hint && <p>{item.setup_hint}</p>}
           <p>
             将网关地址设为实际 API 服务地址，不带末尾斜杠。
             {admin ? (
@@ -360,7 +399,7 @@ export function OperatorApiGuide({
           </p>
         )}
         {body ? (
-          <div className="operator-api-code-list" key={operation}>
+          <div className="operator-api-code-list" key={operation + template}>
             <OperatorCode
               language="Bash · 当前操作环境变量"
               label={"复制 " + title + " 环境变量"}
@@ -396,7 +435,7 @@ export function OperatorApiGuide({
         )}
         {!submit && item.output_hint && <p>{item.output_hint}</p>}
         <OperatorCode
-          key={operation}
+          key={operation + template}
           language="返回 JSON 示例"
           label={"复制 " + title + " 返回 JSON"}
           code={formatJSON(responseExample(item, submit))}

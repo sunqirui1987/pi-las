@@ -47,7 +47,7 @@ func (r *OperatorTaskRepository) MarkTaskDispatch(ctx context.Context, task enti
 			}
 		}
 		if task.ConnectionRevision != "" {
-			if err := lockModelRevision(r.database.Session(tx), task.WorkspaceID, task.ConnectionRevision); err != nil {
+			if err := lockConnectionRevision(r.database.Session(tx), task.WorkspaceID, task.ConnectionRevision); err != nil {
 				return err
 			}
 		}
@@ -67,7 +67,7 @@ func (r *OperatorTaskRepository) SchedulePoll(ctx context.Context, task entity.O
 	return taskUpdate(updated, "提交独立算子查询检查点")
 }
 
-// Settle 在有效租约下写终态；附带资格验证失败则回滚这一更新。
+// Settle 在有效租约下写终态；复核原身份或连接失败则回滚这一更新。
 func (r *OperatorTaskRepository) Settle(ctx context.Context, task entity.OperatorTask, finalize func(context.Context) error) error {
 	return r.database.Transaction(ctx, func(tx context.Context) error {
 		updated := r.ownedTask(tx, task).Updates(map[string]any{

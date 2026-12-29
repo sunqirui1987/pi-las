@@ -1,0 +1,57 @@
+{
+  "template_name": "action_timeline",
+  "assets": [
+    {
+      "asset_id": "video",
+      "kind": "video",
+      "uri": "https://las-ai-cn-beijing-online.tos-cn-beijing.volces.com/operator_cards_serving/public/online/las_embodied_annotation_quality_check/v1/input.mp4"
+    }
+  ],
+  "inputs": {
+    "video_asset_id": "video",
+    "annotation_format": "segment_list",
+    "annotation": [
+      {
+        "segment_id": "board-01",
+        "start": 0.0,
+        "end": 2.566667,
+        "description": "右手用棉签接触并处理左手持有的绿色电路板。"
+      },
+      {
+        "segment_id": "board-02",
+        "start": 2.566667,
+        "end": 7.7,
+        "description": "右手继续用棉签处理绿色电路板表面。"
+      },
+      {
+        "segment_id": "board-03",
+        "start": 7.7,
+        "end": 21.933333,
+        "description": "右手持续用棉签操作绿色电路板的细窄部位。"
+      },
+      {
+        "segment_id": "board-04",
+        "start": 21.933333,
+        "end": 23.4,
+        "description": "左手将绿色电路板放下。"
+      },
+      {
+        "segment_id": "board-05",
+        "start": 23.4,
+        "end": 24.5,
+        "description": "右手再次用棉签接触绿色电路板。"
+      }
+    ],
+    "options": {
+      "check_items": [
+        "annotation_integrity",
+        "boundary_start",
+        "boundary_end",
+        "missing_split",
+        "extra_split",
+        "overlap_or_gap",
+        "contiguous_timeline"
+      ]
+    }
+  }
+}
