@@ -1,7 +1,7 @@
 /** 运行面板使用可分享给自己的回执地址与共享数据集结果地址。 */
 import { ListChecks } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   listRuns,
   type Run,
@@ -12,6 +12,7 @@ import { EmptyState } from "../../components/feedback";
 import { PageHeading } from "../../components/page-heading";
 import { ResourceFeedback } from "../../components/resource-feedback";
 import { runStatusText } from "./run-status";
+import { NodeResults, runModeText, stepResultStatus } from "./node-results";
 import { useResource } from "../shared/use-resource";
 import { useRunReceipt } from "./use-workflow-run";
 
@@ -99,6 +100,7 @@ export function RunHistory({
               <thead>
                 <tr>
                   <th>发起时间</th>
+                  <th>运行范围</th>
                   <th>状态</th>
                   <th>结果</th>
                   <th>操作</th>
@@ -108,6 +110,7 @@ export function RunHistory({
                 {history.value.items.map((item) => (
                   <tr key={item.run_id}>
                     <td>{new Date(item.started_at).toLocaleString()}</td>
+                    <td>{runModeText[item.mode]}</td>
                     <td>
                       <span className="pill">{runStatusText[item.status]}</span>
                     </td>
@@ -120,7 +123,10 @@ export function RunHistory({
                           查看结果数据集
                         </Link>
                       ) : (
-                        (item.code ?? "—")
+                        (item.code ??
+                        (item.status === "COMPLETED" && item.mode !== "all"
+                          ? "节点结果"
+                          : "—"))
                       )}
                     </td>
                     <td>
@@ -142,6 +148,7 @@ export function RunHistory({
       {run && <ResourceFeedback {...detail} />}
       {detail.value && (
         <RunDetails
+          key={detail.value.run_id}
           run={detail.value}
           onRefresh={detail.refresh}
           onNavigate={onNavigate}
@@ -165,6 +172,9 @@ function RunDetails({
 }) {
   const done =
     run.steps?.filter((step) => step.status === "COMPLETED").length ?? 0;
+  const [chosenNode, setChosenNode] = useState("");
+  const nodeOptions = run.layout?.nodes ?? [];
+  const nodeID = chosenNode || run.target_node_id || nodeOptions[0]?.id;
   return (
     <CollectionPanel
       title="运行详情"
@@ -177,6 +187,7 @@ function RunDetails({
     >
       <div className="workflow-run-summary">
         <span className="pill">{runStatusText[run.status]}</span>
+        <span>{runModeText[run.mode]}</span>
         <span>
           {run.steps?.length
             ? done + " / " + run.steps.length + " 步完成"
@@ -198,6 +209,24 @@ function RunDetails({
         )}
         {run.code && <span role="status">失败原因：{run.code}</span>}
       </div>
+      {nodeID && (
+        <div className="workflow-run-node">
+          <label>
+            工作节点（运行时布局）
+            <select
+              value={nodeID}
+              onChange={(event) => setChosenNode(event.target.value)}
+            >
+              {nodeOptions.map((node, index) => (
+                <option value={node.id} key={node.id}>
+                  {index + 1}. {node.name} · v{node.version}
+                </option>
+              ))}
+            </select>
+          </label>
+          <NodeResults key={nodeID} run={run} nodeID={nodeID} />
+        </div>
+      )}
       {!!run.steps?.length && (
         <div className="table-scroll">
           <table className="collection-table">
@@ -216,7 +245,7 @@ function RunDetails({
                   <td>{step.episode}</td>
                   <td>{step.operator_id}</td>
                   <td>
-                    {runStatusText[step.status]}
+                    {stepResultStatus(step, run)}
                     {step.code && " · " + step.code}
                   </td>
                 </tr>

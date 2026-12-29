@@ -64,7 +64,12 @@ export type Episode = {
 };
 
 /** 固定结果中单条工作流标注。 */
-export type WorkflowAnnotation = { node: string; field: string; text: string };
+export type WorkflowAnnotation = {
+  id: string;
+  node: string;
+  field: string;
+  text: string;
+};
 
 /** 列表与视频共用样本修订，防止换绑后播放旧索引指向的录像。 */
 export type PreviewSample = {

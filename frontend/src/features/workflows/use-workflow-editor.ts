@@ -4,6 +4,7 @@ import {
   getNode,
   type FlowNode,
   type Graph,
+  type InputBinding,
   type Workflow,
   type WorkNode,
   type WorkNodeSummary,
@@ -12,13 +13,17 @@ import { useWorkflowSave } from "./use-workflow-save";
 import { useCanvasHistory } from "./use-canvas-history";
 
 /** 编辑状态与读写操作集中在同一个 Hook。 */
-export function useWorkflowEditor(initial: Workflow, initialSelection: string) {
+export function useWorkflowEditor(
+  initial: Workflow,
+  fallbackSelection: string,
+) {
   const [name, setName] = useState(initial.name);
   const history = useCanvasHistory(initial.graph);
   const { graph, change: setGraph } = history;
   const save = useWorkflowSave(initial, name, graph);
   const parameterField = useRef("");
-  const [selectedID, setSelected] = useState(initialSelection);
+  const [selection, setSelected] = useState<string>();
+  const selectedID = selection ?? fallbackSelection;
   const [details, setDetails] = useState<WorkNode>();
   const [nodeError, setNodeError] = useState("");
   const selected = graph.nodes.find((node) => node.id === selectedID);
@@ -81,6 +86,25 @@ export function useWorkflowEditor(initial: Workflow, initialSelection: string) {
     );
   }
 
+  /** 修改实例上的步骤输入，删除覆盖时恢复该版本的定义。 */
+  function binding(node: FlowNode, field: string, value?: InputBinding) {
+    const bindings = { ...node.bindings };
+    if (value) bindings[field] = value;
+    else delete bindings[field];
+    const key = node.id + ":binding:" + field;
+    const merge = value?.source === "literal" && parameterField.current === key;
+    parameterField.current = value?.source === "literal" ? key : "";
+    setGraph(
+      {
+        ...graph,
+        nodes: graph.nodes.map((entry) =>
+          entry.id === node.id ? { ...entry, bindings } : entry,
+        ),
+      },
+      merge,
+    );
+  }
+
   /** 删除节点时同时移除关联端口。 */
   function remove(id: string) {
     setGraph({
@@ -108,6 +132,7 @@ export function useWorkflowEditor(initial: Workflow, initialSelection: string) {
     select,
     insert,
     parameter,
+    binding,
     remove,
     nodeError,
     details:

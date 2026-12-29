@@ -10,6 +10,7 @@ import {
   type Run,
   type RunInput,
 } from "../../adapters/workflows/workflows";
+import { ApiError, type ApiProblem } from "../../adapters/shared/http";
 import { useResource } from "../shared/use-resource";
 import { useTaskRefresh } from "../shared/use-task-refresh";
 
@@ -51,13 +52,13 @@ export function useRunReceipt(
 
 /** 重试相同输入时复用幂等键，避免网络失败后重复受理。 */
 export function useWorkflowSubmit(workflowID: string) {
-  const [error, setError] = useState("");
+  const [problem, setProblem] = useState<ApiProblem>();
   const inFlight = useRef(false);
   const attempt = useRef<{ payload: string; key: string }>(null);
 
   /** 开始新一轮运行准备时清除上次错误，保留未确认的提交键。 */
   function clearError() {
-    setError("");
+    setProblem(undefined);
   }
 
   /** 只有收到已保存的回执才清除这次提交的幂等键。 */
@@ -73,13 +74,15 @@ export function useWorkflowSubmit(workflowID: string) {
       attempt.current = null;
       return run;
     } catch (failure) {
-      setError(
-        failure instanceof Error ? failure.message : "运行未确认，请重试。",
+      setProblem(
+        failure instanceof ApiError
+          ? { ...failure.problem, message: failure.message }
+          : { message: "运行未确认，请重试。" },
       );
     } finally {
       inFlight.current = false;
     }
   }
 
-  return { submit, clearError, error };
+  return { submit, clearError, problem };
 }

@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import {
   getFlow,
   listNodes,
+  listRuns,
+  type RunMode,
   type Workflow,
   type Run,
   type WorkNodeSummary,
@@ -17,6 +19,8 @@ import { Canvas } from "./canvas";
 import { CanvasButton, StudioHeader } from "./canvas-chrome";
 import { InputDatasetSettings, OutputDatasetSettings } from "./canvas-datasets";
 import { NodeLibrary } from "./node-library";
+import { NodeBindings, useBindingChoices } from "./node-bindings";
+import { NodeResults, nodeResultNote, runModeText } from "./node-results";
 import { RunHistory, RunPanel } from "./run-panel";
 import { runStatusText } from "./run-status";
 import { useWorkflowEditor } from "./use-workflow-editor";
@@ -78,28 +82,50 @@ function WorkflowEditor({
   initial: Workflow;
   initialRun: string;
 }) {
-  const editor = useWorkflowEditor(initial, initialRun ? "output" : "");
   const library = useResource(listNodes);
   const [showLibrary, setShowLibrary] = useState(false);
   const [historyRun, setHistoryRun] = useState<string>();
   const published = library.value?.items ?? [];
-  const { graph, selected, selectedID, details } = editor;
   const item = initial;
   const [chosenDataset, setChosenDataset] = useState<string>();
   const [accepted, setAccepted] = useState<Run>();
+  const [viewRun, setViewRun] = useState("");
+  const [intent, setIntent] = useState<{ mode: RunMode; target?: string }>({
+    mode: "all",
+  });
   const [reveal, setReveal] = useState<{ id: string }>();
-  const runID = accepted?.run_id ?? initialRun;
+  const loadLatest = useCallback(
+    async (signal: AbortSignal) => {
+      if (viewRun || initialRun) return undefined;
+      return (await listRuns(item.workflow_id, signal)).items[0]?.run_id;
+    },
+    [item.workflow_id, initialRun, viewRun],
+  );
+  const latest = useResource(loadLatest);
+  const runID = viewRun || initialRun || latest.value || "";
   const receipt = useRunReceipt(item.workflow_id, runID, accepted);
+  const currentRun = receipt.value;
+  const target = currentRun?.target_node_id;
+  const fallbackSelection =
+    target && initial.graph.nodes.some((node) => node.id === target)
+      ? target
+      : "output";
+  const editor = useWorkflowEditor(
+    initial,
+    initialRun ? fallbackSelection : "",
+  );
+  const { graph, selected, selectedID, details } = editor;
   const execution = useWorkflowSubmit(item.workflow_id);
-  const datasetID = chosenDataset ?? receipt.value?.input_dataset_id ?? "";
+  const datasetID = chosenDataset ?? currentRun?.input_dataset_id ?? "";
   const inputs = useWorkflowInputs(selectedID === "input" || !!datasetID);
+  const bindings = useBindingChoices(graph, selected?.id ?? "", datasetID);
   const dataset = inputs.value?.find((entry) => entry.dataset_id === datasetID);
   const preparing = useRef(false);
   const [runBusy, setRunBusy] = useState(false);
   const editable = item.editable && !runBusy;
   const conflict = editor.status === "conflict";
   const error =
-    execution.error ||
+    execution.problem?.message ||
     (conflict
       ? "工作流已在其他页面更新。当前编辑仍在，请先保留改动，再刷新读取新版。"
       : editor.error);
@@ -115,11 +141,44 @@ function WorkflowEditor({
         node.node_id === selected.ref.node_id &&
         node.version > selected.ref.version,
     );
+  const problemNode = graph.nodes.find(
+    (node) => node.id === execution.problem?.node_id,
+  );
+  const problemName =
+    problemNode &&
+    (problemNode.name ||
+      published.find((node) => node.node_id === problemNode.ref.node_id)
+        ?.name ||
+      problemNode.id);
+  const activeRunID = execution.problem?.run_id;
 
-  /** 先定位缺少的输入；受理后切到输出并在地址中保留原回执。 */
-  async function runAll() {
+  const previousResult =
+    currentRun &&
+    (currentRun.input_dataset_id !== datasetID ||
+      currentRun.revision !== editor.revision ||
+      editor.unsaved);
+  const notes = currentRun
+    ? Object.fromEntries(
+        graph.nodes.map((node) => {
+          const note = nodeResultNote(currentRun, node.id);
+          return [node.id, note && previousResult ? "历史 · " + note : note];
+        }),
+      )
+    : undefined;
+
+  /** 在地址保留明确选择的本人回执。 */
+  function showReceipt(id: string) {
+    setViewRun(id);
+    const url = new URL(window.location.href);
+    url.searchParams.set("run", id);
+    window.history.replaceState(null, "", url);
+  }
+
+  /** 缺少数据集时保留执行范围，受理后定位执行目标。 */
+  async function run(mode: RunMode = "all", target?: string) {
     if (preparing.current) return;
     execution.clearError();
+    setIntent({ mode, target });
     if (!dataset || inputs.error) {
       editor.select("input");
       setReveal({ id: "input" });
@@ -134,17 +193,26 @@ function WorkflowEditor({
       const result = await execution.submit({
         revision,
         dataset_id: dataset.dataset_id,
+        mode,
+        target_node_id: target,
       });
       if (!result || window.location.href !== url.href) return;
       setAccepted(result);
-      url.searchParams.set("run", result.run_id);
-      window.history.replaceState(null, "", url);
-      editor.select("output");
-      setReveal({ id: "output" });
+      showReceipt(result.run_id);
+      const focus = target ?? "output";
+      editor.select(focus);
+      setReveal({ id: focus });
     } finally {
       preparing.current = false;
       setRunBusy(false);
     }
+  }
+
+  /** 打开冲突提示返回的本人在途回执。 */
+  function showActive(id: string) {
+    showReceipt(id);
+    execution.clearError();
+    setHistoryRun(id);
   }
 
   /** 只有明确离开时才丢弃仍未保存的编辑。 */
@@ -167,6 +235,7 @@ function WorkflowEditor({
               ...node,
               ref: { node_id: version.node_id, version: version.version },
               parameters: {},
+              bindings: {},
             }
           : node,
       ),
@@ -186,7 +255,7 @@ function WorkflowEditor({
           onOpenHistory={() => setHistoryRun("")}
           onName={editor.setName}
           onSave={() => void editor.flush()}
-          onRun={() => void runAll()}
+          onRun={() => void run()}
           runBusy={runBusy}
         />
         <Canvas
@@ -198,7 +267,12 @@ function WorkflowEditor({
           canUndo={editor.canUndo}
           canRedo={editor.canRedo}
           inputNote={dataset?.display_name || dataset?.name}
-          outputNote={receipt.value && runStatusText[receipt.value.status]}
+          outputNote={
+            currentRun?.mode === "all"
+              ? runStatusText[currentRun.status]
+              : undefined
+          }
+          nodeNotes={notes}
           reveal={reveal}
           onChange={editor.setGraph}
           onInsert={editor.insert}
@@ -238,7 +312,8 @@ function WorkflowEditor({
                   busy={runBusy}
                   onNavigate={protectEdits}
                   onSelect={setChosenDataset}
-                  onRun={() => void runAll()}
+                  action={runModeText[intent.mode]}
+                  onRun={() => void run(intent.mode, intent.target)}
                 />
               )}
               {selectedID === "output" && (
@@ -254,14 +329,38 @@ function WorkflowEditor({
                   <p>工作节点 · v{selected.ref.version}</p>
                   {editor.nodeError && <p role="alert">{editor.nodeError}</p>}
                   {details?.blocked_by && <p>{details.blocked_by}</p>}
-                  {details && (
-                    <ol aria-label="算子步骤">
-                      {details.spec.steps.map((step, index) => (
-                        <li key={index}>
-                          {step.operator_id}@{step.version}
-                        </li>
-                      ))}
-                    </ol>
+                  <div className="studio-inspector-actions">
+                    <button
+                      type="button"
+                      disabled={runBusy || !details?.ready}
+                      onClick={() => void run("node", selected.id)}
+                    >
+                      运行此节点
+                    </button>
+                    <button
+                      type="button"
+                      disabled={runBusy || !details?.ready}
+                      onClick={() => void run("through", selected.id)}
+                    >
+                      运行至此
+                    </button>
+                  </div>
+                  {currentRun?.layout?.nodes.some(
+                    (node) => node.id === selectedID,
+                  ) && (
+                    <details
+                      key={runID + ":" + selectedID}
+                      open={
+                        (accepted?.run_id === runID || initialRun === runID) &&
+                        selectedID === currentRun.target_node_id
+                      }
+                      className="studio-node-receipt"
+                    >
+                      <summary>
+                        {previousResult ? "查看历史结果" : "查看本次结果"}
+                      </summary>
+                      <NodeResults run={currentRun} nodeID={selectedID} />
+                    </details>
                   )}
                   {details?.spec.parameters.map((field) => (
                     <label key={field}>
@@ -277,6 +376,28 @@ function WorkflowEditor({
                       />
                     </label>
                   ))}
+                  {details && (
+                    <>
+                      {bindings.error && (
+                        <ResourceFeedback
+                          error={bindings.error}
+                          retry={bindings.retry}
+                          loading={false}
+                        />
+                      )}
+                      <NodeBindings
+                        node={selected}
+                        spec={details.spec}
+                        contracts={details.fields}
+                        choices={bindings.choices}
+                        editable={editable}
+                        onBinding={(field, binding) =>
+                          editor.binding(selected, field, binding)
+                        }
+                        onFinish={editor.finishParameter}
+                      />
+                    </>
+                  )}
                   {editable && (
                     <div className="studio-inspector-actions">
                       {swappable && (
@@ -301,9 +422,30 @@ function WorkflowEditor({
           )}
         </Canvas>
         {error && (
-          <p role="alert" className="studio-toast" data-error>
-            {error}
-          </p>
+          <div className="studio-toast" data-error>
+            <p role="alert">{error}</p>
+            {problemName && <p>节点：{problemName}</p>}
+            {execution.problem?.code === "UPSTREAM_CACHE_MISSING" &&
+              intent.target && (
+                <button
+                  type="button"
+                  disabled={runBusy}
+                  onClick={() => void run("through", intent.target)}
+                >
+                  运行至此
+                </button>
+              )}
+            {activeRunID && (
+              <button type="button" onClick={() => showActive(activeRunID)}>
+                查看进行中的运行
+              </button>
+            )}
+            {execution.problem && (
+              <CanvasButton label="关闭提示" onClick={execution.clearError}>
+                <X size={14} />
+              </CanvasButton>
+            )}
+          </div>
         )}
       </main>
       {historyRun !== undefined && (

@@ -13,6 +13,8 @@ type Error struct {
 	RequestID string `json:"request_id"`
 	Retryable bool   `json:"retryable"`
 	NodeID    string `json:"node_id,omitempty"`
+	RunID     string `json:"run_id,omitempty"`
+	Affected  int    `json:"affected_episodes,omitempty"`
 	Field     string `json:"field,omitempty"`
 }
 

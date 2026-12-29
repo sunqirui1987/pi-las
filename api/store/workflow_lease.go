@@ -38,7 +38,7 @@ func (r *WorkflowRunRepository) UpdateStep(ctx context.Context, step entity.Work
 	}
 	result := r.database.Session(ctx).Model(&entity.WorkflowRunStep{}).
 		Where("workspace_id = ? AND run_id = ? AND position = ? AND status = ?", step.WorkspaceID, step.RunID, step.Position, prior).
-		Updates(map[string]any{"status": step.Status, "code": step.Code, "task_id": step.TaskID, "output_text": step.OutputText})
+		Updates(map[string]any{"status": step.Status, "code": step.Code, "task_id": step.TaskID, "output_text": step.OutputText, "artifact_id": step.ArtifactID})
 	return workflowWrite(result, "保存工作流步骤检查点")
 }
 

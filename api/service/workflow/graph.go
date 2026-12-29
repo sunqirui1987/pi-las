@@ -5,6 +5,8 @@ import (
 	"context"
 	"math"
 	"regexp"
+	"slices"
+	"unicode/utf8"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/service/worknode"
@@ -27,11 +29,21 @@ type Graph struct {
 
 // Node 是工作节点版本在画布上的一次引用，可单独设置参数。
 type Node struct {
-	ID         string            `json:"id"`
-	Ref        worknode.Ref      `json:"ref"`
-	Parameters map[string]string `json:"parameters,omitempty"`
-	X          float64           `json:"x"`
-	Y          float64           `json:"y"`
+	ID         string                  `json:"id"`
+	Ref        worknode.Ref            `json:"ref"`
+	Name       string                  `json:"name,omitempty"`
+	Bindings   map[string]InputBinding `json:"bindings,omitempty"`
+	Parameters map[string]string       `json:"parameters,omitempty"`
+	X          float64                 `json:"x"`
+	Y          float64                 `json:"y"`
+}
+
+// InputBinding 按步骤输出键覆盖该步骤的文本输入来源。
+type InputBinding struct {
+	Source string `json:"source"`
+	NodeID string `json:"node_id,omitempty"`
+	Field  string `json:"field,omitempty"`
+	Text   string `json:"text,omitempty"`
 }
 
 // Edge 连接相邻节点的唯一数据集端口。
@@ -50,18 +62,18 @@ type PlannedNode struct {
 // nodeID 限制画布编号，使其可安全用于回执和日志。
 var nodeID = regexp.MustCompile("^[a-zA-Z0-9_-]{1,64}$")
 
-// plan 运行前编译一条输入到输出的链；保存定义时可留空或分段编辑。
-func (s *Service) plan(ctx context.Context, graph Graph, complete bool) ([]PlannedNode, error) {
+// indexGraph 校验拓扑；保存时允许画布未连接。
+func indexGraph(graph Graph) (map[string]Node, map[string]string, error) {
 	if len(graph.Nodes) > MaxNodes || len(graph.Edges) > MaxNodes+1 {
-		return nil, graphError("", "画布节点或连线超过上限")
+		return nil, nil, graphError("", "画布节点或连线超过上限")
 	}
 	indexed := make(map[string]Node, len(graph.Nodes))
 	for _, node := range graph.Nodes {
 		if !nodeID.MatchString(node.ID) || node.ID == InputNode || node.ID == OutputNode || indexed[node.ID].ID != "" {
-			return nil, graphError("", "节点编号无效或重复")
+			return nil, nil, graphError("", "节点编号无效或重复")
 		}
 		if node.Ref.ID == "" || node.Ref.Version < 1 || math.Abs(node.X) > 10000 || math.Abs(node.Y) > 10000 {
-			return nil, graphError(node.ID, "请选择已发布工作节点并使用有效画布位置")
+			return nil, nil, graphError(node.ID, "请选择已发布工作节点并使用有效画布位置")
 		}
 		indexed[node.ID] = node
 	}
@@ -69,10 +81,10 @@ func (s *Service) plan(ctx context.Context, graph Graph, complete bool) ([]Plann
 	previous := make(map[string]string)
 	for _, edge := range graph.Edges {
 		if edge.From == edge.To || (edge.From != InputNode && indexed[edge.From].ID == "") || (edge.To != OutputNode && indexed[edge.To].ID == "") {
-			return nil, graphError("", "连线必须从输出端口指向另一个节点的输入端口")
+			return nil, nil, graphError("", "连线必须从输出端口指向另一个节点的输入端口")
 		}
 		if following[edge.From] != "" || previous[edge.To] != "" {
-			return nil, graphError(edge.From, "首版不支持分支或汇合")
+			return nil, nil, graphError(edge.From, "首版不支持分支或汇合")
 		}
 		following[edge.From] = edge.To
 		previous[edge.To] = edge.From
@@ -80,51 +92,119 @@ func (s *Service) plan(ctx context.Context, graph Graph, complete bool) ([]Plann
 	for id := range indexed {
 		for current, hops := id, 0; following[current] != ""; current, hops = following[current], hops+1 {
 			if hops >= len(graph.Edges) {
-				return nil, graphError(id, "画布不允许循环")
+				return nil, nil, graphError(id, "画布不允许循环")
 			}
 		}
 	}
-	resolved := make(map[string]PlannedNode, len(indexed))
-	for _, node := range graph.Nodes {
+	return indexed, following, nil
+}
+
+// plan 沿输入链编译指定范围；仅运行目标时跳过其未消费的上游。
+func (s *Service) plan(ctx context.Context, graph Graph, input RunRequest) ([]PlannedNode, error) {
+	indexed, following, err := indexGraph(graph)
+	if err != nil {
+		return nil, err
+	}
+	chain := make([]Node, 0, len(indexed))
+	positions := make(map[string]int)
+	next := following[InputNode]
+	for next != "" && next != OutputNode {
+		positions[next] = len(chain)
+		chain = append(chain, indexed[next])
+		if input.Mode != ModeAll && next == input.TargetNodeID {
+			break
+		}
+		next = following[next]
+	}
+	if input.Mode == ModeAll && (next != OutputNode || len(chain) != len(indexed)) {
+		return nil, graphError("", "请将输入数据集、全部工作节点和输出数据集连成一条链")
+	}
+	if input.Mode != ModeAll && next != input.TargetNodeID {
+		return nil, graphError(input.TargetNodeID, "请选择与输入数据集连通的工作节点")
+	}
+	needed := map[string]bool{input.TargetNodeID: true}
+	resolved := make([]PlannedNode, 0, len(chain))
+	for i := len(chain) - 1; i >= 0; i-- {
+		node := chain[i]
+		if input.Mode == ModeNode && !needed[node.ID] {
+			continue
+		}
 		item, err := s.nodes.Get(ctx, node.Ref)
 		if err != nil {
 			return nil, err
 		}
-		if complete && !item.Ready {
+		if !item.Ready {
 			return nil, graphError(node.ID, "工作节点目前不可运行："+item.BlockedBy)
 		}
-		if complete && !parametersMatch(node.Parameters, item.Spec.Parameters) {
-			return nil, graphError(node.ID, "请填写工作节点声明的全部参数")
-		}
-		resolved[node.ID] = PlannedNode{Node: node, Name: item.Name, Spec: item.Spec}
-	}
-	if !complete {
-		return nil, nil
-	}
-	chain := make([]PlannedNode, 0, len(indexed))
-	for next := following[InputNode]; next != ""; next = following[next] {
-		if next == OutputNode {
-			if len(chain) == len(indexed) {
-				return chain, nil
+		for _, step := range item.Spec.Steps {
+			binding := node.binding(step)
+			if binding.Source == "parameter" && !worknode.ValidText(node.Parameters[binding.Field]) {
+				return nil, graphError(node.ID, "请填写步骤使用的参数："+binding.Field)
 			}
-			break
+			if binding.Source != "upstream" {
+				continue
+			}
+			position, exists := positions[binding.NodeID]
+			if !exists || position >= i {
+				return nil, graphError(node.ID, "输入只能引用已连通的上游节点")
+			}
+			needed[binding.NodeID] = true
 		}
-		chain = append(chain, resolved[next])
+		resolved = append(resolved, PlannedNode{Node: node, Name: item.Name, Spec: item.Spec})
 	}
-	return nil, graphError("", "请将输入数据集、全部工作节点和输出数据集连成一条链")
+	slices.Reverse(resolved)
+	return resolved, nil
 }
 
-// parametersMatch 拒绝少填或提交节点未声明的字段。
-func parametersMatch(values map[string]string, declared []string) bool {
-	if len(values) != len(declared) {
+// binding 以配方为默认来源，画布实例可按输入键覆盖。
+func (n Node) binding(step worknode.Step) InputBinding {
+	if binding, ok := n.Bindings[step.Output]; ok {
+		return binding
+	}
+	return InputBinding{Source: step.Source, Field: step.Field, Text: step.Text}
+}
+
+// validateBindings 校验槽位与来源形状；上游可达性和样本值在受理时检查。
+func validateBindings(node Node, spec worknode.Spec) error {
+	outputs := make(map[string]bool)
+	checked := 0
+	for _, step := range spec.Steps {
+		if item, exists := node.Bindings[step.Output]; exists {
+			if !validBinding(item, spec.Parameters, outputs) {
+				return graphError(node.ID, "步骤绑定无效："+step.Output)
+			}
+			checked++
+		}
+		outputs[step.Output] = true
+	}
+	if checked != len(node.Bindings) {
+		return graphError(node.ID, "包含配方未声明的绑定")
+	}
+	return nil
+}
+
+// validBinding 拒绝来源之外的字段以及未声明的参数或前序输出。
+func validBinding(item InputBinding, parameters []string, outputs map[string]bool) bool {
+	if item.Source == "literal" {
+		return item.NodeID == "" && item.Field == "" && utf8.RuneCountInString(item.Text) <= 80
+	}
+	if item.Text != "" || (item.Source != "upstream" && item.NodeID != "") {
 		return false
 	}
-	for _, name := range declared {
-		if !worknode.ValidText(values[name]) {
-			return false
-		}
+	switch item.Source {
+	case "episode":
+		return item.Field == ""
+	case "parameter":
+		return slices.Contains(parameters, item.Field)
+	case "previous":
+		return outputs[item.Field]
+	case "annotation":
+		return len(item.Field) > 0 && len(item.Field) <= 180
+	case "upstream":
+		return nodeID.MatchString(item.NodeID) && worknode.ValidField(item.Field)
+	default:
+		return false
 	}
-	return true
 }
 
 // graphError 为前端提供可定位的安全错误。

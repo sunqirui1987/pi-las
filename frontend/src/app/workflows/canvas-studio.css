@@ -332,8 +332,8 @@
   gap: 6px;
 }
 .studio-inspector {
-  width: min(300px, calc(100vw - 20px));
-  max-height: min(280px, 40dvh);
+  width: min(360px, calc(100vw - 20px));
+  max-height: min(520px, 65dvh);
   overflow: auto;
   padding: 8px;
 }
@@ -389,6 +389,23 @@
   color: var(--danger);
   background: var(--danger-soft);
   border-color: var(--danger-border);
+}
+.studio-toast p {
+  margin: 0 0 4px;
+}
+.studio-toast button {
+  margin-right: 8px;
+}
+.studio-binding {
+  display: grid;
+  gap: 6px;
+}
+.studio-node-receipt {
+  padding: 8px;
+  border-top: 1px solid var(--border);
+}
+.studio-node-receipt summary {
+  cursor: pointer;
 }
 .studio-node-card {
   position: relative;

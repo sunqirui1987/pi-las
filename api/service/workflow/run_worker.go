@@ -31,7 +31,8 @@ func (s *RunService) RunClaimed(ctx context.Context, row *entity.WorkflowRun) {
 	work, cancel := context.WithTimeout(ctx, runWorkBudget)
 	defer cancel()
 	logger := logging.FromContext(work).With("request_id", row.RequestID, "workspace_id", row.WorkspaceID,
-		"run_id", row.ID, "workflow_id", row.WorkflowID, "workflow_version", row.ReleaseVersion)
+		"run_id", row.ID, "workflow_id", row.WorkflowID, "workflow_version", row.ReleaseVersion,
+		"mode", row.Mode, "target_node_id", row.TargetNodeID)
 	work = logging.WithLogger(work, logger)
 	// 例行领取可能只检查未完成的子任务，实际步骤变化和终态单独记录。
 	logger.DebugContext(work, "workflow.claimed")
@@ -58,18 +59,42 @@ func (s *RunService) advance(ctx context.Context, row entity.WorkflowRun, steps 
 	if err := json.Unmarshal(row.Snapshot, &snapshot); err != nil {
 		return err
 	}
-	for _, step := range steps {
+	for index, step := range steps {
 		if step.Status != runCompleted {
-			return s.advanceStep(ctx, row, step, steps, snapshot)
+			return s.advanceStep(ctx, row, index, steps, snapshot)
 		}
+	}
+	if row.Mode != ModeAll {
+		return s.finishLocal(ctx, row, steps, snapshot)
 	}
 	return s.publish(ctx, row, steps, snapshot)
 }
 
 // advanceStep 只读取现有任务，或在同一事务登记任务与关联编号。
-func (s *RunService) advanceStep(ctx context.Context, row entity.WorkflowRun, step entity.WorkflowRunStep, steps []entity.WorkflowRunStep, snapshot dataset.ResultSnapshot) error {
+func (s *RunService) advanceStep(ctx context.Context, row entity.WorkflowRun, index int, steps []entity.WorkflowRunStep, snapshot dataset.ResultSnapshot) error {
+	step := steps[index]
+	group := nodeGroup(steps, index)
 	if step.TaskID != nil {
-		return s.pollStep(ctx, row, step)
+		return s.pollStep(ctx, row, step, group, steps, snapshot)
+	}
+	var dependencies []entity.WorkflowRunStep
+	if row.Mode == ModeNode {
+		dependencies = pinnedSteps(steps, row.TargetNodeID)
+		if len(dependencies) > 0 && group[0].Position == step.Position {
+			if err := s.datasets.VerifyWorkflowInput(ctx, row.InputID, snapshot); err != nil {
+				return s.stopIfRejected(ctx, row, &step, err)
+			}
+		}
+	}
+	if group[0].Position == step.Position && row.Mode != ModeNode {
+		scope := RunScope{Workspace: row.WorkspaceID, Workflow: row.WorkflowID, Subject: row.Subject}
+		result, err := s.findArtifact(ctx, scope, row.InputID, snapshot, group, steps)
+		if err != nil {
+			return err
+		}
+		if result != nil {
+			return s.reuseArtifact(ctx, row, snapshot, group, result)
+		}
 	}
 	text := step.InputText
 	if step.Previous > 0 {
@@ -77,6 +102,9 @@ func (s *RunService) advanceStep(ctx context.Context, row entity.WorkflowRun, st
 	}
 	if !worknode.ValidText(text) {
 		return s.fail(ctx, row, &step, domain.Problem("INVALID_INPUT", "", "步骤的输入文本必须在 1 至 80 字以内"))
+	}
+	if step.Execution != worknode.ExecutionRevision(step.OperatorID) {
+		return s.fail(ctx, row, &step, domain.Problem("CONFLICT", "", "算子执行修订已变化，请重新运行"))
 	}
 	payload, err := json.Marshal(text)
 	if err != nil {
@@ -86,6 +114,11 @@ func (s *RunService) advanceStep(ctx context.Context, row entity.WorkflowRun, st
 	err = s.repo.Advance(ctx, row, func(tx context.Context, current *entity.WorkflowRun) error {
 		if err := s.datasets.CheckWorkflowBinding(tx, row.InputID, snapshot); err != nil {
 			return err
+		}
+		if len(dependencies) > 0 {
+			if err := s.checkReuseQualification(tx, row, dependencies); err != nil {
+				return err
+			}
 		}
 		task, err := s.tasks.SubmitWorkflow(tx, operatortask.TaskSubmit{TaskRef: ref, Data: payload}, row.RequestID)
 		if err != nil {
@@ -106,7 +139,7 @@ func (s *RunService) advanceStep(ctx context.Context, row entity.WorkflowRun, st
 }
 
 // pollStep 只读取原算子回执，不重新执行算子。
-func (s *RunService) pollStep(ctx context.Context, row entity.WorkflowRun, step entity.WorkflowRunStep) error {
+func (s *RunService) pollStep(ctx context.Context, row entity.WorkflowRun, step entity.WorkflowRunStep, group, steps []entity.WorkflowRunStep, snapshot dataset.ResultSnapshot) error {
 	ref := operatortask.TaskRef{OperatorID: step.OperatorID}
 	task, err := s.tasks.PollWorkflow(ctx, operatortask.TaskPoll{TaskRef: ref, ID: *step.TaskID})
 	if err != nil {
@@ -127,6 +160,16 @@ func (s *RunService) pollStep(ctx context.Context, row entity.WorkflowRun, step 
 			current.NextAt = time.Now().UTC()
 			step.Status = runCompleted
 			step.OutputText = output
+			if group[len(group)-1].Position == step.Position {
+				result, err := newArtifact(row, snapshot, group, steps, step)
+				if err != nil {
+					return err
+				}
+				if err := s.repo.SaveArtifact(tx, result); err != nil {
+					return err
+				}
+				step.ArtifactID = &result.ID
+			}
 			return s.repo.UpdateStep(tx, step, runRunning)
 		})
 		if err == nil {
@@ -153,7 +196,10 @@ func (s *RunService) publish(ctx context.Context, row entity.WorkflowRun, steps 
 	}
 	for _, step := range steps {
 		sample := &snapshot.Samples[byEpisode[step.Episode]]
-		sample.Annotations = append(sample.Annotations, dataset.Annotation{Node: step.NodeName, Field: step.OutputField, Text: step.OutputText})
+		sample.Annotations = append(sample.Annotations, dataset.Annotation{
+			ID:   row.ID + "/" + step.NodeID + "/" + step.OutputField,
+			Node: step.NodeName, Field: step.OutputField, Text: step.OutputText,
+		})
 	}
 	resultID := domain.ID("dataset_")
 	err = s.repo.Advance(ctx, row, func(tx context.Context, current *entity.WorkflowRun) error {
@@ -175,7 +221,7 @@ func (s *RunService) publish(ctx context.Context, row entity.WorkflowRun, steps 
 	if err != nil {
 		return s.stopIfRejected(ctx, row, nil, err)
 	}
-	logging.FromContext(ctx).InfoContext(ctx, "workflow.completed", "result_dataset_id", resultID)
+	logCompleted(ctx, steps, resultID)
 	return nil
 }
 
@@ -213,7 +259,7 @@ func (s *RunService) fail(ctx context.Context, row entity.WorkflowRun, step *ent
 	if err == nil {
 		logger := logging.FromContext(ctx)
 		if step != nil {
-			logger = logger.With("node_id", step.NodeID, "episode", step.Episode)
+			logger = logger.With("node_id", step.NodeID, "episode", step.Episode, "step_position", step.Position)
 		}
 		logger.LogAttrs(ctx, slog.LevelWarn, "workflow.failed", logging.ErrorAttrs(cause)...)
 	}

@@ -201,14 +201,11 @@ function NodeEditor({
   /** 新增步骤默认读取 Episode 编号，用户可改为前步输出。 */
   function add() {
     const operator = operators.find((option) => option.ready) ?? operators[0];
-    const [id, version] = operator?.node_id
-      .replace(/^system:/, "")
-      .split("@") ?? ["", ""];
+    const id = operator?.node_id.replace(/^system:/, "") ?? "";
     draft.setSteps([
       ...steps,
       {
         operator_id: id,
-        version,
         source: "episode",
         output: "result_" + (steps.length + 1),
       },
@@ -252,21 +249,20 @@ function NodeEditor({
         <fieldset key={index} disabled={disabled}>
           <legend>步骤 {index + 1}</legend>
           <label>
-            算子版本
+            算子
             <select
-              value={step.operator_id + "@" + step.version}
-              onChange={(event) => {
-                const [operator_id, version] = event.target.value.split("@");
-                update(index, { operator_id, version });
-              }}
+              value={step.operator_id}
+              onChange={(event) =>
+                update(index, { operator_id: event.target.value })
+              }
             >
-              <option value="@">请选择</option>
+              <option value="">请选择</option>
               {operators.map((operator) => (
                 <option
                   key={operator.node_id}
                   value={operator.node_id.replace(/^system:/, "")}
                 >
-                  {operator.name} · {operator.node_id.split("@")[1]}
+                  {operator.name}
                   {operator.ready ? "" : "（暂不可运行）"}
                 </option>
               ))}

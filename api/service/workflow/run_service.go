@@ -12,6 +12,7 @@ import (
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
 	"github.com/sunqirui1987/pi-las/api/service/operatortask"
+	"github.com/sunqirui1987/pi-las/api/service/worknode"
 )
 
 const (
@@ -20,6 +21,12 @@ const (
 	runCompleted = "COMPLETED"
 	runFailed    = "FAILED"
 	runLifetime  = time.Hour
+	// ModeAll 计算完整链并发布共享结果。
+	ModeAll = "all"
+	// ModeNode 只重新计算选中节点。
+	ModeNode = "node"
+	// ModeThrough 复用或补算到选中的节点。
+	ModeThrough = "through"
 )
 
 // RunScope 将运行查询限制到工作台、流程和原发起者。
@@ -36,10 +43,16 @@ type RunRepository interface {
 	Create(ctx context.Context, row *entity.WorkflowRun, revision int, steps []entity.WorkflowRunStep) error
 	// List 按发起人范围列出最近运行。
 	List(context.Context, RunScope) ([]entity.WorkflowRun, error)
+	// CheckActive 返回当前发起人已有的未结束运行。
+	CheckActive(context.Context, RunScope) error
 	// LatestStatuses 为指定工作台和发起人返回每个可见流程的最近运行状态。
 	LatestStatuses(ctx context.Context, workspace, subject string, workflows []string) (map[string]string, error)
 	// Get 在一致快照内读取指定运行及步骤。
 	Get(context.Context, RunScope) (entity.WorkflowRun, []entity.WorkflowRunStep, error)
+	// FindArtifact 查询同一发起人最近一次匹配的实际产物。
+	FindArtifact(context.Context, CacheKey) (*entity.WorkflowNodeResult, error)
+	// SaveArtifact 在持租约事务内写入完整节点产物。
+	SaveArtifact(context.Context, entity.WorkflowNodeResult) error
 	// Work 读取后台当前运行的已持久化步骤。
 	Work(context.Context, entity.WorkflowRun) ([]entity.WorkflowRunStep, error)
 	// Advance 持有效租约推进，并与内部任务、结果登记共享原子事务。
@@ -56,6 +69,8 @@ type RunAccounts interface {
 
 // RunOperatorTasks 只允许编排受理和读取内部算子子任务。
 type RunOperatorTasks interface {
+	// Available 复核缓存命中所需的当前算子资格。
+	Available(context.Context, string, string) (bool, error)
 	// SubmitWorkflow 受理一条工作流步骤的子任务。
 	SubmitWorkflow(context.Context, operatortask.TaskSubmit, string) (operatortask.TaskReceipt, error)
 	// PollWorkflow 查询原来受理的子任务回执。
@@ -78,32 +93,40 @@ func NewRunService(flows *Service, datasets *dataset.DatasetService, accounts Ru
 
 // RunRequest 使用最后保存的工作流修订和一个已登记数据集。
 type RunRequest struct {
-	Revision  int    `json:"revision"`
-	DatasetID string `json:"dataset_id"`
+	Mode         string `json:"mode,omitempty"`
+	TargetNodeID string `json:"target_node_id,omitempty"`
+	Revision     int    `json:"revision"`
+	DatasetID    string `json:"dataset_id"`
 }
 
 // RunView 向原发起人公开状态及成功后的共享结果编号。
 type RunView struct {
-	ID        string        `json:"run_id"`
-	Version   int           `json:"version"`
-	InputID   string        `json:"input_dataset_id"`
-	ResultID  string        `json:"result_dataset_id,omitempty"`
-	Status    string        `json:"status"`
-	Code      string        `json:"code,omitempty"`
-	StartedAt time.Time     `json:"started_at"`
-	EndedAt   *time.Time    `json:"ended_at,omitempty"`
-	Steps     []RunStepView `json:"steps,omitempty"`
+	Mode         string        `json:"mode"`
+	TargetNodeID string        `json:"target_node_id,omitempty"`
+	Layout       *RunLayout    `json:"layout,omitempty"`
+	ID           string        `json:"run_id"`
+	Version      int           `json:"version"`
+	Revision     int           `json:"revision"`
+	InputID      string        `json:"input_dataset_id"`
+	ResultID     string        `json:"result_dataset_id,omitempty"`
+	Status       string        `json:"status"`
+	Code         string        `json:"code,omitempty"`
+	StartedAt    time.Time     `json:"started_at"`
+	EndedAt      *time.Time    `json:"ended_at,omitempty"`
+	Steps        []RunStepView `json:"steps,omitempty"`
 }
 
-// RunStepView 不暴露任务输入、输出及私有检查点。
+// RunStepView 只公开已提交的适配结果和安全步骤状态。
 type RunStepView struct {
-	Position   int    `json:"position"`
-	Episode    int64  `json:"episode"`
-	NodeID     string `json:"node_id"`
-	NodeName   string `json:"node_name"`
-	OperatorID string `json:"operator_id"`
-	Status     string `json:"status"`
-	Code       string `json:"code,omitempty"`
+	Output     *OutputValue `json:"output,omitempty"`
+	Reused     bool         `json:"reused,omitempty"`
+	Position   int          `json:"position"`
+	Episode    int64        `json:"episode"`
+	NodeID     string       `json:"node_id"`
+	NodeName   string       `json:"node_name"`
+	OperatorID string       `json:"operator_id"`
+	Status     string       `json:"status"`
+	Code       string       `json:"code,omitempty"`
 }
 
 // PreparedRun 传递已固定的录制清单与有界步骤，只由服务端生成。
@@ -133,7 +156,18 @@ func (s *RunService) Prepare(ctx context.Context, id string, input RunRequest) (
 	if definition.Revision != input.Revision {
 		return PreparedRun{}, definitionConflict()
 	}
-	plan, err := s.flows.plan(ctx, definition.Graph, true)
+	if input.Mode == "" {
+		input.Mode = ModeAll
+	}
+	full := input.Mode == ModeAll && input.TargetNodeID == ""
+	local := (input.Mode == ModeNode || input.Mode == ModeThrough) && nodeID.MatchString(input.TargetNodeID) && input.TargetNodeID != InputNode && input.TargetNodeID != OutputNode
+	if !full && !local {
+		return PreparedRun{}, domain.Problem("INVALID_INPUT", "mode", "请选择有效的运行范围和目标节点")
+	}
+	if err := s.repo.CheckActive(ctx, scope); err != nil {
+		return PreparedRun{}, err
+	}
+	plan, err := s.flows.plan(ctx, definition.Graph, input)
 	if err != nil {
 		return PreparedRun{}, err
 	}
@@ -141,11 +175,17 @@ func (s *RunService) Prepare(ctx context.Context, id string, input RunRequest) (
 	if err != nil {
 		return PreparedRun{}, err
 	}
-	steps, err := compileSteps(plan, snapshot)
+	steps, err := compileSteps(plan, snapshot, input.Mode)
 	if err != nil {
 		return PreparedRun{}, err
 	}
-	return PreparedRun{scope: scope, request: input, snapshot: snapshot, steps: steps}, nil
+	prepared := PreparedRun{scope: scope, request: input, snapshot: snapshot, steps: steps}
+	if input.Mode == ModeNode {
+		if err := s.pinDependencies(ctx, prepared); err != nil {
+			return PreparedRun{}, err
+		}
+	}
+	return prepared, nil
 }
 
 // Submit 复核预检身份和录制绑定，在回执事务内保存运行与步骤。
@@ -167,11 +207,20 @@ func (s *RunService) Submit(ctx context.Context, input PreparedRun, requestID st
 	}
 	now := time.Now().UTC()
 	row := entity.WorkflowRun{WorkspaceID: scope.Workspace, ID: domain.ID("run_"), WorkflowID: scope.Workflow,
-		Subject: scope.Subject, InputID: input.request.DatasetID, Snapshot: payload,
+		Subject: scope.Subject, InputID: input.request.DatasetID, Snapshot: payload, Revision: input.request.Revision,
+		Mode: input.request.Mode, TargetNodeID: input.request.TargetNodeID,
 		RequestID: requestID, Status: runPending, StartedAt: now, NextAt: now, DeadlineAt: now.Add(runLifetime)}
+	if input.request.Mode == ModeNode {
+		if err := s.checkReuseQualification(ctx, row, pinnedSteps(input.steps, row.TargetNodeID)); err != nil {
+			return RunView{}, err
+		}
+	}
 	for i := range input.steps {
 		input.steps[i].WorkspaceID = scope.Workspace
 		input.steps[i].RunID = row.ID
+		if input.steps[i].ArtifactID != nil {
+			input.steps[i].OutputText = ""
+		}
 	}
 	if err := s.repo.Create(ctx, &row, input.request.Revision, input.steps); err != nil {
 		return RunView{}, err
@@ -206,7 +255,13 @@ func (s *RunService) Get(ctx context.Context, workflow, id string) (RunView, err
 	if err != nil {
 		return RunView{}, err
 	}
-	return runView(row, steps), nil
+	view := runView(row, steps)
+	layout, err := s.runLayout(ctx, row)
+	if err != nil {
+		return RunView{}, err
+	}
+	view.Layout = &layout
+	return view, nil
 }
 
 // scopeForRun 只接受共享控制台身份，不使用工作流创建人代理。
@@ -223,11 +278,16 @@ func scopeForRun(ctx context.Context, workflow, id string) (RunScope, error) {
 
 // runView 从回执中排除原录制和内部任务正文。
 func runView(row entity.WorkflowRun, steps []entity.WorkflowRunStep) RunView {
-	view := RunView{ID: row.ID, Version: row.ReleaseVersion, InputID: row.InputID, ResultID: row.ResultID,
+	view := RunView{ID: row.ID, Version: row.ReleaseVersion, Revision: row.Revision, InputID: row.InputID, ResultID: row.ResultID, Mode: row.Mode, TargetNodeID: row.TargetNodeID,
 		Status: row.Status, Code: row.Code, StartedAt: row.StartedAt, EndedAt: row.EndedAt}
 	for _, step := range steps {
-		view.Steps = append(view.Steps, RunStepView{Position: step.Position, Episode: step.Episode, NodeID: step.NodeID,
-			NodeName: step.NodeName, OperatorID: step.OperatorID, Status: step.Status, Code: step.Code})
+		item := RunStepView{Position: step.Position, Episode: step.Episode, NodeID: step.NodeID,
+			NodeName: step.NodeName, OperatorID: step.OperatorID, Status: step.Status, Code: step.Code}
+		if step.Status == runCompleted {
+			item.Output = &OutputValue{Field: step.OutputField, Type: worknode.TextType, Text: step.OutputText}
+			item.Reused = step.ArtifactID != nil && step.TaskID == nil
+		}
+		view.Steps = append(view.Steps, item)
 	}
 	return view
 }

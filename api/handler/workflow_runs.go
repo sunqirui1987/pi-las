@@ -33,7 +33,7 @@ func (h *WorkflowHandler) SubmitRun(w http.ResponseWriter, r *http.Request) {
 		var receipt workflow.RunView
 		if err := json.Unmarshal(saved, &receipt); err == nil {
 			logging.FromContext(r.Context()).InfoContext(r.Context(), "workflow.submit_receipt", "workflow_id", id,
-				"run_id", receipt.ID, "workflow_version", receipt.Version)
+				"run_id", receipt.ID, "workflow_version", receipt.Version, "mode", receipt.Mode, "target_node_id", receipt.TargetNodeID)
 		}
 	}
 }

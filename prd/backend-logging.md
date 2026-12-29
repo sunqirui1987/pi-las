@@ -38,7 +38,7 @@ INFO 记正常结算和已提交的检查点，WARN 记预期拒绝、暂时查�
 
 共享池启动时记录 `task_queue.started` 和实际 `concurrency`，所有 worker 退出后记录 `task_queue.stopped`。数据库领取失败记录 `task_queue.claim_failed`、故障诊断和进程内 `worker` 编号；该编号也随每次领取和执行事件输出。空队列不输出日志。
 
-`workflow.claimed` 在 DEBUG 记录已提交的编排租约。`workflow.step_queued` 和 `workflow.step_completed` 都在对应步骤提交后记录；`workflow.completed` 和 `workflow.failed` 只记录已提交的终态。推进未落库时记录 `workflow.advance_incomplete`，尚未提交的状态由原租约到期后接管。
+`workflow.claimed` 在 DEBUG 记录已提交的编排租约。`workflow.step_queued` 和 `workflow.step_completed` 都在对应步骤提交后记录；`workflow.node_reused` 在命中提交后记录节点、Episode 与来源运行编号。`workflow.completed` 和 `workflow.failed` 只记录已提交的终态。受理和结算均可按范围和目标节点关联，成功结算统计各节点计算与复用的 Episode 数量。不记录字段值和缓存指纹。推进未落库时记录 `workflow.advance_incomplete`，尚未提交的状态由原租约到期后接管。
 
 工作流保存和删除提交后分别记录 `workflow.saved` 和 `workflow.deleted`，可用请求编号、操作人编号和工作流编号关联 HTTP 回执。拒绝或数据库写入失败时只记录请求结算及安全诊断，不记录写入成功。
 

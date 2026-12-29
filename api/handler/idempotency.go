@@ -69,8 +69,18 @@ func writeForIdentity[T any](w http.ResponseWriter, r *http.Request, receipts Re
 			writeJSON(w, status, saved)
 			return saved
 		}
-		if err := prepare(r.Context()); err != nil {
-			Error(w, err)
+		if prepareErr := prepare(r.Context()); prepareErr != nil {
+			// 并行的同键请求可能已在预检期间提交，优先返回原回执。
+			saved, err = receipts.Replay(r.Context(), identity.WorkspaceID, identity.Subject, operation, key, signature)
+			if err != nil {
+				Error(w, err)
+				return nil
+			}
+			if saved != nil {
+				writeJSON(w, status, saved)
+				return saved
+			}
+			Error(w, prepareErr)
 			return nil
 		}
 	}

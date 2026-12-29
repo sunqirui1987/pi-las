@@ -213,8 +213,8 @@ function EpisodeAnnotations({
     <section className="dataset-annotations" aria-label="工作流标注">
       <h3>工作流标注</h3>
       <dl>
-        {annotations.map((entry, index) => (
-          <div key={entry.node + ":" + entry.field + ":" + index}>
+        {annotations.map((entry) => (
+          <div key={entry.id}>
             <dt>
               {entry.node} · {entry.field}
             </dt>

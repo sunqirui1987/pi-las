@@ -141,7 +141,7 @@ func errorStatus(code string) int {
 		return http.StatusForbidden
 	case "NOT_FOUND":
 		return http.StatusNotFound
-	case "CONFLICT", "INPUT_REVISION_CHANGED":
+	case "CONFLICT", "INPUT_REVISION_CHANGED", "WORKFLOW_ACTIVE", "UPSTREAM_CACHE_MISSING":
 		return http.StatusConflict
 	case "LOGIN_BUSY", "VIDEO_BUSY":
 		return http.StatusTooManyRequests

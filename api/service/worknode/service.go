@@ -63,8 +63,9 @@ type Summary struct {
 // Detail 返回精确节点版本或经过授权的草稿内容。
 type Detail struct {
 	Summary
-	Revision int  `json:"revision,omitempty"`
-	Spec     Spec `json:"spec"`
+	Revision int             `json:"revision,omitempty"`
+	Spec     Spec            `json:"spec"`
+	Fields   []FieldContract `json:"fields"`
 }
 
 // Change 保存一份节点草稿，可同时发布；Revision 必须等于读取时的草稿修订。
@@ -168,6 +169,7 @@ func (s *Service) describe(ctx context.Context, actor auth.Identity, row entity.
 		return Detail{}, err
 	}
 	item.Steps = len(item.Spec.Steps)
+	item.Fields = fieldContracts(item.Spec)
 	if version == 0 {
 		return item, nil
 	}
@@ -177,7 +179,7 @@ func (s *Service) describe(ctx context.Context, actor auth.Identity, row entity.
 			return Detail{}, err
 		}
 		if !available {
-			item.BlockedBy = "有算子版本待验证或未接入数据集"
+			item.BlockedBy = "有算子待验证或未接入数据集"
 			return item, nil
 		}
 	}

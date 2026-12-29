@@ -104,6 +104,7 @@ export function useWorkflowSave(initial: Workflow, name: string, graph: Graph) {
 
   return {
     flush,
+    revision: saved.revision,
     status,
     writing,
     unsaved: dirty || writing,

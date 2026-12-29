@@ -19,3 +19,38 @@
   border: 1px solid var(--border);
   border-radius: var(--control-radius);
 }
+.workflow-run-node,
+.workflow-node-results {
+  display: grid;
+  gap: 8px;
+  padding: 8px;
+}
+.workflow-run-node label,
+.workflow-node-results label {
+  display: grid;
+  gap: 4px;
+}
+.workflow-run-node select {
+  width: min(100%, 320px);
+}
+.workflow-node-results ul {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.workflow-node-results li {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px;
+  overflow-wrap: anywhere;
+}
+.workflow-node-results small {
+  display: block;
+  color: var(--muted);
+}
+.workflow-node-results p {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+}

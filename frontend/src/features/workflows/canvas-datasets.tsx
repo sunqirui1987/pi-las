@@ -10,6 +10,7 @@ export function InputDatasetSettings({
   datasets,
   datasetID,
   busy,
+  action,
   onSelect,
   onNavigate,
   onRun,
@@ -23,6 +24,7 @@ export function InputDatasetSettings({
   };
   datasetID: string;
   busy: boolean;
+  action: string;
   /** 前往数据集页面前保护未保存的改动。 */
   onNavigate: (event: { preventDefault: () => void }) => void;
   /** 选择本次准备使用的输入。 */
@@ -69,7 +71,7 @@ export function InputDatasetSettings({
           </Link>
         )}
         <button type="submit" disabled={!available || busy || !!datasets.error}>
-          {busy ? "正在提交…" : "运行"}
+          {busy ? "正在提交…" : action}
         </button>
       </form>
     </>
@@ -117,6 +119,9 @@ export function OutputDatasetSettings({
         >
           查看结果数据集
         </Link>
+      )}
+      {run && run.mode !== "all" && (
+        <p>本次只运行部分节点，结果保存在节点和运行记录中。</p>
       )}
       <button type="button" onClick={onOpenHistory}>
         {runID ? "查看本次运行详情" : "打开运行记录"}

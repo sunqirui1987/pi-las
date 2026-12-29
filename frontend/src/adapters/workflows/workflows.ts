@@ -26,6 +26,15 @@ export type FlowNode = {
   x: number;
   y: number;
   parameters?: Record<string, string>;
+  bindings?: Record<string, InputBinding>;
+  name?: string;
+};
+/** 画布上的文本输入来源，按配方的输出键定位步骤。 */
+export type InputBinding = {
+  source: NodeStep["source"] | "upstream" | "annotation";
+  node_id?: string;
+  field?: string;
+  text?: string;
 };
 /** 有向连线从输出端口到输入端口。 */
 export type FlowEdge = { from: string; to: string };
@@ -48,7 +57,6 @@ export type WorkNodeSummary = NodeRef & {
 /** 单个算子步骤的输入映射和标注字段。 */
 export type NodeStep = {
   operator_id: string;
-  version: string;
   source: "episode" | "literal" | "parameter" | "previous";
   field?: string;
   text?: string;
@@ -56,14 +64,38 @@ export type NodeStep = {
 };
 /** 节点参数声明与步骤顺序。 */
 export type NodeSpec = { parameters: string[]; steps: NodeStep[] };
+/** 服务端按受支持的数据集适配器公开一种输入和命名输出。 */
+export type FieldContract = {
+  output: string;
+  input_type: "text";
+  output_type: "text";
+  input_required: boolean;
+  output_may_be_empty: boolean;
+};
 /** 节点详情包含所选草稿或版本的执行定义。 */
-export type WorkNode = WorkNodeSummary & { revision?: number; spec: NodeSpec };
+export type WorkNode = WorkNodeSummary & {
+  revision?: number;
+  spec: NodeSpec;
+  fields: FieldContract[];
+};
 /** 运行检查点的四种持久化状态。 */
 export type RunStatus = "PENDING" | "RUNNING" | "COMPLETED" | "FAILED";
-/** 运行只公开编号、状态和步骤，不暴露模型正文。 */
+/** 运行范围决定补算行为与结果是否共享。 */
+export type RunMode = "all" | "node" | "through";
+/** 历史记录只展示运行时固定的布局和 Episode 编号。 */
+export type RunLayout = {
+  nodes: { id: string; name: string; version: number; x: number; y: number }[];
+  edges: FlowEdge[] | null;
+  episodes: number[];
+};
+/** 运行只公开安全状态与经过适配的已提交结果。 */
 export type Run = {
   run_id: string;
+  mode: RunMode;
+  target_node_id?: string;
+  layout?: RunLayout;
   version: number;
+  revision: number;
   input_dataset_id: string;
   result_dataset_id?: string;
   status: RunStatus;
@@ -79,11 +111,18 @@ export type RunStep = {
   node_name: string;
   node_id: string;
   operator_id: string;
+  output?: { field: string; type: "text"; text: string };
+  reused?: boolean;
   status: RunStatus;
   code?: string;
 };
 /** 创建运行时明确选择的输入与确认的工作流修订。 */
-export type RunInput = { revision: number; dataset_id: string };
+export type RunInput = {
+  revision: number;
+  dataset_id: string;
+  mode: RunMode;
+  target_node_id?: string;
+};
 
 const flows = "/internal/workflows";
 const nodes = "/internal/work-nodes";

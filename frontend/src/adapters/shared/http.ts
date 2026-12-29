@@ -4,6 +4,9 @@ export interface ApiProblem {
   code?: string;
   field?: string;
   request_id?: string;
+  node_id?: string;
+  run_id?: string;
+  affected_episodes?: number;
 }
 
 /** ApiError 只保留允许展示的 HTTP 状态和后端诊断。 */

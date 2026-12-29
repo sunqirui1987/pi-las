@@ -100,8 +100,18 @@ func (s *Service) Save(ctx context.Context, id string, change Change) (Detail, e
 	if change.Name == "" || len([]rune(change.Name)) > 80 || change.Revision < 0 {
 		return Detail{}, domain.Problem("INVALID_INPUT", "name", "请输入不超过 80 字的名称与有效修订")
 	}
-	if _, err := s.plan(ctx, change.Graph, false); err != nil {
+	if _, _, err := indexGraph(change.Graph); err != nil {
 		return Detail{}, err
+	}
+	for i, node := range change.Graph.Nodes {
+		item, err := s.nodes.Get(ctx, node.Ref)
+		if err != nil {
+			return Detail{}, err
+		}
+		if err := validateBindings(node, item.Spec); err != nil {
+			return Detail{}, err
+		}
+		change.Graph.Nodes[i].Name = item.Name
 	}
 	payload, err := json.Marshal(change.Graph)
 	if err != nil {

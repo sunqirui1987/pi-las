@@ -18,6 +18,7 @@ type ResultSnapshot struct {
 
 // Annotation 是步骤写回的可浏览文本。
 type Annotation struct {
+	ID    string `json:"id"`
 	Node  string `json:"node"`
 	Field string `json:"field"`
 	Text  string `json:"text"`

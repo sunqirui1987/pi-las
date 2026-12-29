@@ -42,7 +42,7 @@ func (s *Service) Save(ctx context.Context, id string, change Change) (Detail, e
 	logging.FromContext(ctx).InfoContext(ctx, "worknode.saved", "workspace_id", actor.WorkspaceID,
 		"actor_id", actor.Subject, "work_node_id", row.ID, "revision", row.Revision, "published", change.Publish)
 	result := Detail{Summary: Summary{Ref: Ref{ID: row.ID}, Name: row.Name, Creator: row.Creator, Editable: true, Steps: len(change.Spec.Steps)},
-		Revision: row.Revision, Spec: change.Spec}
+		Revision: row.Revision, Spec: change.Spec, Fields: fieldContracts(change.Spec)}
 	if change.Publish {
 		result.Version = row.Latest
 		result.Ready = true

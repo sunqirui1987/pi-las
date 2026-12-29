@@ -9,6 +9,7 @@ import (
 
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/service/operator"
+	"github.com/sunqirui1987/pi-las/api/service/operator/helloworld"
 )
 
 // Spec 是工作节点的步骤与对流程公开的参数名。
@@ -32,6 +33,43 @@ const MaxSteps = 8
 // TextAdapter 是首个可运行的字符串映射，产出可在 Episode 查看的一条文本。
 const TextAdapter = "hello_world"
 
+// TextType 是当前 Episode 适配器唯一公开的字段类型。
+const TextType = "text"
+
+// FieldContract 声明已接入数据集的算子步骤在画布上的输入与输出类型。
+type FieldContract struct {
+	Output         string `json:"output"`
+	InputType      string `json:"input_type"`
+	OutputType     string `json:"output_type"`
+	InputRequired  bool   `json:"input_required"`
+	OutputMayEmpty bool   `json:"output_may_be_empty"`
+}
+
+// fieldContracts 由服务端推导适配器契约，客户端不能把草稿改成另一种输入类型。
+func fieldContracts(spec Spec) []FieldContract {
+	fields := make([]FieldContract, 0, len(spec.Steps))
+	for _, step := range spec.Steps {
+		if supports(step) {
+			fields = append(fields, FieldContract{Output: step.Output, InputType: TextType, OutputType: TextType,
+				InputRequired: true, OutputMayEmpty: true})
+		}
+	}
+	return fields
+}
+
+// ExecutionRevision 返回允许复用的本地执行修订；修改算子或适配时同步升级。
+func ExecutionRevision(id string) string {
+	if id == TextAdapter {
+		return helloworld.ExecutionRevision + "/text-v1"
+	}
+	return ""
+}
+
+// ValidField 校验公开的输入或输出键。
+func ValidField(value string) bool {
+	return fieldName.MatchString(value)
+}
+
 // fieldName 约束自定义参数和结果字段，使画布可精确定位冲突。
 var fieldName = regexp.MustCompile("^[a-z][a-z0-9_]{0,47}$")
 
@@ -43,6 +81,7 @@ func systemNode(task operator.TaskSummary, available bool) Detail {
 	}
 	item := Detail{Summary: Summary{Ref: Ref{ID: "system:" + task.ID, Version: 1},
 		Name: task.Name, System: true, Steps: 1}, Spec: Spec{Parameters: []string{}, Steps: []Step{step}}}
+	item.Fields = fieldContracts(item.Spec)
 	switch {
 	case !supports(step):
 		item.BlockedBy = "数据集适配尚未开放"
@@ -124,9 +163,9 @@ func ValidText(value string) bool {
 
 // DecodeTextResult 把单项字符串数组映射为可浏览的结果字段。
 func DecodeTextResult(data json.RawMessage) (string, error) {
-	var items []string
-	if err := json.Unmarshal(data, &items); err != nil || len(items) != 1 {
+	var items []*string
+	if err := json.Unmarshal(data, &items); err != nil || len(items) != 1 || items[0] == nil || len([]rune(*items[0])) > 88 {
 		return "", domain.Problem("OPERATOR_OUTPUT_INVALID", "output", "算子未返回可回填的文本")
 	}
-	return items[0], nil
+	return *items[0], nil
 }

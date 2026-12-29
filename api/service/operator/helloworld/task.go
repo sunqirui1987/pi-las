@@ -11,6 +11,9 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/operator"
 )
 
+// ExecutionRevision 随本地问候的实际执行语义变化，用于节点结果复用。
+const ExecutionRevision = "hello-v1"
+
 // Task 是无外部依赖的问候算子。
 type Task struct{}
 
@@ -24,6 +27,7 @@ func Definition() operator.TaskDefinition {
 	return operator.TaskDefinition{
 		TaskSummary:   operator.TaskSummary{ID: "hello_world", Name: "Hello World", Category: "测试工具", Icon: "terminal", Description: "接收一个名字，返回一条问候。"},
 		InputType:     "string",
+		Dependency:    operator.Dependency{ConfigRevision: ExecutionRevision},
 		InputHint:     "接收问候的名字，长度为 1 至 80 个字符。",
 		Example:       json.RawMessage(`"机器人"`),
 		ExampleOutput: json.RawMessage(`["Hello, 机器人!"]`),

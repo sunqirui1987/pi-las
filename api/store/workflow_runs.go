@@ -55,6 +55,9 @@ func pinWorkflowDefinition(tx *gorm.DB, row *entity.WorkflowRun, revision int) e
 	if definition.Revision != revision {
 		return domain.Problem("CONFLICT", "revision", "工作流在准备运行时已更新，请重新读取后运行")
 	}
+	if err := checkActiveRun(tx, workflow.RunScope{Workspace: row.WorkspaceID, Workflow: row.WorkflowID, Subject: row.Subject}); err != nil {
+		return err
+	}
 	// 快照编号独立于修订，已有快照保持原编号及引用。
 	snapshot := entity.WorkflowRelease{
 		WorkspaceID: row.WorkspaceID,
@@ -77,6 +80,27 @@ func pinWorkflowDefinition(tx *gorm.DB, row *entity.WorkflowRun, revision int) e
 	}
 	row.ReleaseVersion = snapshot.Version
 	return nil
+}
+
+// CheckActive 在访问录制前提示原发起人；受理事务仍在行锁下复核。
+func (r *WorkflowRunRepository) CheckActive(ctx context.Context, scope workflow.RunScope) error {
+	return checkActiveRun(r.database.Session(ctx), scope)
+}
+
+// checkActiveRun 只公开原发起人自己进行中的回执。
+func checkActiveRun(tx *gorm.DB, scope workflow.RunScope) error {
+	var active entity.WorkflowRun
+	err := tx.Select("id").Where("workspace_id = ? AND workflow_id = ? AND subject = ? AND ended_at IS NULL",
+		scope.Workspace, scope.Workflow, scope.Subject).Take(&active).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	if err != nil {
+		return databaseError("检查进行中的工作流运行", err)
+	}
+	problem := domain.Problem("WORKFLOW_ACTIVE", "", "这个工作流已有进行中的运行")
+	problem.RunID = active.ID
+	return problem
 }
 
 // List 返回指定流程和原发起人的最近 50 条回执。
@@ -117,7 +141,7 @@ func (r *WorkflowRunRepository) Get(ctx context.Context, scope workflow.RunScope
 		if callbackErr != nil {
 			return callbackErr
 		}
-		callbackErr = r.steps(tx, row).Find(&steps).Error
+		callbackErr = r.readSteps(tx, row, &steps)
 		return callbackErr
 	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -129,7 +153,7 @@ func (r *WorkflowRunRepository) Get(ctx context.Context, scope workflow.RunScope
 // Work 读取由工作台和运行编号定位的已领取运行步骤。
 func (r *WorkflowRunRepository) Work(ctx context.Context, row entity.WorkflowRun) ([]entity.WorkflowRunStep, error) {
 	var steps []entity.WorkflowRunStep
-	err := r.steps(r.database.Session(ctx), row).Find(&steps).Error
+	err := r.readSteps(r.database.Session(ctx), row, &steps)
 	return steps, databaseError("读取工作流检查点", err)
 }
 

@@ -117,6 +117,7 @@ type CanvasProps = {
   canRedo: boolean;
   inputNote?: string;
   outputNote?: string;
+  nodeNotes?: Record<string, string>;
   reveal?: { id: string };
   children?: ReactNode;
   /** 应用新的编排图。 */
@@ -163,7 +164,7 @@ function canvasNodes(graph: Graph, library: WorkNodeSummary[]): CardNode[] {
         position: { x: node.x, y: node.y },
         data: {
           kind: "work",
-          label: name ?? "工作节点",
+          label: node.name || name || "工作节点",
           note:
             "v" +
             node.ref.version +
@@ -210,6 +211,7 @@ function CanvasSurface({
   canRedo,
   inputNote,
   outputNote,
+  nodeNotes,
   reveal,
   children,
   onChange,
@@ -241,7 +243,7 @@ function CanvasSurface({
           ? inputNote
           : node.id === "output"
             ? outputNote
-            : undefined) ?? node.data.note,
+            : nodeNotes?.[node.id] || undefined) ?? node.data.note,
     },
     ariaLabel: node.data.label,
     selected: selected === node.id || markedNodes.includes(node.id),
