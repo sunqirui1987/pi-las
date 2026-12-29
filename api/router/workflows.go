@@ -7,11 +7,14 @@ import (
 	"github.com/sunqirui1987/pi-las/api/handler"
 )
 
-const consoleWorkflowRun = "GET /internal/workflows/{workflow_id}/runs/{run_id}"
+const (
+	consoleWorkflowList = "GET /internal/workflows"
+	consoleWorkflowRun  = "GET /internal/workflows/{workflow_id}/runs/{run_id}"
+)
 
 // registerWorkflows 对读写操作均使用工作台身份与同源约束。
 func registerWorkflows(mux *http.ServeMux, h *handler.WorkflowHandler, protected func(http.HandlerFunc) http.Handler) {
-	mux.Handle("GET /internal/workflows", protected(h.ListWorkflow))
+	mux.Handle(consoleWorkflowList, protected(h.ListWorkflow))
 	mux.Handle("POST /internal/workflows", protected(h.SaveWorkflow))
 	mux.Handle("GET /internal/workflows/{workflow_id}", protected(h.GetWorkflow))
 	mux.Handle("PUT /internal/workflows/{workflow_id}", protected(h.SaveWorkflow))

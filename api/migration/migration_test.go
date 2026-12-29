@@ -1,4 +1,4 @@
-// 结构迁移测试在隔离的 PostgreSQL schema 验证表、数据与事务边界。
+// 结构迁移测试在临时 PostgreSQL schema 验证表、数据与事务边界。
 package migration_test
 
 import (

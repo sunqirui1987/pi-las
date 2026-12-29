@@ -85,7 +85,7 @@ func requireIdleQueue(t *testing.T, ctx context.Context, pool *taskqueue.Pool) {
 	}
 }
 
-// promoteFixtureActor 只在隔离库提升固定测试会话的角色。
+// promoteFixtureActor 只在临时测试 schema 提升固定测试会话的角色。
 func promoteFixtureActor(t *testing.T, db *gorm.DB) {
 	t.Helper()
 	result := db.WithContext(t.Context()).Model(&entity.User{}).Where("id = ?", "alpha").Update("role", account.PlatformAdmin)
@@ -218,7 +218,7 @@ func (a *resumableOperator) Poll(_ context.Context, id string) (operator.PollRes
 	return operator.PollResult{Output: json.RawMessage("\"private-result-fixture\"")}, nil
 }
 
-// expireTaskClock 在隔离库推进领取时钟，避免阻塞等候租期。
+// expireTaskClock 在临时测试 schema 推进领取时钟，避免阻塞等候租期。
 func expireTaskClock(t *testing.T, db *gorm.DB, id, field string) {
 	t.Helper()
 	result := db.WithContext(t.Context()).Model(&entity.OperatorTask{}).
@@ -265,6 +265,9 @@ func TestIndependentOperatorRecovery(t *testing.T) {
 		if !strings.Contains(logs.String(), name) {
 			t.Fatalf("缺少执行关联或阶段日志：%s", name)
 		}
+	}
+	if strings.Count(logs.String(), "operator.poll_scheduled") != 1 || strings.Contains(logs.String(), `"resume_upstream":true`) {
+		t.Fatal("默认日志只记录首次保存上游编号，例行续查不能刷屏")
 	}
 	for _, private := range []string{"upstream_fixture_id", "private-result-fixture", consoleToken, publicToken} {
 		if strings.Contains(logs.String(), private) {

@@ -4,7 +4,7 @@
 test:
 	go test ./...
 
-# 默认检查不启动应用或数据库；集成验证需要单独提供环境。
+# 不启动服务；提供本地 PostgreSQL 连接时也执行数据库用例。
 check: check-go check-ui
 
 check-go:

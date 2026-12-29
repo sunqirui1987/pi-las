@@ -1,4 +1,4 @@
-// 本文件通过真实路由和隔离 PostgreSQL 验证任务中心的合并与授权。
+// 本文件通过真实路由和临时测试 schema 验证任务中心的合并与授权。
 package router_test
 
 import (
@@ -119,7 +119,7 @@ func TestTaskCenterReceipts(t *testing.T) {
 	}
 	logs.Reset()
 	if err := db.WithContext(t.Context()).Migrator().RenameTable(&entity.OperatorTask{}, "task_center_unavailable"); err != nil {
-		t.Fatal("无法在隔离 schema 模拟查询失败")
+		t.Fatal("无法在临时测试 schema 模拟查询失败")
 	}
 	failed := call(observed, http.MethodGet, path, consoleToken, "", "", "")
 	requireStatus(t, failed, http.StatusInternalServerError)

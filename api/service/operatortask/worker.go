@@ -44,7 +44,12 @@ func (s *TaskService) RunClaimed(ctx context.Context, task *entity.OperatorTask)
 	ctx = logging.WithLogger(ctx, logger)
 	started := time.Now()
 	budget := attemptBudget(*task)
-	logger.InfoContext(ctx, "operator.claimed", "dispatched", task.Dispatched, "resume_upstream", task.UpstreamID != "", "budget_ms", budget.Milliseconds())
+	claimLevel := slog.LevelInfo
+	if task.UpstreamID != "" {
+		// 已有上游编号时只查询原任务，避免每次例行续查都输出领取日志。
+		claimLevel = slog.LevelDebug
+	}
+	logger.Log(ctx, claimLevel, "operator.claimed", "dispatched", task.Dispatched, "resume_upstream", task.UpstreamID != "", "budget_ms", budget.Milliseconds())
 	work, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	outcome, failure := s.runTask(work, task)
@@ -59,7 +64,8 @@ func (s *TaskService) RunClaimed(ctx context.Context, task *entity.OperatorTask)
 			logger.LogAttrs(ctx, slog.LevelError, "operator.settlement_failed", logging.ErrorAttrs(err)...)
 			return
 		}
-		logger.InfoContext(ctx, "operator.poll_scheduled", "resume_upstream", task.UpstreamID != "")
+		// 首次保存上游编号需要可见；例行重新排期只留诊断日志。
+		logger.Log(ctx, claimLevel, "operator.poll_scheduled", "resume_upstream", task.UpstreamID != "")
 		return
 	}
 	finalize := outcome.finalize

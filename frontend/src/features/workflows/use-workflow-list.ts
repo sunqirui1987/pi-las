@@ -8,6 +8,7 @@ import {
 } from "../../adapters/workflows/workflows";
 import { useResource } from "../shared/use-resource";
 import { useTask } from "../shared/use-task";
+import { useTaskRefresh } from "../shared/use-task-refresh";
 
 /** 创建成功后回到列表并显示新工作流，失败时保留弹窗和名称。 */
 export function useWorkflowList() {
@@ -31,13 +32,7 @@ export function useWorkflowList() {
     return () => window.removeEventListener("focus", refresh);
   }, [refresh]);
 
-  useEffect(() => {
-    if (!hasActiveRun || error) {
-      return;
-    }
-    const timer = window.setTimeout(refresh, 2500);
-    return () => window.clearTimeout(timer);
-  }, [hasActiveRun, error, refresh, value]);
+  useTaskRefresh(hasActiveRun && !error ? value : undefined, refresh);
 
   /** 每次打开创建表单时清除上次取消的内容和错误。 */
   function openCreate() {

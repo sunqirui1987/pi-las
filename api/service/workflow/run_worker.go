@@ -33,7 +33,8 @@ func (s *RunService) RunClaimed(ctx context.Context, row *entity.WorkflowRun) {
 	logger := logging.FromContext(work).With("request_id", row.RequestID, "workspace_id", row.WorkspaceID,
 		"run_id", row.ID, "workflow_id", row.WorkflowID, "workflow_version", row.ReleaseVersion)
 	work = logging.WithLogger(work, logger)
-	logger.InfoContext(work, "workflow.claimed")
+	// 例行领取可能只检查未完成的子任务，实际步骤变化和终态单独记录。
+	logger.DebugContext(work, "workflow.claimed")
 	steps, err := s.repo.Work(work, *row)
 	if err == nil {
 		err = s.advance(work, *row, steps)

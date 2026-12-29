@@ -1,22 +1,12 @@
 /** 任务面板只在当前视图挂载时读取数据，离开即取消查询。 */
-import { useCallback, useEffect } from "react";
+import { useCallback } from "react";
 import {
   getTaskDetail,
   listTasks,
   type TaskSummary,
 } from "../../adapters/task-center/tasks";
 import { useResource } from "../shared/use-resource";
-
-const refreshDelayMs = 3000;
-
-/** 一次读取成功后再计时，避免请求重叠；失败由用户选择重试。 */
-function useRefreshAfter<T>(value: T | undefined, refresh: () => void) {
-  useEffect(() => {
-    if (value === undefined) return;
-    const timer = window.setTimeout(refresh, refreshDelayMs);
-    return () => window.clearTimeout(timer);
-  }, [value, refresh]);
-}
+import { useTaskRefresh } from "../shared/use-task-refresh";
 
 /** 刷新当前页的任务状态，保持用户选择的分页边界。 */
 export function useTaskPage(cursor: string) {
@@ -25,7 +15,7 @@ export function useTaskPage(cursor: string) {
     [cursor],
   );
   const page = useResource(load);
-  useRefreshAfter(page.error ? undefined : page.value, page.refresh);
+  useTaskRefresh(page.error ? undefined : page.value, page.refresh);
   return page;
 }
 
@@ -38,7 +28,7 @@ export function useTaskDetail(task: TaskSummary) {
   const detail = useResource(load);
   const status = detail.value?.status;
   const active = status === "PENDING" || status === "RUNNING";
-  useRefreshAfter(
+  useTaskRefresh(
     !detail.error && active ? detail.value : undefined,
     detail.refresh,
   );

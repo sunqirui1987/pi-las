@@ -9,9 +9,7 @@ import {
   type OperatorRunMode,
 } from "../../adapters/operators/runs";
 import { ApiError } from "../../adapters/shared/http";
-
-/** 每次查询返回非终态后，等待 3 秒再读取原回执。 */
-const receiptPollIntervalMs = 3000;
+import { taskRefreshDelayMs } from "../shared/use-task-refresh";
 
 /** 判断是否还需查询后台状态。 */
 export function isPending(receipt?: OperatorReceipt) {
@@ -60,7 +58,7 @@ export function useOperatorRun(
         setReceipt(next);
         setResponseJSON(responseJSON);
         setError("");
-        if (isPending(next)) timeout = setTimeout(poll, receiptPollIntervalMs);
+        if (isPending(next)) timeout = setTimeout(poll, taskRefreshDelayMs);
       } catch (err) {
         if (controller.signal.aborted) return;
         setError(err instanceof Error ? err.message : "查询失败，请重试。");

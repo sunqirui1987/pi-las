@@ -11,7 +11,7 @@ Go 网关、迁移和算子任务通过 `api/logging` 的 `slog` 写标准错误
 | `task_id`      | 关联受理、重放、查询和后台事件；后台还携带原受理 `request_id` 和 `operator_id`             |
 | `run_id`       | 关联工作流领取、步骤入队和最终结算；步骤事件通过 `task_id` 接到子算子日志                    |
 
-HTTP 每请求结算一次，记录方法、路由模板（未匹配为 `unmatched`）、状态、耗时、响应字节和结果。算子回执 Poll（控制台、在线测试、客户 API）、任务中心列表及工作流回执详情的成功查询降为 DEBUG，默认不输出；失败、拒绝和取消仍按原级别记录。认证成功才记录 `actor_id`、`workspace_id`、`auth_kind`；取消且未写响应时 `status=0`。启动与迁移记录连接、校验、监听、就绪和关停结果；清理失败另记，保留主错误。
+HTTP 每请求结算一次，记录方法、路由模板（未匹配为 `unmatched`）、状态、耗时、响应字节和结果。算子回执 Poll（控制台、在线测试、客户 API）、任务中心列表、工作流目录和工作流回执详情的成功查询降为 DEBUG，默认不输出；失败、拒绝和取消仍按原级别记录。认证成功才记录 `actor_id`、`workspace_id`、`auth_kind`；取消且未写响应时 `status=0`。启动与迁移记录连接、校验、监听、就绪和关停结果；清理失败另记，保留主错误。
 
 依赖错误用 `logging.Diagnose` 附安全组件、操作和原因，缺失时用 `DiagnoseIfMissing` 补足；通过 `ErrorAttrs` 输出。区分 SQLSTATE、DNS、TLS、超时、连接拒绝、上游状态和协议错误；没有响应时省略上游状态。七牛按区域发现、列举、元信息、下载选路和修订核验区分操作；FFmpeg 记录阶段与退出码。
 
@@ -28,6 +28,8 @@ INFO 记正常结算和已提交的检查点，WARN 记预期拒绝、暂时查�
 | `operator.poll_scheduled` / `operator.poll_retry`                       | 已保存原上游编号与下次查询时间 / 查询暂时失败，可重查原编号                            |
 | `operator.completed` / `operator.failed` / `operator.settlement_failed` | 成功终态已提交 / 失败终态已提交 / 无法确认终态落库                                     |
 
+已知上游编号后，例行续查的领取和重新排期只记 DEBUG；首次保存上游编号、续查失败和结算仍记录。
+
 模型出站日志记录方法、固定协议端点、请求字节数、请求头类型和正文实际包含的字段名；Authorization 固定为脱敏标记。该事件能确认网关开始发起调用，不能证明上游已收到请求。模型明确拒绝时，可用 `upstream_status` 和 `upstream_rejected` 定位。上游返回 HTTP 401 且机器码明确表示 API Key 已禁用时，记录 `upstream_api_key_disabled`。未收到响应头即超时记 `response_header_timeout`；已读到响应头但正文超时记 `response_body_timeout`。收到完整正文后仍可能因截断标记、空回复或校验失败而无标注可用。任务结算事件记录本次尝试耗时，成功时还记录已保存结果的字节数。日志不写模型正文，已验证的业务输出由原任务回执读取。遇到 `MODEL_RESULT_UNKNOWN` 先核对持久化检查点，不因日志断档补发。
 
 ## 工作流事件
@@ -36,7 +38,7 @@ INFO 记正常结算和已提交的检查点，WARN 记预期拒绝、暂时查�
 
 共享池启动时记录 `task_queue.started` 和实际 `concurrency`，所有 worker 退出后记录 `task_queue.stopped`。数据库领取失败记录 `task_queue.claim_failed`、故障诊断和进程内 `worker` 编号；该编号也随每次领取和执行事件输出。空队列不输出日志。
 
-`workflow.claimed` 表示本次编排租约已提交。`workflow.step_queued` 和 `workflow.step_completed` 都在对应步骤提交后记录；`workflow.completed` 和 `workflow.failed` 只记录已提交的终态。推进未落库时记录 `workflow.advance_incomplete`，尚未提交的状态由原租约到期后接管。
+`workflow.claimed` 在 DEBUG 记录已提交的编排租约。`workflow.step_queued` 和 `workflow.step_completed` 都在对应步骤提交后记录；`workflow.completed` 和 `workflow.failed` 只记录已提交的终态。推进未落库时记录 `workflow.advance_incomplete`，尚未提交的状态由原租约到期后接管。
 
 工作流保存和删除提交后分别记录 `workflow.saved` 和 `workflow.deleted`，可用请求编号、操作人编号和工作流编号关联 HTTP 回执。拒绝或数据库写入失败时只记录请求结算及安全诊断，不记录写入成功。
 

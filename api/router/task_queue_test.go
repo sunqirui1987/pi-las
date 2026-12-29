@@ -219,8 +219,8 @@ func TestSharedQueueConcurrency(t *testing.T) {
 	})
 	stop()
 	logText := logs.String()
-	if strings.Count(logText, "operator.claimed") != 8 || strings.Count(logText, "workflow.claimed") != 1 {
-		t.Fatal("共享队列没有为每个任务恰好提交一次领取")
+	if strings.Count(logText, "operator.claimed") != 8 || strings.Count(logText, "workflow.completed") != 1 {
+		t.Fatal("共享队列未记录每次算子领取和工作流完成")
 	}
 	for _, event := range []string{"task_queue.started", "task_queue.stopped", `"concurrency":8`, `"worker":8`, run.ID, ninthID} {
 		if !strings.Contains(logText, event) {

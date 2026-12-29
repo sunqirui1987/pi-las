@@ -74,7 +74,7 @@ func TestWorkflowDatasetPassthrough(t *testing.T) {
 		t.Fatalf("输入修订变化时不能发布结果，实际 %s/%s", failed.Status, failed.Code)
 	}
 	logText := events.String()
-	for _, field := range []string{accepted.ID, queued.ID, finished.ResultID, "workflow.claimed", "workflow.completed", "workflow.failed", failed.Code} {
+	for _, field := range []string{accepted.ID, queued.ID, finished.ResultID, "workflow.completed", "workflow.failed", failed.Code} {
 		if !strings.Contains(logText, field) {
 			t.Fatal("直连日志缺少已结算的运行编号、结果或失败原因")
 		}

@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	// PlatformAdmin 是统一控制台的平台管理员，工作台资源仍按账号隔离。
+	// PlatformAdmin 管理共享工作台的设置；任务回执仍按发起人和用途授权。
 	PlatformAdmin = "platform_admin"
 	// User 是无平台管理权限的账号。
 	User = "user"

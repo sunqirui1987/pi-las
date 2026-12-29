@@ -199,7 +199,7 @@ func TestWorkflowRunRecovery(t *testing.T) {
 		Where("workspace_id = ? AND id = ? AND subject = ? AND lease = ? AND status = ?", row.WorkspaceID, row.ID, row.Subject, row.Lease, row.Status).
 		Update("next_at", time.Now().Add(-time.Second))
 	if expired.Error != nil || expired.RowsAffected != 1 {
-		t.Fatal("未能在隔离库模拟租约到期")
+		t.Fatal("未能在临时测试 schema 模拟租约到期")
 	}
 	_, restarted := workflowFixture(t, db, objects)
 	runQueuedStep(t, ctx, restarted)
@@ -241,6 +241,9 @@ func TestWorkflowRunRecovery(t *testing.T) {
 		t.Fatal("共享结果没有保留对应该 Episode 的文本标注")
 	}
 	logText := logs.String()
+	if strings.Contains(logText, `"route":"GET /internal/workflows"`) || strings.Contains(logText, "workflow.claimed") {
+		t.Fatal("默认日志不应输出成功的工作流目录刷新或例行领取")
+	}
 	for _, field := range []string{row.RequestID, accepted.ID, originalTask, finished.ResultID, "workflow.completed"} {
 		if field == "" || !strings.Contains(logText, field) {
 			t.Fatal("编排运行日志缺少受理、任务和结果之间的关联")
@@ -305,7 +308,7 @@ func workflowOtherMember(t *testing.T, db *gorm.DB) *http.Cookie {
 	result := db.WithContext(t.Context()).Model(&entity.User{}).Where("id = ? AND role = ?", "beta", account.User).
 		Updates(map[string]any{"auth_key": digest(token), "auth_expires_at": time.Now().Add(time.Hour)})
 	if result.Error != nil || result.RowsAffected != 1 {
-		t.Fatal("无法在隔离库设置第二个测试会话")
+		t.Fatal("无法在临时测试 schema 设置第二个测试会话")
 	}
 	return &http.Cookie{Name: auth.SessionCookie, Value: token}
 }

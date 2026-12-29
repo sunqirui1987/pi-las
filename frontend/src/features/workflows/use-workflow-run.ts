@@ -1,5 +1,5 @@
 /** 画布运行固定一个数据集与已确认修订，按原回执轮询。 */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   isReadableDataset,
   listDatasets,
@@ -11,6 +11,7 @@ import {
   type RunInput,
 } from "../../adapters/workflows/workflows";
 import { useResource } from "../shared/use-resource";
+import { useTaskRefresh } from "../shared/use-task-refresh";
 
 /** 按需要读取共享输入；待绑定登记不能发起运行。 */
 export function useWorkflowInputs(enabled: boolean) {
@@ -39,13 +40,12 @@ export function useRunReceipt(
   const detail = useResource(load);
   const run =
     detail.value ?? (accepted?.run_id === runID ? accepted : undefined);
-  const { refresh, error } = detail;
-  useEffect(() => {
-    if (error || (run?.status !== "PENDING" && run?.status !== "RUNNING"))
-      return;
-    const timer = window.setTimeout(refresh, 1300);
-    return () => window.clearTimeout(timer);
-  }, [run, error, refresh]);
+  const status = detail.value?.status;
+  const active = status === "PENDING" || status === "RUNNING";
+  useTaskRefresh(
+    !detail.error && active ? detail.value : undefined,
+    detail.refresh,
+  );
   return { ...detail, value: run, loading: detail.loading && !run };
 }
 

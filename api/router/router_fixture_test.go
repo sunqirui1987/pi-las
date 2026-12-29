@@ -1,4 +1,4 @@
-// 本文件装配真实路由和隔离的 PostgreSQL，供路由外部测试验证业务边界。
+// 本文件为路由外部测试装配真实路由与临时测试 schema。
 package router_test
 
 import (

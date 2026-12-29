@@ -1,4 +1,4 @@
-// 本文件使用真实路由和隔离 PostgreSQL 检验工作流目录的删除边界。
+// 本文件使用真实路由和临时测试 schema 检验工作流目录的删除边界。
 package router_test
 
 import (
