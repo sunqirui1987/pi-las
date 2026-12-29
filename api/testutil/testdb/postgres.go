@@ -17,6 +17,21 @@ import (
 // Open 使用显式提供的连接，为每个用例创建和清理随机命名的临时 schema。
 func Open(t *testing.T) *gorm.DB {
 	t.Helper()
+	db, err := model.InitDB(t.Context(), IsolatedURL(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := model.CloseDB(db); err != nil {
+			t.Error(err)
+		}
+	})
+	return db
+}
+
+// IsolatedURL 为需要自行建池的命令提供隔离连接，测试结束后清理对应的 schema。
+func IsolatedURL(t *testing.T) string {
+	t.Helper()
 	dsn := os.Getenv("PILAS_TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("设置 PILAS_TEST_DATABASE_URL 运行 PostgreSQL 集成测试")
@@ -49,14 +64,5 @@ func Open(t *testing.T) *gorm.DB {
 	query := address.Query()
 	query.Set("search_path", name)
 	address.RawQuery = query.Encode()
-	db, err := model.InitDB(t.Context(), address.String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := model.CloseDB(db); err != nil {
-			t.Error(err)
-		}
-	})
-	return db
+	return address.String()
 }

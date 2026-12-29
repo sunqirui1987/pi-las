@@ -1,0 +1,30 @@
+# 将 Go 模块路径还原为仓库路径。前端 LCOV 已从仓库根目录生成。
+fixes:
+  - "github.com/sunqirui1987/pi-las/::"
+
+# 汇总与分端基线独立展示，便于判断覆盖率变化来自哪个部分。
+coverage:
+  precision: 2
+  status:
+    project:
+      default:
+        target: auto
+        informational: true
+      backend:
+        paths:
+          - "api/"
+        target: auto
+        informational: true
+      frontend:
+        paths:
+          - "frontend/src/"
+        target: auto
+        informational: true
+    patch:
+      default:
+        target: 80%
+        informational: true
+
+comment:
+  layout: "reach,diff,files"
+  require_changes: true

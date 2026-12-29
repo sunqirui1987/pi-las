@@ -7,6 +7,7 @@
     "start": "next start",
     "format:check": "prettier --check src tests next.config.ts tsconfig.json package.json",
     "test": "tsc -p tests/tsconfig.json && node --test .next/tests/tests/*.test.mjs",
+    "test:coverage": "tsc -p tests/tsconfig.json --sourceMap && cd .. && c8 --config frontend/tests/coverage.json node --test frontend/.next/tests/tests/*.test.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -17,9 +18,13 @@
     "react-dom": "19.2.4"
   },
   "devDependencies": {
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
     "@types/node": "^24.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "c8": "11.0.0",
+    "jsdom": "26.1.0",
     "prettier": "3.10.3",
     "typescript": "5.9.3"
   }

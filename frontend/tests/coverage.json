@@ -1,0 +1,9 @@
+{
+  "all": true,
+  "src": ["frontend/src"],
+  "include": ["frontend/src/**/*.{ts,tsx}"],
+  "exclude": ["**/*.d.ts"],
+  "exclude-after-remap": true,
+  "reporter": ["lcov", "text-summary"],
+  "reports-dir": "coverage/frontend"
+}

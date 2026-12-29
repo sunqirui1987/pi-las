@@ -1,0 +1,301 @@
+/** 用固定工作流定义和本人回执验证画布编辑、版本保存、运行及失败恢复。 */
+import {
+  h,
+  mount,
+  screen,
+  fireEvent,
+  click,
+  fill,
+  element,
+  until,
+  failure,
+} from "./console.mjs";
+import test from "node:test";
+import assert from "node:assert/strict";
+import List from "../src/app/workflows/page.tsx";
+import { WorkflowPageContent } from "../src/features/workflows/workflow-editor.tsx";
+
+const id = "flow_" + "a".repeat(32);
+const runID = "run_" + "b".repeat(32);
+const flows = "/internal/workflows";
+const flowPath = flows + "/" + id;
+const runs = flowPath + "/runs";
+const ref = { node_id: "video", version: 1 };
+const node = {
+  ...ref,
+  name: "动作识别",
+  ready: true,
+  step_count: 1,
+  spec: {
+    parameters: ["提示词"],
+    steps: [{ operator_id: "caption", source: "episode", output: "labels" }],
+  },
+  fields: [
+    {
+      output: "labels",
+      operator_name: "动作",
+      input_type: "video",
+      view: true,
+      candidates: true,
+      prompt: true,
+      action_segments: true,
+    },
+  ],
+};
+const graph = {
+  nodes: [{ id: "action", ref, x: 420, y: 180 }],
+  edges: [
+    { from: "input", to: "action" },
+    { from: "action", to: "output" },
+  ],
+};
+const flow = {
+  workflow_id: id,
+  name: "清桌标注",
+  creator: "甲",
+  revision: 1,
+  graph,
+  preview: graph,
+};
+const step = {
+  node_id: "action",
+  node_name: "动作识别",
+  position: 1,
+  operator_id: "caption",
+  episode: 0,
+  status: "COMPLETED",
+  window_start: 0,
+  window_end: 6,
+  output: { field: "labels", type: "text", text: '{"skill":"Pick"}' },
+};
+const run = {
+  run_id: runID,
+  mode: "all",
+  input_dataset_id: "d",
+  revision: 1,
+  version: 1,
+  status: "COMPLETED",
+  started_at: "2026-01-02T10:00:00Z",
+  ended_at: "2026-01-02T10:00:05Z",
+  layout: {
+    nodes: [{ id: "action", name: node.name, version: 1, x: 420, y: 180 }],
+    edges: graph.edges,
+    episodes: [0, 1],
+  },
+  steps: [
+    step,
+    {
+      ...step,
+      position: 2,
+      episode: 1,
+      reused: true,
+      output: { ...step.output, text: "[]" },
+    },
+  ],
+  result_dataset_id: "out",
+};
+const routes = {
+  ["GET " + flows]: {
+    items: [
+      { ...flow, last_run_status: run.status, last_run_at: run.started_at },
+    ],
+  },
+  ["GET " + flowPath]: flow,
+  ["GET " + runs]: { items: [run] },
+  ["GET " + runs + "/" + runID]: run,
+  "GET /internal/work-nodes": { items: [node] },
+  "GET /internal/work-nodes/video": node,
+  "GET /internal/datasets": {
+    items: [
+      { dataset_id: "d", name: "示教", source: "KODO", episodes: 2 },
+      { dataset_id: "empty", name: "未绑定", source: "UNBOUND" },
+    ],
+  },
+  "GET /internal/datasets/d/preview": {
+    samples: [
+      {
+        episode: { episode_index: 0, cameras: [{ camera_key: "front" }] },
+        annotations: [{ node: "物品", field: "objects", id: "annotation" }],
+      },
+    ],
+  },
+  ["PUT " + flowPath]: ({ body }) => ({
+    ...flow,
+    ...body,
+    revision: body.revision + 1,
+  }),
+};
+
+/** 按当前服务端修订挂载编辑器，不共享各用例的路由状态。 */
+function editor(t, overrides = {}) {
+  return mount(
+    t,
+    h(WorkflowPageContent, { id, run: "" }),
+    { ...routes, ...overrides },
+    "/workflows/" + id,
+  );
+}
+
+/** 目录创建、筛选、打开历史及删除互不干扰。 */
+test("工作流目录保留搜索和历史入口", async (t) => {
+  const { calls } = mount(
+    t,
+    h(List.default),
+    { ...routes, ["POST " + flows]: flow, ["DELETE " + flowPath]: undefined },
+    "/workflows",
+  );
+  await screen.findByText(flow.name);
+  fill('[placeholder="搜索工作流"]', "不存在");
+  await click("清空搜索");
+  await click("新建工作流");
+  fill('[placeholder="输入工作流名称"]', "  新标注  ");
+  await click("创建");
+  await until(() => calls.some((c) => c.body?.name === "新标注"));
+  await click(/清桌标注 的运行结果/);
+  assert.equal(new URLSearchParams(location.search).get("history"), id);
+  await click("清桌标注 的更多操作");
+  await click("删除工作流");
+  await click("确认删除");
+  await until(() => calls.some((c) => c.key === "DELETE " + flowPath));
+});
+
+/** 深链可读取本人运行布局与逐条标注。 */
+test("从运行详情定位结果数据集", async (t) => {
+  mount(
+    t,
+    h(List.default),
+    routes,
+    "/workflows?history=" + id + "&run=" + runID,
+  );
+  await screen.findByText("已完成 2 / 2 步");
+  assert.equal(
+    screen.getByText("查看结果数据集").getAttribute("href"),
+    "/datasets/out",
+  );
+  assert.match(element(".run-details").textContent, /caption/);
+});
+
+/** 在无默认输入时，整链提交先打开输入端，过滤未绑定目录。 */
+test("选择输入及并发度，重试未确认的整链提交", async (t) => {
+  const post = "POST " + runs;
+  const { handlers, calls } = editor(t, {
+    ["GET " + runs]: { items: [] },
+    [post]: () => failure(500, "运行未确认"),
+  });
+  await click("运行全部");
+  await screen.findByRole("option", { name: "示教" });
+  assert.equal(screen.queryByText("未绑定"), null);
+  fill(".studio-dataset-form select", "d");
+  fill(".studio-dataset-form label:nth-child(2) select", "3");
+  await click("从此运行");
+  await screen.findByText("运行未确认");
+  handlers[post] = run;
+  handlers["GET " + runs] = { items: [run] };
+  await click("运行全部");
+  await until(() => location.search.includes(runID));
+  const submissions = calls.filter((c) => c.key === post);
+  assert.equal(submissions.length, 2);
+  assert.equal(
+    submissions[0].options.headers.get("Idempotency-Key"),
+    submissions[1].options.headers.get("Idempotency-Key"),
+  );
+  assert.deepEqual(submissions[1].body, {
+    revision: 1,
+    mode: "all",
+    dataset_id: "d",
+    parallelism: 3,
+  });
+  await click("运行记录");
+  await click(/已生成结果数据集/);
+  await screen.findByText("已完成 2 / 2 步");
+});
+
+/** 用端口菜单建立直连并拒绝重复边，添加节点可撤销，保存只提交当前图。 */
+test("画布连线、添加、撤销与显式保存", async (t) => {
+  const { calls } = editor(t, {
+    ["GET " + flowPath]: { ...flow, graph: { nodes: [], edges: [] } },
+    ["GET " + runs]: { items: [] },
+  });
+  await click("端口连线");
+  await click("连接");
+  await click("连接");
+  await screen.findByText(/端口已有连线/);
+  await click("断开");
+  await click("关闭端口面板");
+  await click("添加节点");
+  await click("工作节点");
+  fill('[aria-label="搜索工作节点"]', "无效");
+  await screen.findByText("没有匹配的工作节点");
+  fill('[aria-label="搜索工作节点"]', "动作");
+  await click(/动作识别.*个步骤/);
+  await click("撤销");
+  await click("重做");
+  await click("整理布局");
+  fill('[aria-label="工作流名称"]', "新名称");
+  await click("保存工作流");
+  await until(() => calls.some((c) => c.body?.name === "新名称"));
+  const saved = calls.find((c) => c.body?.name === "新名称").body;
+  assert.equal(saved.graph.nodes.length, 1);
+  assert.deepEqual(saved.graph.nodes[0].ref, ref);
+  assert.equal(saved.graph.edges.length, 0);
+});
+
+/** 打开节点，检查前一版本的运行结果并提交新的机位与候选步骤。 */
+test("节点面板编辑视频绑定并保留历史回执", async (t) => {
+  const { calls } = editor(t);
+  await screen.findByLabelText("运行概览");
+  fireEvent.click(element('.react-flow__node[data-id="action"]'));
+  await click("运行结果");
+  await screen.findByText(/"skill"/);
+  fill(".workflow-episode-choice select", "1");
+  await screen.findByText("无匹配项");
+  await click("节点配置");
+  await screen.findByPlaceholderText("使用平台默认模型");
+  fireEvent.change(screen.getByLabelText("提示词"), {
+    target: { value: "夹取" },
+  });
+  fill('[placeholder="使用平台默认模型"]', "demo");
+  fill('[placeholder="使用 Episode 的任务描述"]', "拿起\n放下");
+  const camera = await screen.findByText("front");
+  fireEvent.change(camera.closest("select"), { target: { value: "front" } });
+  fireEvent.change(screen.getByText("头戴机位").closest("select"), {
+    target: { value: "head_mounted" },
+  });
+  const option = screen.getByRole("option", { name: "固定提示" });
+  fireEvent.change(option.closest("select"), {
+    target: { value: option.value },
+  });
+  fill(".studio-dataset-form textarea", "固定输入");
+  await click("保存工作流");
+  await until(() =>
+    calls.some(
+      (c) => c.body?.graph?.nodes[0]?.bindings?.labels?.text === "固定输入",
+    ),
+  );
+  const saved = calls.filter((c) => c.key === "PUT " + flowPath).at(-1).body
+    .graph.nodes[0];
+  assert.equal(saved.parameters["提示词"], "夹取");
+  assert.deepEqual(saved.bindings.labels.candidates, ["拿起", "放下"]);
+  assert.equal(saved.bindings.labels.camera, "front");
+  await click("移除节点");
+  await click("撤销");
+  await until(() =>
+    document.querySelector('.react-flow__node[data-id="action"]'),
+  );
+});
+
+/** 保存冲突保留本地编辑并阻止带过期修订继续提交。 */
+test("保存冲突阻止运行", async (t) => {
+  const { calls } = editor(t, {
+    ["PUT " + flowPath]: () => failure(409, "冲突"),
+  });
+  await screen.findByLabelText("运行概览");
+  fill('[aria-label="工作流名称"]', "冲突草稿");
+  await click("运行全部");
+  await screen.findByText(/工作流已在其他页面更新/);
+  assert.equal(element('[aria-label="工作流名称"]').value, "冲突草稿");
+  assert.equal(
+    calls.some((c) => c.key === "POST " + runs),
+    false,
+  );
+});

@@ -10,5 +10,5 @@
     "rootDir": "..",
     "outDir": "../.next/tests"
   },
-  "include": ["*.test.mjs"]
+  "include": ["*.test.mjs", "styles.mjs"]
 }

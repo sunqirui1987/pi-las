@@ -147,7 +147,12 @@ func assembleRoutesWithNodes(t *testing.T, db *gorm.DB, objects dataset.Storage,
 	}
 	receipts := store.NewReceiptRepository(database)
 	repository := store.NewDatasetRepository(database)
-	datasets := dataset.NewDatasetService(repository, objects, kodo.NewResultWriter(grants))
+	// 只有显式实现交付接口的存储替身才接管结果写入。
+	writer, ok := objects.(dataset.ResultWriter)
+	if !ok {
+		writer = kodo.NewResultWriter(grants)
+	}
+	datasets := dataset.NewDatasetService(repository, objects, writer)
 	datasetHandler := handler.NewDatasetHandler(datasets, receipts)
 	accounts := account.NewAccountService(store.NewAccountRepository(database))
 	connections := admin.NewConnectionService(grants, provider, lake, testKodoRegions{})

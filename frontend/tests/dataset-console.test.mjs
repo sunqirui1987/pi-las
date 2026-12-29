@@ -1,0 +1,364 @@
+/** 模拟七牛目录与媒体接口，检查录制登记、校对、播放及导出时的真实页面交互。 */
+import {
+  h,
+  mount,
+  screen,
+  fireEvent,
+  click,
+  fill,
+  element,
+  until,
+  failure,
+} from "./console.mjs";
+import test from "node:test";
+import assert from "node:assert/strict";
+import List from "../src/app/datasets/page.tsx";
+import { DatasetDetail } from "../src/features/datasets/dataset-detail.tsx";
+import { parseRelativeDirectory } from "../src/features/datasets/recording-directory.ts";
+
+const root = { connection_id: "recording", bucket: "lab", prefix: "raw/" };
+const dataset = {
+  dataset_id: "record",
+  name: "清理桌面",
+  location: { ...root, prefix: "raw/table/" },
+  episodes: 2,
+  source: "KODO",
+};
+const path = "/internal/datasets";
+const detail = path + "/record";
+const directoryCheck = "POST " + path + "/directory-check";
+const checked = { input_revision: "rev-7", cameras: 2, episodes: 2 };
+const listRoutes = {
+  ["GET " + path]: ({ query }) => ({ items: query.get("q") ? [] : [dataset] }),
+  ["GET " + path + "/locations"]: { items: [root] },
+  [directoryCheck]: checked,
+};
+const directoryInput = '[placeholder="例如：project1/"]';
+
+/** 已打开弹窗时只操作该层的提交按钮。 */
+function confirmDialog() {
+  fireEvent.click(element('dialog button[type="submit"]'));
+}
+
+/** 目录按完整 UTF-8 字节长度和相对路径校验。 */
+test("保留有效目录字符并拒绝无效路径", () => {
+  for (const value of [
+    "",
+    "/clip",
+    "a//b",
+    "../clip",
+    "a/./b",
+    "a\\b",
+    "https://video.test",
+    "片".repeat(340),
+  ]) {
+    assert.equal(parseRelativeDirectory(root, value), undefined);
+  }
+  assert.equal(
+    parseRelativeDirectory(root, "机械臂/批次 1").prefix,
+    "raw/机械臂/批次 1/",
+  );
+});
+
+/** 游标失败可以重试；同一份预检的登记重试复用幂等键。 */
+test("浏览子目录、校验并重试登记", async (t) => {
+  let offline = true;
+  const post = "POST " + path;
+  const { calls, navigation, handlers } = mount(
+    t,
+    h(List.default),
+    {
+      ...listRoutes,
+      ["GET " + path + "/directories"]: ({ query }) => {
+        if (query.get("prefix") !== "raw/") {
+          return { prefixes: [] };
+        }
+        if (!query.get("marker")) {
+          return { prefixes: ["raw/one/"], marker: "page2" };
+        }
+        return offline ? failure(500, "分页失败") : { prefixes: ["raw/two/"] };
+      },
+      [post]: () => failure(500, "登记未确认"),
+    },
+    "/datasets",
+  );
+  await click("登记录制");
+  await click("浏览目录");
+  await click("加载更多目录");
+  offline = false;
+  await click("重试加载更多");
+  await click("two");
+  await click("使用此目录");
+  await screen.findByText(/校验通过/);
+  confirmDialog();
+  await screen.findByText("登记未确认");
+  handlers[post] = dataset;
+  confirmDialog();
+  await until(() => navigation[0] === "/datasets/record");
+  const attempts = calls.filter((c) => c.key === post);
+  assert.equal(attempts.length, 2);
+  assert.deepEqual(attempts[0].body, {
+    location: { ...root, prefix: "raw/two/" },
+    input_revision: "rev-7",
+    name: "two",
+  });
+  assert.equal(
+    attempts[0].options.headers.get("Idempotency-Key"),
+    attempts[1].options.headers.get("Idempotency-Key"),
+  );
+});
+
+/** 暂不绑定无需预检，只提交名称。 */
+test("先登记空目录数据集", async (t) => {
+  const { calls, navigation } = mount(
+    t,
+    h(List.default),
+    { ...listRoutes, ["POST " + path]: dataset },
+    "/datasets",
+  );
+  await click("登记录制");
+  fill('[placeholder="例如：桌面抓取"]', "整理任务");
+  fireEvent.click(element("dialog input[type=checkbox]"));
+  confirmDialog();
+  await until(() => navigation.length === 1);
+  assert.deepEqual(calls.at(-1).body, { name: "整理任务" });
+});
+
+/** 绑定前旧修订作废，输入改动后不能把旧校验结果提交给另一个路径。 */
+test("未绑定的数据集从详情页绑定录制", async (t) => {
+  const bind = "POST " + detail + "/binding";
+  const { calls, handlers } = mount(
+    t,
+    h(DatasetDetail, { id: "record" }),
+    {
+      ...listRoutes,
+      ["GET " + detail]: { ...dataset, location: undefined, source: "UNBOUND" },
+      [directoryCheck]: () => failure(422, "目录未就绪"),
+      [bind]: dataset,
+    },
+    "/datasets/record",
+  );
+  await click("绑定目录");
+  await screen.findByPlaceholderText("例如：project1/");
+  fill(directoryInput, "table");
+  await click("校验目录");
+  await screen.findByText("目录未就绪");
+  handlers[directoryCheck] = checked;
+  await click("重新校验");
+  await screen.findByText(/校验通过/);
+  fill(directoryInput, "other/");
+  assert.equal(element("dialog button[type=submit]").disabled, true);
+  await click("校验目录");
+  await screen.findByText(/校验通过/);
+  confirmDialog();
+  await until(() => calls.some((c) => c.key === bind));
+  assert.equal(
+    calls.find((c) => c.key === bind).body.location.prefix,
+    "raw/other/",
+  );
+});
+
+/** 换绑提交带原位置，保存失败保留草稿，删除仅针对登记编号。 */
+test("搜索、换绑及删除录制登记", async (t) => {
+  const patch = "PATCH " + detail;
+  const { calls, handlers } = mount(
+    t,
+    h(List.default),
+    {
+      ...listRoutes,
+      [patch]: () => failure(409, "目录已变化"),
+      ["DELETE " + detail]: dataset,
+    },
+    "/datasets",
+  );
+  await screen.findByText(dataset.name);
+  fill('[placeholder="按中英文名称搜索"]', "不存在");
+  await click("清空条件");
+  await click("编辑");
+  await screen.findByDisplayValue("table/");
+  fill(directoryInput, "new");
+  await click("校验目录");
+  await screen.findByText(/校验通过/);
+  fireEvent.change(screen.getByLabelText("显示名称（可选）"), {
+    target: { value: "搬运" },
+  });
+  await click("保存修改");
+  await screen.findByText("目录已变化");
+  handlers[patch] = dataset;
+  await click("保存修改");
+  await until(() => !document.querySelector("dialog"));
+  const change = calls.find((c) => c.key === patch).body;
+  assert.deepEqual(change.directory.previous_location, dataset.location);
+  assert.equal(change.directory.location.prefix, "raw/new/");
+  await click("删除");
+  await click("确认删除");
+  await until(() => calls.some((c) => c.key === "DELETE " + detail));
+});
+
+const segments = [{ start: 1, end: 2, skill: "Pick", description: "夹取" }];
+const sample = {
+  sample_id: "sample",
+  input_revision: "rev-7",
+  episode: {
+    episode_index: 0,
+    length: 80,
+    fps: 10,
+    tasks: ["取瓶"],
+    action_segments: segments,
+    cameras: ["front", "left_wrist", "right_wrist", "head"].map(
+      (camera_key) => ({ camera_key, from_seconds: 0, to_seconds: 8 }),
+    ),
+  },
+  annotations: [
+    {
+      id: "first",
+      node: "动作",
+      field: "结果",
+      kind: "actions",
+      text: JSON.stringify({ task_description: "取瓶", segments }),
+    },
+  ],
+};
+const empty = {
+  sample_id: "missing",
+  episode: { episode_index: 1, length: 80, fps: 10, cameras: [] },
+};
+const video = "GET " + detail + "/preview/video";
+const preview = "GET " + detail + "/preview";
+const resultRoutes = {
+  ["GET " + detail]: { ...dataset, is_result: true },
+  [preview]: ({ query }) => ({
+    page: Number(query.get("page")),
+    page_size: 1,
+    total: 2,
+    samples: [query.get("page") === "2" ? empty : sample],
+  }),
+  [video]: () => new Response("模拟视频"),
+  ["GET " + detail + "/quality"]: {
+    total: 2,
+    annotated: 1,
+    actions: 1,
+    inspect: [1],
+  },
+  ["GET " + path + "/result-targets"]: {
+    items: [{ ...root, connection_id: "output", prefix: "out/" }],
+  },
+};
+
+/** 模拟媒体加载完成和播放控制，时钟由测试主动推进。 */
+function ready(video, duration) {
+  Object.defineProperty(video, "duration", { value: duration });
+  video.play = async () => {};
+  video.pause = () => {};
+  fireEvent.loadedMetadata(video);
+}
+
+/** 验证多视角按最长轨道同步、变速、逐帧定位、解码失败与重载。 */
+test("录制播放器对齐多个机位并处理视频失效", async (t) => {
+  const { calls, handlers } = mount(
+    t,
+    h(DatasetDetail, { id: "record" }),
+    resultRoutes,
+    "/datasets/record",
+  );
+  await click("多视角");
+  await until(() => document.querySelectorAll("video").length === 3);
+  const [main, left, right] = document.querySelectorAll("video");
+  ready(main, 8);
+  ready(left, 7);
+  ready(right, 6);
+  await click("播放");
+  main.currentTime = 4;
+  fireEvent.timeUpdate(main);
+  assert.equal(left.currentTime, 4);
+  fill('[aria-label="播放速度"]', "2");
+  assert.equal(right.playbackRate, 2);
+  await click("下一帧");
+  assert.equal(main.currentTime, 4.1);
+  await click("上一帧");
+  fill("input[type=range]", "8");
+  await click("播放");
+  assert.equal(main.currentTime, 0);
+  main.currentTime = 8;
+  fireEvent.ended(main);
+  assert.equal(right.currentTime, 6);
+  await click("左腕相机");
+  assert.equal(document.querySelectorAll("video").length, 1);
+  handlers[video] = () => failure(409, "修订已变化");
+  fireEvent.error(element("video"));
+  await click("重新加载视频");
+  await screen.findByText("修订已变化");
+  handlers[video] = resultRoutes[video];
+  await click("刷新录制列表");
+  await until(() => calls.filter((c) => c.key === preview).length === 2);
+  assert.equal(
+    calls.find((c) => c.key === video).query.get("input_revision"),
+    "rev-7",
+  );
+});
+
+/** 导出只传结果连接，标注变更必须另存并在重试时固定幂等键。 */
+test("定位空输出、导出和校对另存", async (t) => {
+  const review = "POST " + detail + "/reviews";
+  const deliver = "PUT " + detail + "/export";
+  const { calls, handlers, navigation } = mount(
+    t,
+    h(DatasetDetail, { id: "record" }),
+    {
+      ...resultRoutes,
+      [review]: () => failure(500, "保存未确认"),
+      [deliver]: {
+        files: 8,
+        reused: 2,
+        bytes: 4096,
+        bucket: "lab",
+        prefix: "out/record/",
+      },
+    },
+    "/datasets/record",
+  );
+  await screen.findByText("标注覆盖 1 / 2");
+  await click("导出到七牛云");
+  await screen.findByText(/已核验 8 个文件/);
+  assert.deepEqual(calls.find((c) => c.key === deliver).body, {
+    connection_id: "output",
+  });
+  fill('[placeholder="本页编号 / 任务"]', "空白");
+  await click("清空搜索");
+  fill('[aria-label="定位空输出"]', "1");
+  await screen.findByText("该 Episode 没有相机视频");
+  await click("上一页");
+  await click("校对");
+  await click("定位第 1 段");
+  assert.equal(element("input[type=range]").value, "1");
+  await click("删除此段");
+  await click("添加动作段");
+  await click("恢复原值");
+  await click("移除标注");
+  await click("恢复原值");
+  if (screen.queryByRole("button", { name: "校对" })) {
+    await click("校对");
+  }
+  fill(".review-segments textarea", "取绿色瓶子");
+  fireEvent.change(screen.getByLabelText("结束（秒）"), {
+    target: { value: "3" },
+  });
+  fireEvent.change(screen.getByLabelText("动作说明"), {
+    target: { value: "夹起绿瓶" },
+  });
+  fill('[aria-label="校对版本名称"]', "复核版");
+  const alert = new window.Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(alert);
+  assert.equal(alert.defaultPrevented, true);
+  await click("保存为新数据集");
+  await screen.findByText("保存未确认");
+  handlers[review] = { dataset_id: "reviewed" };
+  await click("保存为新数据集");
+  await until(() => navigation[0] === "/datasets/reviewed");
+  const writes = calls.filter((c) => c.key === review);
+  assert.equal(
+    writes[0].options.headers.get("Idempotency-Key"),
+    writes[1].options.headers.get("Idempotency-Key"),
+  );
+  assert.equal(JSON.parse(writes[1].body.changes[0].text).segments[0].end, 3);
+});

@@ -7,9 +7,8 @@ test:
 # 不启动服务；提供本地 PostgreSQL 连接时也执行数据库用例。
 check: check-go check-ui
 
-# 完整验收要求本地 PostgreSQL，全部 Go 用例带竞态检测且不使用缓存。
-verify: require-test-db check-go-static check-ui
-	go test -count=1 -race ./...
+# 完整验收与覆盖率使用同一次测试，保留竞态检测和前端生产构建。
+verify: require-test-db check-go-static check-ui coverage-go
 
 check-go: check-go-static
 	go test ./...
@@ -19,11 +18,36 @@ check-go-static:
 		if [ -n "$$unformatted" ]; then printf '请用 gofmt 格式化：\n%s\n' "$$unformatted"; exit 1; fi
 	go vet ./...
 
-check-ui:
+check-ui: coverage-ui
 	npm --prefix frontend run format:check
-	npm --prefix frontend test
 	npm --prefix frontend run build
 	npm --prefix frontend run typecheck
+
+.PHONY: coverage coverage-go coverage-ui
+
+# 路由集成测试依赖 PostgreSQL，不能用跳过数据库的结果生成覆盖率基线。
+coverage: require-test-db coverage-go coverage-ui
+
+# 跨包插桩才能统计路由测试实际经过的服务、存储和仓储。
+coverage-go: require-test-db
+	mkdir -p coverage
+	go test -count=1 -race -covermode=atomic \
+		-coverpkg="$$(go list ./... | grep -v '/api/testutil/' | paste -sd, -)" \
+		-coverprofile=coverage/go.out ./...
+	grep -Eq '^github.com/sunqirui1987/pi-las/api/.+\.go:.* [1-9][0-9]*$$' coverage/go.out
+	go tool cover -func=coverage/go.out > coverage/go-functions.txt
+	tail -n 1 coverage/go-functions.txt
+	go tool cover -html=coverage/go.out -o coverage/go.html
+	@awk '/^total:/ { passed = ($$NF + 0 > 85) } END { exit !passed }' coverage/go-functions.txt || \
+		{ echo 'Go 语句覆盖率必须超过 85%'; exit 1; }
+
+# 在仓库根目录生成 LCOV，路径与 GitHub 上的 TypeScript 源码一致。
+coverage-ui:
+	npm --prefix frontend run test:coverage
+	grep -Eq '^SF:frontend/src/.+\.tsx?$$' coverage/frontend/lcov.info
+	grep -Eq '^DA:[0-9]+,[1-9]' coverage/frontend/lcov.info
+	@awk -F: '/^LF:/ { lines += $$2 } /^LH:/ { hits += $$2 } END { exit !(hits * 100 > lines * 80) }' coverage/frontend/lcov.info || \
+		{ echo '前端行覆盖率必须超过 80%'; exit 1; }
 
 # 使用本地 PostgreSQL 验证路由与持久化，测试自行创建和清理临时 schema。
 require-test-db:
