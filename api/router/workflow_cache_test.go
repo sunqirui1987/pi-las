@@ -15,6 +15,7 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
 	"github.com/sunqirui1987/pi-las/api/service/taskqueue"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
+	"github.com/sunqirui1987/pi-las/api/service/worknode"
 	"gorm.io/gorm"
 )
 
@@ -26,10 +27,10 @@ func TestWorkflowNodeCache(t *testing.T) {
 	promoteFixtureActor(t, db)
 	objects := newEpisodeStorage(t)
 	routes, pool := workflowFixture(t, db, objects)
-	flow := saveFixtureWorkflow(t, routes, pool)
+	flow := saveFixtureWorkflow(t, routes)
 	dataID := workflowRecording(t, db, routes)
 	second := workflow.Node{ID: "second", Ref: flow.Graph.Nodes[0].Ref, X: 250,
-		Bindings: map[string]workflow.InputBinding{"greeting": {Source: "upstream", NodeID: "greet", Field: "greeting"}},
+		Bindings: map[string]worknode.InputBinding{"greeting": {Source: "upstream", NodeID: "greet", Field: "greeting"}},
 	}
 	flow.Graph.Nodes = append(flow.Graph.Nodes, second)
 	flow.Graph.Edges[1].To = second.ID
@@ -102,25 +103,25 @@ func TestWorkflowNodeCache(t *testing.T) {
 	if len(annotations) != 2 || annotations[0].ID == annotations[1].ID {
 		t.Fatal("两个实例的同名输出必须保留各自的数据集标注")
 	}
-	flow.Graph.Nodes[0].Bindings = map[string]workflow.InputBinding{"greeting": {Source: "literal", Text: "updated"}}
+	flow.Graph.Nodes[0].Bindings = map[string]worknode.InputBinding{"greeting": {Source: "literal", Text: "updated"}}
 	flow = updateCacheGraph(t, routes, flow)
 	input.Revision = flow.Revision
 	assertCacheRun(t, complete("changed"), []bool{false, false, false, false}, "Hello, Hello, updated!!", true)
 	assertWorkflowTaskCount(t, db, 10)
-	flow.Graph.Nodes[1].Bindings["greeting"] = workflow.InputBinding{Source: "literal", Text: "only downstream"}
+	flow.Graph.Nodes[1].Bindings["greeting"] = worknode.InputBinding{Source: "literal", Text: "only downstream"}
 	flow = updateCacheGraph(t, routes, flow)
 	input.Revision = flow.Revision
 	assertCacheRun(t, complete("downstream"), []bool{true, true, false, false}, "Hello, only downstream!", true)
 	assertWorkflowTaskCount(t, db, 12)
 
-	flow.Graph.Nodes[0].Bindings["greeting"] = workflow.InputBinding{Source: "annotation", Field: annotations[1].ID}
+	flow.Graph.Nodes[0].Bindings["greeting"] = worknode.InputBinding{Source: "annotation", Field: annotations[1].ID}
 	flow = updateCacheGraph(t, routes, flow)
 	input = workflow.RunRequest{Revision: flow.Revision, DatasetID: full.ResultID, Mode: workflow.ModeNode, TargetNodeID: "greet"}
 	assertCacheRun(t, complete("annotation"), []bool{false, false}, "Hello, Hello, Hello, 1!!!", false)
 	assertWorkflowTaskCount(t, db, 14)
 
-	flow.Graph.Nodes[0].Bindings["greeting"] = workflow.InputBinding{Source: "literal", Text: strings.Repeat("a", 80)}
-	flow.Graph.Nodes[1].Bindings["greeting"] = workflow.InputBinding{Source: "upstream", NodeID: "greet", Field: "greeting"}
+	flow.Graph.Nodes[0].Bindings["greeting"] = worknode.InputBinding{Source: "literal", Text: strings.Repeat("a", 80)}
+	flow.Graph.Nodes[1].Bindings["greeting"] = worknode.InputBinding{Source: "upstream", NodeID: "greet", Field: "greeting"}
 	flow = updateCacheGraph(t, routes, flow)
 	input = workflow.RunRequest{Revision: flow.Revision, DatasetID: dataID, Mode: workflow.ModeAll}
 	failed := complete("bad-chain")

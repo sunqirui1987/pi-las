@@ -5,7 +5,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "format:check": "prettier --check src next.config.ts tsconfig.json package.json",
+    "format:check": "prettier --check src tests next.config.ts tsconfig.json package.json",
+    "test": "tsc -p tests/tsconfig.json && node --test .next/tests/tests/*.test.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"github.com/sunqirui1987/pi-las/api/model/entity"
@@ -62,41 +63,61 @@ func (r *DatasetRepository) BindDataset(ctx context.Context, workspaceID, datase
 	return nil
 }
 
-// Dataset 按工作空间查找共享登记。
+// datasetDetail 将登记和固定结果索引放在同一查询快照内。
+type datasetDetail struct {
+	entity.Dataset `gorm:"embedded"`
+	ResultSnapshot []byte
+}
+
+// Dataset 按工作空间同时查找登记和结果索引，避免并发删除时将结果误识别为源录制。
 func (r *DatasetRepository) Dataset(ctx context.Context, workspaceID, datasetID string) (dataset.Dataset, error) {
-	var row entity.Dataset
-	err := r.datasetDirectory(ctx, workspaceID).Where("id = ?", datasetID).Take(&row).Error
+	var row datasetDetail
+	snapshot := r.database.Session(ctx).Model(&entity.DatasetResult{}).Select("snapshot").
+		Where("workspace_id = ? AND dataset_id = ?", workspaceID, datasetID)
+	table := (entity.Dataset{}).TableName()
+	err := r.datasetDirectory(ctx, workspaceID).Model(&entity.Dataset{}).
+		Select(table+".*, (?) AS result_snapshot", snapshot).Where("id = ?", datasetID).Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return dataset.Dataset{}, notFound("dataset_id")
 	}
 	if err != nil {
 		return dataset.Dataset{}, databaseError("读取数据集", err)
 	}
-	return r.attachResult(ctx, workspaceID, datasetFromEntity(row))
+	item := datasetFromEntity(row.Dataset)
+	if len(row.ResultSnapshot) != 0 {
+		var result dataset.ResultSnapshot
+		if err := json.Unmarshal(row.ResultSnapshot, &result); err != nil {
+			return dataset.Dataset{}, err
+		}
+		item.Result = &result
+		item.IsResult = true
+	}
+	return item, nil
 }
 
-// Datasets 按名称筛选当前工作台，搜索中的下划线按字面匹配。
+// datasetSummary 标记是否为结果数据集，列表无需读取固定索引正文。
+type datasetSummary struct {
+	entity.Dataset `gorm:"embedded"`
+	IsResult       bool
+}
+
+// Datasets 按名称筛选当前工作台，在同一快照读取登记和结果标记。
 func (r *DatasetRepository) Datasets(ctx context.Context, workspaceID, query string) ([]dataset.Dataset, error) {
-	statement := r.datasetDirectory(ctx, workspaceID)
+	table := (entity.Dataset{}).TableName()
+	result := r.resultIDs(ctx, workspaceID).Where("dataset_id = " + table + ".id")
+	statement := r.datasetDirectory(ctx, workspaceID).Model(&entity.Dataset{}).
+		Select(table+".*, EXISTS (?) AS is_result", result)
 	if query != "" {
 		statement = statement.Where("(strpos(lower(name), lower(?)) > 0 OR strpos(lower(display_name), lower(?)) > 0)", query, query)
 	}
-	var rows []entity.Dataset
+	var rows []datasetSummary
 	if err := statement.Order("name ASC").Order("id ASC").Find(&rows).Error; err != nil {
 		return nil, databaseError("列出数据集", err)
 	}
 	items := make([]dataset.Dataset, 0, len(rows))
-	var resultIDs []string
-	if err := r.database.Session(ctx).Model(&entity.DatasetResult{}).Where("workspace_id = ?", workspaceID).Pluck("dataset_id", &resultIDs).Error; err != nil {
-		return nil, databaseError("读取结果登记标记", err)
-	}
-	results := make(map[string]bool, len(resultIDs))
-	for _, id := range resultIDs {
-		results[id] = true
-	}
 	for _, row := range rows {
-		item := datasetFromEntity(row)
-		item.IsResult = results[row.ID]
+		item := datasetFromEntity(row.Dataset)
+		item.IsResult = row.IsResult
 		items = append(items, item)
 	}
 	return items, nil

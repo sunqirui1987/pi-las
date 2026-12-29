@@ -42,7 +42,7 @@ type datasetConsole interface {
 	CommitEditDirectory(context.Context, string, dataset.RecordingEdit) error
 	// UpdateMetadata 只修改共享登记名称和显示名称，不改变目录绑定。
 	UpdateMetadata(context.Context, string, dataset.Metadata) error
-	// Delete 删除未被引用的共享登记，不删除存储中的对象。
+	// Delete 删除共享登记及其结果索引，保留存储中的录制。
 	Delete(context.Context, string) error
 	// PreviewDataset 读取一页 Episode；已发布结果按固定清单展示，不更新快照。
 	PreviewDataset(context.Context, string, int) (dataset.Preview, error)

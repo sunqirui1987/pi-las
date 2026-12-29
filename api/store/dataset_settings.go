@@ -59,18 +59,13 @@ func (r *DatasetRepository) UpdateRecording(ctx context.Context, workspaceID, da
 	})
 }
 
-// DeleteDataset 按工作空间删除指定登记，不改动远端录制。
+// DeleteDataset 删除共享登记，数据库同时删除其固定结果索引。
 func (r *DatasetRepository) DeleteDataset(ctx context.Context, workspaceID, datasetID string) error {
-	result := r.datasetDirectory(ctx, workspaceID).Where("id = ? AND id NOT IN (?)", datasetID, r.resultIDs(ctx, workspaceID)).Delete(&entity.Dataset{})
+	result := r.datasetDirectory(ctx, workspaceID).Where("id = ?", datasetID).Delete(&entity.Dataset{})
 	if result.Error != nil {
 		return databaseError("删除数据集", result.Error)
 	}
 	if result.RowsAffected != 1 {
-		if item, err := r.Dataset(ctx, workspaceID, datasetID); err == nil && item.IsResult {
-			return domain.Problem("CONFLICT", "dataset_id", "工作流结果保留为固定数据集")
-		} else if err != nil {
-			return err
-		}
 		return notFound("dataset_id")
 	}
 	return nil

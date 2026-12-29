@@ -1,0 +1,23 @@
+/** 工作流回执只给出错误码。保留诊断编号，不推断传输故障的具体原因。 */
+const reasons = new Map([
+  [
+    "MODEL_RESULT_UNKNOWN",
+    "未能确认模型结果。为避免重复调用，系统没有自动重发。",
+  ],
+  ["NO_ALLOWED_ROUTE", "执行权限、模型连接或输入数据不可用，请检查运行配置。"],
+  ["INPUT_REVISION_CHANGED", "输入已变化，请重新检查数据集和节点配置。"],
+  ["TIMEOUT", "本次运行已超时。"],
+  ["FORBIDDEN", "执行权限或依赖校验未通过。"],
+  ["INVALID_INPUT", "输入与算子要求不符，请检查本条数据和字段绑定。"],
+  ["OPERATOR_OUTPUT_INVALID", "算子输出不符合结果格式或大小限制。"],
+  ["OPERATOR_FAILED", "算子调用失败，请核对输入和服务配置。"],
+  ["CONFLICT", "运行依赖已变化，请检查节点和连接配置。"],
+  ["WORKFLOW_FAILED", "工作流执行失败，请查看运行记录。"],
+]);
+
+/** 概览与表格显示简短提示，详情还显示原始错误码。 */
+export function workflowFailure(code: string, detail = false) {
+  const message = reasons.get(code);
+  if (!message) return code;
+  return detail ? message + "（" + code + "）" : message;
+}

@@ -67,28 +67,18 @@ type RunAccounts interface {
 	ResolveWorkspace(context.Context, string, string) (auth.Identity, error)
 }
 
-// RunOperatorTasks 只允许编排受理和读取内部算子子任务。
-type RunOperatorTasks interface {
-	// Available 复核缓存命中所需的当前算子资格。
-	Available(context.Context, string, string) (bool, error)
-	// SubmitWorkflow 受理一条工作流步骤的子任务。
-	SubmitWorkflow(context.Context, operatortask.TaskSubmit, string) (operatortask.TaskReceipt, error)
-	// PollWorkflow 查询原来受理的子任务回执。
-	PollWorkflow(context.Context, operatortask.TaskPoll) (operatortask.TaskReceipt, error)
-}
-
-// RunService 编排已有算子任务，不直接调用模型。
+// RunService 调度工作节点并持久化检查点，不直接执行算子。
 type RunService struct {
 	flows    *Service
 	datasets *dataset.DatasetService
 	accounts RunAccounts
 	repo     RunRepository
-	tasks    RunOperatorTasks
+	nodes    *worknode.Service
 }
 
 // NewRunService 注入编排依赖，不启动后台循环。
-func NewRunService(flows *Service, datasets *dataset.DatasetService, accounts RunAccounts, repo RunRepository, tasks RunOperatorTasks) *RunService {
-	return &RunService{flows: flows, datasets: datasets, accounts: accounts, repo: repo, tasks: tasks}
+func NewRunService(flows *Service, datasets *dataset.DatasetService, accounts RunAccounts, repo RunRepository, nodes *worknode.Service) *RunService {
+	return &RunService{flows: flows, datasets: datasets, accounts: accounts, repo: repo, nodes: nodes}
 }
 
 // RunRequest 使用最后保存的工作流修订和一个已登记数据集。
@@ -101,19 +91,20 @@ type RunRequest struct {
 
 // RunView 向原发起人公开状态及成功后的共享结果编号。
 type RunView struct {
-	Mode         string        `json:"mode"`
-	TargetNodeID string        `json:"target_node_id,omitempty"`
-	Layout       *RunLayout    `json:"layout,omitempty"`
-	ID           string        `json:"run_id"`
-	Version      int           `json:"version"`
-	Revision     int           `json:"revision"`
-	InputID      string        `json:"input_dataset_id"`
-	ResultID     string        `json:"result_dataset_id,omitempty"`
-	Status       string        `json:"status"`
-	Code         string        `json:"code,omitempty"`
-	StartedAt    time.Time     `json:"started_at"`
-	EndedAt      *time.Time    `json:"ended_at,omitempty"`
-	Steps        []RunStepView `json:"steps,omitempty"`
+	Mode          string        `json:"mode"`
+	TargetNodeID  string        `json:"target_node_id,omitempty"`
+	Layout        *RunLayout    `json:"layout,omitempty"`
+	ID            string        `json:"run_id"`
+	Version       int           `json:"version"`
+	Revision      int           `json:"revision"`
+	InputID       string        `json:"input_dataset_id"`
+	ResultID      string        `json:"result_dataset_id,omitempty"`
+	ResultDeleted bool          `json:"result_dataset_deleted,omitempty"`
+	Status        string        `json:"status"`
+	Code          string        `json:"code,omitempty"`
+	StartedAt     time.Time     `json:"started_at"`
+	EndedAt       *time.Time    `json:"ended_at,omitempty"`
+	Steps         []RunStepView `json:"steps,omitempty"`
 }
 
 // RunStepView 只公开已提交的适配结果和安全步骤状态。
@@ -131,6 +122,7 @@ type RunStepView struct {
 
 // PreparedRun 传递已固定的录制清单与有界步骤，只由服务端生成。
 type PreparedRun struct {
+	calls    map[int]operatortask.EpisodeCall
 	scope    RunScope
 	request  RunRequest
 	snapshot dataset.ResultSnapshot
@@ -175,11 +167,17 @@ func (s *RunService) Prepare(ctx context.Context, id string, input RunRequest) (
 	if err != nil {
 		return PreparedRun{}, err
 	}
-	steps, err := compileSteps(plan, snapshot, input.Mode)
+	compiled, err := s.compileSteps(ctx, scope.Workspace, plan, snapshot, input.Mode)
 	if err != nil {
 		return PreparedRun{}, err
 	}
-	prepared := PreparedRun{scope: scope, request: input, snapshot: snapshot, steps: steps}
+	prepared := PreparedRun{
+		calls:    compiled.Calls,
+		scope:    scope,
+		request:  input,
+		snapshot: snapshot,
+		steps:    compiled.Steps,
+	}
 	if input.Mode == ModeNode {
 		if err := s.pinDependencies(ctx, prepared); err != nil {
 			return PreparedRun{}, err
@@ -201,7 +199,11 @@ func (s *RunService) Submit(ctx context.Context, input PreparedRun, requestID st
 	if err := s.datasets.CheckWorkflowBinding(ctx, input.request.DatasetID, input.snapshot); err != nil {
 		return RunView{}, err
 	}
-	payload, err := json.Marshal(input.snapshot)
+	plan := operatortask.WorkflowSnapshot{ResultSnapshot: input.snapshot, Calls: input.calls}
+	if err := s.nodes.CheckDependencies(ctx, scope.Workspace, plan); err != nil {
+		return RunView{}, err
+	}
+	payload, err := json.Marshal(plan)
 	if err != nil {
 		return RunView{}, err
 	}
@@ -280,6 +282,8 @@ func scopeForRun(ctx context.Context, workflow, id string) (RunScope, error) {
 func runView(row entity.WorkflowRun, steps []entity.WorkflowRunStep) RunView {
 	view := RunView{ID: row.ID, Version: row.ReleaseVersion, Revision: row.Revision, InputID: row.InputID, ResultID: row.ResultID, Mode: row.Mode, TargetNodeID: row.TargetNodeID,
 		Status: row.Status, Code: row.Code, StartedAt: row.StartedAt, EndedAt: row.EndedAt}
+	// 全部运行成功时原子发布结果；回执投影会省略已删除的共享结果编号。
+	view.ResultDeleted = row.Mode == ModeAll && row.Status == runCompleted && row.ResultID == ""
 	for _, step := range steps {
 		item := RunStepView{Position: step.Position, Episode: step.Episode, NodeID: step.NodeID,
 			NodeName: step.NodeName, OperatorID: step.OperatorID, Status: step.Status, Code: step.Code}

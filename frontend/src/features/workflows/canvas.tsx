@@ -4,7 +4,6 @@ import {
   Handle,
   MarkerType,
   MiniMap,
-  NodeToolbar,
   Panel,
   Position,
   ReactFlow,
@@ -22,6 +21,7 @@ import {
   FolderOpen,
   Hand,
   Link2,
+  LayoutGrid,
   LogIn,
   LogOut,
   Map as MapIcon,
@@ -34,7 +34,7 @@ import {
   Undo2,
 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   FlowEdge,
   Graph,
@@ -42,39 +42,47 @@ import type {
 } from "../../adapters/workflows/workflows";
 import { CanvasButton, CanvasPalette } from "./canvas-chrome";
 import { CanvasPorts } from "./canvas-ports";
+import { StatusMark } from "./run-progress";
+import type { NodeProgress, RunProgress } from "./run-status";
+import { arrangeGraph, cardSize, outputPosition } from "./canvas-layout";
 
 /** 画布展示的数据与服务端业务图分开，位置始终由业务图保存。 */
 type CardNode = Node<
-  { label: string; note: string; kind: "input" | "output" | "work" },
+  {
+    label: string;
+    note: string;
+    progress?: NodeProgress;
+    kind: "input" | "output" | "work";
+    blocked?: string;
+  },
   "studioCard"
 >;
 
-/** 一入一出端点与后端固定编号相同，不重复创建或删除。 */
-const endpoints: CardNode[] = [
-  {
-    id: "input",
+/** 单链端点不写入业务节点，输出随流程长度移动。 */
+function endpoint(id: "input" | "output", position: XYPosition): CardNode {
+  const input = id === "input";
+  return {
+    id,
     type: "studioCard",
-    position: { x: 0, y: 0 },
-    data: { kind: "input", label: "输入数据集", note: "点击选择数据集" },
+    position,
     draggable: false,
     deletable: false,
-  },
-  {
-    id: "output",
-    type: "studioCard",
-    position: { x: 620, y: 0 },
-    data: { kind: "output", label: "输出数据集", note: "点击查看运行结果" },
-    draggable: false,
-    deletable: false,
-  },
-];
+    data: {
+      kind: id,
+      label: input ? "输入数据集" : "输出数据集",
+      note: input ? "请选择数据集" : "发布共享结果数据集",
+    },
+  };
+}
 
-/** 卡片使用左右数据端口，点击即可查看版本与映射。 */
+/** 卡片只展示节点信息与运行状态，操作集中在属性面板。 */
 function StudioCard({ data, isConnectable }: NodeProps<CardNode>) {
   const Icon =
     data.kind === "input" ? LogIn : data.kind === "output" ? LogOut : Puzzle;
+  const status = data.progress;
+  const phase = status?.phase ?? "idle";
   return (
-    <div className="studio-node-card" data-kind={data.kind}>
+    <div className="studio-node-card" data-kind={data.kind} data-phase={phase}>
       {data.kind !== "input" && (
         <Handle
           type="target"
@@ -82,13 +90,34 @@ function StudioCard({ data, isConnectable }: NodeProps<CardNode>) {
           isConnectable={isConnectable}
         />
       )}
-      <span className="studio-node-mark">
-        <Icon size={17} aria-hidden />
-      </span>
-      <span className="studio-node-copy">
-        <strong>{data.label}</strong>
-        <small>{data.note}</small>
-      </span>
+      <div className="studio-node-main">
+        <span className="studio-node-mark">
+          <Icon size={17} aria-hidden />
+        </span>
+        <span className="studio-node-copy">
+          <strong title={data.label}>{data.label}</strong>
+          <small title={data.note}>{data.note}</small>
+        </span>
+      </div>
+      <div className="studio-node-status">
+        <StatusMark phase={phase} />
+        <strong title={status?.label}>{status?.label}</strong>
+        {status?.episode !== undefined && <span>Episode {status.episode}</span>}
+        {status?.total !== undefined ? (
+          <span className="studio-count">
+            {status.completed} / {status.total} 条
+          </span>
+        ) : (
+          <span className="studio-count">{status?.detail}</span>
+        )}
+      </div>
+      {!!status?.stepCount && (
+        <progress
+          aria-label="节点步骤进度"
+          max={status.stepCount}
+          value={status.stepsDone}
+        />
+      )}
       {data.kind !== "output" && (
         <Handle
           type="source"
@@ -103,33 +132,33 @@ function StudioCard({ data, isConnectable }: NodeProps<CardNode>) {
 /** React Flow 的节点组件保持稳定，避免移动时重挂载端口。 */
 const nodeTypes = { studioCard: StudioCard };
 
-/** 固定卡片尺寸供端口、边界和缩略图在受控节点更新后继续使用。 */
-const cardSize = { width: 204, height: 62 };
-
-/** 画布组件只接收业务状态、用户动作和可选的属性浮层。 */
+/** 画布只接收业务图和运行投影，属性面板不参与平移与缩放。 */
 type CanvasProps = {
   graph: Graph;
-  library: WorkNodeSummary[];
+  nodeCatalog: WorkNodeSummary[];
+  insertableNodes: WorkNodeSummary[];
   selected: string;
+  selectedSummary?: WorkNodeSummary;
   editable: boolean;
-  libraryError?: string;
+  nodesError?: string;
   canUndo: boolean;
   canRedo: boolean;
   inputNote?: string;
-  outputNote?: string;
-  nodeNotes?: Record<string, string>;
+  episodeCount?: number;
+  progress?: RunProgress;
+  queued: boolean;
+  problemNodeID?: string;
   reveal?: { id: string };
-  children?: ReactNode;
   /** 应用新的编排图。 */
   onChange: (graph: Graph) => void;
   /** 切换当前选中的卡片。 */
   onSelect: (id: string) => void;
+  /** 离开画布前保护未保存的编辑。 */
+  onNavigate: (event: { preventDefault: () => void }) => void;
   /** 在视口位置插入指定工作节点。 */
   onInsert: (node: WorkNodeSummary, position: XYPosition) => void;
-  /** 重新获取节点库。 */
-  onRetryLibrary: () => void;
-  /** 在当前画布上打开节点库弹窗。 */
-  onOpenLibrary: () => void;
+  /** 重新获取可选工作节点。 */
+  onRetryNodes: () => void;
   /** 撤销最近的编辑。 */
   onUndo: () => void;
   /** 恢复最近的撤销。 */
@@ -146,18 +175,28 @@ export function Canvas(props: CanvasProps) {
 }
 
 /** 工作节点使用固定版本，目录缺旧版时仍显示熟悉的名称。 */
-function canvasNodes(graph: Graph, library: WorkNodeSummary[]): CardNode[] {
+function canvasNodes(
+  graph: Graph,
+  nodeCatalog: WorkNodeSummary[],
+  selectedSummary?: WorkNodeSummary,
+): CardNode[] {
   return [
-    ...endpoints,
+    endpoint("input", { x: 0, y: 0 }),
+    endpoint("output", outputPosition(graph)),
     ...graph.nodes.map((node): CardNode => {
-      const item = library.find(
-        (entry) =>
-          entry.node_id === node.ref.node_id &&
-          entry.version === node.ref.version,
-      );
+      const item =
+        (selectedSummary?.node_id === node.ref.node_id &&
+        selectedSummary.version === node.ref.version
+          ? selectedSummary
+          : undefined) ??
+        nodeCatalog.find(
+          (entry) =>
+            entry.node_id === node.ref.node_id &&
+            entry.version === node.ref.version,
+        );
       const name =
         item?.name ??
-        library.find((entry) => entry.node_id === node.ref.node_id)?.name;
+        nodeCatalog.find((entry) => entry.node_id === node.ref.node_id)?.name;
       return {
         id: node.id,
         type: "studioCard",
@@ -166,13 +205,11 @@ function canvasNodes(graph: Graph, library: WorkNodeSummary[]): CardNode[] {
           kind: "work",
           label: node.name || name || "工作节点",
           note:
-            "v" +
+            "工作节点 · v" +
             node.ref.version +
-            (item
-              ? item.ready
-                ? " · " + item.step_count + " 个算子"
-                : " · 暂不可运行"
-              : ""),
+            (item ? " · " + item.step_count + " 个步骤" : ""),
+          blocked:
+            item && !item.ready ? item.blocked_by || "暂不可运行" : undefined,
         },
       };
     }),
@@ -203,59 +240,100 @@ function connectionError(graph: Graph, edge: FlowEdge) {
 /** 浮层关闭后归还焦点，点击画布则回到编排。 */
 function CanvasSurface({
   graph,
-  library,
+  nodeCatalog,
+  insertableNodes,
   selected,
+  selectedSummary,
   editable,
-  libraryError,
+  nodesError,
   canUndo,
   canRedo,
   inputNote,
-  outputNote,
-  nodeNotes,
+  episodeCount,
+  progress,
+  queued,
+  problemNodeID,
   reveal,
-  children,
   onChange,
   onSelect,
+  onNavigate,
   onInsert,
-  onRetryLibrary,
-  onOpenLibrary,
+  onRetryNodes,
   onUndo,
   onRedo,
 }: CanvasProps) {
   const canvas = useReactFlow<CardNode>();
   const scale = useStore((state) => state.transform[2]);
   const root = useRef<HTMLDivElement>(null);
+  const width = useStore((state) => state.width);
+  const height = useStore((state) => state.height);
+  const [arrangement, setArrangement] = useState(0);
   const [overlay, setOverlay] = useState<"add" | "connect">();
   const [anchor, setAnchor] = useState<XYPosition>();
   const [pan, setPan] = useState(true);
-  const [map, setMap] = useState(true);
+  const [map, setMap] = useState(false);
   const [error, setError] = useState("");
   const [markedNodes, setMarkedNodes] = useState<string[]>([]);
   const [markedEdges, setMarkedEdges] = useState<string[]>([]);
   const [moving, setMoving] = useState<Record<string, XYPosition>>({});
-  const nodes = canvasNodes(graph, library).map((node) => ({
-    ...node,
-    ...cardSize,
-    data: {
-      ...node.data,
-      note:
-        (node.id === "input"
-          ? inputNote
-          : node.id === "output"
-            ? outputNote
-            : nodeNotes?.[node.id] || undefined) ?? node.data.note,
-    },
-    ariaLabel: node.data.label,
-    selected: selected === node.id || markedNodes.includes(node.id),
-    position: moving[node.id] ?? node.position,
-  }));
-  const edges = graph.edges.map((edge) => ({
-    id: edge.from + ":" + edge.to,
-    source: edge.from,
-    target: edge.to,
-    selected: markedEdges.includes(edge.from + ":" + edge.to),
-    markerEnd: { type: MarkerType.ArrowClosed, color: "#aeb7c8" },
-  }));
+  /** 未受理时展示配置状态，运行中的节点优先展示已提交的检查点。 */
+  function cardStatus(node: CardNode): NodeProgress {
+    if (node.id === problemNodeID)
+      return { phase: "blocked", label: "请检查配置" };
+    const state = progress?.cards.get(node.id);
+    if (state) return state;
+    if (node.data.blocked)
+      return { phase: "blocked", label: node.data.blocked };
+    if (node.id === "input") {
+      const detail =
+        episodeCount === undefined ? undefined : episodeCount + " 条 Episode";
+      return {
+        phase: inputNote ? "done" : "idle",
+        label: inputNote ? "已选择" : "待选择",
+        detail,
+      };
+    }
+    if (node.id === "output") return { phase: "idle", label: "未发布" };
+    if (queued) return { phase: "waiting", label: "读取进度中" };
+    return { phase: "idle", label: "等待运行" };
+  }
+  const nodes = canvasNodes(graph, nodeCatalog, selectedSummary).map((node) => {
+    const status = cardStatus(node);
+    const note = node.id === "input" && inputNote ? inputNote : node.data.note;
+    const count =
+      status.total === undefined
+        ? status.detail
+        : "完成 " + status.completed + " / " + status.total + " 条";
+    return {
+      ...node,
+      ...cardSize,
+      data: { ...node.data, note, progress: status },
+      ariaLabel: [node.data.label, note, status.label, count]
+        .filter(Boolean)
+        .join("，"),
+      selected: selected === node.id || markedNodes.includes(node.id),
+      position: moving[node.id] ?? node.position,
+    };
+  });
+  const edges = graph.edges.map((edge) => {
+    const source = progress?.cards.get(edge.from)?.phase;
+    const target = progress?.cards.get(edge.to)?.phase;
+    const passed = source === "done" || source === "reused";
+    const running = passed && target === "running";
+    const finished = passed && (target === "done" || target === "reused");
+    let color = "#566887";
+    if (running) color = "#8eb6ff";
+    if (finished) color = "#55bda5";
+    return {
+      id: edge.from + ":" + edge.to,
+      source: edge.from,
+      target: edge.to,
+      selected: markedEdges.includes(edge.from + ":" + edge.to),
+      animated: running,
+      style: { "--xy-edge-stroke": color } as React.CSSProperties,
+      markerEnd: { type: MarkerType.ArrowClosed, color },
+    };
+  });
 
   useEffect(() => {
     if (!overlay || !editable) return;
@@ -266,10 +344,23 @@ function CanvasSurface({
     root.current?.querySelector<HTMLElement>(control)?.focus();
   }, [overlay, editable]);
 
+  // 只在视口尺寸或选中目标变化时调整位置，轮询不会打断缩放和拖动。
   useEffect(() => {
-    if (!reveal) return;
-    void canvas.fitView({ nodes: [reveal], duration: 220, maxZoom: 1.1 });
-  }, [canvas, reveal]);
+    const viewport = root.current;
+    if (!viewport || !width || !height) return;
+    const frame = requestAnimationFrame(() => {
+      const node = selected && canvas.getNode(selected);
+      const bounds = canvas.getNodesBounds(canvas.getNodes());
+      const readable =
+        width > bounds.width * 0.78 && height > bounds.height + 140;
+      if (node && !readable) {
+        centerCard(canvas, node, viewport);
+      } else {
+        void canvas.fitView({ padding: 0.12, maxZoom: 1.08, duration: 180 });
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [canvas, width, height, selected, reveal, arrangement]);
 
   /** 切换浮层时取消右键插入位置。 */
   function toggle(panel: typeof overlay) {
@@ -287,6 +378,12 @@ function CanvasSurface({
       ?.focus();
   }
 
+  /** 打开卡片时收起当前工具，视口按面板占用的空间调整。 */
+  function inspect(id: string) {
+    toggle(undefined);
+    onSelect(id);
+  }
+
   /** 用当前窗口中央或右键位置插入，避开重叠的卡片。 */
   function insert(node: WorkNodeSummary) {
     const bounds = root.current?.getBoundingClientRect();
@@ -297,16 +394,16 @@ function CanvasSurface({
         x: bounds.left + bounds.width / 2,
         y: bounds.top + bounds.height / 2,
       });
-    let y = point.y - 32;
-    const x = Math.max(-9900, Math.min(9900, point.x - 100));
+    let y = point.y - cardSize.height / 2;
+    const x = Math.max(-9900, Math.min(9900, point.x - cardSize.width / 2));
     while (
       nodes.some(
         (item) =>
-          Math.abs(item.position.x - x) < 216 &&
-          Math.abs(item.position.y - y) < 78,
+          Math.abs(item.position.x - x) < cardSize.width + 12 &&
+          Math.abs(item.position.y - y) < cardSize.height + 16,
       )
     ) {
-      y += 92;
+      y += cardSize.height + 30;
     }
     onInsert(node, {
       x: Math.round(x),
@@ -317,7 +414,9 @@ function CanvasSurface({
 
   /** 数据集端点已有固定实例，菜单导航至对应卡片。 */
   function focusEndpoint(id: "input" | "output") {
-    void canvas.fitView({ nodes: [{ id }], duration: 220, maxZoom: 1.1 });
+    const viewport = root.current;
+    const node = canvas.getNode(id);
+    if (viewport && node) centerCard(canvas, node, viewport);
     closeTools();
     onSelect(id);
   }
@@ -401,8 +500,7 @@ function CanvasSurface({
         const id = event.target.dataset.id;
         if (!id) return;
         event.preventDefault();
-        toggle(undefined);
-        onSelect(id);
+        inspect(id);
       }}
     >
       <ReactFlow<CardNode>
@@ -411,10 +509,7 @@ function CanvasSurface({
         nodeTypes={nodeTypes}
         onConnect={handleConnect}
         onNodesChange={handleNodes}
-        onNodeClick={(_, node) => {
-          toggle(undefined);
-          onSelect(node.id);
-        }}
+        onNodeClick={(_, node) => inspect(node.id)}
         onPaneClick={() => {
           setMarkedNodes([]);
           setMarkedEdges([]);
@@ -475,10 +570,10 @@ function CanvasSurface({
         minZoom={0.18}
         maxZoom={2.4}
         fitView
-        fitViewOptions={{ padding: 0.28, maxZoom: 1.05 }}
+        fitViewOptions={{ padding: 0.12, maxZoom: 1.08 }}
         proOptions={{ hideAttribution: true }}
       >
-        <Background gap={6} size={0.55} color="#292929" />
+        <Background gap={16} size={0.85} color="#283044" />
         <Panel
           position="top-left"
           className="studio-rail"
@@ -489,6 +584,7 @@ function CanvasSurface({
             href="/datasets"
             aria-label="数据集"
             title="数据集"
+            onNavigate={onNavigate}
           >
             <FolderOpen size={20} />
           </Link>
@@ -496,7 +592,7 @@ function CanvasSurface({
             label="定位数据集端点"
             onClick={() => {
               void canvas.fitView({
-                nodes: endpoints,
+                nodes: nodes.slice(0, 2),
                 padding: 0.25,
                 maxZoom: 1.1,
                 duration: 220,
@@ -505,21 +601,17 @@ function CanvasSurface({
           >
             <Database size={19} />
           </CanvasButton>
-          <CanvasButton label="工作节点库" onClick={onOpenLibrary}>
-            <Puzzle size={20} />
-          </CanvasButton>
         </Panel>
         <Panel position="bottom-center" className="studio-dock-panel">
           {editable && overlay === "add" && (
             <CanvasPalette
-              library={library}
-              error={libraryError}
-              retry={onRetryLibrary}
+              availableNodes={insertableNodes}
+              error={nodesError}
+              retry={onRetryNodes}
               limit={graph.nodes.length >= 12}
               onInsert={insert}
               onEndpoint={focusEndpoint}
               onClose={closeTools}
-              onOpenLibrary={onOpenLibrary}
             />
           )}
           {editable && overlay === "connect" && (
@@ -597,6 +689,26 @@ function CanvasSurface({
               <Plus size={17} />
             </CanvasButton>
             <CanvasButton
+              label="整理布局"
+              disabled={!editable || !graph.nodes.length}
+              onClick={() => {
+                const arranged = arrangeGraph(graph);
+                if (
+                  arranged.nodes.some(
+                    (node, index) =>
+                      node.x !== graph.nodes[index].x ||
+                      node.y !== graph.nodes[index].y,
+                  )
+                ) {
+                  onChange(arranged);
+                }
+                onSelect("");
+                setArrangement((previous) => previous + 1);
+              }}
+            >
+              <LayoutGrid size={16} />
+            </CanvasButton>
+            <CanvasButton
               label="适应画布"
               onClick={() => {
                 void canvas.fitView({
@@ -655,56 +767,27 @@ function CanvasSurface({
             zoomable
           />
         )}
-        {children && <CardSettings nodeID={selected}>{children}</CardSettings>}
       </ReactFlow>
     </div>
   );
 }
 
-/** 设置面板跟随单张卡片，缩放时保持可操作的字号和宽度。 */
-function CardSettings({
-  nodeID,
-  children,
-}: {
-  nodeID: string;
-  children: ReactNode;
-}) {
-  const width = useStore((state) => state.width);
-  const height = useStore((state) => state.height);
-  const zoom = useStore((state) => state.transform[2]);
-  const centerX = useStore((state) => {
-    const node = state.nodeLookup.get(nodeID);
-    return (
-      ((node?.internals.positionAbsolute.x ?? 0) + cardSize.width / 2) *
-        state.transform[2] +
-      state.transform[0]
-    );
-  });
-  const centerY = useStore((state) => {
-    const node = state.nodeLookup.get(nodeID);
-    return (
-      ((node?.internals.positionAbsolute.y ?? 0) + cardSize.height / 2) *
-        state.transform[2] +
-      state.transform[1]
-    );
-  });
-  const halfWidth = Math.min(300, width - 20) / 2;
-  const boundedX = Math.max(
-    halfWidth + 10,
-    Math.min(width - halfWidth - 10, centerX),
-  );
-  const above =
-    height - centerY - (cardSize.height * zoom) / 2 < 235 &&
-    centerY > height / 2;
-  return (
-    <NodeToolbar
-      nodeId={nodeID}
-      position={above ? Position.Top : Position.Bottom}
-      isVisible
-      className="studio-node-settings nodrag nopan nowheel"
-      style={{ marginLeft: boundedX - centerX }}
-    >
-      {children}
-    </NodeToolbar>
+/** 将卡片放在可操作区域；窄屏为底部属性面板留出空间。 */
+function centerCard(
+  canvas: ReturnType<typeof useReactFlow<CardNode>>,
+  node: CardNode,
+  viewport: HTMLElement,
+) {
+  const compact = viewport.clientWidth <= 760;
+  const zoom = compact ? 1 : Math.max(0.8, Math.min(1.1, canvas.getZoom()));
+  const x = (node.position.x + cardSize.width / 2) * zoom;
+  const y = (node.position.y + cardSize.height / 2) * zoom;
+  void canvas.setViewport(
+    {
+      x: viewport.clientWidth / 2 - x,
+      y: viewport.clientHeight * 0.45 - y,
+      zoom,
+    },
+    { duration: 220 },
   );
 }

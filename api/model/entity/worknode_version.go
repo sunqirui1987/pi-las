@@ -1,7 +1,7 @@
-// 本文件保存发布后不可修改的工作节点版本。
+// 本文件只参与现有数据库结构校验，工作节点由 Go 代码定义。
 package entity
 
-// WorkNodeVersion 保存节点步骤、映射和参数声明，不保存运行数据。
+// WorkNodeVersion 描述现有表结构，工作流不在此读写节点。
 type WorkNodeVersion struct {
 	WorkspaceID string   `gorm:"column:workspace_id;type:text;primaryKey;not null"`
 	NodeID      string   `gorm:"column:node_id;type:text;primaryKey;not null"`

@@ -4,15 +4,19 @@ package router_test
 import (
 	"bytes"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/sunqirui1987/pi-las/api/domain"
+	"github.com/sunqirui1987/pi-las/api/handler"
 	"github.com/sunqirui1987/pi-las/api/logging"
+	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
 )
 
-// TestWorkflowDatasetPassthrough 验证空图可保存但拒绝运行、直连受理、原回执重放和固定修订输出。
+// TestWorkflowDatasetPassthrough 验证固定修订输出，以及删除定义和结果后的回执与恢复能力。
 func TestWorkflowDatasetPassthrough(t *testing.T) {
 	db := newMemberTestDatabase(t)
 	objects := newEpisodeStorage(t)
@@ -59,9 +63,33 @@ func TestWorkflowDatasetPassthrough(t *testing.T) {
 	if len(preview.Samples) != 2 {
 		t.Fatal("共享直连结果没有保留全部 Episode")
 	}
+	listed := workflowResponse[struct{ Items []dataset.Dataset }](t, accountCall(routes, http.MethodGet, consoleDatasets+"?q="+finished.ResultID, other, "", ""), http.StatusOK)
+	if len(listed.Items) != 1 || !listed.Items[0].IsResult {
+		t.Fatal("目录应标记固定结果数据集")
+	}
 
 	second := call(routes, http.MethodPost, runs, consoleToken, consoleOrigin, "changed-source", body)
 	queued := workflowResponse[workflow.RunView](t, second, http.StatusAccepted)
+	directory := call(routes, http.MethodGet, consoleWorkflows, consoleToken, "", "", "")
+	items := workflowResponse[struct{ Items []workflow.DirectoryItem }](t, directory, http.StatusOK).Items
+	if len(items) != 1 || items[0].ID != flow.ID || !items[0].Deletable {
+		t.Fatal("已有快照的工作流应保留删除入口")
+	}
+	requireStatus(t, call(routes, http.MethodDelete, path, consoleToken, consoleOrigin, "", ""), http.StatusNoContent)
+	directory = call(routes, http.MethodGet, consoleWorkflows, consoleToken, "", "", "")
+	if len(workflowResponse[struct{ Items []workflow.DirectoryItem }](t, directory, http.StatusOK).Items) != 0 {
+		t.Fatal("已删除的工作流应从目录移除")
+	}
+	change.Revision = flow.Revision
+	requireStatus(t, call(routes, http.MethodPut, path, consoleToken, consoleOrigin, "", testDatasetJSON(t, change)), http.StatusNotFound)
+	replay = call(routes, http.MethodPost, runs, consoleToken, consoleOrigin, "passthrough", body)
+	requireStatus(t, replay, http.StatusAccepted)
+	if !bytes.Equal(response.Body.Bytes(), replay.Body.Bytes()) {
+		t.Fatal("删除定义后应重放原幂等回执")
+	}
+	requireStatus(t, accountCall(routes, http.MethodGet, runs+"/"+accepted.ID, other, "", ""), http.StatusNotFound)
+	requireStatus(t, accountCall(routes, http.MethodGet, previewURL, other, "", ""), http.StatusOK)
+
 	for i, object := range objects.objects {
 		if strings.HasSuffix(object.Key, "meta/info.json") {
 			objects.objects[i].PutTime++
@@ -72,6 +100,64 @@ func TestWorkflowDatasetPassthrough(t *testing.T) {
 	failed := workflowResponse[workflow.RunView](t, result, http.StatusOK)
 	if failed.Status != "FAILED" || failed.Code != "INPUT_REVISION_CHANGED" || failed.ResultID != "" {
 		t.Fatalf("输入修订变化时不能发布结果，实际 %s/%s", failed.Status, failed.Code)
+	}
+	resultPath := consoleDatasets + "/" + finished.ResultID
+	// deleteResult 使用成员的登录 Cookie 和幂等键，避免将会话误作客户令牌。
+	deleteResult := func(handler http.Handler, origin, key string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodDelete, resultPath, nil)
+		request.Header.Set("Origin", origin)
+		request.Header.Set("Idempotency-Key", key)
+		request.AddCookie(other)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		return response
+	}
+	requireStatus(t, call(routes, http.MethodDelete, resultPath, publicToken, consoleOrigin, "delete-result", ""), http.StatusUnauthorized)
+	requireStatus(t, deleteResult(routes, "https://outside.example.test", "delete-result"), http.StatusForbidden)
+	var deleteEvents bytes.Buffer
+	logger := logging.New(&deleteEvents)
+	observed := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		routes.ServeHTTP(w, r.WithContext(logging.WithLogger(r.Context(), logger)))
+	})
+	responses := parallelCalls(2, func(index int) *httptest.ResponseRecorder {
+		if index == 0 {
+			return deleteResult(observed, consoleOrigin, "delete-result")
+		}
+		return deleteResult(routes, consoleOrigin, "delete-result")
+	})
+	deleted := responses[0]
+	requireDatasetReceipt(t, deleted, finished.ResultID)
+	requireDatasetReceipt(t, responses[1], finished.ResultID)
+	requireStatus(t, deleteResult(routes, consoleOrigin, "second-delete"), http.StatusNotFound)
+	requireStatus(t, accountCall(routes, http.MethodGet, previewURL, other, "", ""), http.StatusNotFound)
+	listed = workflowResponse[struct{ Items []dataset.Dataset }](t, accountCall(routes, http.MethodGet, consoleDatasets+"?q="+finished.ResultID, other, "", ""), http.StatusOK)
+	if len(listed.Items) != 0 {
+		t.Fatal("删除后的结果数据集应从目录移除")
+	}
+	requireStatus(t, accountCall(routes, http.MethodGet, consoleDatasets+"/"+input+"/preview", other, "", ""), http.StatusOK)
+	var remaining int64
+	err := db.WithContext(ctx).Model(&entity.DatasetResult{}).
+		Where("workspace_id = ? AND dataset_id = ?", domain.WorkspaceID, finished.ResultID).Count(&remaining).Error
+	if err != nil || remaining != 0 {
+		t.Fatalf("删除登记应同时移除固定结果索引：%d，%v", remaining, err)
+	}
+	retained := workflowResponse[workflow.RunView](t, call(routes, http.MethodGet, runs+"/"+accepted.ID, consoleToken, "", "", ""), http.StatusOK)
+	if retained.Status != "COMPLETED" || retained.ResultID != "" || !retained.ResultDeleted {
+		t.Fatal("已删除的结果应从原成功回执移除链接并标为已删除")
+	}
+	history := workflowResponse[struct{ Items []workflow.RunView }](t, call(routes, http.MethodGet, runs, consoleToken, "", "", ""), http.StatusOK)
+	if len(history.Items) != 2 || !history.Items[1].ResultDeleted || history.Items[1].ResultID != "" {
+		t.Fatal("历史列表也应标记结果已删除")
+	}
+	for _, field := range []string{"dataset.delete_receipt", deleted.Header().Get(handler.RequestIDHeader), finished.ResultID} {
+		if field == "" || !strings.Contains(deleteEvents.String(), field) {
+			t.Fatal("删除日志缺少可关联的请求或结果编号")
+		}
+	}
+	for _, secret := range []string{other.Value, datasetRoot.Prefix, "delete-result"} {
+		if strings.Contains(deleteEvents.String(), secret) {
+			t.Fatal("删除日志不应输出会话、幂等键或存储路径")
+		}
 	}
 	logText := events.String()
 	for _, field := range []string{accepted.ID, queued.ID, finished.ResultID, "workflow.completed", "workflow.failed", failed.Code} {

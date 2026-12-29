@@ -41,9 +41,12 @@ func TestConsoleDatasetVideo(t *testing.T) {
 		t.Fatal("索引应包含两条 Episode")
 	}
 	for index, label := range []string{"把红色积木放入右侧托盘", "把蓝色积木放入左侧托盘"} {
-		tasks := preview.Samples[index].Episode.Tasks
-		if len(tasks) != 1 || tasks[0] != label {
+		episode := preview.Samples[index].Episode
+		if len(episode.Tasks) != 1 || episode.Tasks[0] != label {
 			t.Fatal("任务文本必须对应各自的 Episode")
+		}
+		if len(episode.ActionSegments) != 0 {
+			t.Fatal("没有扩展列时不应生成动作标注")
 		}
 	}
 	const camera = "observation.images.front"

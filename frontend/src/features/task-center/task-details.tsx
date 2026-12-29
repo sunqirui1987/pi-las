@@ -1,4 +1,5 @@
 /** 在任务中心查看已保存的回执及原页面入口。 */
+import { workflowFailure } from "../../adapters/workflows/failure";
 import { ExternalLink } from "lucide-react";
 import type { Run } from "../../adapters/workflows/workflows";
 import {
@@ -48,7 +49,7 @@ export function TaskDetails({ task }: { task: TaskSummary }) {
         <Feedback kind="error">
           {receipt.message
             ? receipt.message + "（" + receipt.code + "）"
-            : "失败原因：" + receipt.code}
+            : workflowFailure(receipt.code, true)}
         </Feedback>
       )}
       {receipt?.workflow && <WorkflowChecks run={receipt.workflow} />}
@@ -79,7 +80,7 @@ function WorkflowChecks({ run }: { run: Run }) {
   return (
     <>
       <div className="task-center-workflow-links">
-        <span>发布版本 v{run.version}</span>
+        <span>工作流版本 v{run.version}</span>
         {run.result_dataset_id && (
           <a
             href={"/datasets/" + encodeURIComponent(run.result_dataset_id)}
@@ -89,6 +90,7 @@ function WorkflowChecks({ run }: { run: Run }) {
             查看结果数据集
           </a>
         )}
+        {run.result_dataset_deleted && <span>结果数据集已删除</span>}
       </div>
       {steps.length > 0 && (
         <section className="task-center-checks" aria-label="工作流步骤">
@@ -106,7 +108,11 @@ function WorkflowChecks({ run }: { run: Run }) {
                   <small>
                     Episode {step.episode} · {step.operator_id}
                   </small>
-                  {step.code && <small className="danger">{step.code}</small>}
+                  {step.code && (
+                    <small className="danger" title={step.code}>
+                      {workflowFailure(step.code)}
+                    </small>
+                  )}
                 </div>
                 <TaskStatus status={step.status} />
               </li>

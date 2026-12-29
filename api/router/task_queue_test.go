@@ -234,7 +234,7 @@ func TestSharedQueueSingleWorker(t *testing.T) {
 	db := newMemberTestDatabase(t)
 	promoteFixtureActor(t, db)
 	routes, pool := workflowPoolFixture(t, db, newEpisodeStorage(t), 1)
-	flow := saveFixtureWorkflow(t, routes, pool)
+	flow := saveFixtureWorkflow(t, routes)
 	flowID := flow.ID
 	input := workflow.RunRequest{Revision: flow.Revision, DatasetID: workflowRecording(t, db, routes)}
 	path := consoleWorkflows + "/" + flowID + "/runs"

@@ -24,25 +24,35 @@ func NewOperatorVerificationRepository(connections *ModelConnectionRepository) *
 	return &OperatorVerificationRepository{connections: connections}
 }
 
-// State 返回同一次连接读取的修订、示例模型与该算子的执行资格。
-func (r *OperatorVerificationRepository) State(ctx context.Context, workspace, id string, dependency operator.Dependency) (operatortask.VerificationState, error) {
+// Binding 只解析服务端依赖，未配置或凭证失效时不返回可用修订。
+func (r *OperatorVerificationRepository) Binding(ctx context.Context, workspace string, dependency operator.Dependency) (operatortask.ExecutionBinding, error) {
 	if workspace != domain.WorkspaceID {
-		return operatortask.VerificationState{}, notFound("operator_id")
+		return operatortask.ExecutionBinding{}, notFound("operator_id")
 	}
-	var state operatortask.VerificationState
+	var state operatortask.ExecutionBinding
 	if dependency.RequiresModelConnection {
 		connection, err := r.connections.read(ctx, workspace)
 		if err != nil {
-			return operatortask.VerificationState{}, err
+			return operatortask.ExecutionBinding{}, err
 		}
 		if _, err := r.connections.decrypt(connection); err != nil {
-			return operatortask.VerificationState{}, nil
+			return operatortask.ExecutionBinding{}, nil
 		}
 		state.Revision = connection.Revision
 		state.DefaultModel = connection.DefaultModel
 	}
+	return state, nil
+}
+
+// State 返回同一次连接读取的修订、示例模型与该算子的执行资格。
+func (r *OperatorVerificationRepository) State(ctx context.Context, workspace, id string, dependency operator.Dependency) (operatortask.VerificationState, error) {
+	binding, err := r.Binding(ctx, workspace, dependency)
+	if err != nil || dependency.RequiresModelConnection && binding.Revision == "" {
+		return operatortask.VerificationState{}, err
+	}
+	state := operatortask.VerificationState{ExecutionBinding: binding}
 	var verification entity.OperatorVerification
-	err := r.connections.database.Session(ctx).
+	err = r.connections.database.Session(ctx).
 		Where("workspace_id = ? AND operator_id = ? AND connection_revision = ? AND config_revision = ?", workspace, id, state.Revision, dependency.ConfigRevision).
 		Take(&verification).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {

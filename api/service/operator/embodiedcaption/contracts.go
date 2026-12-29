@@ -14,13 +14,14 @@ func ExampleResult(summary string) json.RawMessage {
 }
 
 // videoPolicyRevision 标记当前外发规则，变化后需要重新验证。
-const videoPolicyRevision = "public-video-prompts-v2"
+const videoPolicyRevision = "episode-video-prompts-v3"
 
 // Definition 填写视频算子的共享展示信息和服务端连接要求。
 func Definition(id, name, description, summary string) operator.TaskDefinition {
 	return operator.TaskDefinition{
 		TaskSummary:     operator.TaskSummary{ID: id, Name: name, Description: description, Category: "视频理解", Icon: "video"},
 		InputType:       "object",
+		EpisodeVideo:    true,
 		Parameters:      videoParameters(),
 		OutputHint:      summary,
 		JSONResultField: "final_summary",

@@ -1,0 +1,125 @@
+// 本文件把工作流的固定输入和连接修订关联到原算子任务，不保存视频正文。
+package operatortask
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+
+	"github.com/sunqirui1987/pi-las/api/auth"
+	"github.com/sunqirui1987/pi-las/api/domain"
+	"github.com/sunqirui1987/pi-las/api/logging"
+	"github.com/sunqirui1987/pi-las/api/model/entity"
+	"github.com/sunqirui1987/pi-las/api/service/dataset"
+	"github.com/sunqirui1987/pi-las/api/service/operator"
+)
+
+// WorkflowSnapshot 的步骤映射仅供运行使用，发布时只提取结果清单。
+type WorkflowSnapshot struct {
+	dataset.ResultSnapshot
+	Calls map[int]EpisodeCall `json:"calls"`
+}
+
+// EpisodeCall 以步骤位置固定单条输入和外发边界；动态文本只从同条前序检查点获取。
+type EpisodeCall struct {
+	InputType   string
+	Mapping     operator.EpisodeMapping
+	Operator    string
+	Config      string
+	Connection  string
+	External    string
+	ResultField string
+	Kind        string
+	Camera      string
+	Model       string
+	View        string
+	Candidates  []string
+	Context     bool
+}
+
+// WorkflowOperator 一次读取预检需要的实现和实际依赖。
+func (s *TaskService) WorkflowOperator(ctx context.Context, workspace, id string) (operator.Registration, ExecutionBinding, error) {
+	entry, err := s.catalog.Lookup(ctx, workspace, id)
+	if err != nil {
+		return entry, ExecutionBinding{}, err
+	}
+	state, err := s.executionBinding(ctx, WorkflowTask, workspace, id, entry.Definition.Dependency)
+	return entry, state, err
+}
+
+// Matches 核对已受理运行固定的策略和连接修订。
+func (c EpisodeCall) Matches(def operator.TaskDefinition, revision string) bool {
+	sameDependency := c.Config == def.Dependency.ConfigRevision && c.Connection == revision && c.External == def.ExternalData
+	sameInput := c.InputType == def.InputType && (c.Kind == "video") == def.EpisodeVideo
+	return c.Operator == def.ID && sameDependency && sameInput && c.Mapping == def.EpisodeMapping && c.ResultField == def.JSONResultField
+}
+
+// Validate 映射后仍使用算子实现校验，独立入口不开放片段方式。
+func (c EpisodeCall) Validate(entry operator.Registration, data json.RawMessage) error {
+	if err := validateTaskInput(entry.Definition, data, "source"); err != nil {
+		return err
+	}
+	return c.validateBusinessInput(entry, data)
+}
+
+// validateBusinessInput 只接受已通过公共格式检查的输入，内部视频不得自行提供媒体地址。
+func (c EpisodeCall) validateBusinessInput(entry operator.Registration, data json.RawMessage) error {
+	if c.Kind != "video" {
+		return entry.Implementation.ValidateInput(data)
+	}
+	validator, ok := entry.Implementation.(operator.EpisodeValidator)
+	if !ok || !entry.Definition.EpisodeVideo || c.External == "" || c.Camera == "" {
+		return forbiddenEpisode()
+	}
+	return validator.ValidateEpisodeInput(data)
+}
+
+// forbiddenEpisode 统一隐藏失效父运行和片段信息。
+func forbiddenEpisode() error {
+	return domain.Problem("FORBIDDEN", "", "本次工作节点调用缺少有效的运行授权")
+}
+
+// workflowInput 在读取时复核父运行和原身份，在派发标记事务中只锁定父运行和数据集绑定。
+func (s *TaskService) workflowInput(ctx context.Context, task entity.OperatorTask, def operator.TaskDefinition, lock bool) ([]byte, float64, error) {
+	actor, err := s.accounts.ResolveWorkspace(ctx, task.Subject, task.WorkspaceID)
+	if err != nil {
+		return nil, 0, err
+	}
+	ctx = auth.WithIdentity(ctx, actor)
+	row, step, err := s.repository.WorkflowParent(ctx, task, lock)
+	if err != nil {
+		return nil, 0, err
+	}
+	var snapshot WorkflowSnapshot
+	if err := json.Unmarshal(row.Snapshot, &snapshot); err != nil {
+		return nil, 0, err
+	}
+	call := snapshot.Calls[step.Position]
+	if !time.Now().Before(row.DeadlineAt) || !call.Matches(def, task.ConnectionRevision) {
+		return nil, 0, forbiddenEpisode()
+	}
+	if lock {
+		return nil, 0, s.datasets.CheckWorkflowBinding(ctx, row.InputID, snapshot.ResultSnapshot)
+	}
+	for _, sample := range snapshot.Samples {
+		if sample.Episode.Index != step.Episode {
+			continue
+		}
+		if call.External == "" {
+			// 本地步骤也必须有当前运行的一条确切关联，不能借工作流用途独立调用。
+			return nil, 0, nil
+		}
+		if !def.EpisodeVideo {
+			// 普通 JSON 已由步骤固定；外发前仍检查输入修订，禁止换绑后继续发送。
+			return nil, 0, s.datasets.VerifyWorkflowInput(ctx, row.InputID, snapshot.ResultSnapshot)
+		}
+		camera, duration, err := dataset.WorkflowCamera(sample, call.Camera)
+		if err != nil {
+			return nil, 0, err
+		}
+		logging.FromContext(ctx).InfoContext(ctx, "workflow.clip_requested", "run_id", row.ID, "node_id", step.NodeID, "episode", step.Episode, "task_id", task.ID)
+		clip, err := s.datasets.PreviewVideo(ctx, row.InputID, dataset.VideoSelection{Episode: int(step.Episode), Camera: camera, Revision: sample.Revision})
+		return clip, duration, err
+	}
+	return nil, 0, forbiddenEpisode()
+}

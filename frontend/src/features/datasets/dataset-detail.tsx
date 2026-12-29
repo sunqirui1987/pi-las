@@ -53,32 +53,38 @@ export function DatasetDetail({ id }: { id: string }) {
       )}
       {item && (
         <>
-          {isReadableDataset(item) && <DatasetBrowser key={id} id={id} />}
           <section className="card dataset-summary">
-            <h2>存储与读取</h2>
-            <div className="dataset-facts">
-              <span className="pill">LeRobot V3</span>
-              <span className="pill">
-                {item.is_result ? "工作流结果" : sourceLabel(item.source)}
-              </span>
-              {item.episodes !== undefined && (
-                <span className="pill">{item.episodes} 条 Episode</span>
-              )}
+            <header>
+              <h2>存储与读取</h2>
               <span className="pill">{statusLabel(item)}</span>
-            </div>
-            <p>
-              {item.location
-                ? item.location.bucket + " / " + item.location.prefix
-                : "尚未绑定存储目录"}
-            </p>
-            <p className="muted">
-              {item.source === "UNBOUND"
-                ? "绑定包含 meta、data 和 videos 的录制根目录后，即可预览。"
-                : item.is_result
-                  ? "结果保留运行时的录制修订与标注，可作为下一次工作流的输入。"
-                  : "可按 Episode 和机位预览录制。"}
-            </p>
+            </header>
+            <dl>
+              <div>
+                <dt>来源</dt>
+                <dd>
+                  {item.is_result ? "工作流结果" : sourceLabel(item.source)}
+                </dd>
+              </div>
+              <div>
+                <dt>格式</dt>
+                <dd>LeRobot V3</dd>
+              </div>
+              <div>
+                <dt>存储目录</dt>
+                <dd>
+                  {item.location
+                    ? item.location.bucket + " / " + item.location.prefix
+                    : "尚未绑定存储目录"}
+                </dd>
+              </div>
+            </dl>
+            {item.source === "UNBOUND" && (
+              <p className="muted">
+                绑定包含 meta、data 和 videos 的录制根目录后，即可预览。
+              </p>
+            )}
           </section>
+          {isReadableDataset(item) && <DatasetBrowser key={id} id={id} />}
           {binding && item.source === "UNBOUND" && (
             <DatasetImportDialog
               binding={item}

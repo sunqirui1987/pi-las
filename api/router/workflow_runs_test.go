@@ -87,11 +87,9 @@ func workflowRecording(t *testing.T, db *gorm.DB, routes http.Handler) string {
 	return id
 }
 
-// saveFixtureWorkflow 创建可运行定义，算子资格仍须独立验证。
-func saveFixtureWorkflow(t *testing.T, routes http.Handler, pool *taskqueue.Pool) workflow.Detail {
+// saveFixtureWorkflow 只保存工作流，工作节点不依赖独立在线测试记录。
+func saveFixtureWorkflow(t *testing.T, routes http.Handler) workflow.Detail {
 	t.Helper()
-	taskReceipt(t, submitOperator(routes, testOperators, consoleToken, "qualify", helloTask, robot, false), http.StatusAccepted, "PENDING")
-	runQueuedStep(t, t.Context(), pool)
 	change := workflow.Change{
 		Name: "录制标注",
 		Graph: workflow.Graph{
@@ -109,7 +107,7 @@ func TestWorkflowRunRecovery(t *testing.T) {
 	promoteFixtureActor(t, db)
 	objects := newEpisodeStorage(t)
 	routes, pool := workflowFixture(t, db, objects)
-	flow := saveFixtureWorkflow(t, routes, pool)
+	flow := saveFixtureWorkflow(t, routes)
 	flowID := flow.ID
 	var logs bytes.Buffer
 	logger := logging.New(&logs)
@@ -223,7 +221,6 @@ func TestWorkflowRunRecovery(t *testing.T) {
 		t.Fatal("成功回执没有提交固定版本与结果数据集")
 	}
 	requireDirectoryRunStatus(t, call(routes, http.MethodGet, consoleWorkflows, consoleToken, "", "", ""), flowID, "COMPLETED")
-	requireStatus(t, call(routes, http.MethodDelete, consoleWorkflows+"/"+flowID, consoleToken, consoleOrigin, "", ""), http.StatusConflict)
 	var count int64
 	err = db.WithContext(ctx).Model(&entity.OperatorTask{}).Where("workspace_id = ? AND purpose = ?", domain.WorkspaceID, "workflow").Count(&count).Error
 	if err != nil || count != 2 {
@@ -284,6 +281,8 @@ func TestWorkflowRunRecovery(t *testing.T) {
 	if err != nil || count != 1 {
 		t.Fatalf("失败运行不应登记新结果，实际 %d：%v", count, err)
 	}
+	requireStatus(t, call(routes, http.MethodDelete, consoleWorkflows+"/"+flowID, consoleToken, consoleOrigin, "", ""), http.StatusNoContent)
+	requireStatus(t, call(routes, http.MethodGet, path+"/"+nextRun.ID, consoleToken, "", "", ""), http.StatusOK)
 }
 
 // requireDirectoryRunStatus 校验可见流程只投影指定发起人的状态。

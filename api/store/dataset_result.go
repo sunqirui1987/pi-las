@@ -55,26 +55,7 @@ func (r *DatasetRepository) CheckWorkflowBinding(ctx context.Context, workspace,
 	return nil
 }
 
-// resultIDs 限制删除与换绑只作用于普通录制。
+// resultIDs 查询当前工作台的固定结果登记，供目录标记和换绑检查使用。
 func (r *DatasetRepository) resultIDs(ctx context.Context, workspace string) *gorm.DB {
 	return r.database.Session(ctx).Model(&entity.DatasetResult{}).Where("workspace_id = ?", workspace).Select("dataset_id")
-}
-
-// attachResult 区分录制与结果数据集，只有详情读取固定索引。
-func (r *DatasetRepository) attachResult(ctx context.Context, workspace string, item dataset.Dataset) (dataset.Dataset, error) {
-	var row entity.DatasetResult
-	err := r.database.Session(ctx).Where("workspace_id = ? AND dataset_id = ?", workspace, item.ID).Take(&row).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return item, nil
-	}
-	if err != nil {
-		return item, databaseError("读取数据集结果索引", err)
-	}
-	var result dataset.ResultSnapshot
-	if err := json.Unmarshal(row.Snapshot, &result); err != nil {
-		return item, err
-	}
-	item.Result = &result
-	item.IsResult = true
-	return item, nil
 }

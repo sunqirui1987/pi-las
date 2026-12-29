@@ -1,7 +1,7 @@
-// 本文件登记工作节点的编辑者、草稿和已发布版本指针。
+// 本文件只参与现有数据库结构校验，工作节点由 Go 代码定义。
 package entity
 
-// WorkNode 保存工作台中的一个成员自定义工作节点。
+// WorkNode 描述现有表结构，工作流不在此读写节点。
 type WorkNode struct {
 	WorkspaceID string `gorm:"column:workspace_id;type:text;primaryKey;not null"`
 	ID          string `gorm:"column:id;type:text;primaryKey;not null"`

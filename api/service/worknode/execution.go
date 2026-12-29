@@ -1,0 +1,142 @@
+// 本文件在工作节点内提交单条算子任务并整理回执，租约和运行事务由工作流持有。
+package worknode
+
+import (
+	"context"
+
+	"github.com/sunqirui1987/pi-las/api/domain"
+	"github.com/sunqirui1987/pi-las/api/model/entity"
+	"github.com/sunqirui1987/pi-las/api/service/dataset"
+	"github.com/sunqirui1987/pi-las/api/service/operator"
+	"github.com/sunqirui1987/pi-las/api/service/operatortask"
+)
+
+const (
+	stepPending   = "PENDING"
+	stepRunning   = "RUNNING"
+	stepCompleted = "COMPLETED"
+)
+
+// SubmitStep 在父运行事务中绑定当前 Episode 的实际输入，不允许跨条或读取未提交值。
+func (s *Service) SubmitStep(ctx context.Context, step entity.WorkflowRunStep, steps []entity.WorkflowRunStep, call operatortask.EpisodeCall, requestID string) (string, error) {
+	text := step.InputText
+	if step.Previous != 0 {
+		if step.Previous < 1 || step.Previous >= step.Position || step.Previous > len(steps) {
+			return "", domain.Problem("INVALID_INPUT", "source", "步骤引用的位置无效")
+		}
+		previous := steps[step.Previous-1]
+		if previous.Episode != step.Episode || previous.RunID != step.RunID || previous.Status != stepCompleted {
+			return "", domain.Problem("INVALID_INPUT", "source", "本条 Episode 缺少前序结果")
+		}
+		text = previous.OutputText
+	}
+	payload, err := stepPayload(call, text)
+	if err != nil {
+		return "", err
+	}
+	task, err := s.tasks.SubmitWorkflow(ctx, operatortask.TaskSubmit{
+		TaskRef: operatortask.TaskRef{OperatorID: step.OperatorID},
+		Data:    payload,
+		Episode: &call,
+	}, requestID)
+	if err != nil {
+		return "", err
+	}
+	return task.Metadata.ID, nil
+}
+
+// PollStep 只查询原子任务。nil 表示继续等待，空文本仍然是完整结果。
+func (s *Service) PollStep(ctx context.Context, step entity.WorkflowRunStep, snapshot dataset.ResultSnapshot, call operatortask.EpisodeCall) (*string, error) {
+	task, err := s.tasks.PollWorkflow(ctx, operatortask.TaskPoll{
+		TaskRef: operatortask.TaskRef{OperatorID: step.OperatorID},
+		ID:      *step.TaskID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	switch task.Metadata.Status {
+	case stepPending, stepRunning:
+		return nil, nil
+	case stepCompleted:
+		output, err := stepOutput(call, task.Data)
+		if err != nil {
+			return nil, err
+		}
+		if !call.Mapping.ActionSegments {
+			return &output, nil
+		}
+		// 先在副本上验证动作区间，下游只能看到能写回该条录制的值。
+		for _, sample := range snapshot.Samples {
+			if sample.Episode.Index == step.Episode {
+				if err := sample.ApplyActionSummary(output); err != nil {
+					return nil, err
+				}
+				return &output, nil
+			}
+		}
+		return nil, domain.Problem("INPUT_REVISION_CHANGED", "episode", "找不到工作节点对应的 Episode")
+	default:
+		return nil, domain.Problem(task.Metadata.Code, "", task.Metadata.Message)
+	}
+}
+
+// ApplyResult 在发布副本中追加命名输出，只有声明动作分段的步骤才更新动作轨道。
+func ApplyResult(sample *dataset.PreviewSample, step entity.WorkflowRunStep, call operatortask.EpisodeCall) error {
+	if call.Mapping.ActionSegments {
+		if err := sample.ApplyActionSummary(step.OutputText); err != nil {
+			return err
+		}
+	}
+	sample.Annotations = append(sample.Annotations, dataset.Annotation{
+		ID:    step.RunID + "/" + step.NodeID + "/" + step.OutputField,
+		Node:  step.NodeName,
+		Field: step.OutputField,
+		Text:  step.OutputText,
+	})
+	return nil
+}
+
+// CheckDependencies 拒绝更换连接或策略后继续执行和发布，按算子复用本次检查。
+func (s *Service) CheckDependencies(ctx context.Context, workspace string, plan operatortask.WorkflowSnapshot) error {
+	// dependency 固定同次检查读取的声明和连接修订。
+	type dependency struct {
+		definition operator.TaskDefinition
+		revision   string
+	}
+	checked := make(map[string]dependency)
+	for _, call := range plan.Calls {
+		current, found := checked[call.Operator]
+		if !found {
+			entry, state, err := s.tasks.WorkflowOperator(ctx, workspace, call.Operator)
+			if err != nil {
+				return err
+			}
+			current = dependency{definition: entry.Definition, revision: state.Revision}
+			checked[call.Operator] = current
+		}
+		if !call.Matches(current.definition, current.revision) {
+			return domain.Problem("CONFLICT", "operator_id", "算子声明或依赖已变化，请重新发起运行")
+		}
+	}
+	return nil
+}
+
+// CheckReuse 仅允许已登记、可复用且执行修订一致的步骤命中缓存。
+func (s *Service) CheckReuse(ctx context.Context, workspace string, steps []entity.WorkflowRunStep) error {
+	revisions := make(map[string]string)
+	for _, step := range steps {
+		revision, found := revisions[step.OperatorID]
+		if !found {
+			entry, _, err := s.tasks.WorkflowOperator(ctx, workspace, step.OperatorID)
+			if err != nil {
+				return err
+			}
+			revision = ExecutionRevision(entry.Definition)
+			revisions[step.OperatorID] = revision
+		}
+		if revision == "" || step.Execution != revision {
+			return domain.Problem("CONFLICT", "", "算子执行修订已变化，请重新运行")
+		}
+	}
+	return nil
+}

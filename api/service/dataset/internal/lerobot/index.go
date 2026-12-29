@@ -37,11 +37,12 @@ type CameraSegment struct {
 
 // Episode 是可公开的索引摘要，不含对象地址和轨迹正文。
 type Episode struct {
-	Index   int64           `json:"episode_index"`
-	Length  int64           `json:"length"`
-	FPS     float64         `json:"fps"`
-	Cameras []CameraSegment `json:"cameras"`
-	Tasks   []string        `json:"tasks,omitempty"`
+	Index          int64           `json:"episode_index"`
+	Length         int64           `json:"length"`
+	FPS            float64         `json:"fps"`
+	Cameras        []CameraSegment `json:"cameras"`
+	Tasks          []string        `json:"tasks,omitempty"`
+	ActionSegments []ActionSegment `json:"action_segments,omitempty"`
 }
 
 // feature 只读取解析向量维度和视频键所需字段。
@@ -207,6 +208,10 @@ func episodeFromRow(columns parquetColumns, row parquet.Row, info datasetInfo, c
 	if index < 0 || index >= *info.Episodes || length <= 0 || length > maxFramesPerEpisode || start < 0 || end <= start || end > *info.Frames || end-start != length {
 		return Record{}, invalidDataset("Episode 编号、长度或全局帧范围无效")
 	}
+	segments, err := readActionSegments(columns, row, float64(length)/info.FPS)
+	if err != nil {
+		return Record{}, err
+	}
 	data := shardObject(location.Prefix, "data", ".parquet", columns, row, byKey)
 	if data.Size <= 0 {
 		return Record{}, invalidDataset("Episode 引用的轨迹分片缺失")
@@ -214,8 +219,9 @@ func episodeFromRow(columns parquetColumns, row parquet.Row, info datasetInfo, c
 	objects := []storage.Object{indexObject, infoObject, tasks, data}
 	episode := Episode{
 		Index: index, Length: length, FPS: info.FPS,
-		Cameras: make([]CameraSegment, 0, len(cameras)),
-		Tasks:   episodeTaskLabels(columns, row),
+		Cameras:        make([]CameraSegment, 0, len(cameras)),
+		Tasks:          episodeTaskLabels(columns, row),
+		ActionSegments: segments,
 	}
 	for _, key := range cameras {
 		prefix := "videos/" + key

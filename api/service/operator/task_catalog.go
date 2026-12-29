@@ -45,6 +45,11 @@ func NewTaskCatalog(registry Registry, tasks ...Registration) (*TaskCatalog, err
 		if task.Implementation == nil {
 			return nil, fmt.Errorf("算子缺少执行实现：%s", task.Definition.ID)
 		}
+		if task.Definition.EpisodeVideo {
+			if _, ok := task.Implementation.(EpisodeValidator); !ok {
+				return nil, fmt.Errorf("视频算子缺少片段输入校验：%s", task.Definition.ID)
+			}
+		}
 		definitions = append(definitions, task.Definition)
 	}
 	ids, err := PublishedIDs(definitions)
@@ -53,6 +58,14 @@ func NewTaskCatalog(registry Registry, tasks ...Registration) (*TaskCatalog, err
 	}
 	catalog := &TaskCatalog{tasks: make(map[string]Registration, len(tasks)), ids: ids, registry: registry}
 	for _, task := range tasks {
+		// 只调用纯输入校验器。占位模型仅供离线校验，不能用于提交或写入资格。
+		example, err := task.Definition.ExampleWithModel("offline-example")
+		if err != nil {
+			return nil, err
+		}
+		if err := task.Implementation.ValidateInput(example); err != nil {
+			return nil, fmt.Errorf("算子 %s 的输入示例未通过业务校验", task.Definition.ID)
+		}
 		catalog.tasks[task.Definition.ID] = task
 	}
 	return catalog, nil
@@ -63,17 +76,40 @@ func PublishedIDs(definitions []TaskDefinition) ([]string, error) {
 	ids := make([]string, 0, len(definitions))
 	seen := make(map[string]struct{}, len(definitions))
 	for _, definition := range definitions {
-		if !taskIdentifier.MatchString(definition.ID) || definition.Name == "" {
+		if !taskIdentifier.MatchString(definition.ID) || strings.TrimSpace(definition.Name) == "" {
 			return nil, fmt.Errorf("算子缺少有效 ID 或名称")
 		}
 		if _, exists := seen[definition.ID]; exists {
 			return nil, fmt.Errorf("算子 ID 重复：%s", definition.ID)
 		}
+		if len(definition.Example) > MaxTaskData || len(definition.ExampleOutput) > MaxTaskData {
+			return nil, fmt.Errorf("算子输入或输出示例超过限制：%s", definition.ID)
+		}
 		if !json.Valid(definition.Example) || !json.Valid(definition.ExampleOutput) {
 			return nil, fmt.Errorf("算子示例不是有效 JSON：%s", definition.ID)
 		}
+		if !definition.MatchesInputType(definition.Example) {
+			return nil, fmt.Errorf("算子输入示例与声明类型不符：%s", definition.ID)
+		}
+		if definition.EpisodeVideo && (definition.InputType != "object" || !definition.Dependency.RequiresModelConnection) {
+			return nil, fmt.Errorf("视频算子须声明对象输入及模型依赖：%s", definition.ID)
+		}
 		if definition.Dependency.RequiresModelConnection && definition.ExternalData == "" {
 			return nil, fmt.Errorf("模型算子缺少外发说明：%s", definition.ID)
+		}
+		mapping := definition.EpisodeMapping
+		if mapping.SingleText && definition.JSONResultField != "" {
+			return nil, fmt.Errorf("算子不能同时展开单元素文本和摘要字段：%s", definition.ID)
+		}
+		if mapping.Reusable && (definition.ExternalData != "" || strings.TrimSpace(definition.Dependency.ConfigRevision) == "") {
+			return nil, fmt.Errorf("可复用算子必须为声明了执行修订的本地计算：%s", definition.ID)
+		}
+		parameters := make(map[string]bool, len(definition.Parameters))
+		for _, parameter := range definition.Parameters {
+			if strings.TrimSpace(parameter.Name) == "" || parameters[parameter.Name] {
+				return nil, fmt.Errorf("算子参数名为空或重复：%s", definition.ID)
+			}
+			parameters[parameter.Name] = true
 		}
 		seen[definition.ID] = struct{}{}
 		ids = append(ids, definition.ID)
@@ -82,14 +118,17 @@ func PublishedIDs(definitions []TaskDefinition) ([]string, error) {
 	return ids, nil
 }
 
-// CheckPublished 在启动时只读核对每个实现已有登记，不在网关补写数据。
-func (c *TaskCatalog) CheckPublished(ctx context.Context) error {
+// PublishedDefinitions 在网关启动时只读核对工作台登记，返回同一批契约供工作节点装配。
+func (c *TaskCatalog) PublishedDefinitions(ctx context.Context) ([]TaskDefinition, error) {
+	definitions := make([]TaskDefinition, 0, len(c.ids))
 	for _, id := range c.ids {
-		if _, err := c.Lookup(ctx, domain.WorkspaceID, id); err != nil {
-			return fmt.Errorf("核对算子 %s：请运行 make migrate：%w", id, err)
+		entry, err := c.Lookup(ctx, domain.WorkspaceID, id)
+		if err != nil {
+			return nil, fmt.Errorf("核对算子 %s：请运行 make migrate：%w", id, err)
 		}
+		definitions = append(definitions, entry.Definition)
 	}
-	return nil
+	return definitions, nil
 }
 
 // Lookup 要求工作台登记和本进程的实现同时存在。

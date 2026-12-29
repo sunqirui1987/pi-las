@@ -1,6 +1,7 @@
+/** 装配工作流画布、节点属性和本人运行记录。 */
 "use client";
 
-import { X } from "lucide-react";
+import { CircleAlert, X } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -18,17 +19,20 @@ import { useResource } from "../shared/use-resource";
 import { Canvas } from "./canvas";
 import { CanvasButton, StudioHeader } from "./canvas-chrome";
 import { InputDatasetSettings, OutputDatasetSettings } from "./canvas-datasets";
-import { NodeLibrary } from "./node-library";
 import { NodeBindings, useBindingChoices } from "./node-bindings";
-import { NodeResults, nodeResultNote, runModeText } from "./node-results";
+import { NodeInspector } from "./node-inspector";
+import { RunOverview } from "./run-progress";
 import { RunHistory, RunPanel } from "./run-panel";
-import { runStatusText } from "./run-status";
+import { runModeText, summarizeRun, isHistoricalRun } from "./run-status";
 import { useWorkflowEditor } from "./use-workflow-editor";
 import {
   useRunReceipt,
   useWorkflowInputs,
   useWorkflowSubmit,
 } from "./use-workflow-run";
+
+/** Hello World 保留为算子和已引用的节点版本，不再作为可复用节点展示。 */
+const exampleNodeID = "system:hello_world";
 
 /** 加载最后保存的工作流，运行记录使用独立页面。 */
 export function WorkflowPageContent({
@@ -74,7 +78,7 @@ export function WorkflowPageContent({
   return <WorkflowEditor key={id} initial={item} initialRun={run} />;
 }
 
-/** 编排画布占满窗口，节点参数仅在选中时浮出。 */
+/** 编排画布占满窗口，按当前选择展示配置或回执。 */
 function WorkflowEditor({
   initial,
   initialRun,
@@ -82,14 +86,18 @@ function WorkflowEditor({
   initial: Workflow;
   initialRun: string;
 }) {
-  const library = useResource(listNodes);
-  const [showLibrary, setShowLibrary] = useState(false);
+  const availableNodes = useResource(listNodes);
   const [historyRun, setHistoryRun] = useState<string>();
-  const published = library.value?.items ?? [];
+  const nodeCatalog = availableNodes.value?.items ?? [];
+  const reusableNodes = availableNodes.value?.items.filter(
+    (node) => node.node_id !== exampleNodeID,
+  );
   const item = initial;
   const [chosenDataset, setChosenDataset] = useState<string>();
   const [accepted, setAccepted] = useState<Run>();
   const [viewRun, setViewRun] = useState("");
+  // 提示可以关闭，但在拿到新回执前，上一份结果仍属于历史运行。
+  const [submittedWithoutReceipt, setSubmittedWithoutReceipt] = useState(false);
   const [intent, setIntent] = useState<{ mode: RunMode; target?: string }>({
     mode: "all",
   });
@@ -105,23 +113,19 @@ function WorkflowEditor({
   const runID = viewRun || initialRun || latest.value || "";
   const receipt = useRunReceipt(item.workflow_id, runID, accepted);
   const currentRun = receipt.value;
-  const target = currentRun?.target_node_id;
-  const fallbackSelection =
-    target && initial.graph.nodes.some((node) => node.id === target)
-      ? target
-      : "output";
-  const editor = useWorkflowEditor(
-    initial,
-    initialRun ? fallbackSelection : "",
-  );
-  const { graph, selected, selectedID, details } = editor;
+  const editor = useWorkflowEditor(initial);
+  const { graph, selected, selectedID, nodeDetail } = editor;
+  const details = nodeDetail.value;
   const execution = useWorkflowSubmit(item.workflow_id);
   const datasetID = chosenDataset ?? currentRun?.input_dataset_id ?? "";
-  const inputs = useWorkflowInputs(selectedID === "input" || !!datasetID);
+  const inputs = useWorkflowInputs();
   const bindings = useBindingChoices(graph, selected?.id ?? "", datasetID);
   const dataset = inputs.value?.find((entry) => entry.dataset_id === datasetID);
   const preparing = useRef(false);
   const [runBusy, setRunBusy] = useState(false);
+  const active =
+    currentRun?.status === "PENDING" || currentRun?.status === "RUNNING";
+  const runUnavailable = runBusy || active;
   const editable = item.editable && !runBusy;
   const conflict = editor.status === "conflict";
   const error =
@@ -131,12 +135,12 @@ function WorkflowEditor({
       : editor.error);
   const input = selectedID === "input";
   const endpoint = input || selectedID === "output";
-  const nodeName = published.find(
+  const nodeName = nodeCatalog.find(
     (entry) => entry.node_id === selected?.ref.node_id,
   )?.name;
   const swappable =
     selected &&
-    published.find(
+    nodeCatalog.find(
       (node) =>
         node.node_id === selected.ref.node_id &&
         node.version > selected.ref.version,
@@ -147,27 +151,51 @@ function WorkflowEditor({
   const problemName =
     problemNode &&
     (problemNode.name ||
-      published.find((node) => node.node_id === problemNode.ref.node_id)
+      nodeCatalog.find((node) => node.node_id === problemNode.ref.node_id)
         ?.name ||
       problemNode.id);
   const activeRunID = execution.problem?.run_id;
-
-  const previousResult =
-    currentRun &&
-    (currentRun.input_dataset_id !== datasetID ||
-      currentRun.revision !== editor.revision ||
-      editor.unsaved);
-  const notes = currentRun
-    ? Object.fromEntries(
-        graph.nodes.map((node) => {
-          const note = nodeResultNote(currentRun, node.id);
-          return [node.id, note && previousResult ? "历史 · " + note : note];
-        }),
-      )
+  const selectedSummary =
+    details ??
+    nodeCatalog.find(
+      (node) =>
+        node.node_id === selected?.ref.node_id &&
+        node.version === selected?.ref.version,
+    );
+  const ready = selectedSummary?.ready ?? true;
+  const nodeBlocked = !ready
+    ? selectedSummary?.blocked_by || "暂不可运行"
     : undefined;
+  const intentNode = graph.nodes.find((node) => node.id === intent.target);
+  const intentNodeName =
+    intentNode?.name ||
+    nodeCatalog.find((node) => node.node_id === intentNode?.ref.node_id)?.name;
+  const inputAction = intentNode
+    ? runModeText[intent.mode] + " · " + (intentNodeName || "目标节点")
+    : "从此运行";
+
+  const previousResult = isHistoricalRun(
+    currentRun,
+    datasetID,
+    editor.revision,
+    editor.unsaved,
+    submittedWithoutReceipt,
+  );
+  const progress = currentRun && summarizeRun(currentRun);
+  const inspecting = !!selected || endpoint;
+  const inspectedProgress = progress?.cards.get(selectedID);
+  const selectedName =
+    selected?.name || details?.name || nodeName || "工作节点";
+  const hasResults = inspectedProgress?.total !== undefined;
+  const showResults =
+    !previousResult &&
+    (currentRun?.target_node_id === selectedID ||
+      (hasResults && (active || inspectedProgress.phase === "failed")));
+  const receiptError = receipt.error || latest.error;
 
   /** 在地址保留明确选择的本人回执。 */
   function showReceipt(id: string) {
+    setSubmittedWithoutReceipt(false);
     setViewRun(id);
     const url = new URL(window.location.href);
     url.searchParams.set("run", id);
@@ -177,6 +205,10 @@ function WorkflowEditor({
   /** 缺少数据集时保留执行范围，受理后定位执行目标。 */
   async function run(mode: RunMode = "all", target?: string) {
     if (preparing.current) return;
+    if (active) {
+      setHistoryRun(runID);
+      return;
+    }
     execution.clearError();
     setIntent({ mode, target });
     if (!dataset || inputs.error) {
@@ -190,6 +222,7 @@ function WorkflowEditor({
     try {
       const revision = await editor.flush();
       if (revision === undefined || window.location.href !== url.href) return;
+      setSubmittedWithoutReceipt(true);
       const result = await execution.submit({
         revision,
         dataset_id: dataset.dataset_id,
@@ -199,13 +232,25 @@ function WorkflowEditor({
       if (!result || window.location.href !== url.href) return;
       setAccepted(result);
       showReceipt(result.run_id);
-      const focus = target ?? "output";
-      editor.select(focus);
-      setReveal({ id: focus });
+      // 整链执行时保留完整画布，局部执行时直接打开目标节点的回执。
+      editor.select(target ?? "");
+      setReveal(target ? { id: target } : undefined);
     } finally {
       preparing.current = false;
       setRunBusy(false);
     }
+  }
+
+  /** 定位当前执行或报错的节点，保留原提交范围。 */
+  function locateNode(id: string) {
+    editor.select(id);
+    setReveal({ id });
+  }
+
+  /** 直接打开输入节点时，默认从数据源运行整个工作流。 */
+  function selectCard(id: string) {
+    if (id === "input") setIntent({ mode: "all" });
+    editor.select(id);
   }
 
   /** 打开冲突提示返回的本人在途回执。 */
@@ -251,195 +296,215 @@ function WorkflowEditor({
           editable={item.editable}
           busy={editor.writing}
           saveStatus={editor.status}
+          running={active}
           onNavigate={protectEdits}
-          onOpenHistory={() => setHistoryRun("")}
+          onOpenHistory={() => setHistoryRun(runID)}
           onName={editor.setName}
           onSave={() => void editor.flush()}
           onRun={() => void run()}
           runBusy={runBusy}
         />
-        <Canvas
-          graph={graph}
-          library={published}
-          libraryError={library.error}
-          selected={selectedID}
-          editable={editable}
-          canUndo={editor.canUndo}
-          canRedo={editor.canRedo}
-          inputNote={dataset?.display_name || dataset?.name}
-          outputNote={
-            currentRun?.mode === "all"
-              ? runStatusText[currentRun.status]
-              : undefined
-          }
-          nodeNotes={notes}
-          reveal={reveal}
-          onChange={editor.setGraph}
-          onInsert={editor.insert}
-          onSelect={editor.select}
-          onRetryLibrary={library.retry}
-          onOpenLibrary={() => setShowLibrary(true)}
-          onUndo={editor.undo}
-          onRedo={editor.redo}
-        >
-          {(selected || endpoint) && (
-            <aside
-              className="studio-popover studio-inspector"
-              aria-label="节点属性"
-              onKeyDown={(event) => {
-                if (event.key === "Escape") editor.select("");
-              }}
-            >
-              <div className="studio-menu-title">
-                <h2>
-                  {endpoint
+        <div className="studio-body">
+          {receiptError ? (
+            <div className="studio-receipt-error" role="alert">
+              {receiptError}
+              <button
+                type="button"
+                onClick={receipt.error ? receipt.refresh : latest.retry}
+              >
+                重试
+              </button>
+            </div>
+          ) : (
+            currentRun &&
+            progress && (
+              <RunOverview
+                run={currentRun}
+                progress={progress}
+                historical={previousResult}
+                onLocate={locateNode}
+                onNavigate={protectEdits}
+              />
+            )
+          )}
+          <div className="studio-workspace" data-inspecting={inspecting}>
+            <Canvas
+              graph={graph}
+              nodeCatalog={nodeCatalog}
+              insertableNodes={reusableNodes ?? []}
+              nodesError={availableNodes.error}
+              selected={selectedID}
+              editable={editable}
+              canUndo={editor.canUndo}
+              canRedo={editor.canRedo}
+              inputNote={dataset?.display_name || dataset?.name}
+              episodeCount={dataset?.episodes}
+              progress={previousResult || receiptError ? undefined : progress}
+              queued={
+                currentRun?.status === "PENDING" &&
+                !currentRun.layout &&
+                !previousResult
+              }
+              problemNodeID={problemNode?.id}
+              selectedSummary={selectedSummary}
+              reveal={reveal}
+              onChange={editor.setGraph}
+              onInsert={editor.insert}
+              onSelect={selectCard}
+              onNavigate={protectEdits}
+              onRetryNodes={availableNodes.retry}
+              onUndo={editor.undo}
+              onRedo={editor.redo}
+            />
+            {inspecting && (
+              <NodeInspector
+                key={selectedID + ":" + runID}
+                id={selectedID}
+                name={
+                  endpoint
                     ? input
                       ? "输入数据集"
                       : "输出数据集"
-                    : (details?.name ?? nodeName ?? "工作节点")}
-                </h2>
-                <CanvasButton
-                  label="关闭节点属性"
-                  onClick={() => editor.select("")}
-                >
-                  <X size={16} />
-                </CanvasButton>
-              </div>
-              {input && (
-                <InputDatasetSettings
-                  datasets={inputs}
-                  datasetID={datasetID}
-                  busy={runBusy}
-                  onNavigate={protectEdits}
-                  onSelect={setChosenDataset}
-                  action={runModeText[intent.mode]}
-                  onRun={() => void run(intent.mode, intent.target)}
-                />
-              )}
-              {selectedID === "output" && (
-                <OutputDatasetSettings
-                  runID={runID}
-                  receipt={receipt}
-                  onNavigate={protectEdits}
-                  onOpenHistory={() => setHistoryRun(runID)}
-                />
-              )}
-              {selected && (
-                <>
-                  <p>工作节点 · v{selected.ref.version}</p>
-                  {editor.nodeError && <p role="alert">{editor.nodeError}</p>}
-                  {details?.blocked_by && <p>{details.blocked_by}</p>}
-                  <div className="studio-inspector-actions">
+                    : selectedName
+                }
+                version={selected?.ref.version}
+                progress={inspectedProgress}
+                run={currentRun}
+                historical={previousResult}
+                startWithResult={showResults}
+                busy={runUnavailable}
+                blocked={nodeBlocked}
+                onClose={() => editor.select("")}
+                onRun={(mode) => void run(mode, selectedID)}
+              >
+                {input && (
+                  <InputDatasetSettings
+                    datasets={inputs}
+                    episodes={
+                      previousResult ? undefined : currentRun?.layout?.episodes
+                    }
+                    datasetID={datasetID}
+                    busy={runUnavailable}
+                    onNavigate={protectEdits}
+                    onSelect={setChosenDataset}
+                    action={inputAction}
+                    onRun={() =>
+                      void run(intentNode ? intent.mode : "all", intentNode?.id)
+                    }
+                  />
+                )}
+                {selectedID === "output" && (
+                  <OutputDatasetSettings
+                    runID={runID}
+                    receipt={receipt}
+                    historical={previousResult}
+                    busy={runUnavailable}
+                    onRun={() => void run()}
+                    onNavigate={protectEdits}
+                    onOpenHistory={() => setHistoryRun(runID)}
+                  />
+                )}
+                {selected && (
+                  <>
+                    <ResourceFeedback {...nodeDetail} />
+                    {details?.spec.parameters.map((field) => (
+                      <label key={field}>
+                        {field}
+                        <input
+                          maxLength={16000}
+                          disabled={!editable}
+                          value={selected.parameters?.[field] ?? ""}
+                          onBlur={editor.finishParameter}
+                          onChange={(event) =>
+                            editor.parameter(
+                              selected,
+                              field,
+                              event.target.value,
+                            )
+                          }
+                        />
+                      </label>
+                    ))}
+                    {details && (
+                      <>
+                        {bindings.error && (
+                          <ResourceFeedback
+                            error={bindings.error}
+                            retry={bindings.retry}
+                            loading={false}
+                          />
+                        )}
+                        <NodeBindings
+                          node={selected}
+                          spec={details.spec}
+                          contracts={details.fields}
+                          choices={bindings.choices}
+                          cameras={bindings.cameras}
+                          editable={editable}
+                          onBinding={(field, binding) =>
+                            editor.binding(selected, field, binding)
+                          }
+                          onFinish={editor.finishParameter}
+                        />
+                      </>
+                    )}
+                    {editable && (
+                      <div className="studio-node-maintenance">
+                        {swappable && (
+                          <button
+                            type="button"
+                            onClick={() => upgrade(swappable)}
+                          >
+                            升级到 v{swappable.version}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="danger"
+                          onClick={() => editor.remove(selected.id)}
+                        >
+                          移除节点
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
+              </NodeInspector>
+            )}
+          </div>
+        </div>
+        {error && (
+          <div className="studio-toast" data-error>
+            <CircleAlert size={17} aria-hidden />
+            <div>
+              <p role="alert">{error}</p>
+              {problemName && <p>节点：{problemName}</p>}
+              <div className="studio-toast-actions">
+                {problemNode && (
+                  <button
+                    type="button"
+                    onClick={() => locateNode(problemNode.id)}
+                  >
+                    定位节点
+                  </button>
+                )}
+                {execution.problem?.code === "UPSTREAM_CACHE_MISSING" &&
+                  intent.target && (
                     <button
                       type="button"
-                      disabled={runBusy || !details?.ready}
-                      onClick={() => void run("node", selected.id)}
-                    >
-                      运行此节点
-                    </button>
-                    <button
-                      type="button"
-                      disabled={runBusy || !details?.ready}
-                      onClick={() => void run("through", selected.id)}
+                      disabled={runUnavailable}
+                      onClick={() => void run("through", intent.target)}
                     >
                       运行至此
                     </button>
-                  </div>
-                  {currentRun?.layout?.nodes.some(
-                    (node) => node.id === selectedID,
-                  ) && (
-                    <details
-                      key={runID + ":" + selectedID}
-                      open={
-                        (accepted?.run_id === runID || initialRun === runID) &&
-                        selectedID === currentRun.target_node_id
-                      }
-                      className="studio-node-receipt"
-                    >
-                      <summary>
-                        {previousResult ? "查看历史结果" : "查看本次结果"}
-                      </summary>
-                      <NodeResults run={currentRun} nodeID={selectedID} />
-                    </details>
                   )}
-                  {details?.spec.parameters.map((field) => (
-                    <label key={field}>
-                      {field}
-                      <input
-                        maxLength={80}
-                        disabled={!editable}
-                        value={selected.parameters?.[field] ?? ""}
-                        onBlur={editor.finishParameter}
-                        onChange={(event) =>
-                          editor.parameter(selected, field, event.target.value)
-                        }
-                      />
-                    </label>
-                  ))}
-                  {details && (
-                    <>
-                      {bindings.error && (
-                        <ResourceFeedback
-                          error={bindings.error}
-                          retry={bindings.retry}
-                          loading={false}
-                        />
-                      )}
-                      <NodeBindings
-                        node={selected}
-                        spec={details.spec}
-                        contracts={details.fields}
-                        choices={bindings.choices}
-                        editable={editable}
-                        onBinding={(field, binding) =>
-                          editor.binding(selected, field, binding)
-                        }
-                        onFinish={editor.finishParameter}
-                      />
-                    </>
-                  )}
-                  {editable && (
-                    <div className="studio-inspector-actions">
-                      {swappable && (
-                        <button
-                          type="button"
-                          onClick={() => upgrade(swappable)}
-                        >
-                          升级到 v{swappable.version}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => editor.remove(selected.id)}
-                      >
-                        移除节点
-                      </button>
-                    </div>
-                  )}
-                </>
-              )}
-            </aside>
-          )}
-        </Canvas>
-        {error && (
-          <div className="studio-toast" data-error>
-            <p role="alert">{error}</p>
-            {problemName && <p>节点：{problemName}</p>}
-            {execution.problem?.code === "UPSTREAM_CACHE_MISSING" &&
-              intent.target && (
-                <button
-                  type="button"
-                  disabled={runBusy}
-                  onClick={() => void run("through", intent.target)}
-                >
-                  运行至此
-                </button>
-              )}
-            {activeRunID && (
-              <button type="button" onClick={() => showActive(activeRunID)}>
-                查看进行中的运行
-              </button>
-            )}
+                {activeRunID && (
+                  <button type="button" onClick={() => showActive(activeRunID)}>
+                    查看进行中的运行
+                  </button>
+                )}
+              </div>
+            </div>
             {execution.problem && (
               <CanvasButton label="关闭提示" onClick={execution.clearError}>
                 <X size={14} />
@@ -464,16 +529,6 @@ function WorkflowEditor({
             onNavigate={protectEdits}
           />
         </Modal>
-      )}
-      {showLibrary && (
-        <NodeLibrary
-          nodes={library.value?.items}
-          loading={library.loading}
-          error={library.error}
-          onRetry={library.retry}
-          onRefresh={library.refresh}
-          onClose={() => setShowLibrary(false)}
-        />
       )}
     </>
   );

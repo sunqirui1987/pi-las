@@ -7,6 +7,8 @@
 | Submit | `POST /v1/operators/submit` | 发送 `operator_id` 与 `data`，带 `Idempotency-Key`；`202` 返回 `metadata.task_id` |
 | Poll   | `POST /v1/operators/poll`   | 使用原令牌、`operator_id` 与 `task_id`；`200` 返回回执，仅 `COMPLETED` 有 `data`  |
 
+提交的 `data` 必须符合算子声明的 JSON 类型，不能省略。类型错误返回 HTTP 400，任务不会入队。
+
 未确认受理时，用原正文和原幂等键重试；取得任务号后，只在 `PENDING` 或 `RUNNING` 时隔数秒继续查询。常见 HTTP 错误：`400` 输入无效，`401` 认证失败，`403` 无权限或无获准路径，`404` 资源不存在或回执不在当前范围，`409` 同键异参。字段和状态定义见[算子设计](operator-design.md)。
 
 ## Hello World

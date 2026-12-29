@@ -11,6 +11,7 @@ import (
 
 	"github.com/sunqirui1987/pi-las/api/handler"
 	"github.com/sunqirui1987/pi-las/api/logging"
+	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
 )
 
@@ -61,10 +62,27 @@ func TestDeleteWorkflow(t *testing.T) {
 	promoteFixtureActor(t, db)
 	created = accountCall(routes, http.MethodPost, consoleWorkflows, other, consoleOrigin, body)
 	flow = workflowResponse[workflow.Detail](t, created, http.StatusCreated)
-	requireStatus(t, call(routes, http.MethodDelete, consoleWorkflows+"/"+flow.ID, consoleToken, consoleOrigin, "", ""), http.StatusNoContent)
+	path = consoleWorkflows + "/" + flow.ID
+	migrator := db.WithContext(t.Context()).Migrator()
+	const unavailable = "workflow_definition_unavailable"
+	if err := migrator.RenameTable(&entity.WorkflowDefinition{}, unavailable); err != nil {
+		t.Fatal("无法在临时测试 schema 模拟定义写入失败")
+	}
+	logs.Reset()
+	failed := call(logged, http.MethodDelete, path, consoleToken, consoleOrigin, "", "")
+	requireStatus(t, failed, http.StatusInternalServerError)
+	if strings.Contains(logs.String(), "workflow.deleted") || !strings.Contains(logs.String(), "42P01") ||
+		!strings.Contains(logs.String(), "删除工作流") || !strings.Contains(logs.String(), failed.Header().Get(handler.RequestIDHeader)) {
+		t.Fatal("写入失败只应记录可关联的数据库诊断")
+	}
+	if err := migrator.RenameTable(unavailable, &entity.WorkflowDefinition{}); err != nil {
+		t.Fatal("无法恢复临时测试表")
+	}
+	requireStatus(t, call(routes, http.MethodGet, path, consoleToken, "", "", ""), http.StatusOK)
+	requireStatus(t, call(routes, http.MethodDelete, path, consoleToken, consoleOrigin, "", ""), http.StatusNoContent)
 }
 
-// TestFirstWorkflowRunAndDeleteRace 确认首次运行与删除只能成功一方。
+// TestFirstWorkflowRunAndDeleteRace 确认删除阻止后续受理，先提交的运行保留原回执。
 func TestFirstWorkflowRunAndDeleteRace(t *testing.T) {
 	db := newMemberTestDatabase(t)
 	routes, _ := workflowFixture(t, db, newEpisodeStorage(t))
@@ -83,12 +101,13 @@ func TestFirstWorkflowRunAndDeleteRace(t *testing.T) {
 		}
 		return call(routes, http.MethodDelete, path, consoleToken, consoleOrigin, "", "")
 	})
+	requireStatus(t, responses[1], http.StatusNoContent)
+	requireStatus(t, call(routes, http.MethodGet, path, consoleToken, "", "", ""), http.StatusNotFound)
+	requireStatus(t, call(routes, http.MethodPost, path+"/runs", consoleToken, consoleOrigin, "after-delete", body), http.StatusNotFound)
 	if responses[0].Code == http.StatusAccepted {
-		requireStatus(t, responses[1], http.StatusConflict)
-		requireStatus(t, call(routes, http.MethodGet, path, consoleToken, "", "", ""), http.StatusOK)
+		run := workflowResponse[workflow.RunView](t, responses[0], http.StatusAccepted)
+		requireStatus(t, call(routes, http.MethodGet, path+"/runs/"+run.ID, consoleToken, "", "", ""), http.StatusOK)
 		return
 	}
-	requireStatus(t, responses[1], http.StatusNoContent)
 	requireStatus(t, responses[0], http.StatusNotFound)
-	requireStatus(t, call(routes, http.MethodGet, path, consoleToken, "", "", ""), http.StatusNotFound)
 }

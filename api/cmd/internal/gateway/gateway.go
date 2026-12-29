@@ -30,6 +30,7 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/taskqueue"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
 	"github.com/sunqirui1987/pi-las/api/service/worknode"
+	nodebuiltin "github.com/sunqirui1987/pi-las/api/service/worknode/builtin"
 	"github.com/sunqirui1987/pi-las/api/storage/kodo"
 	"github.com/sunqirui1987/pi-las/api/store"
 )
@@ -93,11 +94,11 @@ func Run(ctx context.Context, configPath string, force, dev bool) (err error) {
 	if err != nil {
 		return gatewayFailure(err, "configure_operator_tasks", "assembly_failed", "")
 	}
-	if err := taskCatalog.CheckPublished(startup); err != nil {
+	published, err := taskCatalog.PublishedDefinitions(startup)
+	if err != nil {
 		return gatewayFailure(err, "check_operator_registry", "registration_check_failed", "")
 	}
 	cancel()
-	tasks := operatortask.NewTaskService(taskCatalog, verification, store.NewOperatorTaskRepository(database), accounts, tokens)
 	kodoKey, err := credentialKey(configPath, kodoKeyFile)
 	if err != nil {
 		return gatewayFailure(err, "load_storage_key", "credential_key_unavailable", err.Error())
@@ -110,9 +111,13 @@ func Run(ctx context.Context, configPath string, force, dev bool) (err error) {
 	repository := store.NewDatasetRepository(database)
 	datasets := dataset.NewDatasetService(repository, objects)
 	datasetHandler := handler.NewDatasetHandler(datasets, receipts)
-	nodes := worknode.NewService(db, taskCatalog, tasks)
+	tasks := operatortask.NewTaskService(taskCatalog, verification, store.NewOperatorTaskRepository(database), accounts, tokens, datasets)
+	nodes, err := worknode.NewService(tasks, published, nodebuiltin.Definitions()...)
+	if err != nil {
+		return gatewayFailure(err, "configure_work_nodes", "assembly_failed", "")
+	}
 	flows := workflow.NewService(db, nodes)
-	runs := workflow.NewRunService(flows, datasets, accounts, store.NewWorkflowRunRepository(database), tasks)
+	runs := workflow.NewRunService(flows, datasets, accounts, store.NewWorkflowRunRepository(database), nodes)
 	settings := admin.NewService(accounts, grants, modelConnections, kodo.NewRegionResolver())
 	routes := router.Handlers{
 		Admin:         settings,

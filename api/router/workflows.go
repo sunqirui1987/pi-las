@@ -1,4 +1,4 @@
-// 本文件只在控制台注册工作流和节点库，不复用客户算子路由。
+// 本文件只在控制台注册工作流和只读工作节点，不复用客户算子路由。
 package router
 
 import (
@@ -23,7 +23,5 @@ func registerWorkflows(mux *http.ServeMux, h *handler.WorkflowHandler, protected
 	mux.Handle(consoleWorkflowRun, protected(h.GetRun))
 	mux.Handle("POST /internal/workflows/{workflow_id}/runs", protected(h.SubmitRun))
 	mux.Handle("GET /internal/work-nodes", protected(h.ListNode))
-	mux.Handle("POST /internal/work-nodes", protected(h.SaveNode))
 	mux.Handle("GET /internal/work-nodes/{node_id}", protected(h.GetNode))
-	mux.Handle("PUT /internal/work-nodes/{node_id}", protected(h.SaveNode))
 }

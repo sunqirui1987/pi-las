@@ -47,7 +47,7 @@ func (h *WorkflowHandler) SaveWorkflow(w http.ResponseWriter, r *http.Request) {
 	respondWorkflow(w, saveStatus(id), item, err)
 }
 
-// DeleteWorkflow 只删除有维护权限且未产生运行快照的工作流。
+// DeleteWorkflow 从工作台移除有维护权限的工作流，保留已受理的运行回执。
 func (h *WorkflowHandler) DeleteWorkflow(w http.ResponseWriter, r *http.Request) {
 	if err := h.flows.Delete(r.Context(), r.PathValue("workflow_id")); err != nil {
 		Error(w, err)
@@ -62,7 +62,7 @@ func (h *WorkflowHandler) ListNode(w http.ResponseWriter, r *http.Request) {
 	respondWorkflow(w, http.StatusOK, workflowItems[worknode.Summary]{Items: list}, err)
 }
 
-// GetNode 按精确版本读取可复用节点；草稿由节点服务隔离。
+// GetNode 按代码版本读取工作节点，省略版本时读取最新版。
 func (h *WorkflowHandler) GetNode(w http.ResponseWriter, r *http.Request) {
 	version, err := requestedVersion(r)
 	if err != nil {
@@ -71,18 +71,6 @@ func (h *WorkflowHandler) GetNode(w http.ResponseWriter, r *http.Request) {
 	}
 	item, err := h.nodes.Get(r.Context(), worknode.Ref{ID: r.PathValue("node_id"), Version: version})
 	respondWorkflow(w, http.StatusOK, item, err)
-}
-
-// SaveNode 创建、保存或发布自定义工作节点。
-func (h *WorkflowHandler) SaveNode(w http.ResponseWriter, r *http.Request) {
-	var change worknode.Change
-	if err := ReadFormLimit(w, r, &change, 64<<10); err != nil {
-		Error(w, err)
-		return
-	}
-	id := r.PathValue("node_id")
-	item, err := h.nodes.Save(r.Context(), id, change)
-	respondWorkflow(w, saveStatus(id), item, err)
 }
 
 // workflowItems 是列表接口的稳定包络。

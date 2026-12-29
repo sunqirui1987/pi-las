@@ -25,8 +25,13 @@ func NewTask() *Task {
 // Definition 声明字符串输入和单元素数组输出。
 func Definition() operator.TaskDefinition {
 	return operator.TaskDefinition{
-		TaskSummary:   operator.TaskSummary{ID: "hello_world", Name: "Hello World", Category: "测试工具", Icon: "terminal", Description: "接收一个名字，返回一条问候。"},
-		InputType:     "string",
+		TaskSummary: operator.TaskSummary{ID: "hello_world", Name: "Hello World", Category: "测试工具", Icon: "terminal", Description: "接收一个名字，返回一条问候。"},
+		InputType:   "string",
+		EpisodeMapping: operator.EpisodeMapping{
+			Output:     "greeting",
+			SingleText: true,
+			Reusable:   true,
+		},
 		Dependency:    operator.Dependency{ConfigRevision: ExecutionRevision},
 		InputHint:     "接收问候的名字，长度为 1 至 80 个字符。",
 		Example:       json.RawMessage(`"机器人"`),

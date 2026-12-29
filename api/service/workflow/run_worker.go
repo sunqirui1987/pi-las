@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/sunqirui1987/pi-las/api/auth"
@@ -45,7 +46,7 @@ func (s *RunService) RunClaimed(ctx context.Context, row *entity.WorkflowRun) {
 	}
 }
 
-// advance 根据检查点判定继续原任务、提交新本地任务或发布结果。
+// advance 根据检查点判定继续原任务、提交新的子任务或发布结果。
 func (s *RunService) advance(ctx context.Context, row entity.WorkflowRun, steps []entity.WorkflowRunStep) error {
 	if !time.Now().Before(row.DeadlineAt) {
 		return s.fail(ctx, row, nil, domain.Problem("TIMEOUT", "", "工作流运行已到期"))
@@ -55,27 +56,36 @@ func (s *RunService) advance(ctx context.Context, row entity.WorkflowRun, steps 
 		return s.stopIfRejected(ctx, row, nil, err)
 	}
 	ctx = auth.WithIdentity(ctx, actor)
-	var snapshot dataset.ResultSnapshot
-	if err := json.Unmarshal(row.Snapshot, &snapshot); err != nil {
+	var plan operatortask.WorkflowSnapshot
+	if err := json.Unmarshal(row.Snapshot, &plan); err != nil {
 		return err
 	}
+	snapshot := plan.ResultSnapshot
 	for index, step := range steps {
 		if step.Status != runCompleted {
-			return s.advanceStep(ctx, row, index, steps, snapshot)
+			return s.advanceStep(ctx, row, index, steps, plan)
 		}
+	}
+	if err := s.nodes.CheckDependencies(ctx, row.WorkspaceID, plan); err != nil {
+		return s.stopIfRejected(ctx, row, nil, err)
 	}
 	if row.Mode != ModeAll {
 		return s.finishLocal(ctx, row, steps, snapshot)
 	}
-	return s.publish(ctx, row, steps, snapshot)
+	return s.publish(ctx, row, steps, plan)
 }
 
 // advanceStep 只读取现有任务，或在同一事务登记任务与关联编号。
-func (s *RunService) advanceStep(ctx context.Context, row entity.WorkflowRun, index int, steps []entity.WorkflowRunStep, snapshot dataset.ResultSnapshot) error {
+func (s *RunService) advanceStep(ctx context.Context, row entity.WorkflowRun, index int, steps []entity.WorkflowRunStep, plan operatortask.WorkflowSnapshot) error {
+	snapshot := plan.ResultSnapshot
 	step := steps[index]
+	call := plan.Calls[step.Position]
+	if call.Operator != step.OperatorID {
+		return s.fail(ctx, row, &step, domain.Problem("FORBIDDEN", "", "运行缺少有效的算子映射"))
+	}
 	group := nodeGroup(steps, index)
 	if step.TaskID != nil {
-		return s.pollStep(ctx, row, step, group, steps, snapshot)
+		return s.pollStep(ctx, row, step, group, steps, snapshot, call)
 	}
 	var dependencies []entity.WorkflowRunStep
 	if row.Mode == ModeNode {
@@ -96,22 +106,7 @@ func (s *RunService) advanceStep(ctx context.Context, row entity.WorkflowRun, in
 			return s.reuseArtifact(ctx, row, snapshot, group, result)
 		}
 	}
-	text := step.InputText
-	if step.Previous > 0 {
-		text = steps[step.Previous-1].OutputText
-	}
-	if !worknode.ValidText(text) {
-		return s.fail(ctx, row, &step, domain.Problem("INVALID_INPUT", "", "步骤的输入文本必须在 1 至 80 字以内"))
-	}
-	if step.Execution != worknode.ExecutionRevision(step.OperatorID) {
-		return s.fail(ctx, row, &step, domain.Problem("CONFLICT", "", "算子执行修订已变化，请重新运行"))
-	}
-	payload, err := json.Marshal(text)
-	if err != nil {
-		return err
-	}
-	ref := operatortask.TaskRef{OperatorID: step.OperatorID}
-	err = s.repo.Advance(ctx, row, func(tx context.Context, current *entity.WorkflowRun) error {
+	err := s.repo.Advance(ctx, row, func(tx context.Context, current *entity.WorkflowRun) error {
 		if err := s.datasets.CheckWorkflowBinding(tx, row.InputID, snapshot); err != nil {
 			return err
 		}
@@ -120,11 +115,11 @@ func (s *RunService) advanceStep(ctx context.Context, row entity.WorkflowRun, in
 				return err
 			}
 		}
-		task, err := s.tasks.SubmitWorkflow(tx, operatortask.TaskSubmit{TaskRef: ref, Data: payload}, row.RequestID)
+		taskID, err := s.nodes.SubmitStep(tx, step, steps, call, row.RequestID)
 		if err != nil {
 			return err
 		}
-		step.TaskID = &task.Metadata.ID
+		step.TaskID = &taskID
 		step.Status = runRunning
 		current.NextAt = time.Now().UTC()
 		return s.repo.UpdateStep(tx, step, runPending)
@@ -139,50 +134,44 @@ func (s *RunService) advanceStep(ctx context.Context, row entity.WorkflowRun, in
 }
 
 // pollStep 只读取原算子回执，不重新执行算子。
-func (s *RunService) pollStep(ctx context.Context, row entity.WorkflowRun, step entity.WorkflowRunStep, group, steps []entity.WorkflowRunStep, snapshot dataset.ResultSnapshot) error {
-	ref := operatortask.TaskRef{OperatorID: step.OperatorID}
-	task, err := s.tasks.PollWorkflow(ctx, operatortask.TaskPoll{TaskRef: ref, ID: *step.TaskID})
+func (s *RunService) pollStep(ctx context.Context, row entity.WorkflowRun, step entity.WorkflowRunStep, group, steps []entity.WorkflowRunStep, snapshot dataset.ResultSnapshot, call operatortask.EpisodeCall) error {
+	output, err := s.nodes.PollStep(ctx, step, snapshot, call)
 	if err != nil {
 		return s.stopIfRejected(ctx, row, &step, err)
 	}
-	switch task.Metadata.Status {
-	case runPending, runRunning:
+	if output == nil {
 		return s.repo.Advance(ctx, row, func(_ context.Context, current *entity.WorkflowRun) error {
 			current.NextAt = time.Now().UTC().Add(tickDelay)
 			return nil
 		})
-	case runCompleted:
-		output, err := worknode.DecodeTextResult(task.Data)
-		if err != nil {
-			return s.fail(ctx, row, &step, err)
-		}
-		err = s.repo.Advance(ctx, row, func(tx context.Context, current *entity.WorkflowRun) error {
-			current.NextAt = time.Now().UTC()
-			step.Status = runCompleted
-			step.OutputText = output
-			if group[len(group)-1].Position == step.Position {
-				result, err := newArtifact(row, snapshot, group, steps, step)
-				if err != nil {
-					return err
-				}
-				if err := s.repo.SaveArtifact(tx, result); err != nil {
-					return err
-				}
-				step.ArtifactID = &result.ID
-			}
-			return s.repo.UpdateStep(tx, step, runRunning)
-		})
-		if err == nil {
-			logging.FromContext(ctx).InfoContext(ctx, "workflow.step_completed", "node_id", step.NodeID, "episode", step.Episode, "task_id", *step.TaskID)
-		}
-		return err
-	default:
-		return s.fail(ctx, row, &step, domain.Problem(task.Metadata.Code, "", task.Metadata.Message))
 	}
+	err = s.repo.Advance(ctx, row, func(tx context.Context, current *entity.WorkflowRun) error {
+		current.NextAt = time.Now().UTC()
+		step.Status = runCompleted
+		step.OutputText = *output
+		if group[len(group)-1].Position == step.Position && !slices.ContainsFunc(group, func(item entity.WorkflowRunStep) bool {
+			return item.Execution == ""
+		}) {
+			result, err := newArtifact(row, snapshot, group, steps, step)
+			if err != nil {
+				return err
+			}
+			if err := s.repo.SaveArtifact(tx, result); err != nil {
+				return err
+			}
+			step.ArtifactID = &result.ID
+		}
+		return s.repo.UpdateStep(tx, step, runRunning)
+	})
+	if err == nil {
+		logging.FromContext(ctx).InfoContext(ctx, "workflow.step_completed", "node_id", step.NodeID, "episode", step.Episode, "task_id", *step.TaskID)
+	}
+	return err
 }
 
 // publish 在事务外复核录制，成功后的登记与终态必须在同一事务提交。
-func (s *RunService) publish(ctx context.Context, row entity.WorkflowRun, steps []entity.WorkflowRunStep, snapshot dataset.ResultSnapshot) error {
+func (s *RunService) publish(ctx context.Context, row entity.WorkflowRun, steps []entity.WorkflowRunStep, plan operatortask.WorkflowSnapshot) error {
+	snapshot := plan.ResultSnapshot
 	if err := s.datasets.VerifyWorkflowInput(ctx, row.InputID, snapshot); err != nil {
 		return s.stopIfRejected(ctx, row, nil, err)
 	}
@@ -195,11 +184,13 @@ func (s *RunService) publish(ctx context.Context, row entity.WorkflowRun, steps 
 		byEpisode[sample.Episode.Index] = index
 	}
 	for _, step := range steps {
-		sample := &snapshot.Samples[byEpisode[step.Episode]]
-		sample.Annotations = append(sample.Annotations, dataset.Annotation{
-			ID:   row.ID + "/" + step.NodeID + "/" + step.OutputField,
-			Node: step.NodeName, Field: step.OutputField, Text: step.OutputText,
-		})
+		index, found := byEpisode[step.Episode]
+		if !found {
+			return s.fail(ctx, row, nil, domain.Problem("INPUT_REVISION_CHANGED", "episode", "结果没有对应的输入样本"))
+		}
+		if err := worknode.ApplyResult(&snapshot.Samples[index], step, plan.Calls[step.Position]); err != nil {
+			return s.fail(ctx, row, nil, err)
+		}
 	}
 	resultID := domain.ID("dataset_")
 	err = s.repo.Advance(ctx, row, func(tx context.Context, current *entity.WorkflowRun) error {

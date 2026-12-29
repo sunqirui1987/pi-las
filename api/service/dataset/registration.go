@@ -89,7 +89,7 @@ func validateMetadata(input Metadata) error {
 	return nil
 }
 
-// Delete 移除指定登记，不触碰存储对象；由仓储保护已有引用。
+// Delete 移除指定登记及其结果索引，存储对象保留在原目录。
 func (s *DatasetService) Delete(ctx context.Context, id string) error {
 	identity, err := consoleDatasetIdentity(ctx)
 	if err != nil {

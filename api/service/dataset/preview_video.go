@@ -115,3 +115,17 @@ func (s *DatasetService) readPreviewClip(ctx context.Context, workspaceID string
 	}
 	return clip, nil
 }
+
+// WorkflowCamera 固定当前条目的单个机位及秒数；未选机位时使用索引首项。
+func WorkflowCamera(sample PreviewSample, key string) (string, float64, error) {
+	for _, camera := range sample.Episode.Cameras {
+		if key != "" && camera.Key != key {
+			continue
+		}
+		if err := validateClipWindow(camera); err != nil {
+			return "", 0, err
+		}
+		return camera.Key, camera.To - camera.From, nil
+	}
+	return "", 0, domain.Problem("INVALID_INPUT", "camera", "当前 Episode 缺少所选机位")
+}

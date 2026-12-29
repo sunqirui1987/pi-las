@@ -42,7 +42,12 @@ func loadPreviewRecording(t *testing.T, root string) *datasetStorage {
 // assertEpisodeColor 解码每帧的角标；72 帧均须属于所选 Episode。
 func assertEpisodeColor(t *testing.T, clip []byte, red bool) {
 	t.Helper()
-	command := exec.CommandContext(t.Context(), "ffmpeg", "-v", "error", "-i", "pipe:0", "-an", "-vf", "crop=2:2:22:22", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1")
+	// 角标只有 2×2 像素，与片段生成端一致，限制解码、滤镜和原始帧输出的并行度。
+	command := exec.CommandContext(t.Context(), "ffmpeg",
+		"-v", "error", "-filter_threads", "1", "-threads", "1", "-i", "pipe:0",
+		"-an", "-vf", "crop=2:2:22:22", "-threads", "1",
+		"-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1",
+	)
 	command.Stdin = bytes.NewReader(clip)
 	pixels, err := command.Output()
 	if err != nil || len(pixels) != 72*2*2*3 {

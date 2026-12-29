@@ -1,7 +1,6 @@
 /** 深色画布的工具按钮、顶部命令以及添加菜单。 */
 import {
   ArrowLeft,
-  ChevronDown,
   ChevronRight,
   History,
   Layers3,
@@ -67,6 +66,7 @@ export function StudioHeader({
   editable,
   busy,
   saveStatus,
+  running,
   onNavigate,
   onOpenHistory,
   onName,
@@ -79,6 +79,7 @@ export function StudioHeader({
   editable?: boolean;
   busy?: boolean;
   saveStatus?: SaveStatus;
+  running?: boolean;
   /** 在离开画布前保护尚未保存的编辑。 */
   onNavigate?: (event: { preventDefault: () => void }) => void;
   /** 在当前画布查看运行记录。 */
@@ -91,7 +92,6 @@ export function StudioHeader({
   onRun?: () => void;
   runBusy?: boolean;
 }) {
-  const [menu, setMenu] = useState(false);
   const canSave =
     editable &&
     !!name?.trim() &&
@@ -100,12 +100,7 @@ export function StudioHeader({
     saveStatus !== "conflict";
 
   return (
-    <header
-      className="studio-header"
-      onKeyDown={(event) => {
-        if (event.key === "Escape") setMenu(false);
-      }}
-    >
+    <header className="studio-header">
       <Link
         className="studio-icon studio-back"
         href="/workflows"
@@ -116,6 +111,7 @@ export function StudioHeader({
         <ArrowLeft size={18} />
       </Link>
       <div className="studio-title">
+        <span className="studio-title-label">工作流画布</span>
         {editable ? (
           <input
             aria-label="工作流名称"
@@ -128,14 +124,18 @@ export function StudioHeader({
         ) : (
           <h1>{item?.name ?? "工作流画布"}</h1>
         )}
-        {editable && saveStatus && (
-          <span className="studio-save-status" role="status">
-            {saveStatus === "pending" && !name?.trim()
-              ? "请填写名称"
-              : saveCaption[saveStatus]}
-          </span>
-        )}
       </div>
+      {editable && saveStatus && (
+        <span
+          className="studio-save-status"
+          data-state={saveStatus}
+          role="status"
+        >
+          {saveStatus === "pending" && !name?.trim()
+            ? "请填写名称"
+            : saveCaption[saveStatus]}
+        </span>
+      )}
       <div className="studio-head-actions">
         {editable && (
           <CanvasButton
@@ -147,40 +147,33 @@ export function StudioHeader({
           </CanvasButton>
         )}
         {item && (
-          <div className="studio-run-split">
+          <>
+            {onOpenHistory && (
+              <button
+                type="button"
+                className="studio-history-command"
+                aria-label="运行记录"
+                title="运行记录"
+                onClick={onOpenHistory}
+              >
+                <History size={16} aria-hidden />
+                <span>运行记录</span>
+              </button>
+            )}
             <button
               type="button"
               className="studio-run-command"
               disabled={runBusy}
-              onClick={() => {
-                setMenu(false);
-                onRun?.();
-              }}
+              onClick={onRun}
             >
-              <Play size={15} fill="currentColor" />
-              {runBusy ? "正在提交…" : "运行全部"}
+              {running ? (
+                <History size={15} aria-hidden />
+              ) : (
+                <Play size={15} fill="currentColor" aria-hidden />
+              )}
+              {runBusy ? "正在提交…" : running ? "查看运行" : "运行全部"}
             </button>
-            <CanvasButton
-              label="运行选项"
-              pressed={menu}
-              onClick={() => setMenu(!menu)}
-            >
-              <ChevronDown size={16} />
-            </CanvasButton>
-            {menu && (
-              <div
-                className="studio-popover studio-header-popover"
-                aria-label="运行选项"
-              >
-                {onOpenHistory && (
-                  <button type="button" onClick={onOpenHistory}>
-                    <History size={17} />
-                    运行记录
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
+          </>
         )}
       </div>
     </header>
@@ -189,16 +182,15 @@ export function StudioHeader({
 
 /** 添加菜单把参考画布的分组交互映射到 PI-LAS 可用的编排资源。 */
 export function CanvasPalette({
-  library,
+  availableNodes,
   error,
   retry,
   limit,
   onInsert,
   onEndpoint,
   onClose,
-  onOpenLibrary,
 }: {
-  library: WorkNodeSummary[];
+  availableNodes: WorkNodeSummary[];
   error?: string;
   limit: boolean;
   /** 重试加载可插入的节点版本。 */
@@ -209,12 +201,10 @@ export function CanvasPalette({
   onEndpoint: (type: "input" | "output") => void;
   /** 关闭菜单并把焦点交还工具栏。 */
   onClose: () => void;
-  /** 打开画布内的节点库，供成员维护可复用节点。 */
-  onOpenLibrary: () => void;
 }) {
   const [group, setGroup] = useState<"nodes" | "io">();
   const [search, setSearch] = useState("");
-  const entries = library.filter(
+  const entries = availableNodes.filter(
     (node) =>
       node.version > 0 &&
       node.name.toLowerCase().includes(search.trim().toLowerCase()),
@@ -279,7 +269,7 @@ export function CanvasPalette({
             </button>
           )}
           {limit && <p>画布最多包含 12 个工作节点</p>}
-          {!entries.length && !error && <p>没有匹配的已发布工作节点</p>}
+          {!entries.length && !error && <p>没有匹配的工作节点</p>}
           {entries.map((node) => (
             <button
               key={node.node_id + ":" + node.version}
@@ -292,15 +282,13 @@ export function CanvasPalette({
                 {node.name}
                 <small>
                   v{node.version} ·{" "}
-                  {node.ready ? node.step_count + " 个算子" : "暂不可运行"}
+                  {node.ready
+                    ? node.step_count + " 个步骤"
+                    : node.blocked_by || "暂不可运行"}
                 </small>
               </span>
             </button>
           ))}
-          <button type="button" onClick={onOpenLibrary}>
-            <Puzzle size={17} />
-            打开工作节点库
-          </button>
         </div>
       )}
     </section>

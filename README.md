@@ -22,11 +22,15 @@ make ui-install
 make run
 ```
 
-打开 <http://127.0.0.1:3000/login>。`make migrate` 按 ID 登记随代码发布的算子；登记后即可在算子广场浏览，执行资格仍需单独验证。`make run` 同时启动网关和控制台，只读核对数据库结构和算子登记。已有结构与当前定义不匹配时，请改用空 PostgreSQL schema；见[工作台初始化](prd/technical-prd.md#工作台初始化)。
+打开 <http://127.0.0.1:3000/login>。`make migrate` 按 ID 登记随代码发布的算子；登记后即可在算子广场浏览，独立调用资格仍需单独验证。`make run` 同时启动网关和控制台，只读核对数据库结构和算子登记。已有结构与当前定义不匹配时，请改用空 PostgreSQL schema；见[工作台初始化](prd/technical-prd.md#工作台初始化)。
 
 网关启动后，可用 [Hello World](prd/developer.md#hello-world) 验证提交和查询，也可用[录制样例](data/README.md)验证数据集预览。
 
 算子、工作流和子算子共用 PostgreSQL 队列。单个网关默认启动 8 个 worker，可在 `configs/config.yaml` 中用 `task_queue.concurrency` 设为 1 至 64；修改后重启网关生效。
+
+## 添加算子和组合工作节点
+
+从[开发指南](api/service/worknode/README.md)开始。单个算子在 [operator/builtin/tasks.go](api/service/operator/builtin/tasks.go) 登记后自动生成单步节点。组合节点在 [worknode/builtin](api/service/worknode/builtin) 用 Go 定义。画布只选择节点、连线、配置实例和运行。
 
 ## 运行工作流
 
@@ -38,7 +42,8 @@ make run
 
 ## 验证
 
-- `make check`：日常检查入口，检查后端格式、静态分析和测试，以及前端格式、类型和构建，不启动服务。
+- 日常使用 `make check`，覆盖 Go 格式、静态分析和单元测试，以及前端格式、算子输入和画布测试、类型和生产构建。
+- 完整验收使用 `make verify`。先设置 `PILAS_TEST_DATABASE_URL` 指向本地 PostgreSQL。缺少连接时直接报错。该入口包含前端检查和全量 Go 竞态测试，使用独立临时 schema 和模拟模型，不启动开发服务，不写入线上资格。
 - 改动涉及路由、事务或恢复时，再用 `make test-db`。将 `PILAS_TEST_DATABASE_URL` 指向本地 PostgreSQL，可使用 `make pg` 已启动的开发库。测试会自动创建和清理临时 schema，无须另建数据库或准备测试账号。
 
 业务与界面：[产品 PRD](prd/product-prd.md) · [交互 PRD](prd/ued-prd.md)

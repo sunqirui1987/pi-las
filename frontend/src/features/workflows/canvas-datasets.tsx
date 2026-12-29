@@ -1,5 +1,7 @@
 /** 数据集端点展示本次输入选择和已提交的结果，不直接访问接口。 */
+import { workflowFailure } from "../../adapters/workflows/failure";
 import Link from "next/link";
+import { ArrowUpRight, History, Play } from "lucide-react";
 import type { Dataset } from "../../adapters/datasets/datasets";
 import type { Run } from "../../adapters/workflows/workflows";
 import { ResourceFeedback } from "../../components/resource-feedback";
@@ -8,6 +10,7 @@ import { runStatusText } from "./run-status";
 /** 选择可读取的数据集并提交当前画布。 */
 export function InputDatasetSettings({
   datasets,
+  episodes,
   datasetID,
   busy,
   action,
@@ -22,6 +25,7 @@ export function InputDatasetSettings({
     /** 重新读取共享数据集。 */
     retry: () => void;
   };
+  episodes?: number[];
   datasetID: string;
   busy: boolean;
   action: string;
@@ -60,6 +64,16 @@ export function InputDatasetSettings({
             ))}
           </select>
         </label>
+        {!!episodes?.length && (
+          <details className="studio-input-episodes">
+            <summary>本次输入 · {episodes.length} 条 Episode</summary>
+            <ul>
+              {episodes.map((id) => (
+                <li key={id}>Episode {id}</li>
+              ))}
+            </ul>
+          </details>
+        )}
         {available && (
           <Link href={"/datasets/" + datasetID} onNavigate={onNavigate}>
             查看输入数据集
@@ -70,22 +84,33 @@ export function InputDatasetSettings({
             先绑定一个数据集
           </Link>
         )}
-        <button type="submit" disabled={!available || busy || !!datasets.error}>
-          {busy ? "正在提交…" : action}
+        <button
+          className="studio-primary-action"
+          type="submit"
+          disabled={!available || busy || !!datasets.error}
+        >
+          <Play size={14} aria-hidden /> {action}
         </button>
       </form>
     </>
   );
 }
 
-/** 显示当前回执及输出入口；失败时仅显示原因和运行记录。 */
+/** 区分本次发布状态和历史回执；局部运行只提供运行记录入口。 */
 export function OutputDatasetSettings({
   runID,
   receipt,
+  historical,
+  busy,
+  onRun,
   onOpenHistory,
   onNavigate,
 }: {
   runID: string;
+  historical: boolean;
+  busy: boolean;
+  /** 执行整条工作流并在成功后发布结果。 */
+  onRun: () => void;
   /** 前往数据集结果前保护未保存的改动。 */
   onNavigate: (event: { preventDefault: () => void }) => void;
   /** 在画布内打开记录，默认选中当前回执。 */
@@ -99,33 +124,49 @@ export function OutputDatasetSettings({
   };
 }) {
   const run = receipt.value;
+  const fullRun = run?.mode === "all" ? run : undefined;
+  const receiptAction = historical ? "查看历史运行详情" : "查看本次运行详情";
   return (
     <>
+      <div className="studio-inspector-actions">
+        <button
+          className="studio-primary-action"
+          type="button"
+          disabled={busy}
+          onClick={onRun}
+        >
+          <Play size={14} aria-hidden /> 运行并发布
+        </button>
+        <button type="button" onClick={onOpenHistory}>
+          <History size={14} aria-hidden />{" "}
+          {runID ? receiptAction : "打开运行记录"}
+        </button>
+      </div>
       {runID ? (
         <ResourceFeedback {...receipt} />
       ) : (
         <p>运行成功后在这里查看结果数据集。</p>
       )}
-      {run && (
+      {fullRun && (
         <p role="status">
-          {runStatusText[run.status]}
-          {run.code && " · " + run.code}
+          {historical && "历史 · "}
+          {runStatusText[fullRun.status]}
+          {fullRun.code && " · " + workflowFailure(fullRun.code)}
         </p>
       )}
-      {run?.result_dataset_id && (
+      {fullRun?.status === "COMPLETED" && fullRun.result_dataset_id && (
         <Link
-          href={"/datasets/" + run.result_dataset_id}
+          href={"/datasets/" + fullRun.result_dataset_id}
           onNavigate={onNavigate}
         >
-          查看结果数据集
+          {historical ? "查看历史结果数据集" : "查看结果数据集"}
+          <ArrowUpRight size={14} aria-hidden />
         </Link>
       )}
+      {fullRun?.result_dataset_deleted && <p>结果数据集已删除。</p>}
       {run && run.mode !== "all" && (
-        <p>本次只运行部分节点，结果保存在节点和运行记录中。</p>
+        <p>该记录只运行了部分节点，结果保存在节点和运行记录中。</p>
       )}
-      <button type="button" onClick={onOpenHistory}>
-        {runID ? "查看本次运行详情" : "打开运行记录"}
-      </button>
     </>
   );
 }

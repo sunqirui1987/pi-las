@@ -110,11 +110,6 @@
   gap: 0.15rem;
   overflow-wrap: anywhere;
 }
-.dataset-facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
 @media (max-width: 560px) {
   .dataset-import-fields {
     grid-template-columns: minmax(0, 1fr);

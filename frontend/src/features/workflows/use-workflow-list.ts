@@ -62,7 +62,7 @@ export function useWorkflowList() {
     });
   }
 
-  /** 只为没有运行快照且可维护的工作流打开删除确认。 */
+  /** 只为当前账号有权删除的工作流打开确认。 */
   function openDelete(item: WorkflowListItem) {
     if (item.deletable) {
       setDeleting(item);

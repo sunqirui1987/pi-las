@@ -15,16 +15,14 @@ import { useResource } from "../shared/use-resource";
 import { useTaskRefresh } from "../shared/use-task-refresh";
 
 /** 按需要读取共享输入；待绑定登记不能发起运行。 */
-export function useWorkflowInputs(enabled: boolean) {
-  const load = useCallback(
-    async (signal: AbortSignal) => {
-      if (!enabled) return [];
-      const datasets = await listDatasets("", signal);
-      return datasets.items.filter(isReadableDataset);
-    },
-    [enabled],
-  );
-  return useResource(load);
+export function useWorkflowInputs() {
+  return useResource(loadWorkflowInputs);
+}
+
+/** 预载输入选项，节点按钮可在卡片上直接发起运行。 */
+async function loadWorkflowInputs(signal: AbortSignal) {
+  const datasets = await listDatasets("", signal);
+  return datasets.items.filter(isReadableDataset);
 }
 
 /** 画布和运行详情只查询持久化状态，包括刷新后的同一编号。 */

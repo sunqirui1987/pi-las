@@ -19,6 +19,7 @@ type input struct {
 func Definition() operator.TaskDefinition {
 	definition := embodiedcaption.Definition("embodied_action_timeline", "动作时序标注", "分析操作视频，生成任务描述、动作区间和 skill 标签。",
 		"动作标注的 JSON 字符串：task_description 和 segments[]（start、end、skill、description）。")
+	definition.EpisodeMapping.ActionSegments = true
 	definition.Dependency.ConfigRevision += "-all-views"
 	definition.Parameters = append(definition.Parameters, operator.Parameter{
 		Name: "prompt_context", Type: "string", Required: false, Description: "补充技能词表或已有物品实例编号。",

@@ -10,9 +10,10 @@ import (
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/operatortask"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
-// OperatorTaskRepository 只处理独立算子任务，不访问工作流运行表。
+// OperatorTaskRepository 持久化算子任务，工作流派发时同时核对运行范围。
 type OperatorTaskRepository struct{ database *Database }
 
 // NewOperatorTaskRepository 注入共享事务和已检查的数据库连接。
@@ -38,8 +39,13 @@ func (r *OperatorTaskRepository) Find(ctx context.Context, scope operatortask.Ta
 }
 
 // MarkTaskDispatch 锁定执行连接修订并以有效租约原子写入一次性派发标记。
-func (r *OperatorTaskRepository) MarkTaskDispatch(ctx context.Context, task entity.OperatorTask) error {
+func (r *OperatorTaskRepository) MarkTaskDispatch(ctx context.Context, task entity.OperatorTask, check func(context.Context) error) error {
 	return r.database.Transaction(ctx, func(tx context.Context) error {
+		if check != nil {
+			if err := check(tx); err != nil {
+				return err
+			}
+		}
 		if task.ConnectionRevision != "" {
 			if err := lockModelRevision(r.database.Session(tx), task.WorkspaceID, task.ConnectionRevision); err != nil {
 				return err
@@ -94,4 +100,23 @@ func taskUpdate(result *gorm.DB, operation string) error {
 		return domain.Problem("CONFLICT", "task_id", "算子任务租约已失效或检查点已写入")
 	}
 	return nil
+}
+
+// WorkflowParent 只允许仍在执行的原任务读取片段；外发检查持共享锁直到标记提交。
+func (r *OperatorTaskRepository) WorkflowParent(ctx context.Context, task entity.OperatorTask, lock bool) (entity.WorkflowRun, entity.WorkflowRunStep, error) {
+	var row entity.WorkflowRun
+	var step entity.WorkflowRunStep
+	db := r.database.Session(ctx)
+	err := db.Where("workspace_id = ? AND task_id = ? AND operator_id = ? AND status = ?", task.WorkspaceID, task.ID, task.OperatorID, "RUNNING").Take(&step).Error
+	if err == nil {
+		query := db.Where("workspace_id = ? AND id = ? AND subject = ? AND status = ? AND deadline_at > clock_timestamp()", task.WorkspaceID, step.RunID, task.Subject, "RUNNING")
+		if lock {
+			query = query.Clauses(clause.Locking{Strength: "SHARE"})
+		}
+		err = query.Take(&row).Error
+	}
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return row, step, notFound("run_id")
+	}
+	return row, step, databaseError("复核工作流派发范围", err)
 }

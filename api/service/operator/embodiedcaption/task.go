@@ -4,6 +4,7 @@ package embodiedcaption
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -65,12 +66,18 @@ func (i *Input) VideoInput() *Input {
 
 // ValidateInput 校验算子的输入及出站地址格式。
 func (a *annotationTask[T, P]) ValidateInput(payload json.RawMessage) error {
-	_, err := a.readInput(payload)
+	_, err := a.readInput(payload, false)
+	return err
+}
+
+// ValidateEpisodeInput 校验内部片段参数，禁止通过工作流指定媒体来源或另选时间窗。
+func (a *annotationTask[T, P]) ValidateEpisodeInput(payload json.RawMessage) error {
+	_, err := a.readInput(payload, true)
 	return err
 }
 
 // readInput 按统一媒体规则解析，再检查场景特有的业务约束。
-func (a *annotationTask[T, P]) readInput(payload json.RawMessage) (*T, error) {
+func (a *annotationTask[T, P]) readInput(payload json.RawMessage, episode bool) (*T, error) {
 	var data T
 	decoder := json.NewDecoder(bytes.NewReader(payload))
 	decoder.DisallowUnknownFields()
@@ -82,7 +89,11 @@ func (a *annotationTask[T, P]) readInput(payload json.RawMessage) (*T, error) {
 	if model == "" || model == operator.ExampleModelPlaceholder || utf8.RuneCountInString(model) > 128 {
 		return nil, domain.Problem("INVALID_INPUT", "model_name", "请填写当前连接可用的视频模型名称或 ID")
 	}
-	if _, err := videoSource(video.VideoURL); err != nil {
+	if episode {
+		if video.VideoURL != "" || video.Start != 0 || video.End != nil {
+			return nil, domain.Problem("INVALID_INPUT", "video_url", "工作流视频只能来自当前 Episode")
+		}
+	} else if _, err := videoSource(video.VideoURL); err != nil {
 		return nil, err
 	}
 	if err := validateVideoInput(video); err != nil {
@@ -101,12 +112,15 @@ func (a *annotationTask[T, P]) readInput(payload json.RawMessage) (*T, error) {
 
 // Submit 在调用模型前检查视频来源，随后校验完整的场景结果。
 func (a *annotationTask[T, P]) Submit(ctx context.Context, call operator.TaskCall) (operator.Submission, error) {
-	data, err := a.readInput(call.Input)
+	data, err := a.readInput(call.Input, len(call.EpisodeClip) > 0)
 	if err != nil {
 		return operator.Submission{}, err
 	}
 	video := P(data).VideoInput()
-	if err := checkVideoSource(ctx, a.resolver, video.VideoURL); err != nil {
+	if len(call.EpisodeClip) > 0 {
+		video.VideoURL = "data:video/mp4;base64," + base64.StdEncoding.EncodeToString(call.EpisodeClip)
+		video.End = &call.ClipSeconds
+	} else if err := checkVideoSource(ctx, a.resolver, video.VideoURL); err != nil {
 		return operator.Submission{}, err
 	}
 	result, err := a.model.Infer(ctx, InferenceCall{
@@ -119,7 +133,10 @@ func (a *annotationTask[T, P]) Submit(ctx context.Context, call operator.TaskCal
 	if err != nil {
 		return operator.Submission{}, err
 	}
-	if duration := result.VideoDuration; duration != nil && (*duration <= video.Start || video.End != nil && *video.End > *duration) {
+	if len(call.EpisodeClip) > 0 {
+		// 索引固定 Episode 相对时间边界，不使用模型可能四舍五入后的时长。
+		result.VideoDuration = &call.ClipSeconds
+	} else if duration := result.VideoDuration; duration != nil && (*duration <= video.Start || video.End != nil && *video.End > *duration) {
 		return operator.Submission{}, invalidOutput("invalid_video_window")
 	}
 	var summary json.RawMessage

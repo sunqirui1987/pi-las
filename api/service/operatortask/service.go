@@ -9,8 +9,8 @@ import (
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/authz"
 	"github.com/sunqirui1987/pi-las/api/domain"
-	"github.com/sunqirui1987/pi-las/api/logging"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
+	"github.com/sunqirui1987/pi-las/api/service/dataset"
 	"github.com/sunqirui1987/pi-las/api/service/operator"
 )
 
@@ -43,7 +43,9 @@ type TaskRepository interface {
 	// Find 在原身份、用途和算子范围内查回执。
 	Find(context.Context, TaskScope) (entity.OperatorTask, error)
 	// MarkTaskDispatch 原子校验连接修订并提交单次派发检查点。
-	MarkTaskDispatch(context.Context, entity.OperatorTask) error
+	MarkTaskDispatch(context.Context, entity.OperatorTask, func(context.Context) error) error
+	// WorkflowParent 按任务、算子、工作台和发起人定位运行中的步骤。
+	WorkflowParent(context.Context, entity.OperatorTask, bool) (entity.WorkflowRun, entity.WorkflowRunStep, error)
 	// SchedulePoll 保存上游编号和下次查询时间，并立即归还租约。
 	SchedulePoll(context.Context, entity.OperatorTask, string, time.Duration) error
 	// Settle 校验未失效的租约，并在同一事务提交结果及资格验证。
@@ -62,8 +64,9 @@ type TaskTokens interface {
 	ResolveToken(context.Context, string, string) (auth.Identity, error)
 }
 
-// TaskService 管理独立算子的受理、访问与后台状态。
+// TaskService 按用途管理独立调用和工作节点内部任务的受理、访问与后台状态。
 type TaskService struct {
+	datasets     *dataset.DatasetService
 	catalog      *operator.TaskCatalog
 	verification VerificationStore
 	repository   TaskRepository
@@ -72,8 +75,8 @@ type TaskService struct {
 }
 
 // NewTaskService 注入准备好的依赖，不启动后台执行。
-func NewTaskService(catalog *operator.TaskCatalog, verification VerificationStore, repository TaskRepository, accounts TaskAccounts, tokens TaskTokens) *TaskService {
-	return &TaskService{catalog: catalog, verification: verification, repository: repository, accounts: accounts, tokens: tokens}
+func NewTaskService(catalog *operator.TaskCatalog, verification VerificationStore, repository TaskRepository, accounts TaskAccounts, tokens TaskTokens, datasets *dataset.DatasetService) *TaskService {
+	return &TaskService{datasets: datasets, catalog: catalog, verification: verification, repository: repository, accounts: accounts, tokens: tokens}
 }
 
 // TaskRef 是所有请求必须显式指定的算子 ID。
@@ -83,6 +86,7 @@ type TaskRef struct {
 
 // TaskSubmit 是带自定义 JSON 数据的统一受理包络。
 type TaskSubmit struct {
+	Episode *EpisodeCall `json:"-"`
 	TaskRef
 	Data            json.RawMessage `json:"data"`
 	ConfirmExternal bool            `json:"confirm_external,omitempty"`
@@ -146,28 +150,28 @@ func (s *TaskService) Submit(ctx context.Context, purpose Purpose, request TaskS
 	if err != nil {
 		return TaskReceipt{}, err
 	}
-	if purpose == WorkflowTask && entry.Definition.ExternalData != "" {
-		return TaskReceipt{}, domain.Problem("NO_ALLOWED_ROUTE", "operator_id", "该工作流不允许外发")
+	if purpose == WorkflowTask && request.Episode == nil {
+		return TaskReceipt{}, domain.Problem("NO_ALLOWED_ROUTE", "operator_id", "缺少工作流步骤的输入映射")
 	}
-	if err := validateTaskData(request.Data); err != nil {
+	if err := validateTaskInput(entry.Definition, request.Data, "data"); err != nil {
 		return TaskReceipt{}, err
 	}
 	if purpose == TestTask && entry.Definition.ExternalData != "" && !request.ConfirmExternal {
 		return TaskReceipt{}, domain.Problem("INVALID_INPUT", "confirm_external", "须确认本次样本外发")
 	}
-	state, err := s.verification.State(ctx, actor.WorkspaceID, request.OperatorID, entry.Definition.Dependency)
+	state, err := s.executionBinding(ctx, purpose, actor.WorkspaceID, request.OperatorID, entry.Definition.Dependency)
 	if err != nil {
 		return TaskReceipt{}, err
 	}
-	if entry.Definition.Dependency.RequiresModelConnection && state.Revision == "" {
-		return TaskReceipt{}, logging.Diagnose(domain.Problem("NO_ALLOWED_ROUTE", "model_name", "未配置模型连接。"), logging.Failure{
-			Component: "operator", Operation: "submit", Reason: "model_connection_missing",
-		})
+	if purpose == WorkflowTask {
+		if !request.Episode.Matches(entry.Definition, state.Revision) {
+			return TaskReceipt{}, domain.Problem("CONFLICT", "operator_id", "运行依赖已变化，请重新提交")
+		}
+		err = request.Episode.validateBusinessInput(entry, request.Data)
+	} else {
+		err = entry.Implementation.ValidateInput(request.Data)
 	}
-	if purpose != TestTask && !state.Available {
-		return TaskReceipt{}, domain.Problem("NO_ALLOWED_ROUTE", "operator_id", "此算子尚未通过验证。")
-	}
-	if err := entry.Implementation.ValidateInput(request.Data); err != nil {
+	if err != nil {
 		return TaskReceipt{}, err
 	}
 	now := time.Now().UTC()
@@ -196,6 +200,17 @@ func (s *TaskService) Poll(ctx context.Context, purpose Purpose, request TaskPol
 		return TaskReceipt{}, err
 	}
 	return receiptForTask(task), nil
+}
+
+// validateTaskInput 对独立验证、客户调用和工作流统一校验顶层类型，拒绝隐式转换。
+func validateTaskInput(def operator.TaskDefinition, data json.RawMessage, field string) error {
+	if err := validateTaskData(data); err != nil {
+		return err
+	}
+	if !def.MatchesInputType(data) {
+		return domain.Problem("INVALID_INPUT", field, "输入不符合算子声明的 JSON 类型 "+def.InputType)
+	}
+	return nil
 }
 
 // validateTaskData 允许任意 JSON 值，保留数字和显式 null，不返回样本内容。

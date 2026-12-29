@@ -105,18 +105,15 @@ export function WorkflowList() {
                         >
                           运行结果
                         </Link>
-                        {item.editable &&
-                          (item.deletable ? (
-                            <button
-                              className="danger"
-                              type="button"
-                              onClick={() => screen.openDelete(item)}
-                            >
-                              删除
-                            </button>
-                          ) : (
-                            <span className="muted">已保留运行快照</span>
-                          ))}
+                        {item.deletable && (
+                          <button
+                            className="danger"
+                            type="button"
+                            onClick={() => screen.openDelete(item)}
+                          >
+                            删除
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -130,7 +127,9 @@ export function WorkflowList() {
         <ConfirmDialog
           title="删除工作流"
           description={
-            "确定删除「" + screen.deleting.name + "」？删除后无法恢复。"
+            "确定删除「" +
+            screen.deleting.name +
+            "」？工作流无法恢复。已提交的运行仍可在任务中心查看。"
           }
           label="确认删除"
           onClose={screen.closeDelete}

@@ -1,52 +1,40 @@
 /** 保存当前画布，使用服务端修订避免无提示覆盖。 */
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   getNode,
   type FlowNode,
   type Graph,
   type InputBinding,
   type Workflow,
-  type WorkNode,
   type WorkNodeSummary,
 } from "../../adapters/workflows/workflows";
 import { useWorkflowSave } from "./use-workflow-save";
 import { useCanvasHistory } from "./use-canvas-history";
+import { useResource } from "../shared/use-resource";
 
 /** 编辑状态与读写操作集中在同一个 Hook。 */
-export function useWorkflowEditor(
-  initial: Workflow,
-  fallbackSelection: string,
-) {
+export function useWorkflowEditor(initial: Workflow) {
   const [name, setName] = useState(initial.name);
   const history = useCanvasHistory(initial.graph);
   const { graph, change: setGraph } = history;
   const save = useWorkflowSave(initial, name, graph);
   const parameterField = useRef("");
-  const [selection, setSelected] = useState<string>();
-  const selectedID = selection ?? fallbackSelection;
-  const [details, setDetails] = useState<WorkNode>();
-  const [nodeError, setNodeError] = useState("");
+  const [selectedID, setSelected] = useState("");
   const selected = graph.nodes.find((node) => node.id === selectedID);
   const nodeID = selected?.ref.node_id;
   const version = selected?.ref.version;
-  useEffect(() => {
-    if (!nodeID || !version) return;
-    const controller = new AbortController();
-    getNode(nodeID, version, controller.signal).then(
-      (value) => {
-        if (!controller.signal.aborted) setDetails(value);
-      },
-      (failure: Error) => {
-        if (!controller.signal.aborted) setNodeError(failure.message);
-      },
-    );
-    return () => controller.abort();
-  }, [nodeID, version]);
+  const loadNode = useCallback(
+    (signal: AbortSignal) =>
+      nodeID && version
+        ? getNode(nodeID, version, signal)
+        : Promise.resolve(undefined),
+    [nodeID, version],
+  );
+  const nodeDetail = useResource(loadNode);
 
   /** 编辑器以同一份图状态显示节点参数和连线。 */
   function select(id: string) {
     parameterField.current = "";
-    setNodeError("");
     setSelected(id);
   }
 
@@ -68,7 +56,7 @@ export function useWorkflowEditor(
     parameterField.current = "";
   }
 
-  /** 改变所选实例的参数，不改节点库中的版本。 */
+  /** 改变所选实例的参数，不改代码声明的版本。 */
   function parameter(node: FlowNode, field: string, value: string) {
     const key = node.id + ":" + field;
     const merge = parameterField.current === key;
@@ -134,10 +122,6 @@ export function useWorkflowEditor(
     parameter,
     binding,
     remove,
-    nodeError,
-    details:
-      details?.node_id === nodeID && details?.version === version
-        ? details
-        : undefined,
+    nodeDetail,
   };
 }

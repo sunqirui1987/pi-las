@@ -153,9 +153,6 @@ func (s *TaskService) runTask(ctx context.Context, task *entity.OperatorTask) (w
 	if err != nil {
 		return workResult{}, err
 	}
-	if Purpose(task.Purpose) == WorkflowTask && entry.Definition.ExternalData != "" {
-		return workResult{}, domain.Problem("NO_ALLOWED_ROUTE", "operator_id", "该工作流不允许外发")
-	}
 	access := func(ctx context.Context) error {
 		return s.checkTaskAccess(ctx, *task, entry.Definition.Dependency)
 	}
@@ -208,7 +205,25 @@ func (s *TaskService) submitTask(ctx context.Context, task *entity.OperatorTask,
 	dispatched := false
 	external := entry.Definition.ExternalData != ""
 	logging.FromContext(ctx).InfoContext(ctx, "operator.execution_started", "external", external)
+	var clip []byte
+	var duration float64
+	var check func(context.Context) error
+	if Purpose(task.Purpose) == WorkflowTask {
+		var err error
+		clip, duration, err = s.workflowInput(ctx, *task, entry.Definition, false)
+		if err != nil {
+			return operator.Submission{}, err
+		}
+		if entry.Definition.EpisodeVideo && len(clip) == 0 {
+			return operator.Submission{}, forbiddenEpisode()
+		}
+		check = func(tx context.Context) error {
+			_, _, err := s.workflowInput(tx, *task, entry.Definition, true)
+			return err
+		}
+	}
 	submission, err := entry.Implementation.Submit(ctx, operator.TaskCall{
+		EpisodeClip: clip, ClipSeconds: duration,
 		Workspace: task.WorkspaceID, ConnectionRevision: task.ConnectionRevision, Input: task.Input,
 		BeforeDispatch: func(ctx context.Context) error {
 			if dispatched || !external {
@@ -217,7 +232,7 @@ func (s *TaskService) submitTask(ctx context.Context, task *entity.OperatorTask,
 			if err := access(ctx); err != nil {
 				return err
 			}
-			if err := s.repository.MarkTaskDispatch(ctx, *task); err != nil {
+			if err := s.repository.MarkTaskDispatch(ctx, *task, check); err != nil {
 				return err
 			}
 			dispatched = true
@@ -270,12 +285,12 @@ func (s *TaskService) checkTaskAccess(ctx context.Context, task entity.OperatorT
 	if _, err := AuthorizeTask(auth.WithIdentity(ctx, actor), purpose); err != nil {
 		return err
 	}
-	state, err := s.verification.State(ctx, task.WorkspaceID, task.OperatorID, dependency)
+	state, err := s.executionBinding(ctx, purpose, task.WorkspaceID, task.OperatorID, dependency)
 	if err != nil {
 		return err
 	}
-	if dependency.ConfigRevision != task.ConfigRevision || state.Revision != task.ConnectionRevision || (purpose != TestTask && !state.Available) {
-		return domain.Problem("NO_ALLOWED_ROUTE", "operator_id", "算子依赖已变化或执行资格不可用")
+	if dependency.ConfigRevision != task.ConfigRevision || state.Revision != task.ConnectionRevision {
+		return domain.Problem("NO_ALLOWED_ROUTE", "operator_id", "算子依赖已变化，请重新提交")
 	}
 	return nil
 }

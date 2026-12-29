@@ -3,10 +3,12 @@ package dataset
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 
 	"github.com/sunqirui1987/pi-las/api/authz"
 	"github.com/sunqirui1987/pi-las/api/domain"
+	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/lerobot"
 	"github.com/sunqirui1987/pi-las/api/storage"
 )
 
@@ -22,6 +24,24 @@ type Annotation struct {
 	Node  string `json:"node"`
 	Field string `json:"field"`
 	Text  string `json:"text"`
+}
+
+// ApplyActionSummary 将已校验的动作摘要应用于结果副本，允许空分段清空此前的轨道。
+func (sample *PreviewSample) ApplyActionSummary(text string) error {
+	var summary struct {
+		Segments json.RawMessage `json:"segments"`
+	}
+	invalid := domain.Problem("OPERATOR_OUTPUT_INVALID", "segments", "动作分段不符合该 Episode 的时间范围或标注限制")
+	if json.Unmarshal([]byte(text), &summary) != nil {
+		return invalid
+	}
+	duration := float64(sample.Episode.Length) / sample.Episode.FPS
+	segments, err := lerobot.DecodeActionSegments(summary.Segments, duration)
+	if err != nil {
+		return invalid
+	}
+	sample.Episode.ActionSegments = segments
+	return nil
 }
 
 // MaxWorkflowEpisodes 限制首版每次运行接纳的 Episode 数量，不会静默截断。

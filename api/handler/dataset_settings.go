@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/sunqirui1987/pi-las/api/authz"
+	"github.com/sunqirui1987/pi-las/api/logging"
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
 )
 
@@ -52,5 +53,8 @@ func (h *DatasetHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	commit := func(ctx context.Context) (datasetRegistered, error) {
 		return datasetRegistered{ID: id}, h.service.Delete(ctx, id)
 	}
-	writeOnce(w, r, h.receipts, authz.RegisterDataset, "dataset.delete", id, http.StatusOK, nil, commit)
+	saved := writeOncePrepared(w, r, h.receipts, authz.RegisterDataset, "dataset.delete", id, http.StatusOK, nil, nil, commit)
+	if saved != nil {
+		logging.FromContext(r.Context()).InfoContext(r.Context(), "dataset.delete_receipt", "dataset_id", id)
+	}
 }

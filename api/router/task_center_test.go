@@ -26,7 +26,9 @@ func TestTaskCenterReceipts(t *testing.T) {
 	promoteFixtureActor(t, db)
 	other := workflowOtherMember(t, db)
 	routes, pool := workflowFixture(t, db, newEpisodeStorage(t))
-	flow := saveFixtureWorkflow(t, routes, pool)
+	flow := saveFixtureWorkflow(t, routes)
+	taskReceipt(t, submitOperator(routes, testOperators, consoleToken, "qualify", helloTask, robot, false), http.StatusAccepted, "PENDING")
+	runQueuedStep(t, t.Context(), pool)
 	qualified := workflowResponse[taskcenter.Page](t, call(routes, http.MethodGet, path, consoleToken, "", "", ""), http.StatusOK)
 	if len(qualified.Items) != 1 || qualified.Items[0].Kind != "test" || qualified.Items[0].Name != "Hello World" {
 		t.Fatal("管理员应看到本人已完成的算子资格测试和名称")
@@ -45,6 +47,9 @@ func TestTaskCenterReceipts(t *testing.T) {
 	if details := workflowResponse[workflow.RunView](t, finished, http.StatusOK); len(details.Steps) == 0 {
 		t.Fatal("原工作流回执应可查看步骤")
 	}
+	// 删除已完成运行的定义后，任务中心仍应从原快照读取名称及回执。
+	requireStatus(t, call(routes, http.MethodDelete, consoleWorkflows+"/"+flow.ID, consoleToken, consoleOrigin, "", ""), http.StatusNoContent)
+	requireStatus(t, call(routes, http.MethodGet, flowPath+"/"+run.ID, consoleToken, "", "", ""), http.StatusOK)
 	var children []entity.OperatorTask
 	if err := db.WithContext(t.Context()).Select("id").Where("workspace_id = ? AND purpose = ?", domain.WorkspaceID, "workflow").Find(&children).Error; err != nil || len(children) == 0 {
 		t.Fatal("测试需要已创建的内部子算子")

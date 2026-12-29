@@ -1,4 +1,5 @@
 /** 运行面板使用可分享给自己的回执地址与共享数据集结果地址。 */
+import { workflowFailure } from "../../adapters/workflows/failure";
 import { ListChecks } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -11,8 +12,13 @@ import { CollectionPanel } from "../../components/collection-panel";
 import { EmptyState } from "../../components/feedback";
 import { PageHeading } from "../../components/page-heading";
 import { ResourceFeedback } from "../../components/resource-feedback";
-import { runStatusText } from "./run-status";
-import { NodeResults, runModeText, stepResultStatus } from "./node-results";
+import {
+  runStatusText,
+  runModeText,
+  stepResultStatus,
+  summarizeRun,
+} from "./run-status";
+import { NodeResults } from "./node-results";
 import { useResource } from "../shared/use-resource";
 import { useRunReceipt } from "./use-workflow-run";
 
@@ -122,11 +128,14 @@ export function RunHistory({
                         >
                           查看结果数据集
                         </Link>
+                      ) : item.result_dataset_deleted ? (
+                        "结果数据集已删除"
+                      ) : item.code ? (
+                        workflowFailure(item.code)
+                      ) : item.status === "COMPLETED" && item.mode !== "all" ? (
+                        "节点结果"
                       ) : (
-                        (item.code ??
-                        (item.status === "COMPLETED" && item.mode !== "all"
-                          ? "节点结果"
-                          : "—"))
+                        "—"
                       )}
                     </td>
                     <td>
@@ -170,11 +179,11 @@ function RunDetails({
   /** 画布可以保护尚未保存的改动。 */
   onNavigate?: (event: { preventDefault: () => void }) => void;
 }) {
-  const done =
-    run.steps?.filter((step) => step.status === "COMPLETED").length ?? 0;
+  const { done, focus } = summarizeRun(run);
   const [chosenNode, setChosenNode] = useState("");
   const nodeOptions = run.layout?.nodes ?? [];
-  const nodeID = chosenNode || run.target_node_id || nodeOptions[0]?.id;
+  const nodeID =
+    chosenNode || focus?.node_id || run.target_node_id || nodeOptions[0]?.id;
   return (
     <CollectionPanel
       title="运行详情"
@@ -207,7 +216,10 @@ function RunDetails({
             打开结果
           </Link>
         )}
-        {run.code && <span role="status">失败原因：{run.code}</span>}
+        {run.result_dataset_deleted && <span>结果数据集已删除</span>}
+        {run.code && (
+          <span role="status">{workflowFailure(run.code, true)}</span>
+        )}
       </div>
       {nodeID && (
         <div className="workflow-run-node">
@@ -246,7 +258,7 @@ function RunDetails({
                   <td>{step.operator_id}</td>
                   <td>
                     {stepResultStatus(step, run)}
-                    {step.code && " · " + step.code}
+                    {step.code && " · " + workflowFailure(step.code)}
                   </td>
                 </tr>
               ))}

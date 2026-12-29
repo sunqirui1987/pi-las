@@ -16,6 +16,9 @@ import (
 	"gorm.io/gorm"
 )
 
+// DeletedRevision 表示当前定义已删除；实际保存的修订始终为正数。
+const DeletedRevision = 0
+
 // Nodes 提供服务端校验所需的精确工作节点版本。
 type Nodes interface {
 	// Get 读取一个工作节点版本，不替换为最新版。
@@ -63,7 +66,8 @@ func (s *Service) List(ctx context.Context) ([]Summary, error) {
 		return nil, err
 	}
 	var rows []entity.WorkflowDefinition
-	if err := s.db.WithContext(ctx).Where("workspace_id = ?", actor.WorkspaceID).Order("id DESC").Find(&rows).Error; err != nil {
+	if err := s.db.WithContext(ctx).Where("workspace_id = ? AND revision <> ?", actor.WorkspaceID, DeletedRevision).
+		Order("id DESC").Find(&rows).Error; err != nil {
 		return nil, logging.DatabaseError("列举工作流", err)
 	}
 	items := make([]Summary, 0, len(rows))
@@ -168,16 +172,16 @@ func saveDefinition(ctx context.Context, tx *gorm.DB, actor auth.Identity, id st
 	return row, nil
 }
 
-// summary 计算维护权限和快照对删除的约束。
+// summary 按工作流创建人和当前平台角色计算编辑及删除权限。
 func summary(row entity.WorkflowDefinition, actor auth.Identity) Summary {
 	editable := row.Creator == actor.Subject || actor.Role == "platform_admin"
-	return Summary{ID: row.ID, Name: row.Name, Creator: row.Creator, Editable: editable, Deletable: editable && row.Latest == 0}
+	return Summary{ID: row.ID, Name: row.Name, Creator: row.Creator, Editable: editable, Deletable: editable}
 }
 
-// findDefinition 按工作台复合键定位流程。
+// findDefinition 按工作台复合键定位未删除的流程定义。
 func findDefinition(ctx context.Context, db *gorm.DB, workspace, id string) (entity.WorkflowDefinition, error) {
 	var row entity.WorkflowDefinition
-	err := db.WithContext(ctx).Where("workspace_id = ? AND id = ?", workspace, id).Take(&row).Error
+	err := db.WithContext(ctx).Where("workspace_id = ? AND id = ? AND revision <> ?", workspace, id, DeletedRevision).Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return row, missingDefinition()
 	}

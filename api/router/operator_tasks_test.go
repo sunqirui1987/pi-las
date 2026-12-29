@@ -72,8 +72,25 @@ func taskReceipt(t *testing.T, response *httptest.ResponseRecorder, status int, 
 // runQueuedStep 通过共享队列推进一次，可用重建后的池模拟接管。
 func runQueuedStep(t *testing.T, ctx context.Context, pool *taskqueue.Pool) {
 	t.Helper()
-	if processed, err := pool.ProcessOne(ctx); err != nil || !processed {
-		t.Fatalf("未推进已就绪任务：%v", err)
+	// 入队时间来自网关，就绪判断来自 PostgreSQL。只在尚未领取时短暂等待，
+	// 上限小于工作流下一次轮询间隔，防止误推进延迟任务。
+	deadline := time.Now().Add(100 * time.Millisecond)
+	for {
+		processed, err := pool.ProcessOne(ctx)
+		if err != nil {
+			t.Fatalf("领取任务失败：%v", err)
+		}
+		if processed {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("等待队列任务就绪超时")
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-time.After(5 * time.Millisecond):
+		}
 	}
 }
 
@@ -236,6 +253,9 @@ func TestIndependentOperatorRecovery(t *testing.T) {
 	registration := operator.Registration{Definition: resumableDefinition(), Implementation: remote}
 	routes, tasks := assembleTaskRoutes(t, db, nil, registration)
 	requireStatus(t, submitOperator(routes, testOperators, consoleToken, "no-confirm", remoteTask, "null", false), http.StatusBadRequest)
+	// 测试实现刻意接受任意 JSON，平台仍须执行注册的 null 契约。
+	requireStatus(t, submitOperator(routes, testOperators, consoleToken, "wrong-type", remoteTask, `{}`, true), http.StatusBadRequest)
+	requireIdleQueue(t, t.Context(), tasks)
 	// create 通过同一管理员入口登记带外发声明的替身任务。
 	create := func(key string) string {
 		t.Helper()
@@ -261,6 +281,17 @@ func TestIndependentOperatorRecovery(t *testing.T) {
 	if remote.submits != 1 || remote.polls != 2 || string(result.Data) != "\"private-result-fixture\"" {
 		t.Fatal("接管后应只通过原编号查询结果")
 	}
+	for _, client := range []struct {
+		endpoint string
+		token    string
+	}{
+		{memberOperators, consoleToken},
+		{clientOperators, publicToken},
+	} {
+		invalid := submitOperator(routes, client.endpoint, client.token, "wrong-type", remoteTask, `false`, false)
+		requireStatus(t, invalid, http.StatusBadRequest)
+	}
+	requireIdleQueue(t, t.Context(), restarted)
 	for _, name := range []string{"operator.claimed", "operator.dispatch_recorded", "operator.poll_retry", "operator.completed", pending} {
 		if !strings.Contains(logs.String(), name) {
 			t.Fatalf("缺少执行关联或阶段日志：%s", name)
@@ -276,6 +307,7 @@ func TestIndependentOperatorRecovery(t *testing.T) {
 	}
 
 	uncertain := create("uncertain")
+	expireTaskClock(t, db, uncertain, "next_poll_at")
 	database := store.NewDatabase(db)
 	repository := store.NewOperatorTaskRepository(database)
 	work, err := store.NewTaskQueueRepository(database).Claim(t.Context(), domain.WorkspaceID)
@@ -283,7 +315,7 @@ func TestIndependentOperatorRecovery(t *testing.T) {
 	if err != nil || claimed == nil || claimed.ID != uncertain {
 		t.Fatalf("未领取到指定任务：%v", err)
 	}
-	if err := repository.MarkTaskDispatch(t.Context(), *claimed); err != nil {
+	if err := repository.MarkTaskDispatch(t.Context(), *claimed, nil); err != nil {
 		t.Fatal(err)
 	}
 	claimed.Status = "COMPLETED"

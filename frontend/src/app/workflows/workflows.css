@@ -1,4 +1,4 @@
-/* 画布内的节点库和运行记录共用的工作台控件。 */
+/* 工作流列表和运行记录共用的工作台控件。 */
 .workflow-actions,
 .workflow-run-summary {
   display: flex;
@@ -6,17 +6,9 @@
   gap: 0.65rem;
   flex-wrap: wrap;
 }
-.workflow-notice,
 .workflow-run-summary {
   padding: 0.75rem 1rem;
   background: var(--soft);
-  border-radius: var(--control-radius);
-}
-.workflow-node-editor fieldset {
-  display: grid;
-  gap: 0.75rem;
-  min-width: 0;
-  border: 1px solid var(--border);
   border-radius: var(--control-radius);
 }
 .workflow-run-node,
@@ -50,7 +42,60 @@
   display: block;
   color: var(--muted);
 }
+.workflow-step-error {
+  color: var(--danger);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
 .workflow-node-results p {
   margin: 4px 0 0;
   white-space: pre-wrap;
+}
+
+/* 画布和运行记录共用单条结果的结构，长标注在内容区内换行。 */
+.workflow-episode-choice,
+.workflow-step-state {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.workflow-episode-choice {
+  align-items: end;
+}
+.workflow-episode-choice label {
+  flex: 1;
+  min-width: 0;
+}
+.workflow-episode-choice select {
+  min-width: 0;
+  max-width: 100%;
+}
+.workflow-episode-choice button {
+  font-size: 12px;
+  padding-inline: 8px;
+}
+.workflow-node-results {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.workflow-node-results ul {
+  grid-template-columns: minmax(0, 1fr);
+}
+.workflow-step-state span {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+.workflow-step-state + small {
+  margin-top: 8px;
+}
+.workflow-node-results pre {
+  font: inherit;
+  font-family: ui-monospace, monospace;
+  margin: 12px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

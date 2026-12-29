@@ -153,16 +153,14 @@ export function DatasetList() {
                       >
                         编辑
                       </button>
-                      {!item.is_result && (
-                        <button
-                          type="button"
-                          className="danger"
-                          aria-haspopup="dialog"
-                          onClick={() => setAction({ kind: "delete", item })}
-                        >
-                          删除
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        className="danger"
+                        aria-haspopup="dialog"
+                        onClick={() => setAction({ kind: "delete", item })}
+                      >
+                        删除
+                      </button>
                     </td>
                   </tr>
                 ))}

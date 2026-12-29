@@ -17,14 +17,14 @@ export function OperatorTest({
   admin,
   initialTask,
   initialMode,
-  onVerified,
+  onRefresh,
 }: {
   item: OperatorDetailData;
   admin: boolean;
   initialTask?: string;
   initialMode: OperatorRunMode;
-  /** 资格验证成功后重新读取算子详情。 */
-  onVerified: () => void;
+  /** 重新读取当前执行依赖的验证状态，保留已有草稿。 */
+  onRefresh: () => void;
 }) {
   const nextMode =
     admin && item.availability === "UNAVAILABLE" ? "test" : "run";
@@ -42,7 +42,7 @@ export function OperatorTest({
         mode={session.task ? initialMode : nextMode}
         initialTask={session.task}
         initialDraft={session.draft}
-        onVerified={onVerified}
+        onRefresh={onRefresh}
         onNewTask={(draft) =>
           setSession({ task: undefined, sequence: session.sequence + 1, draft })
         }
@@ -57,15 +57,15 @@ function OperatorTestSession({
   mode,
   initialTask,
   initialDraft,
-  onVerified,
+  onRefresh,
   onNewTask,
 }: {
   item: OperatorDetailData;
   mode: OperatorRunMode;
   initialTask?: string;
   initialDraft?: string;
-  /** 重新读取已验证资格。 */
-  onVerified: () => void;
+  /** 重新读取独立调用状态。 */
+  onRefresh: () => void;
   /** 开新任务，可携带当页草稿。 */
   onNewTask: (draft?: string) => void;
 }) {
@@ -78,20 +78,27 @@ function OperatorTestSession({
   const run = useOperatorRun(mode, item.operator_id, initialTask);
   const status = run.receipt?.metadata.task_status;
   const verify = run.mode === "test";
+  const needsAdmin = mode === "run" && item.availability === "UNAVAILABLE";
   const locked = Boolean(run.task) || run.busy || run.unconfirmed;
   const readyForNext = Boolean(run.task) && !isPending(run.receipt);
 
   useEffect(() => {
-    if (verify && status === "COMPLETED") onVerified();
-  }, [onVerified, status, verify]);
+    if (verify && status === "COMPLETED") {
+      onRefresh();
+    }
+  }, [onRefresh, status, verify]);
 
-  /** 先校验 JSON；外发必须由用户对当前原文显式确认。 */
+  /** 先检查输入类型，再对独立测试的外发原文逐次确认。 */
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (locked || confirmation) return;
-    const error = validateTestJSON(draft);
+    if (locked || confirmation || needsAdmin) {
+      return;
+    }
+    const error = validateTestJSON(draft, item);
     setInputError(error);
-    if (error) return;
+    if (error) {
+      return;
+    }
     if (item.external_data) {
       setConfirmation(draft);
       return;
@@ -147,7 +154,7 @@ function OperatorTestSession({
           {run.unconfirmed && <p>尚未确认受理。重试将使用原输入和原幂等键。</p>}
           {!run.task && (
             <div className="operator-test-controls">
-              {run.unconfirmed ? (
+              {run.unconfirmed && (
                 <button
                   className="primary"
                   type="button"
@@ -156,7 +163,18 @@ function OperatorTestSession({
                 >
                   {run.busy ? "正在提交…" : "重试原提交"}
                 </button>
-              ) : (
+              )}
+              {!run.unconfirmed && needsAdmin && (
+                <>
+                  <small>
+                    独立调用需管理员验证。工作流可直接运行工作节点。
+                  </small>
+                  <button className="primary" type="button" onClick={onRefresh}>
+                    刷新状态
+                  </button>
+                </>
+              )}
+              {!run.unconfirmed && !needsAdmin && (
                 <button className="primary" type="submit" disabled={run.busy}>
                   <Play size={16} aria-hidden />
                   {run.busy ? "正在提交…" : "运行测试"}

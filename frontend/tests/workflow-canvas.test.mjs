@@ -1,0 +1,151 @@
+/** 使用模拟回执验证画布进度与布局，不访问控制台或模型。 */
+import { workflowFailure } from "../src/adapters/workflows/failure.ts";
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  activeEpisode,
+  isHistoricalRun,
+  stepResultStatus,
+  summarizeRun,
+} from "../src/features/workflows/run-status.ts";
+import {
+  arrangeGraph,
+  outputPosition,
+} from "../src/features/workflows/canvas-layout.ts";
+
+/** 同名算子在不同节点和不同 Episode 中独立计数。 */
+function step(id, episode, status, reused = false) {
+  return { node_id: id, episode, status, reused, operator_id: "fixture" };
+}
+
+/** 固定两张卡片和不连续的 Episode 编号，避免把数组位置当成编号。 */
+function run(steps, status = "RUNNING", mode = "all") {
+  return {
+    status,
+    mode,
+    steps,
+    revision: 2,
+    input_dataset_id: "source",
+    layout: { episodes: [0, 7], nodes: [{ id: "a" }, { id: "b" }] },
+  };
+}
+
+test("首份回执和排队中的节点不会被误报为直连或完成", () => {
+  const first = summarizeRun({ status: "PENDING", mode: "all" });
+  assert.equal(first.publishing, false);
+  assert.equal(first.cards.has("a"), false);
+  const queued = summarizeRun(run([step("a", 0, "PENDING")], "PENDING"));
+  assert.equal(queued.cards.get("a").label, "排队中");
+  assert.equal(queued.cards.get("output").label, "等待发布");
+});
+
+test("第一个 Episode 仍在运行时状态和进度分别显示", () => {
+  const steps = [
+    step("a", 0, "RUNNING"),
+    step("a", 7, "PENDING"),
+    step("b", 0, "PENDING"),
+  ];
+  const progress = summarizeRun(run(steps));
+  assert.equal(progress.focus, steps[0]);
+  assert.equal(progress.cards.get("a").label, "运行中");
+  assert.equal(progress.cards.get("a").completed, 0);
+  assert.equal(progress.cards.get("a").total, 2);
+  assert.equal(progress.cards.get("a").episode, 0);
+  assert.equal(progress.cards.get("b").label, "等待上游");
+});
+
+test("只统计全部步骤完成的 Episode，允许固定查看已完成的条目", () => {
+  const steps = [
+    step("a", 0, "COMPLETED", true),
+    step("a", 0, "COMPLETED", true),
+    step("a", 7, "COMPLETED"),
+    step("a", 7, "RUNNING"),
+  ];
+  const result = summarizeRun(run(steps));
+  assert.equal(result.done, 3);
+  assert.equal(result.total, 4);
+  assert.equal(result.cards.get("a").completed, 1);
+  assert.equal(result.cards.get("a").reused, 1);
+  assert.equal(activeEpisode(steps), 7);
+  assert.equal(activeEpisode(steps, 0), 0);
+});
+
+test("失败节点保留具体条目，下游停止等待", () => {
+  const steps = [
+    step("a", 0, "COMPLETED"),
+    step("a", 7, "FAILED"),
+    step("b", 0, "PENDING"),
+  ];
+  const failed = run(steps, "FAILED");
+  const { focus, cards } = summarizeRun(failed);
+  assert.equal(focus.episode, 7);
+  assert.equal(cards.get("a").phase, "failed");
+  assert.equal(cards.get("b").label, "未执行");
+  assert.equal(stepResultStatus(steps[2], failed), "未执行");
+  assert.equal(cards.get("output").label, "未发布");
+});
+
+test("局部运行区分缓存复用、未包含节点和输出状态", () => {
+  for (const mode of ["node", "through"]) {
+    const { cards } = summarizeRun(
+      run([step("a", 7, "COMPLETED", true)], "COMPLETED", mode),
+    );
+    assert.equal(cards.get("a").label, "已复用");
+    assert.equal(cards.get("b").label, "本次未包含");
+    assert.equal(cards.get("output").label, "本次不发布");
+  }
+});
+
+test("直连和完整执行只有拿到结果编号才能显示已发布", () => {
+  const direct = run([]);
+  direct.layout.nodes = [];
+  assert.equal(summarizeRun(direct).publishing, true);
+  const finished = run([step("a", 7, "COMPLETED")], "COMPLETED");
+  assert.equal(summarizeRun(finished).cards.get("output").label, "未发布");
+  finished.result_dataset_id = "result";
+  assert.equal(summarizeRun(finished).cards.get("output").label, "已发布");
+  finished.result_dataset_deleted = true;
+  assert.equal(summarizeRun(finished).cards.get("output").label, "结果已删除");
+});
+
+test("变更输入、配置或正在提交时不把历史结果显示成新进度", () => {
+  const old = run([], "COMPLETED");
+  assert.equal(isHistoricalRun(old, "source", 2, false, false), false);
+  assert.equal(isHistoricalRun(old, "other", 2, false, false), true);
+  assert.equal(isHistoricalRun(old, "source", 3, false, false), true);
+  assert.equal(isHistoricalRun(old, "source", 2, true, false), true);
+  assert.equal(isHistoricalRun(old, "source", 2, false, true), true);
+});
+
+test("整理按连线方向排序，孤立节点互不重叠并保留原始布局以便撤销", () => {
+  const nodes = ["b", "x", "a", "y"].map((id) => ({
+    id,
+    x: 0,
+    y: 0,
+    parameters: { k: id },
+  }));
+  const edges = [
+    { from: "input", to: "a" },
+    { from: "a", to: "b" },
+    { from: "b", to: "output" },
+  ];
+  const arranged = arrangeGraph({ nodes, edges });
+  const [b, x, a, y] = arranged.nodes;
+  assert.ok(a.x < b.x && b.x < outputPosition(arranged).x);
+  assert.ok(x.y > a.y && y.y > a.y && x.x !== y.x);
+  assert.equal(a.parameters.k, "a");
+  assert.equal(arranged.edges, edges);
+  assert.equal(nodes[2].x, 0);
+  assert.deepEqual(arrangeGraph(arranged), arranged);
+});
+
+/** 未知结果不承诺模型失败，不将某一次连接重置解释为所有故障的原因。 */
+test("工作流失败提示保留诊断编号和未重发语义", () => {
+  const code = "MODEL_RESULT_UNKNOWN";
+  assert.match(workflowFailure(code), /未能确认模型结果/);
+  assert.match(
+    workflowFailure(code, true),
+    /没有自动重发.*MODEL_RESULT_UNKNOWN/,
+  );
+  assert.equal(workflowFailure("OTHER_CODE", true), "OTHER_CODE");
+});

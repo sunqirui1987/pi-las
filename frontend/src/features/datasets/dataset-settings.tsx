@@ -57,7 +57,10 @@ function DatasetDeleteDialog({ item, onClose, onSaved }: SettingsProps) {
       description={
         "确定删除「" +
         (item.display_name || item.name) +
-        "」的登记？存储中的录制与结果文件会保留。"
+        "」？" +
+        (item.is_result
+          ? "共享结果及其预览将被移除，原录制和运行记录会保留。"
+          : "数据集登记将被移除，存储中的录制会保留。")
       }
       label="确认删除"
       onClose={onClose}

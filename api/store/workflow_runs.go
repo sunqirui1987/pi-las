@@ -41,11 +41,12 @@ func (r *WorkflowRunRepository) Create(ctx context.Context, row *entity.Workflow
 	return databaseError("登记工作流步骤", session.CreateInBatches(&steps, 64).Error)
 }
 
-// pinWorkflowDefinition 锁定当前定义，使修订复核、快照编号及首次受理与删除串行化。
+// pinWorkflowDefinition 锁定未删除的定义，使修订复核、快照编号及运行受理与删除串行化。
 func pinWorkflowDefinition(tx *gorm.DB, row *entity.WorkflowRun, revision int) error {
 	var definition entity.WorkflowDefinition
 	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where("workspace_id = ? AND id = ?", row.WorkspaceID, row.WorkflowID).Take(&definition).Error
+		Where("workspace_id = ? AND id = ? AND revision <> ?", row.WorkspaceID, row.WorkflowID, workflow.DeletedRevision).
+		Take(&definition).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return notFound("workflow_id")
 	}
@@ -105,9 +106,16 @@ func checkActiveRun(tx *gorm.DB, scope workflow.RunScope) error {
 
 // List 返回指定流程和原发起人的最近 50 条回执。
 func (r *WorkflowRunRepository) List(ctx context.Context, scope workflow.RunScope) ([]entity.WorkflowRun, error) {
-	var rows []entity.WorkflowRun
-	err := r.runScope(r.database.Session(ctx), scope).Order("started_at DESC, id DESC").Limit(50).Find(&rows).Error
-	return rows, databaseError("读取运行历史", err)
+	var rows []workflowRunReceipt
+	err := r.receiptScope(r.database.Session(ctx), scope).Order("started_at DESC, id DESC").Limit(50).Find(&rows).Error
+	if err != nil {
+		return nil, databaseError("读取运行历史", err)
+	}
+	runs := make([]entity.WorkflowRun, 0, len(rows))
+	for _, row := range rows {
+		runs = append(runs, row.view())
+	}
+	return runs, nil
 }
 
 // LatestStatuses 仅返回原发起人的状态，不读取运行载荷或其他账号的回执。
@@ -133,21 +141,43 @@ func (r *WorkflowRunRepository) LatestStatuses(ctx context.Context, workspace, s
 
 // Get 使用可重复读，使运行终态和步骤检查点同属于一个快照。
 func (r *WorkflowRunRepository) Get(ctx context.Context, scope workflow.RunScope) (entity.WorkflowRun, []entity.WorkflowRunStep, error) {
-	var row entity.WorkflowRun
+	var row workflowRunReceipt
 	var steps []entity.WorkflowRunStep
 	var callbackErr error
 	err := r.database.Session(ctx).Transaction(func(tx *gorm.DB) error {
-		callbackErr = r.runScope(tx, scope).Where("id = ?", scope.ID).Take(&row).Error
+		callbackErr = r.receiptScope(tx, scope).Where("id = ?", scope.ID).Take(&row).Error
 		if callbackErr != nil {
 			return callbackErr
 		}
-		callbackErr = r.readSteps(tx, row, &steps)
+		callbackErr = r.readSteps(tx, row.WorkflowRun, &steps)
 		return callbackErr
 	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return row, nil, notFound("run_id")
+		return entity.WorkflowRun{}, nil, notFound("run_id")
 	}
-	return row, steps, databaseError("读取工作流回执与步骤", err)
+	return row.view(), steps, databaseError("读取工作流回执与步骤", err)
+}
+
+// workflowRunReceipt 保留已结算状态，并标记结果是否仍在共享目录可读。
+type workflowRunReceipt struct {
+	entity.WorkflowRun `gorm:"embedded"`
+	ResultExists       bool
+}
+
+// view 只为仍存在的共享结果提供链接，原运行记录保留原始结果编号。
+func (row workflowRunReceipt) view() entity.WorkflowRun {
+	if !row.ResultExists {
+		row.ResultID = ""
+	}
+	return row.WorkflowRun
+}
+
+// receiptScope 在查询回执的同一快照核对工作台内的结果索引。
+func (r *WorkflowRunRepository) receiptScope(tx *gorm.DB, scope workflow.RunScope) *gorm.DB {
+	runTable := (entity.WorkflowRun{}).TableName()
+	result := tx.Model(&entity.DatasetResult{}).Select("1").
+		Where("workspace_id = ? AND dataset_id = "+runTable+".result_id", scope.Workspace)
+	return r.runScope(tx, scope).Select(runTable+".*, EXISTS (?) AS result_exists", result)
 }
 
 // Work 读取由工作台和运行编号定位的已领取运行步骤。

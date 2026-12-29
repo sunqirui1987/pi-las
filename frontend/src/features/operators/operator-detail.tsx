@@ -135,6 +135,10 @@ export function OperatorDetail({
               </div>
               <div className="operator-identity-tags">
                 <span className="operator-tag">{item.category}</span>
+                <span className="operator-tag">
+                  独立调用 ·{" "}
+                  {item.availability === "AVAILABLE" ? "已验证" : "未验证"}
+                </span>
               </div>
             </div>
             {!testing && <SectionLinks />}
@@ -149,7 +153,7 @@ export function OperatorDetail({
                 admin={admin}
                 initialTask={initialTask}
                 initialMode={initialMode}
-                onVerified={details.refresh}
+                onRefresh={details.refresh}
               />
             </div>
           </div>

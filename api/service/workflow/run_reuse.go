@@ -5,11 +5,9 @@ import (
 	"context"
 	"time"
 
-	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/logging"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
-	"github.com/sunqirui1987/pi-las/api/service/worknode"
 )
 
 // pinnedSteps 返回局部执行计划中由既有产物满足的上游步骤。
@@ -22,7 +20,7 @@ func pinnedSteps(steps []entity.WorkflowRunStep, target string) []entity.Workflo
 	return nil
 }
 
-// reuseArtifact 复核当前录制和算子资格，在持租约事务内固定产物引用。
+// reuseArtifact 复核当前录制和算子执行修订，在持租约事务内固定产物引用。
 func (s *RunService) reuseArtifact(ctx context.Context, row entity.WorkflowRun, snapshot dataset.ResultSnapshot, group []entity.WorkflowRunStep, result *entity.WorkflowNodeResult) error {
 	first := group[0]
 	if err := s.datasets.VerifyWorkflowInput(ctx, row.InputID, snapshot); err != nil {
@@ -52,29 +50,12 @@ func (s *RunService) reuseArtifact(ctx context.Context, row entity.WorkflowRun, 
 	return nil
 }
 
-// checkReuseQualification 禁止用旧产物绕开当前运行身份、资格和执行修订。
+// checkReuseQualification 禁止用旧产物绕开当前运行身份、登记和执行修订。
 func (s *RunService) checkReuseQualification(ctx context.Context, row entity.WorkflowRun, steps []entity.WorkflowRunStep) error {
 	if _, err := s.accounts.ResolveWorkspace(ctx, row.Subject, row.WorkspaceID); err != nil {
 		return err
 	}
-	checked := make(map[string]bool)
-	for _, step := range steps {
-		if step.Execution == "" || step.Execution != worknode.ExecutionRevision(step.OperatorID) {
-			return domain.Problem("CONFLICT", "", "算子执行修订已变化，请重新运行")
-		}
-		if checked[step.OperatorID] {
-			continue
-		}
-		available, err := s.tasks.Available(ctx, row.WorkspaceID, step.OperatorID)
-		if err != nil {
-			return err
-		}
-		if !available {
-			return domain.Problem("NO_ALLOWED_ROUTE", "", "算子当前没有运行资格")
-		}
-		checked[step.OperatorID] = true
-	}
-	return nil
+	return s.nodes.CheckReuse(ctx, row.WorkspaceID, steps)
 }
 
 // finishLocal 保存用户私有回执；局部运行不登记共享数据集。

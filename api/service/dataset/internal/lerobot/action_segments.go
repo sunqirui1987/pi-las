@@ -1,0 +1,86 @@
+// 本文件校验 Episode 索引的动作标注，不读取视频或调整媒体时间。
+package lerobot
+
+import (
+	"encoding/json"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/parquet-go/parquet-go"
+)
+
+const (
+	actionSegmentsColumn      = "pi_las/action_segments"
+	maxActionSegments         = 128
+	maxActionSegmentBytes     = 64 << 10
+	maxActionSkillBytes       = 128
+	maxActionDescriptionBytes = 1024
+)
+
+// ActionSegment 是 Episode 相对秒数构成的左闭右开区间。
+type ActionSegment struct {
+	Start       float64 `json:"start"`
+	End         float64 `json:"end"`
+	Skill       string  `json:"skill"`
+	Description string  `json:"description"`
+}
+
+// indexedActionSegment 区分缺失的时间字段和合法的零秒起点。
+type indexedActionSegment struct {
+	Start       *float64 `json:"start"`
+	End         *float64 `json:"end"`
+	Skill       string   `json:"skill"`
+	Description string   `json:"description"`
+}
+
+// readActionSegments 只接受一个可空字符串字段。格式错误不回显录制正文。
+func readActionSegments(columns parquetColumns, row parquet.Row, duration float64) ([]ActionSegment, error) {
+	if _, present := columns[actionSegmentsColumn]; !present {
+		return nil, nil
+	}
+	values := columns.values(row, actionSegmentsColumn)
+	if len(values) != 1 {
+		return nil, invalidDataset("Episode 动作分段必须为单个可空字符串")
+	}
+	value := values[0]
+	if value.IsNull() {
+		return nil, nil
+	}
+	if value.Kind() != parquet.ByteArray {
+		return nil, invalidDataset("Episode 动作分段必须为字符串")
+	}
+	body := value.ByteArray()
+	if len(body) == 0 {
+		return nil, nil
+	}
+	return DecodeActionSegments(body, duration)
+}
+
+// DecodeActionSegments 按原顺序读取区间，允许留白，拒绝越界或重叠。
+func DecodeActionSegments(body []byte, duration float64) ([]ActionSegment, error) {
+	if len(body) > maxActionSegmentBytes || !utf8.Valid(body) {
+		return nil, invalidDataset("Episode 动作分段编码无效或超过大小限制")
+	}
+	var entries []indexedActionSegment
+	if err := json.Unmarshal(body, &entries); err != nil || entries == nil || len(entries) > maxActionSegments {
+		return nil, invalidDataset("Episode 动作分段必须为不超过 128 段的 JSON 数组")
+	}
+	segments := make([]ActionSegment, 0, len(entries))
+	var previousEnd float64
+	for _, entry := range entries {
+		if entry.Start == nil || entry.End == nil || !finite(*entry.Start) || !finite(*entry.End) ||
+			*entry.Start < previousEnd || *entry.End <= *entry.Start || *entry.End > duration {
+			return nil, invalidDataset("Episode 动作分段时间缺失、重叠或超出录制时长")
+		}
+		skill := strings.TrimSpace(entry.Skill)
+		description := strings.TrimSpace(entry.Description)
+		if skill == "" || len(skill) > maxActionSkillBytes || description == "" || len(description) > maxActionDescriptionBytes {
+			return nil, invalidDataset("Episode 动作分段的动作名称或说明无效")
+		}
+		segments = append(segments, ActionSegment{
+			Start: *entry.Start, End: *entry.End, Skill: skill, Description: description,
+		})
+		previousEnd = *entry.End
+	}
+	return segments, nil
+}

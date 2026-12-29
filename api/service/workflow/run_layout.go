@@ -16,7 +16,7 @@ type RunLayout struct {
 	Episodes []int64   `json:"episodes"`
 }
 
-// RunNode 描述画布实例在受理时的名称、位置与配方版本。
+// RunNode 描述画布实例在受理时的名称、位置与节点定义版本。
 type RunNode struct {
 	ID      string  `json:"id"`
 	Name    string  `json:"name"`

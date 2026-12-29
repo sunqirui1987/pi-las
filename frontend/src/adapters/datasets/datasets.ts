@@ -54,13 +54,22 @@ export type EpisodeCamera = {
   to_seconds: number;
 };
 
-/** Episode 概要描述帧数、帧率和各机位片段。 */
+/** 动作区间以当前 Episode 开头为零，单位为秒。 */
+export type ActionSegment = {
+  start: number;
+  end: number;
+  skill: string;
+  description: string;
+};
+
+/** Episode 概要描述帧数、帧率、机位和源录制携带的动作标注。 */
 export type Episode = {
   episode_index: number;
   length: number;
   fps: number;
   cameras: EpisodeCamera[];
   tasks?: string[];
+  action_segments?: ActionSegment[];
 };
 
 /** 固定结果中单条工作流标注。 */
