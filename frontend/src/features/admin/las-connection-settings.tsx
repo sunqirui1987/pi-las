@@ -79,7 +79,7 @@ export function LASConnectionSettings() {
                 aria-describedby="las-hint"
               />
               <p id="las-hint" className="model-connection-hint">
-                三个算子均使用此密钥。更换后需逐个重新验证。
+                三个算子均使用此密钥。更换后新任务会使用新密钥。
               </p>
             </div>
             <div className="model-connection-field">
@@ -100,7 +100,7 @@ export function LASConnectionSettings() {
                 aria-describedby="ark-hint"
               />
               <p id="ark-hint" className="model-connection-hint">
-                具身数据预检的自定义视觉规则需要此密钥。更换后只需重新验证预检。
+                仅具身数据预检的自定义视觉规则需要此密钥。
               </p>
             </div>
             {error && <Feedback kind="error">{error}</Feedback>}
@@ -118,7 +118,7 @@ export function LASConnectionSettings() {
           <p className="model-connection-note">
             <Info size={16} aria-hidden />
             <span>
-              密钥加密保存，页面不回显。保存不会调用云服务。请在算子详情运行在线测试，实际调用可能产生费用。
+              密钥加密保存，页面不回显。保存不会调用云服务。成员可以在算子详情直接运行，实际调用可能产生费用。
             </span>
           </p>
         </form>

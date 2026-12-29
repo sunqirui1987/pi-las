@@ -4,6 +4,8 @@
 
 ## 架构对照
 
+按业务查找入口、实现和测试，参见 [API 源码导航](../api/README.md)。
+
 参考 qiniu-aicanvas 时，先读 `api/cmd/initadmin/main.go` 的装配，再看 `api/internal/model/models.go` 的实体注册与 `api/internal/service/user/service.go` 的具名构造。PI-LAS 沿用显式注入和按业务拆分，使用 `net/http`、PostgreSQL 与 GORM，不引入 Gin、全局数据库、自动迁移、独立会话表、计费或默认账号。前端依赖方向为 `app → features → adapters / components`。
 
 | 位置                                    | 职责                                                                                           |

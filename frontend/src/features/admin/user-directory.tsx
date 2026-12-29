@@ -147,7 +147,7 @@ export function UserDirectory() {
             >
               <option value="">所有角色</option>
               <option value="platform_admin">平台管理员</option>
-              <option value="user">用户</option>
+              <option value="user">成员</option>
             </select>
             <select
               aria-label="账号状态"
@@ -197,7 +197,7 @@ export function UserDirectory() {
                     <td>{item.name}</td>
                     <td>{item.email}</td>
                     <td>
-                      {item.role === "platform_admin" ? "平台管理员" : "用户"}
+                      {item.role === "platform_admin" ? "平台管理员" : "成员"}
                     </td>
                     <td>
                       <span

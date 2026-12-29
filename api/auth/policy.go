@@ -31,7 +31,7 @@ func RequireAdmin(ctx context.Context) (Identity, error) {
 
 // requireIdentity 核对服务端绑定的凭证类型、当前工作台和操作人或 Key 编号。
 func requireIdentity(ctx context.Context, kind Kind) (Identity, error) {
-	actor, ok := FromContext(ctx)
+	actor, ok := fromContext(ctx)
 	if !ok {
 		return Identity{}, domain.Problem("UNAUTHENTICATED", "", "请提供有效的访问凭证")
 	}

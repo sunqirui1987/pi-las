@@ -142,8 +142,14 @@ func (s *Service) Save(ctx context.Context, id string, change Change) (Detail, e
 
 // saveDefinition 只更新定义字段，不覆盖受理事务维护的快照指针。
 func saveDefinition(ctx context.Context, tx *gorm.DB, actor auth.Identity, id string, change Change, payload []byte) (entity.WorkflowDefinition, error) {
-	row := entity.WorkflowDefinition{WorkspaceID: actor.WorkspaceID, ID: domain.ID("flow_"), Creator: actor.Subject,
-		Name: change.Name, Revision: 1, Graph: payload}
+	row := entity.WorkflowDefinition{
+		WorkspaceID: actor.WorkspaceID,
+		ID:          domain.ID("flow_"),
+		Creator:     actor.Subject,
+		Name:        change.Name,
+		Revision:    1,
+		Graph:       payload,
+	}
 	if id == "" {
 		if change.Revision != 0 {
 			return row, definitionConflict()

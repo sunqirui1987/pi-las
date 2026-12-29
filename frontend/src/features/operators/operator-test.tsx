@@ -2,12 +2,11 @@
 "use client";
 
 import { Play } from "lucide-react";
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import {
   operatorExample,
   type OperatorDetailData,
 } from "../../adapters/operators/catalog";
-import type { OperatorRunMode } from "../../adapters/operators/runs";
 import { Feedback } from "../../components/feedback";
 import { Modal } from "../../components/modal";
 import { initialTestDraft, validateTestJSON } from "./operator-test-input";
@@ -16,28 +15,20 @@ import { OperatorDemo, OperatorLimits } from "./operator-demo";
 import { OperatorTestResult } from "./operator-test-result";
 import { isPending, useOperatorRun } from "./use-operator-run";
 
-/** 按原用途恢复已有回执；新任务使用当前普通运行资格选择入口。 */
+/** 在线测试直接发起控制台运行，成员可从任务中心恢复本人回执。 */
 export function OperatorTest({
   visible,
   item,
-  admin,
   initialTask,
-  initialMode,
-  onRefresh,
 }: {
   visible: boolean;
   item: OperatorDetailData;
-  admin: boolean;
   initialTask?: string;
-  initialMode: OperatorRunMode;
-  /** 重新读取当前执行依赖的验证状态，保留已有草稿。 */
-  onRefresh: () => void;
 }) {
-  const nextMode =
-    admin && item.availability === "UNAVAILABLE" ? "test" : "run";
-  const [session, setSession] = useState(() => {
-    const task = admin || initialMode === "run" ? initialTask : undefined;
-    return { task, sequence: 0, draft: undefined as string | undefined };
+  const [session, setSession] = useState({
+    task: initialTask,
+    sequence: 0,
+    draft: undefined as string | undefined,
   });
 
   return (
@@ -47,10 +38,8 @@ export function OperatorTest({
         key={session.sequence}
         visible={visible}
         item={item}
-        mode={session.task ? initialMode : nextMode}
         initialTask={session.task}
         initialDraft={session.draft}
-        onRefresh={onRefresh}
         onNewTask={(draft) =>
           setSession({ task: undefined, sequence: session.sequence + 1, draft })
         }
@@ -63,19 +52,14 @@ export function OperatorTest({
 function OperatorTestSession({
   visible,
   item,
-  mode,
   initialTask,
   initialDraft,
-  onRefresh,
   onNewTask,
 }: {
   visible: boolean;
   item: OperatorDetailData;
-  mode: OperatorRunMode;
   initialTask?: string;
   initialDraft?: string;
-  /** 重新读取独立调用状态。 */
-  onRefresh: () => void;
   /** 开新任务，可携带当页草稿。 */
   onNewTask: (draft?: string) => void;
 }) {
@@ -87,25 +71,17 @@ function OperatorTestSession({
   const [drafts, setDrafts] = useState<Record<number, string>>({});
   const [confirmation, setConfirmation] = useState<string>();
   const [inputError, setInputError] = useState("");
-  const run = useOperatorRun(mode, item.operator_id, initialTask);
+  const run = useOperatorRun(item.operator_id, initialTask);
   const status = run.receipt?.metadata.task_status;
-  const verify = run.mode === "test";
-  const needsAdmin = mode === "run" && item.availability === "UNAVAILABLE";
   const locked = Boolean(run.task) || run.busy || run.unconfirmed;
   const demo =
     visible && !locked ? operatorExample(item, template).video_demo : undefined;
   const readyForNext = Boolean(run.task) && !isPending(run.receipt);
 
-  useEffect(() => {
-    if (verify && status === "COMPLETED") {
-      onRefresh();
-    }
-  }, [onRefresh, status, verify]);
-
-  /** 先检查输入类型，再对独立测试的外发原文逐次确认。 */
+  /** 检查输入后逐次确认本次运行要发送的原文。 */
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (locked || confirmation || needsAdmin) {
+    if (locked || confirmation) {
       return;
     }
     const error = validateTestJSON(draft, item);
@@ -194,17 +170,7 @@ function OperatorTestSession({
                   {run.busy ? "正在提交…" : "重试原提交"}
                 </button>
               )}
-              {!run.unconfirmed && needsAdmin && (
-                <>
-                  <small>
-                    独立调用需管理员验证。工作流可直接运行工作节点。
-                  </small>
-                  <button className="primary" type="button" onClick={onRefresh}>
-                    刷新状态
-                  </button>
-                </>
-              )}
-              {!run.unconfirmed && !needsAdmin && (
+              {!run.unconfirmed && (
                 <button className="primary" type="submit" disabled={run.busy}>
                   <Play size={16} aria-hidden />
                   {run.busy ? "正在提交…" : "运行测试"}

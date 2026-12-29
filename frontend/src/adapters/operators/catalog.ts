@@ -61,10 +61,9 @@ export interface TaskDefinition extends OperatorSummary, ExamplePair {
   external_action?: string;
 }
 
-/** 任务服务按当前工作台的连接补充示例和普通执行资格。 */
+/** 任务服务按当前工作台的连接补充示例的模型预填信息。 */
 export interface OperatorDetailData extends TaskDefinition {
   example_model_field?: string;
-  availability: "AVAILABLE" | "UNAVAILABLE";
 }
 
 /** 一次选择模板的输入、输出和演示资源，避免请求与返回示例错配。 */

@@ -94,7 +94,7 @@ function WorkflowEditor({
   const active =
     currentRun?.status === "PENDING" || currentRun?.status === "RUNNING";
   const runUnavailable = runBusy || active;
-  const editable = item.editable && !runBusy;
+  const editable = !runBusy;
   const conflict = editor.status === "conflict";
   const error =
     execution.problem?.message ||
@@ -263,7 +263,6 @@ function WorkflowEditor({
         <StudioHeader
           item={item}
           name={editor.name}
-          editable={item.editable}
           busy={editor.writing}
           saveStatus={editor.status}
           running={active}

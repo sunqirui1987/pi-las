@@ -6,12 +6,11 @@ import {
   requestWithoutBody,
 } from "../shared/http";
 
-/** 工作流目录中的名称和维护权限。 */
+/** 所有成员共同维护的工作流摘要。 */
 export type WorkflowSummary = {
   workflow_id: string;
   name: string;
-  deletable: boolean;
-  editable: boolean;
+  creator: string;
 };
 /** 目录缩略图仅含已保存的实例位置和连线，空图允许空数组或 null。 */
 export type GraphPreview = {

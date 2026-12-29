@@ -5,7 +5,6 @@ import { Code2, FileQuestion, FlaskConical, List } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { operatorPath } from "../../adapters/operators/catalog";
-import type { OperatorRunMode } from "../../adapters/operators/runs";
 import { EmptyState } from "../../components/feedback";
 import { PageHeading } from "../../components/page-heading";
 import { ResourceFeedback } from "../../components/resource-feedback";
@@ -60,11 +59,9 @@ function SectionLinks({
 export function OperatorDetail({
   operatorID,
   initialTask,
-  initialMode,
 }: {
   operatorID: string;
   initialTask?: string;
-  initialMode: OperatorRunMode;
 }) {
   const details = useOperatorDetail(operatorID);
   const account = useAccount();
@@ -145,10 +142,6 @@ export function OperatorDetail({
               </div>
               <div className="operator-identity-tags">
                 <span className="operator-tag">{item.category}</span>
-                <span className="operator-tag">
-                  独立调用 ·{" "}
-                  {item.availability === "AVAILABLE" ? "已验证" : "未验证"}
-                </span>
               </div>
             </div>
             {!testing && (
@@ -166,10 +159,7 @@ export function OperatorDetail({
               <OperatorTest
                 visible={testing}
                 item={item}
-                admin={admin}
                 initialTask={initialTask}
-                initialMode={initialMode}
-                onRefresh={details.refresh}
               />
             </div>
           </div>

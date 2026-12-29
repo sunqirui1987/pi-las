@@ -190,8 +190,7 @@ export function ModelConnectionSettings() {
           <p className="model-connection-note">
             <Info size={16} aria-hidden />
             <span>
-              保存配置不会验证 API Key
-              或模型权限。请到算子详情运行在线测试，确认模型可以调用。
+              保存配置不会验证 API Key 或模型权限。成员可以在算子详情直接运行。
             </span>
           </p>
         </form>

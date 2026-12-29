@@ -80,11 +80,9 @@ export function useWorkflowList() {
     });
   }
 
-  /** 只为当前账号有权删除的工作流打开确认。 */
+  /** 所有成员删除共享画布前都须确认。 */
   function openDelete(item: WorkflowListItem) {
-    if (item.deletable) {
-      setDeleting(item);
-    }
+    setDeleting(item);
   }
 
   /** 关闭确认弹窗，不触发任何请求。 */

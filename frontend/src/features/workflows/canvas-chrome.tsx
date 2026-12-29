@@ -63,7 +63,6 @@ export function CanvasButton({
 export function StudioHeader({
   item,
   name,
-  editable,
   busy,
   saveStatus,
   running,
@@ -76,7 +75,6 @@ export function StudioHeader({
 }: {
   item?: Workflow;
   name?: string;
-  editable?: boolean;
   busy?: boolean;
   saveStatus?: SaveStatus;
   running?: boolean;
@@ -93,11 +91,7 @@ export function StudioHeader({
   runBusy?: boolean;
 }) {
   const canSave =
-    editable &&
-    !!name?.trim() &&
-    !busy &&
-    !runBusy &&
-    saveStatus !== "conflict";
+    !!name?.trim() && !busy && !runBusy && saveStatus !== "conflict";
 
   return (
     <header className="studio-header">
@@ -112,7 +106,7 @@ export function StudioHeader({
       </Link>
       <div className="studio-title">
         <span className="studio-title-label">工作流画布</span>
-        {editable ? (
+        {item ? (
           <input
             aria-label="工作流名称"
             placeholder="未命名工作流"
@@ -122,10 +116,10 @@ export function StudioHeader({
             onChange={(event) => onName?.(event.target.value)}
           />
         ) : (
-          <h1>{item?.name ?? "工作流画布"}</h1>
+          <h1>工作流画布</h1>
         )}
       </div>
-      {editable && saveStatus && (
+      {saveStatus && (
         <span
           className="studio-save-status"
           data-state={saveStatus}
@@ -137,7 +131,7 @@ export function StudioHeader({
         </span>
       )}
       <div className="studio-head-actions">
-        {editable && (
+        {item && (
           <CanvasButton
             label={saveStatus === "saving" ? "正在保存" : "保存工作流"}
             disabled={!canSave || saveStatus === "saved"}

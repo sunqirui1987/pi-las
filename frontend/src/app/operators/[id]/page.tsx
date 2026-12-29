@@ -10,14 +10,13 @@ export default async function OperatorPage({
   searchParams,
 }: PageProps<"/operators/[id]">) {
   const { id } = await params;
-  const { task, mode } = await searchParams;
+  const { task } = await searchParams;
   return (
     <ConsoleShell active="operators">
       <OperatorDetail
         key={id}
         operatorID={id}
         initialTask={operatorRunFromQuery(task)}
-        initialMode={mode === "run" ? "run" : "test"}
       />
     </ConsoleShell>
   );

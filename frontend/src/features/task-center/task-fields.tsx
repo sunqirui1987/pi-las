@@ -4,7 +4,6 @@ import type { TaskSummary } from "../../adapters/task-center/tasks";
 /** 按平台用途显示任务来源。 */
 export const taskKindText: Record<TaskSummary["kind"], string> = {
   console: "算子运行",
-  test: "资格测试",
   workflow: "工作流运行",
 };
 

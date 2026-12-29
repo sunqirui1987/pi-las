@@ -13,12 +13,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sunqirui1987/pi-las/api/service/account"
-
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/handler"
 	"github.com/sunqirui1987/pi-las/api/logging"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
+	"github.com/sunqirui1987/pi-las/api/service/account"
 	"github.com/sunqirui1987/pi-las/api/service/operator"
 	"github.com/sunqirui1987/pi-las/api/service/operatortask"
 	"github.com/sunqirui1987/pi-las/api/service/taskqueue"
@@ -36,8 +35,9 @@ const (
 // submitOperator 通过统一包络发送该版本的原始 JSON。
 func submitOperator(routes http.Handler, endpoint, token, key, id, data string, confirm bool) *httptest.ResponseRecorder {
 	body := operatortask.TaskSubmit{
-		TaskRef: operatortask.TaskRef{OperatorID: id},
-		Data:    json.RawMessage(data), ConfirmExternal: confirm,
+		TaskRef:         operatortask.TaskRef{OperatorID: id},
+		Data:            json.RawMessage(data),
+		ConfirmExternal: confirm,
 	}
 	encoded, err := json.Marshal(body)
 	if err != nil {
@@ -49,7 +49,8 @@ func submitOperator(routes http.Handler, endpoint, token, key, id, data string, 
 // pollOperator 以原身份和用途读取指定版本回执。
 func pollOperator(routes http.Handler, endpoint, token, id, task string) *httptest.ResponseRecorder {
 	body, err := json.Marshal(operatortask.TaskPoll{
-		TaskRef: operatortask.TaskRef{OperatorID: id}, ID: task,
+		TaskRef: operatortask.TaskRef{OperatorID: id},
+		ID:      task,
 	})
 	if err != nil {
 		panic(err)

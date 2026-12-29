@@ -1,5 +1,5 @@
 /** 目录卡片只展示共享布局和本人运行摘要，画布与历史各有独立入口。 */
-import { Ellipsis, Eye, History, Pencil, Trash2 } from "lucide-react";
+import { Ellipsis, History, Pencil, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useId, useRef } from "react";
 import type {
@@ -65,11 +65,9 @@ export function WorkflowCard({
   const menuID = useId();
   const menu = useRef<HTMLDivElement>(null);
   const canvas = "/workflows/" + item.workflow_id;
-  const EditIcon = item.editable ? Pencil : Eye;
   const status = item.last_run_status
     ? runStatusText[item.last_run_status]
     : "未运行";
-  const action = item.editable ? "编辑画布" : "查看画布";
 
   /** 先收起浮层并归还焦点，再打开确认弹窗或切换标签页。 */
   function closeMenu() {
@@ -120,8 +118,8 @@ export function WorkflowCard({
       </button>
       <div className="workflow-menu" id={menuID} ref={menu} popover="auto">
         <Link href={canvas} target="_blank" rel="noopener" onClick={closeMenu}>
-          <EditIcon size={15} aria-hidden />
-          {action}
+          <Pencil size={15} aria-hidden />
+          编辑画布
         </Link>
         <button
           type="button"
@@ -134,19 +132,17 @@ export function WorkflowCard({
           <History size={15} aria-hidden />
           运行结果
         </button>
-        {item.deletable && (
-          <button
-            type="button"
-            className="danger"
-            onClick={() => {
-              closeMenu();
-              onDelete(item);
-            }}
-          >
-            <Trash2 size={15} aria-hidden />
-            删除工作流
-          </button>
-        )}
+        <button
+          type="button"
+          className="danger"
+          onClick={() => {
+            closeMenu();
+            onDelete(item);
+          }}
+        >
+          <Trash2 size={15} aria-hidden />
+          删除工作流
+        </button>
       </div>
     </div>
   );

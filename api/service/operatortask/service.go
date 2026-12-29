@@ -174,9 +174,20 @@ func (s *TaskService) Submit(ctx context.Context, purpose Purpose, request TaskS
 	}
 	now := time.Now().UTC()
 	task := entity.OperatorTask{
-		WorkspaceID: actor.WorkspaceID, ID: domain.ID("task_"), Subject: actor.Subject, Purpose: string(purpose),
-		OperatorID: request.OperatorID, ConnectionRevision: state.Revision, ConfigRevision: entry.Definition.Dependency.ConfigRevision, Input: request.Data,
-		RequestID: requestID, Status: taskPending, Code: "0", SubmittedAt: now, NextPollAt: now, DeadlineAt: now.Add(taskLifetime),
+		WorkspaceID:        actor.WorkspaceID,
+		ID:                 domain.ID("task_"),
+		Subject:            actor.Subject,
+		Purpose:            string(purpose),
+		OperatorID:         request.OperatorID,
+		ConnectionRevision: state.Revision,
+		ConfigRevision:     entry.Definition.Dependency.ConfigRevision,
+		Input:              request.Data,
+		RequestID:          requestID,
+		Status:             taskPending,
+		Code:               "0",
+		SubmittedAt:        now,
+		NextPollAt:         now,
+		DeadlineAt:         now.Add(taskLifetime),
 	}
 	if err := s.repository.Create(ctx, task); err != nil {
 		return TaskReceipt{}, err

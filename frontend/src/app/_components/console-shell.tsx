@@ -1,3 +1,4 @@
+/** 所有成员共用业务导航，平台设置和 API Key 管理只对管理员可见。 */
 "use client";
 
 import {
@@ -49,15 +50,6 @@ export function ConsoleShell({
                 {label}
               </Link>
             ))}
-            {account.role === "platform_admin" && (
-              <Link
-                href="/api-keys"
-                aria-current={active === "api-keys" ? "page" : undefined}
-              >
-                <KeyRound size={17} aria-hidden />
-                API Keys
-              </Link>
-            )}
           </nav>
         </div>
         {account.role === "platform_admin" && (
@@ -71,6 +63,13 @@ export function ConsoleShell({
                 <FolderCog size={17} aria-hidden />
                 平台管理
               </Link>
+              <Link
+                href="/api-keys"
+                aria-current={active === "api-keys" ? "page" : undefined}
+              >
+                <KeyRound size={17} aria-hidden />
+                API Keys
+              </Link>
             </nav>
           </div>
         )}
@@ -81,7 +80,7 @@ export function ConsoleShell({
           <div className="sidebar-identity">
             <strong>{account.name}</strong>
             <small>
-              {account.role === "platform_admin" ? "平台管理员" : "用户"}
+              {account.role === "platform_admin" ? "平台管理员" : "成员"}
             </small>
           </div>
           <button

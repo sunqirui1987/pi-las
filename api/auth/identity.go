@@ -1,4 +1,4 @@
-// Package auth 统一管理工作台身份、凭证认证与动作授权，不依赖 HTTP 或具体业务服务。
+// Package auth 统一管理工作台身份、凭证认证与平台设置权限，不依赖 HTTP 或具体业务服务。
 package auth
 
 import (
@@ -36,8 +36,8 @@ func WithIdentity(ctx context.Context, identity Identity) context.Context {
 	return context.WithValue(ctx, identityKey{}, identity)
 }
 
-// FromContext 读取认证中间件绑定的身份。
-func FromContext(ctx context.Context) (Identity, bool) {
+// fromContext 读取认证中间件绑定的身份。
+func fromContext(ctx context.Context) (Identity, bool) {
 	identity, ok := ctx.Value(identityKey{}).(Identity)
 	return identity, ok
 }

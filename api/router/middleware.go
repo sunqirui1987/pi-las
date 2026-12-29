@@ -1,3 +1,4 @@
+// 本文件从请求凭证解析身份，控制台写入先检查原点。
 package router
 
 import (
@@ -38,11 +39,14 @@ func consoleIdentity(accounts *handler.AccountHandler, platform bool, next http.
 		}
 		identity := account.WorkspaceIdentity(profile)
 		handler.RecordActor(w, identity)
-		if platform && !identity.Admin {
-			handler.Error(w, domain.Problem("FORBIDDEN", "", "当前账号无权管理平台"))
-			return
+		ctx := auth.WithIdentity(r.Context(), identity)
+		if platform {
+			if _, err := auth.RequireAdmin(ctx); err != nil {
+				handler.Error(w, err)
+				return
+			}
 		}
-		next(w, r.WithContext(auth.WithIdentity(r.Context(), identity)))
+		next(w, r.WithContext(ctx))
 	}
 }
 

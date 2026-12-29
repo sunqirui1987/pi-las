@@ -3,10 +3,10 @@ import { pollOperatorTask, type OperatorReceipt } from "../operators/runs";
 import { request } from "../shared/http";
 import { getRun, workflowHistoryPath, type Run } from "../workflows/workflows";
 
-/** 工作流、独立算子运行和管理员资格测试的列表字段。 */
+/** 工作流与独立算子运行的列表字段。 */
 export type TaskSummary = {
   id: string;
-  kind: "console" | "test" | "workflow";
+  kind: "console" | "workflow";
   resource_id: string;
   name?: string;
   status: OperatorReceipt["metadata"]["task_status"];
@@ -49,7 +49,6 @@ export async function getTaskDetail(
     };
   }
   const { receipt, responseJSON } = await pollOperatorTask(
-    task.kind === "test" ? "test" : "run",
     { operator_id: task.resource_id },
     task.id,
     signal,
@@ -66,14 +65,11 @@ export async function getTaskDetail(
   };
 }
 
-/** 复制原入口的地址规则，保持流程运行与测试回执用途。 */
+/** 返回本人工作流运行或控制台算子回执的详情地址。 */
 export function taskReceiptHref(task: TaskSummary) {
   const id = encodeURIComponent(task.resource_id);
   if (task.kind === "workflow") {
     return workflowHistoryPath(task.resource_id, task.id);
   }
-  const mode = task.kind === "test" ? "test" : "run";
-  return (
-    "/operators/" + id + "?" + new URLSearchParams({ mode, task: task.id })
-  );
+  return "/operators/" + id + "?" + new URLSearchParams({ task: task.id });
 }
