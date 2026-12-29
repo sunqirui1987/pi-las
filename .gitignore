@@ -9,12 +9,7 @@ frontend/.next/
 frontend/node_modules/
 frontend/next-env.d.ts
 frontend/tsconfig.tsbuildinfo
-/data/output/
+# 固定回归样例存放在 api/router/testdata，真实录制只在本地和授权空间同步。
 /data/*
 !/data/README.md
-!/data/input/
-/data/input/*
-!/data/input/embodied-caption-demo/
-!/data/fixtures/
-/data/fixtures/*
-!/data/fixtures/embodied-caption-demo.expected.json
+api/router/testdata

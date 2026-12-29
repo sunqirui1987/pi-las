@@ -8,12 +8,8 @@ import {
   operatorPath,
   type OperatorSummary,
 } from "../../adapters/operators/catalog";
-import {
-  CollectionPanel,
-  SearchField,
-} from "../../components/collection-panel";
+import { CatalogPanel, SearchField } from "../../components/collection-panel";
 import { EmptyState } from "../../components/feedback";
-import { PageHeading } from "../../components/page-heading";
 import { ResourceFeedback } from "../../components/resource-feedback";
 import { OperatorMark } from "./operator-mark";
 import { useCatalog } from "./use-catalog";
@@ -23,7 +19,10 @@ function OperatorCard({ item }: { item: OperatorSummary }) {
   const href = operatorPath(item.operator_id);
   return (
     <article className="operator-card">
-      <OperatorMark icon={item.icon} />
+      <div className="operator-card-top">
+        <OperatorMark icon={item.icon} />
+        <span className="operator-tag">{item.category}</span>
+      </div>
       <h3>
         <Link href={href}>
           {item.name} <ArrowUpRight size={16} aria-hidden />
@@ -31,9 +30,6 @@ function OperatorCard({ item }: { item: OperatorSummary }) {
       </h3>
       <code className="operator-id">{item.operator_id}</code>
       <p>{item.description}</p>
-      <div className="operator-card-bottom">
-        <span className="operator-tag">{item.category}</span>
-      </div>
       <div className="operator-card-links">
         <Link
           className="operator-card-api"
@@ -87,14 +83,9 @@ export function OperatorList() {
 
   return (
     <div className="operator-market">
-      <PageHeading
+      <CatalogPanel
         title="算子广场"
-        description="查看 API 接入说明，或直接打开在线测试。"
-      />
-      <CollectionPanel
-        title="全部算子"
-        icon={Boxes}
-        filters={
+        search={
           <SearchField
             label="搜索算子"
             placeholder="搜索名称、ID 或说明"
@@ -106,33 +97,35 @@ export function OperatorList() {
         <ResourceFeedback {...catalog} />
         {catalogReady && (
           <>
-            <div
-              className="operator-market-filters"
-              role="group"
-              aria-label="算子分类"
-            >
-              {filters.map(([category, count]) => (
-                <button
-                  key={category}
-                  type="button"
-                  aria-pressed={kind === category}
-                  onClick={() => setKind(category)}
-                >
-                  {category || "全部分类"} <span>{count}</span>
-                </button>
-              ))}
-            </div>
-            <div className="operator-list-summary">
-              <p role="status">
-                {filtered
-                  ? `找到 ${results.length} 个算子，共 ${total} 个算子`
-                  : `共 ${total} 个算子`}
-              </p>
-              {filtered && (
-                <button type="button" onClick={clearFilters}>
-                  清空条件
-                </button>
-              )}
+            <div className="operator-market-toolbar">
+              <div
+                className="operator-market-filters"
+                role="group"
+                aria-label="算子分类"
+              >
+                {filters.map(([category, count]) => (
+                  <button
+                    key={category}
+                    type="button"
+                    aria-pressed={kind === category}
+                    onClick={() => setKind(category)}
+                  >
+                    {category || "全部分类"} <span>{count}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="operator-list-summary">
+                <p role="status">
+                  {filtered
+                    ? `找到 ${results.length} 个算子，共 ${total} 个算子`
+                    : `共 ${total} 个算子`}
+                </p>
+                {filtered && (
+                  <button type="button" onClick={clearFilters}>
+                    清空条件
+                  </button>
+                )}
+              </div>
             </div>
             {results.length === 0 ? (
               <EmptyState
@@ -156,7 +149,7 @@ export function OperatorList() {
             )}
           </>
         )}
-      </CollectionPanel>
+      </CatalogPanel>
     </div>
   );
 }

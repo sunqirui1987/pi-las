@@ -4,7 +4,13 @@
   --task-center-right: max(1rem, env(safe-area-inset-right));
   --workspace-overlay-clearance: calc(var(--task-center-bottom) + 3.5rem);
 }
-.task-center-launcher {
+.task-center-launcher.primary {
+  --accent-fill: #222;
+  --accent-hover: #343434;
+  --on-accent: var(--text);
+  border-color: #383838;
+  font-size: 14px;
+  font-weight: 500;
   position: fixed;
   right: var(--task-center-right);
   bottom: var(--task-center-bottom);
@@ -15,7 +21,7 @@
   min-height: 2.75rem;
   border-radius: 999px;
   padding-inline: 0.9rem;
-  box-shadow: 0 4px 18px #12192233;
+  box-shadow: 0 4px 18px #0005;
 }
 .task-center-panel.modal {
   position: fixed;
@@ -148,6 +154,14 @@
   color: var(--danger);
 }
 @media (max-width: 520px) {
+  .task-center-launcher.primary {
+    width: 44px;
+    justify-content: center;
+    padding: 0;
+  }
+  .task-center-launcher span {
+    display: none;
+  }
   .task-center-panel .modal-body,
   .task-center-panel .modal-header {
     padding-inline: 0.85rem;

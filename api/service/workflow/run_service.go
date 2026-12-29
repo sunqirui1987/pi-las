@@ -45,8 +45,8 @@ type RunRepository interface {
 	List(context.Context, RunScope) ([]entity.WorkflowRun, error)
 	// CheckActive 返回当前发起人已有的未结束运行。
 	CheckActive(context.Context, RunScope) error
-	// LatestStatuses 为指定工作台和发起人返回每个可见流程的最近运行状态。
-	LatestStatuses(ctx context.Context, workspace, subject string, workflows []string) (map[string]string, error)
+	// LatestRuns 按工作台和发起人读取每个可见流程的最近运行摘要。
+	LatestRuns(ctx context.Context, workspace, subject string, workflows []string) (map[string]LatestRun, error)
 	// Get 在一致快照内读取指定运行及步骤。
 	Get(context.Context, RunScope) (entity.WorkflowRun, []entity.WorkflowRunStep, error)
 	// FindArtifact 查询同一发起人最近一次匹配的实际产物。

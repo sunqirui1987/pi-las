@@ -22,14 +22,26 @@ function readableValue(text: string) {
 }
 
 /** 步骤状态直接来自所选条目，未执行时不展示空结果。 */
-export function NodeResults({ run, nodeID }: { run: Run; nodeID: string }) {
+export function NodeResults({
+  run,
+  nodeID,
+  reportedCode,
+}: {
+  run: Run;
+  nodeID: string;
+  /** 独立回执已展示的失败原因，节点内仅补充其他错误。 */
+  reportedCode?: string;
+}) {
   const [chosen, setChosen] = useState<number>();
   const steps = (run.steps ?? []).filter((step) => step.node_id === nodeID);
   const groups = groupSteps(steps, "episode");
   const episode = activeEpisode(steps, chosen);
-  if (!run.layout && !steps.length)
+  if (!run.layout && !steps.length) {
     return <p role="status">正在读取运行步骤…</p>;
-  if (episode === undefined) return <p>本次运行未包含此节点。</p>;
+  }
+  if (episode === undefined) {
+    return <p>本次运行未包含此节点。</p>;
+  }
   const selected = groups.get(episode) ?? [];
   const failedIndex = selected.findIndex(
     (step) => step.status === "FAILED" && step.code,
@@ -63,7 +75,7 @@ export function NodeResults({ run, nodeID }: { run: Run; nodeID: string }) {
           </button>
         )}
       </div>
-      {failureCode && (
+      {failureCode && failureCode !== reportedCode && (
         <p role="status" className="workflow-step-error">
           {selected.length > 1 && "步骤 " + (failedIndex + 1) + " · "}
           {workflowFailure(failureCode, true)}

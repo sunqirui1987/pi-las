@@ -1,35 +1,57 @@
-// 本文件组合共享工作流目录与当前账号的最近运行状态。
+// 本文件组合共享工作流缩略图与当前账号的最近运行摘要。
 package workflow
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
-// DirectoryItem 将定义权限和本人运行状态分别投影到列表。
-type DirectoryItem struct {
-	Summary
-	LastRunStatus string `json:"last_run_status,omitempty"`
+// PreviewNode 只公开已保存的位置和连线使用的实例编号，不携带参数或绑定。
+type PreviewNode struct {
+	ID string  `json:"id"`
+	X  float64 `json:"x"`
+	Y  float64 `json:"y"`
 }
 
-// Directory 只读取可见定义；维护权限不扩大运行状态的读取范围。
+// GraphPreview 只包含目录绘图所需的字段，输入与输出端点由画布统一定位。
+type GraphPreview struct {
+	Nodes []PreviewNode `json:"nodes"`
+	Edges []Edge        `json:"edges"`
+}
+
+// LatestRun 保持最近一次本人运行的状态和发起时间来自同一回执。
+type LatestRun struct {
+	LastRunStatus string    `json:"last_run_status,omitempty"`
+	LastRunAt     time.Time `json:"last_run_at,omitzero"`
+}
+
+// DirectoryItem 分别展示共享定义、维护权限和本人运行摘要。
+type DirectoryItem struct {
+	Summary
+	LatestRun
+	Preview GraphPreview `json:"preview"`
+}
+
+// Directory 只读取可见定义，维护权限不扩大运行摘要的读取范围。
 func (s *RunService) Directory(ctx context.Context) ([]DirectoryItem, error) {
 	scope, err := scopeForRun(ctx, "", "")
 	if err != nil {
 		return nil, err
 	}
-	flows, err := s.flows.List(ctx)
+	items, err := s.flows.List(ctx)
 	if err != nil {
 		return nil, err
 	}
-	items := make([]DirectoryItem, 0, len(flows))
-	ids := make([]string, 0, len(flows))
-	for _, flow := range flows {
-		ids = append(ids, flow.ID)
+	ids := make([]string, 0, len(items))
+	for _, item := range items {
+		ids = append(ids, item.ID)
 	}
-	statuses, err := s.repo.LatestStatuses(ctx, scope.Workspace, scope.Subject, ids)
+	latest, err := s.repo.LatestRuns(ctx, scope.Workspace, scope.Subject, ids)
 	if err != nil {
 		return nil, err
 	}
-	for _, flow := range flows {
-		items = append(items, DirectoryItem{Summary: flow, LastRunStatus: statuses[flow.ID]})
+	for i := range items {
+		items[i].LatestRun = latest[items[i].ID]
 	}
 	return items, nil
 }

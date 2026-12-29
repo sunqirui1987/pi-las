@@ -1,29 +1,34 @@
-/* 工作流列表和运行记录共用的工作台控件。 */
-.workflow-actions,
-.workflow-run-summary {
-  display: flex;
+/* 卡片、历史弹窗和画布面板共用状态与结果排版。 */
+.workflow-status {
+  display: inline-flex;
   align-items: center;
-  gap: 0.65rem;
-  flex-wrap: wrap;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
 }
-.workflow-run-summary {
-  padding: 0.75rem 1rem;
-  background: var(--soft);
-  border-radius: var(--control-radius);
+.workflow-status[data-status="COMPLETED"] {
+  color: var(--success);
 }
-.workflow-run-node,
+.workflow-status[data-status="FAILED"] {
+  color: var(--danger);
+}
+.workflow-status[data-status="RUNNING"] {
+  color: var(--active);
+}
+.workflow-status[data-status="PENDING"] {
+  color: var(--waiting);
+}
 .workflow-node-results {
   display: grid;
   gap: 8px;
   padding: 8px;
 }
-.workflow-run-node label,
 .workflow-node-results label {
   display: grid;
   gap: 4px;
-}
-.workflow-run-node select {
-  width: min(100%, 320px);
 }
 .workflow-node-results ul {
   display: grid;

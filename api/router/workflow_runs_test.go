@@ -275,7 +275,10 @@ func TestWorkflowRunRecovery(t *testing.T) {
 	if !strings.Contains(logs.String(), "workflow.failed") || !strings.Contains(logs.String(), failed.Code) {
 		t.Fatal("失败日志缺少录制修订变化这一诊断原因")
 	}
-	requireDirectoryRunStatus(t, call(routes, http.MethodGet, consoleWorkflows, consoleToken, "", "", ""), flowID, "FAILED")
+	latestAt := requireDirectoryRunStatus(t, call(routes, http.MethodGet, consoleWorkflows, consoleToken, "", "", ""), flowID, "FAILED")
+	if !latestAt.Equal(failed.StartedAt) {
+		t.Fatal("最近运行时间和状态必须来自同一条本人回执")
+	}
 	requireDirectoryRunStatus(t, accountCall(routes, http.MethodGet, consoleWorkflows, other, "", ""), flowID, "")
 	err = db.WithContext(ctx).Model(&entity.DatasetResult{}).Where("workspace_id = ?", domain.WorkspaceID).Count(&count).Error
 	if err != nil || count != 1 {
@@ -285,8 +288,8 @@ func TestWorkflowRunRecovery(t *testing.T) {
 	requireStatus(t, call(routes, http.MethodGet, path+"/"+nextRun.ID, consoleToken, "", "", ""), http.StatusOK)
 }
 
-// requireDirectoryRunStatus 校验可见流程只投影指定发起人的状态。
-func requireDirectoryRunStatus(t *testing.T, response *httptest.ResponseRecorder, flowID, status string) {
+// requireDirectoryRunStatus 校验目录只投影指定发起人的最近运行，返回对应的发起时间。
+func requireDirectoryRunStatus(t *testing.T, response *httptest.ResponseRecorder, flowID, status string) time.Time {
 	t.Helper()
 	items := workflowResponse[struct{ Items []workflow.DirectoryItem }](t, response, http.StatusOK).Items
 	for _, item := range items {
@@ -294,10 +297,14 @@ func requireDirectoryRunStatus(t *testing.T, response *httptest.ResponseRecorder
 			if item.LastRunStatus != status {
 				t.Fatalf("最近运行状态为 %q，应为 %q", item.LastRunStatus, status)
 			}
-			return
+			if (status == "") != item.LastRunAt.IsZero() {
+				t.Fatal("只有本人发起过运行才应返回时间")
+			}
+			return item.LastRunAt
 		}
 	}
 	t.Fatal("目录没有可见的工作流")
+	return time.Time{}
 }
 
 // workflowOtherMember 发放夹具中的第二个会话，复用真实 Cookie 认证路径。

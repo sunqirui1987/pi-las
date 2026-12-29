@@ -118,7 +118,12 @@ func (s *TaskService) workflowInput(ctx context.Context, task entity.OperatorTas
 			return nil, 0, err
 		}
 		logging.FromContext(ctx).InfoContext(ctx, "workflow.clip_requested", "run_id", row.ID, "node_id", step.NodeID, "episode", step.Episode, "task_id", task.ID)
-		clip, err := s.datasets.PreviewVideo(ctx, row.InputID, dataset.VideoSelection{Episode: int(step.Episode), Camera: camera, Revision: sample.Revision})
+		clip, err := s.datasets.PreviewVideo(ctx, row.InputID, dataset.VideoSelection{
+			Episode:     int(step.Episode),
+			Camera:      camera,
+			Revision:    sample.Revision,
+			WaitForSlot: true,
+		})
 		return clip, duration, err
 	}
 	return nil, 0, forbiddenEpisode()

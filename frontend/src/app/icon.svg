@@ -1,0 +1,5 @@
+<!-- 标签页使用深底的独立 PI 图形，浅色和深色浏览器均可识别。 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <rect width="48" height="48" rx="11" fill="#090b10"/>
+  <path transform="translate(5 8)" fill="#fff" d="M2 9 6 2h24a8.5 8.5 0 0 1 0 17H19l4-7h7a1.5 1.5 0 0 0 0-3ZM0 30l10.29-18h8.21L8.21 30Zm12.5 0 4.58-8h8.22l-4.58 8Z"/>
+</svg>

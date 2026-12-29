@@ -1,5 +1,6 @@
 "use client";
 
+/** 公开入口独立展示，受保护页面校验账号后再加载工作台和任务中心。 */
 import { usePathname, useRouter } from "next/navigation";
 import {
   createContext,
@@ -13,7 +14,7 @@ import { ApiError } from "../../adapters/shared/http";
 import { Brand } from "../../components/brand";
 import { Feedback } from "../../components/feedback";
 
-import { consoleHome, isAdminPath } from "./console-routes";
+import { consoleHome, isAdminPath, isPublicPage } from "./console-routes";
 
 /** 共享已登录账号。 */
 const AccountContext = createContext<Account | null>(null);
@@ -21,11 +22,13 @@ const AccountContext = createContext<Account | null>(null);
 /** 只在已通过会话校验的功能区读取账号。 */
 export function useAccount(): Account {
   const account = useContext(AccountContext);
-  if (!account) throw new Error("账号上下文仅在已登录工作台可用");
+  if (!account) {
+    throw new Error("账号上下文仅在已登录工作台可用");
+  }
   return account;
 }
 
-/** 登录及邀请兑换是公共入口；其余页面使用同一会话门。 */
+/** 公开入口不挂载业务浮层，其他页面使用同一会话门。 */
 export function SessionBoundary({
   children,
   workspaceOverlay,
@@ -34,7 +37,9 @@ export function SessionBoundary({
   workspaceOverlay?: ReactNode;
 }) {
   const pathname = usePathname();
-  if (pathname === "/login" || pathname === "/invite") return children;
+  if (isPublicPage(pathname)) {
+    return children;
+  }
   return (
     <ProtectedWorkspace pathname={pathname}>
       {children}
@@ -60,10 +65,14 @@ function ProtectedWorkspace({
     const controller = new AbortController();
     currentAccount(controller.signal).then(
       (result) => {
-        if (!controller.signal.aborted) setAccount(result);
+        if (!controller.signal.aborted) {
+          setAccount(result);
+        }
       },
       (failure: unknown) => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted) {
+          return;
+        }
         if (failure instanceof ApiError && failure.status === 401) {
           const next = window.location.pathname + window.location.search;
           router.replace("/login?next=" + encodeURIComponent(next));
@@ -81,23 +90,21 @@ function ProtectedWorkspace({
     setAttempt((value) => value + 1);
   }
 
-  const landing = account && consoleHome();
   const wrongSection =
-    account &&
-    (pathname === "/" ||
-      (account.role !== "platform_admin" && isAdminPath(pathname)));
+    account && account.role !== "platform_admin" && isAdminPath(pathname);
   useEffect(() => {
-    if (landing && wrongSection) {
-      router.replace(landing);
+    if (wrongSection) {
+      router.replace(consoleHome());
     }
-  }, [landing, wrongSection, router]);
+  }, [wrongSection, router]);
 
-  if (account && !wrongSection)
+  if (account && !wrongSection) {
     return (
       <AccountContext.Provider value={account}>
         {children}
       </AccountContext.Provider>
     );
+  }
   return (
     <main className="session-status">
       <Brand />

@@ -1,14 +1,18 @@
 "use client";
 
-import { ArrowRight, LockKeyhole } from "lucide-react";
-import { type FormEvent } from "react";
+/** 独立登录页使用原生表单和站内会话，错误时保留用户已填写的内容。 */
+import { ArrowLeft, Eye, EyeOff } from "lucide-react";
+import Link from "next/link";
+import { useState, type FormEvent } from "react";
 import { Brand } from "../../components/brand";
 import { Feedback } from "../../components/feedback";
 import { useLogin } from "./use-login";
 
-/** 独立的登录入口，使用平台管理员分配的邮箱与密码。 */
+/** 访客可以返回产品首页，提交成功后回到获准的业务页面。 */
 export function LoginScreen() {
   const { busy, error, submit } = useLogin();
+  const [visible, setVisible] = useState(false);
+  const PasswordIcon = visible ? EyeOff : Eye;
 
   /** 读取原生表单，不把密码放入全局状态。 */
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -18,17 +22,19 @@ export function LoginScreen() {
   }
 
   return (
-    <div className="login-page">
-      <header className="login-header">
-        <Brand />
+    <div className="sign-in">
+      <header className="sign-in-header">
+        <Link href="/" aria-label="PI-LAS 首页">
+          <Brand />
+        </Link>
+        <Link href="/" className="sign-in-back">
+          <ArrowLeft size={16} aria-hidden /> 返回首页
+        </Link>
       </header>
-      <main className="login-main">
-        <div className="login-card">
-          <span className="feature-icon">
-            <LockKeyhole size={22} aria-hidden />
-          </span>
-          <h1>登录 PI-LAS</h1>
-          <p className="muted">使用你的账号进入工作台。</p>
+      <main className="sign-in-main">
+        <div className="sign-in-panel">
+          <h1>登录工作台</h1>
+          <p>使用你的 PI-LAS 账号继续</p>
           <form className="account-form" onSubmit={handleSubmit}>
             <label>
               邮箱
@@ -36,31 +42,40 @@ export function LoginScreen() {
                 name="email"
                 autoComplete="username"
                 type="email"
+                placeholder="请输入邮箱地址"
                 required
                 maxLength={254}
-                placeholder="name@example.com"
               />
             </label>
-            <label>
-              密码
-              <input
-                name="password"
-                autoComplete="current-password"
-                type="password"
-                required
-                maxLength={72}
-              />
-            </label>
+            <div className="login-password">
+              <label>
+                密码
+                <input
+                  name="password"
+                  autoComplete="current-password"
+                  type={visible ? "text" : "password"}
+                  required
+                  maxLength={72}
+                  placeholder="请输入密码"
+                />
+              </label>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={visible ? "隐藏密码" : "显示密码"}
+                onClick={() => setVisible(!visible)}
+              >
+                <PasswordIcon size={17} aria-hidden />
+              </button>
+            </div>
             {error && <Feedback kind="error">{error}</Feedback>}
-            <button className="primary icon-button" disabled={busy}>
+            <button type="submit" className="primary" disabled={busy}>
               {busy ? "正在登录…" : "登录"}
-              <ArrowRight size={16} aria-hidden />
             </button>
           </form>
-          <p className="login-hint">没有账号？请联系平台管理员。</p>
+          <p className="login-hint">没有账号？请联系平台管理员获取邀请。</p>
         </div>
       </main>
-      <footer className="login-footer">PI-LAS · 独立算子工作台</footer>
     </div>
   );
 }

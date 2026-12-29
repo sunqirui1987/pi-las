@@ -1,9 +1,12 @@
 /** 管理工作流列表筛选、工作流维护和最近状态刷新。 */
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   createFlow,
   deleteFlow,
   listFlows,
+  workflowHistoryPath,
+  workflowHistorySelection,
   type WorkflowListItem,
 } from "../../adapters/workflows/workflows";
 import { useResource } from "../shared/use-resource";
@@ -14,7 +17,9 @@ import { useTaskRefresh } from "../shared/use-task-refresh";
 export function useWorkflowList() {
   const resource = useResource(listFlows);
   const task = useTask();
+  const { historyID, runID } = workflowHistorySelection(useSearchParams());
   const [query, setQuery] = useState("");
+  const [createdID, setCreatedID] = useState("");
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [deleting, setDeleting] = useState<WorkflowListItem>();
@@ -23,9 +28,15 @@ export function useWorkflowList() {
     ({ last_run_status }) =>
       last_run_status === "PENDING" || last_run_status === "RUNNING",
   );
-  const items = resource.value?.items.filter((item) =>
-    item.name.toLowerCase().includes(query.trim().toLowerCase()),
-  );
+  const search = query.trim().toLowerCase();
+  // 目录编号不代表创建顺序，本次新建的卡片紧邻新建入口。
+  const items = value?.items
+    .filter((item) => item.name.toLowerCase().includes(search))
+    .sort(
+      (a, b) =>
+        Number(b.workflow_id === createdID) -
+        Number(a.workflow_id === createdID),
+    );
 
   useEffect(() => {
     window.addEventListener("focus", refresh);
@@ -33,6 +44,12 @@ export function useWorkflowList() {
   }, [refresh]);
 
   useTaskRefresh(hasActiveRun && !error ? value : undefined, refresh);
+
+  /** 只替换弹窗地址，关闭时保留卡片、搜索词与当前滚动位置。 */
+  function openHistory(id: string, run?: string) {
+    const path = id ? workflowHistoryPath(id, run) : "/workflows";
+    window.history.replaceState(null, "", path);
+  }
 
   /** 每次打开创建表单时清除上次取消的内容和错误。 */
   function openCreate() {
@@ -55,7 +72,8 @@ export function useWorkflowList() {
       return;
     }
     void task.run(async () => {
-      await createFlow(trimmedName);
+      const created = await createFlow(trimmedName);
+      setCreatedID(created.workflow_id);
       setCreating(false);
       setQuery("");
       resource.refresh();
@@ -85,6 +103,11 @@ export function useWorkflowList() {
 
   return {
     resource,
+    historyID,
+    runID,
+    openHistory,
+    historyName: value?.items.find((item) => item.workflow_id === historyID)
+      ?.name,
     items,
     query,
     setQuery,

@@ -3,7 +3,6 @@
 
 import { CircleAlert, X } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import {
   getFlow,
   listNodes,
@@ -13,7 +12,6 @@ import {
   type Run,
   type WorkNodeSummary,
 } from "../../adapters/workflows/workflows";
-import { Modal } from "../../components/modal";
 import { ResourceFeedback } from "../../components/resource-feedback";
 import { useResource } from "../shared/use-resource";
 import { Canvas } from "./canvas";
@@ -22,7 +20,7 @@ import { InputDatasetSettings, OutputDatasetSettings } from "./canvas-datasets";
 import { NodeBindings, useBindingChoices } from "./node-bindings";
 import { NodeInspector } from "./node-inspector";
 import { RunOverview } from "./run-progress";
-import { RunHistory, RunPanel } from "./run-panel";
+import { RunHistory } from "./run-panel";
 import { runModeText, summarizeRun, isHistoricalRun } from "./run-status";
 import { useWorkflowEditor } from "./use-workflow-editor";
 import {
@@ -34,37 +32,12 @@ import {
 /** Hello World 保留为算子和已引用的节点版本，不再作为可复用节点展示。 */
 const exampleNodeID = "system:hello_world";
 
-/** 加载最后保存的工作流，运行记录使用独立页面。 */
-export function WorkflowPageContent({
-  id,
-  history,
-  run,
-}: {
-  id: string;
-  history: boolean;
-  run: string;
-}) {
-  const router = useRouter();
+/** 加载最后保存的工作流，运行记录在画布上方打开。 */
+export function WorkflowPageContent({ id, run }: { id: string; run: string }) {
   const load = useCallback((signal: AbortSignal) => getFlow(id, signal), [id]);
   const resource = useResource(load);
   const item = resource.value;
 
-  /** 将原回执写入地址，刷新后仍可查同一次运行。 */
-  function selectRun(runID: string) {
-    router.replace(
-      "/workflows/" + id + "?tab=runs&run=" + encodeURIComponent(runID),
-      { scroll: false },
-    );
-  }
-
-  if (history) {
-    return (
-      <>
-        <ResourceFeedback {...resource} />
-        {item && <RunPanel flow={item} run={run} onSelect={selectRun} />}
-      </>
-    );
-  }
   if (!item) {
     return (
       <main className="studio">
@@ -298,7 +271,7 @@ function WorkflowEditor({
           saveStatus={editor.status}
           running={active}
           onNavigate={protectEdits}
-          onOpenHistory={() => setHistoryRun(runID)}
+          onOpenHistory={() => setHistoryRun("")}
           onName={editor.setName}
           onSave={() => void editor.flush()}
           onRun={() => void run()}
@@ -401,7 +374,7 @@ function WorkflowEditor({
                     busy={runUnavailable}
                     onRun={() => void run()}
                     onNavigate={protectEdits}
-                    onOpenHistory={() => setHistoryRun(runID)}
+                    onOpenHistory={() => setHistoryRun("")}
                   />
                 )}
                 {selected && (
@@ -514,21 +487,14 @@ function WorkflowEditor({
         )}
       </main>
       {historyRun !== undefined && (
-        <Modal
-          title="运行记录"
-          description={
-            editor.name + " · 查看你发起的运行、步骤状态和结果数据集。"
-          }
-          wide
+        <RunHistory
+          name={editor.name}
+          workflowID={item.workflow_id}
+          run={historyRun}
           onClose={() => setHistoryRun(undefined)}
-        >
-          <RunHistory
-            workflowID={item.workflow_id}
-            run={historyRun}
-            onSelect={setHistoryRun}
-            onNavigate={protectEdits}
-          />
-        </Modal>
+          onSelect={setHistoryRun}
+          onNavigate={protectEdits}
+        />
       )}
     </>
   );

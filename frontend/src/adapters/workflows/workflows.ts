@@ -13,9 +13,16 @@ export type WorkflowSummary = {
   deletable: boolean;
   editable: boolean;
 };
-/** 目录附带当前账号最近一次运行的状态。 */
+/** 目录缩略图仅含已保存的实例位置和连线，空图允许空数组或 null。 */
+export type GraphPreview = {
+  nodes: Pick<FlowNode, "id" | "x" | "y">[] | null;
+  edges: FlowEdge[] | null;
+};
+/** 目录将共享画布的缩略图与本人最近一次运行区分开。 */
 export type WorkflowListItem = WorkflowSummary & {
+  preview: GraphPreview;
   last_run_status?: RunStatus;
+  last_run_at?: string;
 };
 /** 精确工作节点版本引用。 */
 export type NodeRef = { node_id: string; version: number };
@@ -211,4 +218,22 @@ export function getRun(id: string, run: string, signal: AbortSignal) {
 /** 重发同一次逻辑提交时，调用方应复用原键。 */
 export function submitRun(id: string, input: RunInput, key: string) {
   return request<Run>(flowPath(id) + "/runs", jsonWrite("POST", key, input));
+}
+
+/** 目录和任务中心使用同一弹窗地址，未选择记录时仅打开本人运行列表。 */
+export function workflowHistoryPath(workflowID: string, runID?: string) {
+  const params = new URLSearchParams({ history: workflowID });
+  if (runID) {
+    params.set("run", runID);
+  }
+  return "/workflows?" + params;
+}
+
+/** 只解析平台签发的流程与回执编号，避免将任意地址片段交给业务请求。 */
+export function workflowHistorySelection(params: Pick<URLSearchParams, "get">) {
+  const workflow = params.get("history") ?? "";
+  const run = params.get("run") ?? "";
+  const historyID = /^flow_[0-9a-f]{32}$/.test(workflow) ? workflow : "";
+  const runID = historyID && /^run_[0-9a-f]{32}$/.test(run) ? run : "";
+  return { historyID, runID };
 }

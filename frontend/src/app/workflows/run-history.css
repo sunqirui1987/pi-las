@@ -1,0 +1,298 @@
+/* 记录与详情分别在原生模态层滚动，内部控件按弹窗宽度换行。 */
+.workflow-history-modal {
+  width: min(calc(100% - 2rem), 39rem);
+}
+.workflow-detail-modal {
+  width: min(calc(100% - 2rem), 45rem);
+}
+:is(.workflow-history-modal, .workflow-detail-modal)[open] {
+  display: flex;
+  flex-direction: column;
+  max-height: min(80dvh, 48rem);
+}
+:is(.workflow-history-modal, .workflow-detail-modal) .modal-header {
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  padding-block: 1rem;
+}
+:is(.workflow-history-modal, .workflow-detail-modal) .modal-body {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-y: auto;
+  font-size: 14px;
+  container-type: inline-size;
+  overscroll-behavior: contain;
+}
+.workflow-history-modal .modal-header p {
+  font-size: 13px;
+  margin-top: 3px;
+}
+.run-refresh {
+  flex: none;
+  margin-left: auto;
+  min-height: 34px;
+  width: 34px;
+  padding: 0;
+}
+.run-refresh,
+:is(.workflow-history-modal, .workflow-detail-modal) .modal-close {
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+}
+.run-refresh:hover,
+:is(.workflow-history-modal, .workflow-detail-modal) .modal-close:hover {
+  color: var(--text);
+  background: var(--border);
+}
+.run-records {
+  display: grid;
+  gap: 8px;
+}
+.run-records button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 80px 8rem auto;
+  align-items: center;
+  text-align: left;
+  font-size: 14px;
+  gap: 12px;
+  padding: 15px 16px;
+  border-radius: 9px;
+  background: var(--ground);
+  border: 1px solid var(--border);
+}
+.run-records button:hover:not(:disabled) {
+  background: var(--soft);
+  border-color: var(--border-strong);
+}
+.run-records button > span:first-child {
+  display: grid;
+  gap: 5px;
+}
+.run-records strong {
+  font-weight: 550;
+}
+.run-records time,
+.run-summary time,
+.run-outcome,
+.run-records button > svg {
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.run-outcome {
+  text-align: right;
+}
+.run-details {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 20px;
+}
+.run-datasets a {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--control);
+  font-size: 13px;
+  min-height: 35px;
+  border-radius: 8px;
+}
+.run-datasets a:hover {
+  background: var(--border);
+}
+.run-summary {
+  display: grid;
+  gap: 10px;
+}
+.run-summary-row,
+.run-summary-title,
+.run-datasets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.run-summary-row {
+  justify-content: space-between;
+}
+.run-summary-title {
+  margin-bottom: 5px;
+}
+.run-summary h2 {
+  font-size: 17px;
+  margin: 0;
+  font-weight: 600;
+}
+.run-summary .workflow-status {
+  font-size: 13px;
+}
+.run-datasets,
+.run-progress-text {
+  color: var(--muted);
+  font-size: 13px;
+}
+.run-progress-text {
+  margin-top: 9px;
+}
+.run-summary progress {
+  width: 100%;
+  height: 5px;
+  border: 0;
+  border-radius: 5px;
+  overflow: hidden;
+  appearance: none;
+  background: var(--border-strong);
+  --progress: var(--active);
+}
+.run-summary[data-status="COMPLETED"] progress {
+  --progress: var(--success);
+}
+.run-summary[data-status="FAILED"] progress {
+  --progress: var(--danger);
+}
+.run-summary progress::-webkit-progress-bar {
+  background: var(--border-strong);
+}
+.run-summary progress::-webkit-progress-value {
+  background: var(--progress);
+}
+.run-summary progress::-moz-progress-bar {
+  background: var(--progress);
+}
+.run-failure {
+  display: flex;
+  gap: 10px;
+  align-items: start;
+  background: var(--danger-soft);
+  color: var(--danger);
+  border: 1px solid var(--danger-border);
+  border-radius: 9px;
+  padding: 13px 15px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.run-failure svg {
+  margin-top: 2px;
+  flex: none;
+}
+.run-failure p {
+  margin: 4px 0;
+  font-size: 13px;
+  color: #ffccc9;
+}
+.run-failure code {
+  font-size: 12px;
+}
+
+/* 节点与 Episode 两个筛选框平齐，选中的输出只占用下方一行。 */
+.run-node {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 14px;
+}
+.run-node .workflow-node-results {
+  display: contents;
+}
+.run-node label {
+  min-width: 0;
+  color: var(--muted);
+  font-size: 13px;
+  gap: 7px;
+}
+.run-node select {
+  width: 100%;
+  padding-inline: 10px;
+  min-width: 0;
+  font-size: 14px;
+  text-overflow: ellipsis;
+}
+.run-node .workflow-episode-choice {
+  min-width: 0;
+}
+.run-node .workflow-episode-choice button {
+  flex: none;
+}
+.run-node :is(ul, .workflow-step-error) {
+  grid-column: 1 / -1;
+}
+.run-node p {
+  margin: 0;
+  color: var(--muted);
+}
+.run-node .workflow-step-error {
+  color: var(--danger);
+}
+.run-node .workflow-node-results li {
+  padding: 15px;
+  background: var(--ground);
+  border-radius: 8px;
+}
+.run-node .workflow-node-results pre {
+  max-height: 22rem;
+  overflow: auto;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.run-node .workflow-step-state + small {
+  margin-top: 6px;
+}
+.run-details :is([data-state="COMPLETED"] span, td[data-state="COMPLETED"]) {
+  color: var(--success);
+}
+.run-details :is([data-state="FAILED"] span, td[data-state="FAILED"]) {
+  color: var(--danger);
+}
+.run-steps {
+  min-width: 0;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+}
+.run-steps summary {
+  padding-top: 16px;
+  cursor: pointer;
+  color: var(--muted);
+}
+.run-steps summary:hover {
+  color: var(--text);
+}
+.run-steps summary svg {
+  vertical-align: text-bottom;
+  margin-inline: 5px;
+}
+.run-steps .collection-table {
+  font-size: 13px;
+}
+.run-steps .table-scroll {
+  margin-top: 15px;
+}
+
+@container (max-width: 485px) {
+  .run-node {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .run-records button {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    padding: 12px;
+    gap: 8px;
+  }
+  .run-outcome {
+    display: none;
+  }
+  .run-details {
+    gap: 16px;
+  }
+  .run-node select {
+    font-size: 13px;
+  }
+  .run-datasets {
+    gap: 6px;
+  }
+  .run-datasets a {
+    font-size: 12px;
+    padding-inline: 7px;
+  }
+}

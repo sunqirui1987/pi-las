@@ -17,7 +17,7 @@ import (
 
 // TestConsoleDatasetVideo 检查共享分片的精确边界和实际访问权限。
 func TestConsoleDatasetVideo(t *testing.T) {
-	objects := loadPreviewRecording(t, "../../data/input/embodied-caption-demo")
+	objects := loadPreviewRecording(t, "testdata/embodied-caption-demo")
 	db := newMemberTestDatabase(t)
 	location := datasetRoot
 	location.Prefix += "episodes/"

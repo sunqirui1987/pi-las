@@ -59,8 +59,8 @@ type Change struct {
 	Graph    Graph  `json:"graph"`
 }
 
-// List 返回当前工作台共享的工作流定义。
-func (s *Service) List(ctx context.Context) ([]Summary, error) {
+// List 从共享定义直接提取缩略图，避免为每张卡片读取完整详情。
+func (s *Service) List(ctx context.Context) ([]DirectoryItem, error) {
 	actor, err := authz.Require(ctx, authz.ManageWorkflow)
 	if err != nil {
 		return nil, err
@@ -70,9 +70,17 @@ func (s *Service) List(ctx context.Context) ([]Summary, error) {
 		Order("id DESC").Find(&rows).Error; err != nil {
 		return nil, logging.DatabaseError("列举工作流", err)
 	}
-	items := make([]Summary, 0, len(rows))
+	items := make([]DirectoryItem, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, summary(row, actor))
+		item := DirectoryItem{Summary: summary(row, actor)}
+		if err := json.Unmarshal(row.Graph, &item.Preview); err != nil {
+			return nil, logging.Diagnose(err, logging.Failure{
+				Component: "workflow",
+				Operation: "read_preview",
+				Reason:    "invalid_graph",
+			})
+		}
+		items = append(items, item)
 	}
 	return items, nil
 }

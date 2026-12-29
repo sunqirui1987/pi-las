@@ -118,25 +118,28 @@ func (r *WorkflowRunRepository) List(ctx context.Context, scope workflow.RunScop
 	return runs, nil
 }
 
-// LatestStatuses 仅返回原发起人的状态，不读取运行载荷或其他账号的回执。
-func (r *WorkflowRunRepository) LatestStatuses(ctx context.Context, workspace, subject string, workflows []string) (map[string]string, error) {
+// LatestRuns 只读取本人运行状态和发起时间，不查询运行载荷。
+func (r *WorkflowRunRepository) LatestRuns(ctx context.Context, workspace, subject string, workflows []string) (map[string]workflow.LatestRun, error) {
 	if len(workflows) == 0 {
 		return nil, nil
 	}
 	var rows []entity.WorkflowRun
 	// PostgreSQL DISTINCT ON 在同一查询中按发起时间和编号选出每个流程的首条记录。
 	err := r.database.Session(ctx).Model(&entity.WorkflowRun{}).
-		Select("DISTINCT ON (workflow_id) workflow_id, status").
+		Select("DISTINCT ON (workflow_id) workflow_id, status, started_at").
 		Where("workspace_id = ? AND subject = ? AND workflow_id IN ?", workspace, subject, workflows).
 		Order("workflow_id, started_at DESC, id DESC").Find(&rows).Error
 	if err != nil {
 		return nil, databaseError("读取本人工作流最近运行状态", err)
 	}
-	statuses := make(map[string]string, len(rows))
+	latest := make(map[string]workflow.LatestRun, len(rows))
 	for _, row := range rows {
-		statuses[row.WorkflowID] = row.Status
+		latest[row.WorkflowID] = workflow.LatestRun{
+			LastRunStatus: row.Status,
+			LastRunAt:     row.StartedAt,
+		}
 	}
-	return statuses, nil
+	return latest, nil
 }
 
 // Get 使用可重复读，使运行终态和步骤检查点同属于一个快照。

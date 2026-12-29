@@ -6,6 +6,7 @@ import {
 } from "../../adapters/datasets/datasets";
 import {
   getRun,
+  listRuns,
   submitRun,
   type Run,
   type RunInput,
@@ -46,6 +47,25 @@ export function useRunReceipt(
     detail.refresh,
   );
   return { ...detail, value: run, loading: detail.loading && !run };
+}
+
+/** 历史弹窗只在打开详情后读取步骤，关闭详情后同步列表摘要。 */
+export function useRunHistory(workflowID: string, runID: string) {
+  const loadHistory = useCallback(
+    (signal: AbortSignal) => listRuns(workflowID, signal),
+    [workflowID],
+  );
+  const history = useResource(loadHistory);
+  const detail = useRunReceipt(workflowID, runID);
+  const active = history.value?.items.some(
+    (item) => item.status === "PENDING" || item.status === "RUNNING",
+  );
+  // 第二层弹窗打开时暂停底层刷新，避免同时轮询摘要和详情。
+  useTaskRefresh(
+    !runID && active && !history.error ? history.value : undefined,
+    history.refresh,
+  );
+  return { history, detail };
 }
 
 /** 重试相同输入时复用幂等键，避免网络失败后重复受理。 */

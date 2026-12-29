@@ -1,18 +1,14 @@
 "use client";
 
 /** 工作台目录展示已保存的工作流并提供创建入口。 */
-import { GitBranch } from "lucide-react";
-import Link from "next/link";
-import {
-  CollectionPanel,
-  SearchField,
-} from "../../components/collection-panel";
+import { GitBranch, Plus } from "lucide-react";
+import { CatalogPanel, SearchField } from "../../components/collection-panel";
 import { EmptyState, Feedback } from "../../components/feedback";
 import { ConfirmDialog } from "../../components/confirm-dialog";
 import { Modal } from "../../components/modal";
-import { PageHeading } from "../../components/page-heading";
 import { ResourceFeedback } from "../../components/resource-feedback";
-import { runStatusText } from "./run-status";
+import { RunHistory } from "./run-panel";
+import { WorkflowCard } from "./workflow-card";
 import { useWorkflowList } from "./use-workflow-list";
 
 /** 工作流目录展示最近运行状态及维护操作。 */
@@ -21,108 +17,63 @@ export function WorkflowList() {
   const { items, query, setQuery } = screen;
   return (
     <>
-      <PageHeading
+      <CatalogPanel
         title="工作流"
-        description="把数据集、可复用的工作节点与输出数据集连成流程。"
-        action={
-          <button type="button" className="primary" onClick={screen.openCreate}>
-            创建工作流
-          </button>
-        }
-      />
-      <CollectionPanel
-        title="全部工作流"
-        icon={GitBranch}
-        filters={
+        search={
           <SearchField
             label="搜索工作流"
-            placeholder="搜索名称"
+            placeholder="搜索工作流"
             value={query}
             onChange={setQuery}
           />
         }
       >
         <ResourceFeedback {...screen.resource} />
-        {items?.length === 0 && (
+        {items?.length === 0 && query.trim() ? (
           <EmptyState
             icon={GitBranch}
-            title={query ? "没有匹配的工作流" : "还没有工作流"}
+            title="没有匹配的工作流"
             action={
-              query ? (
-                <button type="button" onClick={() => setQuery("")}>
-                  清空搜索
-                </button>
-              ) : (
-                <button type="button" onClick={screen.openCreate}>
-                  创建第一个工作流
-                </button>
-              )
+              <button type="button" onClick={() => setQuery("")}>
+                清空搜索
+              </button>
             }
           />
+        ) : (
+          <ul className="catalog-grid workflow-grid" aria-label="全部工作流">
+            {!query.trim() && (
+              <li>
+                <button
+                  type="button"
+                  className="workflow-create"
+                  onClick={screen.openCreate}
+                >
+                  <Plus size={23} strokeWidth={1.7} aria-hidden />
+                  新建工作流
+                </button>
+              </li>
+            )}
+            {items?.map((item) => (
+              <li key={item.workflow_id}>
+                <WorkflowCard
+                  item={item}
+                  onHistory={screen.openHistory}
+                  onDelete={screen.openDelete}
+                />
+              </li>
+            ))}
+          </ul>
         )}
-        {!!items?.length && (
-          <div className="table-scroll">
-            <table className="collection-table">
-              <thead>
-                <tr>
-                  <th>名称</th>
-                  <th>最近运行状态</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((item) => (
-                  <tr key={item.workflow_id}>
-                    <td>
-                      <Link
-                        href={"/workflows/" + item.workflow_id}
-                        target="_blank"
-                        rel="noopener"
-                        title="在新标签页打开"
-                      >
-                        {item.name}
-                      </Link>
-                    </td>
-                    <td>
-                      <span className="pill">
-                        {item.last_run_status
-                          ? runStatusText[item.last_run_status]
-                          : "未运行"}
-                      </span>
-                    </td>
-                    <td>
-                      <div className="workflow-actions">
-                        <Link
-                          href={"/workflows/" + item.workflow_id}
-                          target="_blank"
-                          rel="noopener"
-                          title="在新标签页打开"
-                        >
-                          {item.editable ? "编辑" : "查看"}
-                        </Link>
-                        <Link
-                          href={"/workflows/" + item.workflow_id + "?tab=runs"}
-                        >
-                          运行结果
-                        </Link>
-                        {item.deletable && (
-                          <button
-                            className="danger"
-                            type="button"
-                            onClick={() => screen.openDelete(item)}
-                          >
-                            删除
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </CollectionPanel>
+      </CatalogPanel>
+      {screen.historyID && (
+        <RunHistory
+          name={screen.historyName}
+          workflowID={screen.historyID}
+          run={screen.runID}
+          onClose={() => screen.openHistory("")}
+          onSelect={(id) => screen.openHistory(screen.historyID, id)}
+        />
+      )}
       {screen.deleting && (
         <ConfirmDialog
           title="删除工作流"
@@ -138,7 +89,7 @@ export function WorkflowList() {
       )}
       {screen.creating && (
         <Modal
-          title="创建工作流"
+          title="新建工作流"
           busy={screen.busy}
           onClose={screen.closeCreate}
         >
@@ -152,6 +103,7 @@ export function WorkflowList() {
             <label>
               工作流名称
               <input
+                placeholder="输入工作流名称"
                 value={screen.name}
                 required
                 maxLength={80}
@@ -174,7 +126,7 @@ export function WorkflowList() {
                 className="primary"
                 disabled={screen.busy || !screen.name.trim()}
               >
-                {screen.busy ? "正在保存…" : "保存"}
+                {screen.busy ? "正在创建…" : "创建"}
               </button>
             </div>
           </form>

@@ -10,14 +10,15 @@ html:has(.modal[open]) {
   border-radius: var(--card-radius);
   background: var(--surface-raised);
   color: var(--text);
-  box-shadow: 0 16px 48px #12192224;
+  box-shadow: 0 18px 74px #0009;
   overscroll-behavior: contain;
 }
 .modal-wide {
   width: min(calc(100% - 2rem), 52rem);
 }
 .modal::backdrop {
-  background: #10192159;
+  background: #0009;
+  backdrop-filter: blur(5px);
 }
 .modal-header {
   display: flex;
@@ -29,7 +30,7 @@ html:has(.modal[open]) {
 }
 .modal-header h2 {
   margin: 0;
-  font-size: 1.2rem;
+  font-size: 1.1rem;
   overflow-wrap: anywhere;
 }
 .modal-header p,
@@ -86,4 +87,11 @@ html:has(.modal[open]) {
   border-top: 1px solid var(--border);
   padding: 0.75rem 1.25rem;
   background: var(--surface-raised);
+}
+
+@media (max-width: 520px) {
+  .modal-header,
+  .modal-body {
+    padding: 1rem;
+  }
 }

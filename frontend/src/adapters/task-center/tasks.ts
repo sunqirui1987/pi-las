@@ -1,7 +1,7 @@
 /** 读取任务摘要，并按原业务入口读取当前账号的详细回执。 */
 import { pollOperatorTask, type OperatorReceipt } from "../operators/runs";
 import { request } from "../shared/http";
-import { getRun, type Run } from "../workflows/workflows";
+import { getRun, workflowHistoryPath, type Run } from "../workflows/workflows";
 
 /** 工作流、独立算子运行和管理员资格测试的列表字段。 */
 export type TaskSummary = {
@@ -70,12 +70,7 @@ export async function getTaskDetail(
 export function taskReceiptHref(task: TaskSummary) {
   const id = encodeURIComponent(task.resource_id);
   if (task.kind === "workflow") {
-    return (
-      "/workflows/" +
-      id +
-      "?" +
-      new URLSearchParams({ tab: "runs", run: task.id })
-    );
+    return workflowHistoryPath(task.resource_id, task.id);
   }
   const mode = task.kind === "test" ? "test" : "run";
   return (

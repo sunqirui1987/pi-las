@@ -7,12 +7,16 @@
   --operator-inset: clamp(1rem, 2vw, 1.65rem);
   min-width: 0;
 }
-.operator-market .collection {
-  border: 0;
-  box-shadow: none;
+.operator-market-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
 }
-.operator-market .collection-toolbar {
-  padding-inline: 0;
+.operator-market-filters button {
+  min-height: 34px;
+  font-size: 14px;
 }
 .operator-market-filters,
 .operator-api-switch {
@@ -43,7 +47,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 0.55rem;
-  min-height: 2.85rem;
+  min-height: 1.75rem;
   color: var(--muted);
   font-size: 0.85rem;
 }
@@ -73,8 +77,8 @@
   padding: clamp(0.9rem, 1.4vw, 1.25rem);
   border: 1px solid var(--border);
   border-radius: 0.9rem;
-  min-height: 14rem;
-  background: var(--surface);
+  min-height: 15.5rem;
+  background: var(--ground);
   overflow-wrap: anywhere;
   transition:
     border-color 140ms ease,
@@ -85,7 +89,7 @@
   border-color: var(--border-strong);
   background: var(--operator-wash);
 }
-.operator-card-bottom {
+.operator-card-top {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -127,14 +131,18 @@
   font-size: 0.75rem;
 }
 .operator-card p {
-  margin: 0.7rem 0 0.95rem;
+  margin: 0.7rem 0 1.35rem;
   color: var(--muted);
   font-size: 0.88rem;
   line-height: 1.55;
 }
-.operator-card-bottom {
-  justify-content: flex-start;
-  margin-top: auto;
+.operator-card .operator-mark:not(.operator-mark-tool) {
+  background: #1a302a;
+  color: #99e8cd;
+  box-shadow: none;
+}
+.operator-card .operator-tag {
+  background: var(--soft);
 }
 .operator-tag {
   display: inline-block;
@@ -156,7 +164,7 @@
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 0.35rem 0.6rem;
-  margin-top: 0.9rem;
+  margin-top: auto;
   padding-top: 0.65rem;
   border-top: 1px solid var(--border);
 }
@@ -257,7 +265,7 @@
   border: 1px solid var(--border);
   border-radius: 0.55rem;
   background: var(--surface);
-  box-shadow: 0 8px 22px #24253a19;
+  box-shadow: 0 8px 22px #0006;
 }
 .operator-section-nav nav a {
   padding: 0.45rem 0.55rem;

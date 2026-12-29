@@ -8,6 +8,7 @@ import (
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/authz"
 	"github.com/sunqirui1987/pi-las/api/domain"
+	"github.com/sunqirui1987/pi-las/api/logging"
 	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/lerobot"
 	"github.com/sunqirui1987/pi-las/api/storage"
 )
@@ -23,6 +24,34 @@ type VideoSelection struct {
 	Episode  int
 	Camera   string
 	Revision string
+	// WaitForSlot 仅供后台任务在读取预算内等待解码名额，控制台预览保持快速返回。
+	WaitForSlot bool
+}
+
+// acquireVideoSlot 在读取索引前限流，等待期间不持有数据库事务或源视频。
+func (s *DatasetService) acquireVideoSlot(ctx context.Context, wait bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case s.videoSlots <- struct{}{}:
+		return nil
+	default:
+		if !wait {
+			return domain.Problem("VIDEO_BUSY", "", "当前视频读取较多，请稍后重试")
+		}
+	}
+	logging.FromContext(ctx).InfoContext(ctx, "workflow.clip_waiting")
+	select {
+	case s.videoSlots <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return logging.Diagnose(ctx.Err(), logging.Failure{
+			Component: "dataset",
+			Operation: "wait_video_slot",
+			Reason:    logging.NetworkReason(ctx.Err()),
+		})
+	}
 }
 
 // PreviewVideo 按共享范围和现行授权生成所选 MP4；修订失效时要求刷新。
@@ -37,16 +66,14 @@ func (s *DatasetService) PreviewVideo(ctx context.Context, id string, selection 
 	if selection.Episode < 0 || selection.Episode >= lerobot.MaxEpisodes || !lerobot.ValidCameraKey(selection.Camera) || len(selection.Revision) != 64 {
 		return nil, domain.Problem("INVALID_INPUT", "", "请选择有效的 Episode、机位及索引修订")
 	}
-	select {
-	case s.videoSlots <- struct{}{}:
-		defer func() {
-			<-s.videoSlots
-		}()
-	default:
-		return nil, domain.Problem("VIDEO_BUSY", "", "当前视频读取较多，请稍后重试")
-	}
 	read, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
+	if err := s.acquireVideoSlot(read, selection.WaitForSlot); err != nil {
+		return nil, err
+	}
+	defer func() {
+		<-s.videoSlots
+	}()
 	item, err := s.repository.Dataset(read, identity.WorkspaceID, id)
 	if err != nil {
 		return nil, err

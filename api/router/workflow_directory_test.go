@@ -1,4 +1,4 @@
-// 本文件使用真实路由和临时测试 schema 检验工作流目录的删除边界。
+// 本文件使用真实路由和临时测试 schema 检验工作流目录的预览和删除边界。
 package router_test
 
 import (
@@ -6,14 +6,78 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/handler"
 	"github.com/sunqirui1987/pi-las/api/logging"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
+	"github.com/sunqirui1987/pi-las/api/service/worknode"
 )
+
+// TestWorkflowPreview 验证目录展示当前坐标和连线，同时排除节点绑定和其他成员的运行信息。
+func TestWorkflowPreview(t *testing.T) {
+	db := newMemberTestDatabase(t)
+	other := workflowOtherMember(t, db)
+	routes, _ := workflowFixture(t, db, nil)
+	flow := saveFixtureWorkflow(t, routes)
+	node := &flow.Graph.Nodes[0]
+	node.X = -80
+	node.Y = 215.5
+	node.Bindings = map[string]worknode.InputBinding{
+		"greeting": {Source: "literal", Text: "private-example-input"},
+	}
+	updateCacheGraph(t, routes, flow)
+	response := accountCall(routes, http.MethodGet, consoleWorkflows, other, "", "")
+	items := workflowResponse[struct{ Items []workflow.DirectoryItem }](t, response, http.StatusOK).Items
+	if len(items) != 1 || items[0].ID != flow.ID || items[0].Editable || items[0].Deletable {
+		t.Fatal("共享缩略图不得改变维护权限")
+	}
+	preview := items[0].Preview
+	expected := workflow.PreviewNode{ID: node.ID, X: node.X, Y: node.Y}
+	if len(preview.Nodes) != 1 || preview.Nodes[0] != expected || !slices.Equal(preview.Edges, flow.Graph.Edges) {
+		t.Fatal("缩略图应投影最后保存的节点位置和连线")
+	}
+	for _, field := range []string{"private-example-input", "bindings", "parameters", "system:hello_world", "last_run_at", "last_run_status"} {
+		if strings.Contains(response.Body.String(), field) {
+			t.Fatalf("工作流目录不应包含 %s", field)
+		}
+	}
+}
+
+// TestWorkflowPreviewFailure 验证损坏的布局可以通过请求编号排查，不泄露定义或会话。
+func TestWorkflowPreviewFailure(t *testing.T) {
+	db := newMemberTestDatabase(t)
+	routes, _ := workflowFixture(t, db, nil)
+	flow := saveFixtureWorkflow(t, routes)
+	result := db.WithContext(t.Context()).Model(&entity.WorkflowDefinition{}).
+		Where("workspace_id = ? AND id = ? AND revision = ?", domain.WorkspaceID, flow.ID, flow.Revision).
+		Update("graph", []byte(`{"nodes":"private-input-marker"}`))
+	if result.Error != nil || result.RowsAffected != 1 {
+		t.Fatal("未能在临时测试库中模拟损坏的工作流定义")
+	}
+	var logs bytes.Buffer
+	logger := logging.New(&logs)
+	logged := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		routes.ServeHTTP(w, r.WithContext(logging.WithLogger(r.Context(), logger)))
+	})
+	response := call(logged, http.MethodGet, consoleWorkflows, consoleToken, "", "", "")
+	requireStatus(t, response, http.StatusInternalServerError)
+	requestID := response.Header().Get(handler.RequestIDHeader)
+	for _, value := range []string{requestID, "read_preview", "invalid_graph"} {
+		if value == "" || !strings.Contains(logs.String(), value) {
+			t.Fatal("预览读取失败应能按请求编号、操作及原因排查")
+		}
+	}
+	for _, value := range []string{"private-input-marker", consoleToken} {
+		if strings.Contains(logs.String(), value) || strings.Contains(response.Body.String(), value) {
+			t.Fatal("预览读取失败不应在日志或响应中暴露定义或凭证")
+		}
+	}
+}
 
 // TestDeleteWorkflow 验证跨源和非维护者被拒绝，创建人及管理员可删除工作流。
 func TestDeleteWorkflow(t *testing.T) {

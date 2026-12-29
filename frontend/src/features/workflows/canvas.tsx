@@ -321,9 +321,13 @@ function CanvasSurface({
     const passed = source === "done" || source === "reused";
     const running = passed && target === "running";
     const finished = passed && (target === "done" || target === "reused");
-    let color = "#566887";
-    if (running) color = "#8eb6ff";
-    if (finished) color = "#55bda5";
+    let color = "#747474";
+    if (running) {
+      color = "#8eb6ff";
+    }
+    if (finished) {
+      color = "#55bda5";
+    }
     return {
       id: edge.from + ":" + edge.to,
       source: edge.from,
@@ -573,7 +577,7 @@ function CanvasSurface({
         fitViewOptions={{ padding: 0.12, maxZoom: 1.08 }}
         proOptions={{ hideAttribution: true }}
       >
-        <Background gap={16} size={0.85} color="#283044" />
+        <Background gap={16} size={0.85} color="#353535" />
         <Panel
           position="top-left"
           className="studio-rail"

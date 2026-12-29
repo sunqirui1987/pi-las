@@ -1,5 +1,6 @@
 "use client";
 
+/** 工作台共享录制和结果的目录，数据状态来自当前登记类型。 */
 import Link from "next/link";
 import { Database, Plus, SearchX } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -143,7 +144,15 @@ export function DatasetList() {
                     </td>
                     <td>{item.episodes ?? "—"}</td>
                     <td>
-                      <span className="pill">{statusLabel(item)}</span>
+                      <span
+                        className={
+                          item.source === "UNBOUND"
+                            ? "pill"
+                            : "pill pill-active"
+                        }
+                      >
+                        {statusLabel(item)}
+                      </span>
                     </td>
                     <td>
                       <button

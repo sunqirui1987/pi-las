@@ -1,13 +1,10 @@
 /* 登录和工作台共享品牌、导航与列表样式。 */
 .brand {
-  display: flex;
-  align-items: center;
-  gap: 0.7rem;
-  font-size: 1.18rem;
-  font-weight: 750;
-  letter-spacing: -0.025em;
+  display: block;
+  width: 7.5rem;
+  height: auto;
+  color: #fff;
 }
-.brand-mark,
 .feature-icon,
 .avatar {
   display: inline-grid;
@@ -19,23 +16,12 @@
   color: var(--accent);
   background: var(--soft);
 }
-.brand-mark {
-  color: var(--on-accent);
-  width: 1.875rem;
-  height: 1.875rem;
-  border-radius: 0.45rem;
-  background: var(--accent-fill);
-}
 .icon-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
   white-space: nowrap;
-}
-:where(button, input, a, select):focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
 }
 .login-page {
   min-height: 100svh;
@@ -59,18 +45,10 @@
   border: 1px solid var(--border);
   border-radius: var(--card-radius);
   background: var(--surface);
-  box-shadow: 0 4px 18px #20252909;
-}
-.login-card .feature-icon {
-  width: 2.75rem;
-  height: 2.75rem;
-  margin-bottom: 1rem;
+  box-shadow: 0 16px 48px #0005;
 }
 .login-card h1 {
   font-size: 1.65rem;
-}
-.login-card .muted {
-  line-height: 1.6;
 }
 .account-form {
   display: grid;
@@ -84,18 +62,6 @@
 }
 .account-form button {
   margin-top: 0.25rem;
-}
-.login-hint,
-.login-footer {
-  color: var(--muted);
-  font-size: 0.85rem;
-  text-align: center;
-}
-.login-hint {
-  margin: 1.35rem 0 0;
-}
-.login-footer {
-  padding: 1.1rem;
 }
 .session-status {
   min-height: 100svh;
@@ -135,15 +101,15 @@
 }
 .sidebar nav {
   display: grid;
-  gap: 0.125rem;
+  gap: 0.25rem;
 }
 .sidebar nav a {
   display: flex;
   align-items: center;
   gap: 0.7rem;
-  padding: 0.6rem 0.75rem;
+  padding: 0.7rem 0.75rem;
   border-radius: var(--control-radius);
-  color: #434b50;
+  color: #bcbcbc;
   font-size: 0.875rem;
   white-space: nowrap;
 }
@@ -206,7 +172,8 @@
   width: min(100%, 81rem);
   min-width: 0;
   justify-self: center;
-  padding: clamp(1rem, 2.25vw, 2rem) clamp(1rem, 3vw, 3rem);
+  padding: clamp(1rem, 2.25vw, 2rem) clamp(1rem, 3vw, 3rem)
+    var(--workspace-overlay-clearance);
   font-size: 0.9375rem;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -280,7 +247,16 @@
   max-width: 100%;
   width: 13.5rem;
   padding-inline-start: 2.15rem;
+  min-height: 36px;
+  border-color: var(--border);
+  background: #151515;
+  font-size: 14px;
+  border-radius: 9px;
 }
+.search-field input::placeholder {
+  color: #999;
+}
+
 .collection-filters {
   justify-content: flex-start;
   font-size: 0.9rem;
@@ -293,7 +269,7 @@
   width: 100%;
   border-collapse: collapse;
   text-align: left;
-  font-size: 0.9rem;
+  font-size: 0.875rem;
   white-space: nowrap;
 }
 .collection-table th,
@@ -302,11 +278,11 @@
   border-top: 1px solid var(--border);
 }
 .collection-table th {
-  background: var(--ground);
+  background: var(--surface-raised);
   color: var(--muted);
 }
 .collection-table tbody tr:hover {
-  background: var(--ground);
+  background: var(--control);
 }
 .collection-table a {
   font-weight: 600;
@@ -377,6 +353,26 @@
   margin: 0;
   font-size: 0.9rem;
 }
+.catalog-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+}
+.catalog-panel .search-field input {
+  width: min(48vw, 15rem);
+}
+.heading-row > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.api-key-list > p {
+  margin-top: 0;
+  font-size: 14px;
+  color: var(--muted);
+  line-height: 1.65;
+}
 .catalog-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
@@ -411,15 +407,16 @@
   }
   .sidebar {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, 1fr) auto;
     gap: 0.5rem;
     padding: 0.75rem 1rem;
   }
   .sidebar .brand {
+    width: 6.25rem;
     margin: 0;
   }
   .sidebar-account {
-    grid-area: 1 / 2;
+    grid-area: 1 / 2 / 2 / -1;
     justify-self: end;
     padding: 0;
     border: 0;
@@ -433,7 +430,11 @@
   .sidebar-section {
     grid-column: 1 / -1;
   }
+  .sidebar-section:has(+ .sidebar-section) {
+    grid-column: 1 / 3;
+  }
   .sidebar-section + .sidebar-section {
+    grid-column: 3;
     margin-top: 0;
   }
   .sidebar nav {
@@ -450,12 +451,39 @@
   }
 }
 
+@media (max-width: 540px) {
+  .sidebar {
+    padding-inline: 12px;
+    column-gap: 4px;
+  }
+  .sidebar nav {
+    justify-content: space-between;
+  }
+  .sidebar nav a {
+    font-size: clamp(11px, 3.35vw, 13px);
+    padding: 0.5rem 1.4vw;
+  }
+  .sidebar nav svg {
+    display: none;
+  }
+  .collection-toolbar .search-field,
+  .collection-toolbar .search-field input {
+    width: 100%;
+  }
+  .collection-toolbar .collection-filters {
+    flex: 1 1 11rem;
+  }
+  .collection-filters select {
+    flex: 1;
+  }
+}
+
 /* 管理区二级导航复用工作台控件。 */
 .section-links {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
-  margin-bottom: 1rem;
+  font-size: 14px;
 }
 .section-links a,
 .section-links button {

@@ -11,6 +11,7 @@ import {
 import {
   arrangeGraph,
   outputPosition,
+  previewLayout,
 } from "../src/features/workflows/canvas-layout.ts";
 
 /** 同名算子在不同节点和不同 Episode 中独立计数。 */
@@ -148,4 +149,36 @@ test("工作流失败提示保留诊断编号和未重发语义", () => {
     /没有自动重发.*MODEL_RESULT_UNKNOWN/,
   );
   assert.equal(workflowFailure("OTHER_CODE", true), "OTHER_CODE");
+});
+
+/** 空图只显示两个固定端点，直连时才画线。 */
+test("缩略图保留空图和直连的差异", () => {
+  const empty = previewLayout({ nodes: null, edges: null });
+  assert.deepEqual(
+    empty.cards.map((node) => node.id),
+    ["input", "output"],
+  );
+  assert.deepEqual(empty.edges, []);
+  const edges = [{ from: "input", to: "output" }];
+  const direct = previewLayout({ nodes: [], edges });
+  assert.deepEqual(direct.cards, empty.cards);
+  assert.deepEqual(direct.edges, edges);
+});
+
+/** 负坐标和偏离主链的实例都必须在预览框内，浏览目录不修改保存位置。 */
+test("缩略图保留实际位置、断开的节点和输出端点顺序", () => {
+  const nodes = [
+    { id: "a", x: 1200, y: -900 },
+    { id: "b", x: -700, y: 100 },
+  ];
+  const layout = previewLayout({ nodes, edges: [{ from: "input", to: "a" }] });
+  const [input, a, b, output] = layout.cards;
+  assert.ok(b.x < input.x && input.x < a.x && a.x < output.x);
+  assert.ok(a.y < input.y && b.y > input.y);
+  for (const node of layout.cards) {
+    assert.ok(node.x >= 0 && node.x + layout.width <= 240);
+    assert.ok(node.y >= 0 && node.y + layout.height <= 148);
+  }
+  assert.equal(nodes[0].y, -900);
+  assert.equal(layout.edges.length, 1);
 });

@@ -1,4 +1,10 @@
+/** 控制台公共入口与登录成功后可恢复的业务路径。 */
 import type { Account } from "../../adapters/accounts/accounts";
+
+/** 只允许独立的公开页面跳过工作台会话校验，不放宽子路径。 */
+export function isPublicPage(pathname: string) {
+  return ["/", "/login", "/invite"].includes(pathname);
+}
 
 /** 所有角色登录后默认进入算子广场。 */
 export function consoleHome() {
