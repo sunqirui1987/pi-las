@@ -36,9 +36,9 @@ make run
 
 算子、工作流和子算子共用 PostgreSQL 队列。开发配置默认每个网关启动 8 个 worker，可将 `task_queue.concurrency` 设为 1 至 64，重启网关后生效。
 
-### 添加算子和组合工作节点
+### 添加算子并接入工作流
 
-在 [operator/builtin/tasks.go](../api/service/operator/builtin/tasks.go) 登记算子，执行 `make migrate` 后即可在画布选择对应的单步节点。要将固定顺序的多个步骤组合为一张卡片，在 [worknode/builtin](../api/service/worknode/builtin) 用 Go 定义组合节点。详见[从算子到工作流](../api/service/worknode/README.md)。
+在 [operator/builtin/tasks.go](../api/service/operator/builtin/tasks.go) 登记算子，执行 `make migrate` 后即可在画布选择对应的单步节点。多个算子在画布上分别添加，连线后选择上游结果。详见[从算子到工作流](../api/service/worknode/README.md)。
 
 ## 一次验收算子和工作流
 
@@ -60,7 +60,7 @@ make verify-operators
 | --- | --- | --- |
 | 独立算子，含质检的五个模板 | 6 个算子，10 次调用 | 6 个算子，10 次调用 |
 | 单步工作流 | 6 条 | 6 条 |
-| 物品识别与动作时序组合节点、物品识别 → 动作时序 → SOP 跨节点传值 | 2 条 | 2 条 |
+| 物品识别 → 动作时序、物品识别 → 动作时序 → SOP 跨节点传值 | 2 条 | 2 条 |
 
 视频标注节点读取每条 Episode 的实际片段。LAS 和质检节点接受完整 JSON，每条 Episode 会分别调用一次指定样片。深度估计用临时产物链接，七牛导出保留回执中的链接，不复制上游深度文件。
 

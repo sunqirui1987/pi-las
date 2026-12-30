@@ -14,6 +14,7 @@ export type WorkflowSummary = {
 };
 /** 目录缩略图仅含已保存的实例位置和连线，空图允许空数组或 null。 */
 export type GraphPreview = {
+  preview?: { x: number; y: number };
   nodes: Pick<FlowNode, "id" | "x" | "y">[] | null;
   edges: FlowEdge[] | null;
 };
@@ -25,13 +26,16 @@ export type WorkflowListItem = WorkflowSummary & {
 };
 /** 精确工作节点版本引用。 */
 export type NodeRef = { node_id: string; version: number };
-/** 画布上的工作节点位置与参数。 */
+/** 数据节点没有算子版本或字段绑定。 */
+export type DataKind = "input" | "append" | "join";
+/** 画布实例的位置与配置。 */
 export type FlowNode = {
   id: string;
-  ref: NodeRef;
+  ref?: NodeRef;
+  kind?: DataKind;
+  primary?: string;
   x: number;
   y: number;
-  parameters?: Record<string, string>;
   steps?: StepBinding[];
   name?: string;
 };
@@ -69,11 +73,14 @@ export type StepBinding = {
 export type InputBinding = {
   target: string;
   source:
-    NodeStep["source"] | "upstream" | "annotation" | "default_model" | "camera";
+    | "episode"
+    | "literal"
+    | "upstream"
+    | "annotation"
+    | "default_model"
+    | "camera";
   node_id?: string;
-  step_key?: string;
   output?: string;
-  parameter?: string;
   annotation_id?: string;
   path?: string;
   value?: unknown;
@@ -83,13 +90,18 @@ export type InputBinding = {
 /** 有向连线从输出端口到输入端口。 */
 export type FlowEdge = { from: string; to: string };
 /** 固定的输入和输出端点不占用节点列表。 */
-export type Graph = { nodes: FlowNode[]; edges: FlowEdge[] };
+export type Graph = {
+  primary?: string;
+  preview?: { x: number; y: number };
+  nodes: FlowNode[];
+  edges: FlowEdge[];
+};
 /** 共享工作流当前保存的修订。 */
 export type Workflow = WorkflowSummary & {
   revision: number;
   graph: Graph;
 };
-/** 画布按代码版本选择单步或组合工作节点。 */
+/** 画布按算子契约版本选择工作节点。 */
 export type WorkNodeSummary = NodeRef & {
   name: string;
   ready: boolean;
@@ -99,15 +111,11 @@ export type WorkNodeSummary = NodeRef & {
 /** 单个算子步骤的输入映射和标注字段。 */
 export type NodeStep = {
   key: string;
-  target?: string;
   operator_id: string;
-  source: "episode" | "literal" | "parameter" | "previous";
-  field?: string;
-  text?: string;
   output: string;
 };
-/** 节点参数声明与步骤顺序。 */
-export type NodeSpec = { parameters: string[]; steps: NodeStep[] };
+/** 工作节点对应一个算子步骤。 */
+export type NodeSpec = { steps: [NodeStep] };
 /** 服务端按算子契约提供逐条映射与结果字段。 */
 export type FieldContract = {
   templates: WorkflowTemplate[];
@@ -126,12 +134,21 @@ export type RunStatus = "PENDING" | "RUNNING" | "COMPLETED" | "FAILED";
 export type RunMode = "all" | "node" | "through";
 /** 历史记录只展示运行时固定的布局和 Episode 编号。 */
 export type RunLayout = {
-  nodes: { id: string; name: string; version: number; x: number; y: number }[];
+  counts?: Record<string, number>;
+  nodes: {
+    id: string;
+    kind?: DataKind;
+    name: string;
+    version: number;
+    x: number;
+    y: number;
+  }[];
   edges: FlowEdge[] | null;
   episodes: number[];
 };
 /** 运行只公开安全状态与经过适配的已提交结果。 */
 export type Run = {
+  inputs?: Record<string, string>;
   run_id: string;
   mode: RunMode;
   target_node_id?: string;
@@ -164,6 +181,7 @@ export type RunStep = {
 };
 /** 创建运行时明确选择的输入与确认的工作流修订。 */
 export type RunInput = {
+  inputs?: Record<string, string>;
   basis?: string;
   parallelism?: number;
   resume_run_id?: string;
@@ -198,7 +216,11 @@ export async function getFlow(id: string, signal: AbortSignal) {
   });
   return {
     ...item,
-    graph: { nodes: item.graph.nodes ?? [], edges: item.graph.edges ?? [] },
+    graph: {
+      ...item.graph,
+      nodes: item.graph.nodes ?? [],
+      edges: item.graph.edges ?? [],
+    },
   };
 }
 
@@ -274,6 +296,7 @@ export function workflowHistorySelection(params: Pick<URLSearchParams, "get">) {
 
 /** 只读预检的阻塞原因与运行时检查项，无法估算时省略计数。 */
 export type Preflight = {
+  counts?: Record<string, number>;
   runnable: boolean;
   basis?: string;
   episodes?: number;
@@ -284,7 +307,6 @@ export type Preflight = {
     severity: "blocking" | "runtime";
     code: string;
     node_id?: string;
-    step_key?: string;
     target?: string;
     message: string;
     affected_count?: number;

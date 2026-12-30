@@ -1,6 +1,6 @@
 # 独立算子设计
 
-开发流程见[新增算子与组合工作节点](../api/service/worknode/README.md)。
+开发流程见[新增算子并接入工作流](../api/service/worknode/README.md)。
 
 > 工作流接入见[算子契约、字段绑定与工作节点适配器](operator-workflow-design.md)及[验收方案](operator-workflow-acceptance.md)。每个算子在自己的业务包声明工作流能力。独立调用沿用本文协议。
 

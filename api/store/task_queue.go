@@ -10,7 +10,7 @@ import (
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/operatortask"
 	"github.com/sunqirui1987/pi-las/api/service/taskqueue"
-	"github.com/sunqirui1987/pi-las/api/service/workflow"
+	flowrun "github.com/sunqirui1987/pi-las/api/service/workflow/run"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -116,7 +116,7 @@ func leaseWorkflow(db *gorm.DB, workspace, id string) (*entity.WorkflowRun, erro
 		Updates(map[string]any{
 			"status":  "RUNNING",
 			"lease":   run.Lease,
-			"next_at": gorm.Expr("clock_timestamp() + (? * interval '1 millisecond')", workflow.RunLease.Milliseconds()),
+			"next_at": gorm.Expr("clock_timestamp() + (? * interval '1 millisecond')", flowrun.Lease.Milliseconds()),
 		})
 	if err := workflowWrite(updated, "保存工作流运行租约"); err != nil {
 		return nil, err

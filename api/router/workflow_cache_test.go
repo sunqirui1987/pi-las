@@ -15,7 +15,9 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
 	"github.com/sunqirui1987/pi-las/api/service/taskqueue"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
-	"github.com/sunqirui1987/pi-las/api/service/worknode"
+	"github.com/sunqirui1987/pi-las/api/service/workflow/graph"
+	flowrun "github.com/sunqirui1987/pi-las/api/service/workflow/run"
+	"github.com/sunqirui1987/pi-las/api/service/worknode/binding"
 	"gorm.io/gorm"
 )
 
@@ -28,35 +30,35 @@ func TestWorkflowNodeCache(t *testing.T) {
 	routes, pool := workflowFixture(t, db, objects)
 	flow := saveFixtureWorkflow(t, routes)
 	dataID := workflowRecording(t, db, routes)
-	second := workflow.Node{ID: "second", Ref: flow.Graph.Nodes[0].Ref, X: 250,
-		Steps: fixtureBindings("run", worknode.InputBinding{Source: "upstream", NodeID: "greet", Output: "greeting"}),
+	second := graph.Node{ID: "second", Ref: flow.Graph.Nodes[0].Ref, X: 250,
+		Steps: fixtureBindings("run", binding.Input{Source: "upstream", NodeID: "greet", Output: "greeting"}),
 	}
 	flow.Graph.Nodes = append(flow.Graph.Nodes, second)
 	flow.Graph.Edges[1].To = second.ID
 	flow = updateCacheGraph(t, routes, flow)
 	path := consoleWorkflows + "/" + flow.ID + "/runs"
-	input := workflow.RunRequest{Revision: flow.Revision, DatasetID: dataID, Mode: workflow.ModeNode, TargetNodeID: second.ID}
+	input := flowrun.Request{Revision: flow.Revision, DatasetID: dataID, Mode: graph.ModeNode, TargetNodeID: second.ID}
 	// post 始终发送当前场景配置的输入和运行范围。
 	post := func(key string) *httptest.ResponseRecorder {
 		return call(routes, http.MethodPost, path, consoleToken, consoleOrigin, key, testDatasetJSON(t, input))
 	}
 	// complete 将已受理回执推进至终态。
-	complete := func(key string) workflow.RunView {
-		accepted := workflowResponse[workflow.RunView](t, post(key), http.StatusAccepted)
+	complete := func(key string) flowrun.View {
+		accepted := workflowResponse[flowrun.View](t, post(key), http.StatusAccepted)
 		return finishCacheRun(t, ctx, routes, pool, path, accepted.ID)
 	}
 	cold := workflowResponse[domain.Error](t, post("cold"), http.StatusConflict)
 	if cold.Code != "UPSTREAM_CACHE_MISSING" || cold.NodeID != "greet" || cold.Affected != 2 {
 		t.Fatal("冷缓存必须指出具体上游和受影响的 Episode 数量")
 	}
-	empty := workflowResponse[struct{ Items []workflow.RunView }](t, call(routes, http.MethodGet, path, consoleToken, "", "", ""), http.StatusOK)
+	empty := workflowResponse[struct{ Items []flowrun.View }](t, call(routes, http.MethodGet, path, consoleToken, "", "", ""), http.StatusOK)
 	if len(empty.Items) != 0 {
 		t.Fatal("预检拒绝不应留下运行回执")
 	}
 	assertWorkflowTaskCount(t, db, 0)
-	input.Mode = workflow.ModeThrough
-	accepted := workflowResponse[workflow.RunView](t, post("through"), http.StatusAccepted)
-	input.Mode = workflow.ModeNode
+	input.Mode = graph.ModeThrough
+	accepted := workflowResponse[flowrun.View](t, post("through"), http.StatusAccepted)
+	input.Mode = graph.ModeNode
 	active := workflowResponse[domain.Error](t, post("active"), http.StatusConflict)
 	if active.Code != "WORKFLOW_ACTIVE" || active.RunID != accepted.ID {
 		t.Fatal("并发运行应指向本人已有的回执")
@@ -68,8 +70,8 @@ func TestWorkflowNodeCache(t *testing.T) {
 	}
 	assertWorkflowTaskCount(t, db, 4)
 	_, pool = workflowFixture(t, db, objects)
-	accepted = workflowResponse[workflow.RunView](t, post("cold"), http.StatusAccepted)
-	replayed := workflowResponse[workflow.RunView](t, post("cold"), http.StatusAccepted)
+	accepted = workflowResponse[flowrun.View](t, post("cold"), http.StatusAccepted)
+	replayed := workflowResponse[flowrun.View](t, post("cold"), http.StatusAccepted)
 	if replayed.ID != accepted.ID {
 		t.Fatal("局部运行重放必须返回原回执")
 	}
@@ -89,10 +91,10 @@ func TestWorkflowNodeCache(t *testing.T) {
 		t.Fatal("成员不能复用其他成员的产物")
 	}
 
-	flow.Graph.Edges = append(flow.Graph.Edges, workflow.Edge{From: second.ID, To: "output"})
+	flow.Graph.Edges = append(flow.Graph.Edges, graph.Edge{From: second.ID, To: "output"})
 	flow.Graph.Nodes[0].X = 100
 	flow = updateCacheGraph(t, routes, flow)
-	input = workflow.RunRequest{Revision: flow.Revision, DatasetID: dataID, Mode: workflow.ModeAll}
+	input = flowrun.Request{Revision: flow.Revision, DatasetID: dataID, Mode: graph.ModeAll}
 	full := complete("all")
 	assertCacheRun(t, full, []bool{true, true, true, true}, "Hello, Hello, 1!!", true)
 	assertWorkflowTaskCount(t, db, 6)
@@ -102,33 +104,33 @@ func TestWorkflowNodeCache(t *testing.T) {
 	if len(annotations) != 2 || annotations[0].ID == annotations[1].ID {
 		t.Fatal("两个实例的同名输出必须保留各自的数据集标注")
 	}
-	flow.Graph.Nodes[0].Steps = fixtureBindings("run", worknode.InputBinding{Source: "literal", Value: []byte(`"updated"`)})
+	flow.Graph.Nodes[0].Steps = fixtureBindings("run", binding.Input{Source: "literal", Value: []byte(`"updated"`)})
 	flow = updateCacheGraph(t, routes, flow)
 	input.Revision = flow.Revision
 	assertCacheRun(t, complete("changed"), []bool{false, false, false, false}, "Hello, Hello, updated!!", true)
 	assertWorkflowTaskCount(t, db, 10)
-	flow.Graph.Nodes[1].Steps[0].Bindings[0] = worknode.InputBinding{Source: "literal", Value: []byte(`"only downstream"`)}
+	flow.Graph.Nodes[1].Steps[0].Bindings[0] = binding.Input{Source: "literal", Value: []byte(`"only downstream"`)}
 	flow = updateCacheGraph(t, routes, flow)
 	input.Revision = flow.Revision
 	assertCacheRun(t, complete("downstream"), []bool{true, true, false, false}, "Hello, only downstream!", true)
 	assertWorkflowTaskCount(t, db, 12)
 
-	flow.Graph.Nodes[0].Steps[0].Bindings[0] = worknode.InputBinding{Source: "annotation", AnnotationID: annotations[1].ID}
+	flow.Graph.Nodes[0].Steps[0].Bindings[0] = binding.Input{Source: "annotation", AnnotationID: annotations[1].ID}
 	flow = updateCacheGraph(t, routes, flow)
-	input = workflow.RunRequest{Revision: flow.Revision, DatasetID: full.ResultID, Mode: workflow.ModeNode, TargetNodeID: "greet"}
+	input = flowrun.Request{Revision: flow.Revision, DatasetID: full.ResultID, Mode: graph.ModeNode, TargetNodeID: "greet"}
 	assertCacheRun(t, complete("annotation"), []bool{false, false}, "Hello, Hello, Hello, 1!!!", false)
 	assertWorkflowTaskCount(t, db, 14)
 
-	flow.Graph.Nodes[0].Steps[0].Bindings[0] = worknode.InputBinding{Source: "literal", Value: []byte(`"` + strings.Repeat("a", 80) + `"`)}
-	flow.Graph.Nodes[1].Steps[0].Bindings[0] = worknode.InputBinding{Source: "upstream", NodeID: "greet", Output: "greeting"}
+	flow.Graph.Nodes[0].Steps[0].Bindings[0] = binding.Input{Source: "literal", Value: []byte(`"` + strings.Repeat("a", 80) + `"`)}
+	flow.Graph.Nodes[1].Steps[0].Bindings[0] = binding.Input{Source: "upstream", NodeID: "greet", Output: "greeting"}
 	flow = updateCacheGraph(t, routes, flow)
-	input = workflow.RunRequest{Revision: flow.Revision, DatasetID: dataID, Mode: workflow.ModeAll}
+	input = flowrun.Request{Revision: flow.Revision, DatasetID: dataID, Mode: graph.ModeAll}
 	failed := complete("bad-chain")
 	if failed.Status != "FAILED" || failed.Code != "INVALID_INPUT" || failed.ResultID != "" || len(failed.Steps) != 4 ||
 		failed.Steps[0].Output == nil || failed.Steps[1].Output == nil || failed.Steps[2].Output != nil || failed.Steps[3].Status != "PENDING" {
 		t.Fatal("下游失败必须保留上游结果并区分失败与未执行的步骤")
 	}
-	input.Mode = workflow.ModeThrough
+	input.Mode = graph.ModeThrough
 	input.TargetNodeID = "greet"
 	assertCacheRun(t, complete("recover-prefix"), []bool{true, true}, "Hello, "+strings.Repeat("a", 80)+"!", false)
 	assertWorkflowTaskCount(t, db, 16)
@@ -168,21 +170,21 @@ func updateCacheGraph(t *testing.T, routes http.Handler, flow workflow.Detail) w
 }
 
 // finishCacheRun 逐步推进共享执行队列，直到指定回执进入持久化终态。
-func finishCacheRun(t *testing.T, ctx context.Context, routes http.Handler, pool *taskqueue.Pool, path, id string) workflow.RunView {
+func finishCacheRun(t *testing.T, ctx context.Context, routes http.Handler, pool *taskqueue.Pool, path, id string) flowrun.View {
 	t.Helper()
 	for range 32 {
-		run := workflowResponse[workflow.RunView](t, call(routes, http.MethodGet, path+"/"+id, consoleToken, "", "", ""), http.StatusOK)
+		run := workflowResponse[flowrun.View](t, call(routes, http.MethodGet, path+"/"+id, consoleToken, "", "", ""), http.StatusOK)
 		if run.Status == "COMPLETED" || run.Status == "FAILED" {
 			return run
 		}
 		runQueuedStep(t, ctx, pool)
 	}
 	t.Fatal("工作流队列未在有界步骤内进入终态")
-	return workflow.RunView{}
+	return flowrun.View{}
 }
 
 // assertCacheRun 对照复用标识、最后一条 Episode 输出及发布边界。
-func assertCacheRun(t *testing.T, run workflow.RunView, reused []bool, lastText string, published bool) {
+func assertCacheRun(t *testing.T, run flowrun.View, reused []bool, lastText string, published bool) {
 	t.Helper()
 	if run.Status != "COMPLETED" || len(run.Steps) != len(reused) || (run.ResultID != "") != published {
 		t.Fatalf("终态、步骤数或发布范围不符：%s %s，步骤 %d", run.Status, run.Code, len(run.Steps))
@@ -212,6 +214,6 @@ func assertWorkflowTaskCount(t *testing.T, db *gorm.DB, expected int64) {
 }
 
 // fixtureBindings 构造只有一个已选择步骤的测试节点。
-func fixtureBindings(key string, b ...worknode.InputBinding) []worknode.StepBinding {
-	return []worknode.StepBinding{{Key: key, Bindings: b}}
+func fixtureBindings(key string, b ...binding.Input) []binding.Step {
+	return []binding.Step{{Key: key, Bindings: b}}
 }

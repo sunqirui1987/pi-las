@@ -182,3 +182,138 @@ test("缩略图保留实际位置、断开的节点和输出端点顺序", () =>
   assert.equal(nodes[0].y, -900);
   assert.equal(layout.edges.length, 1);
 });
+
+/** 同源两条分支占据不同的行，预览卡不挤占执行节点的位置。 */
+test("分支和预览整理后保持连线与层级", () => {
+  const graph = {
+    nodes: ["left", "right", "after"].map((id) => ({ id, x: 0, y: 0 })),
+    edges: [
+      { from: "input", to: "left" },
+      { from: "input", to: "right" },
+      { from: "left", to: "after" },
+      { from: "after", to: "output" },
+      { from: "right", to: "output" },
+      { from: "output", to: "preview" },
+    ],
+    preview: { x: 0, y: 0 },
+  };
+  const layout = arrangeGraph(graph);
+  const [left, right, after] = layout.nodes;
+  assert.equal(left.x, right.x);
+  assert.notEqual(left.y, right.y);
+  assert.ok(after.x > left.x);
+  assert.ok(layout.preview.x > outputPosition(layout).x);
+  assert.deepEqual(layout.edges, graph.edges);
+  assert.ok(previewLayout(layout).cards.some((card) => card.id === "preview"));
+});
+
+test("两路输入快速插入追加卡，调整顺序不改变其他边，局部运行只提交所需登记", async () => {
+  const {
+    nodeLabel,
+    ancestors,
+    runInputs,
+    connectionError,
+    occupiedInput,
+    insertData,
+    moveEarlier,
+    clearDisconnectedPrimary,
+  } = await import("../src/features/workflows/flow-data.ts");
+  const position = { x: 0, y: 0 };
+  const graph = insertData(
+    {
+      nodes: [
+        { id: "work", name: "识别", ref: { node_id: "op" }, ...position },
+      ],
+      edges: [
+        { from: "input", to: "work" },
+        { from: "work", to: "output" },
+      ],
+    },
+    "input",
+    "extra",
+    position,
+  );
+  const link = { from: "extra", to: "work" };
+  assert.equal(connectionError(graph, link), occupiedInput);
+  const combined = insertData(graph, "append", "batch", position, link);
+  assert.equal(nodeLabel(combined, "extra"), "输入数据集 2");
+  assert.equal(nodeLabel(combined, "batch"), "追加数据集");
+  assert.equal(nodeLabel(combined, "work"), "识别");
+  assert.equal(nodeLabel(combined, "absent"), "未连接");
+  assert.equal(nodeLabel(combined, "input"), "输入数据集");
+  assert.equal(nodeLabel(combined, "output"), "输出数据集");
+  assert.equal(connectionError(combined, { from: "extra", to: "preview" }), "");
+  assert.match(
+    connectionError(combined, { from: "work", to: "preview" }),
+    /预览/,
+  );
+  assert.match(
+    connectionError(combined, { from: "work", to: "batch" }),
+    /循环/,
+  );
+  assert.match(
+    connectionError(combined, { from: "input", to: "batch" }),
+    /已有/,
+  );
+  assert.match(
+    connectionError(combined, { from: "input", to: "extra" }),
+    /端口/,
+  );
+  assert.deepEqual(
+    ancestors(combined, "work"),
+    new Set(["input", "extra", "batch"]),
+  );
+  const reordered = moveEarlier(combined, "batch", 1);
+  assert.deepEqual(
+    reordered.edges.map((edge) => edge.from),
+    ["extra", "work", "input", "batch"],
+  );
+  assert.equal(moveEarlier(combined, "batch", 0), combined);
+  const selected = { input: "A", extra: "B", unused: "X" };
+  assert.deepEqual(runInputs(combined, selected), {
+    dataset_id: "A",
+    inputs: { extra: "B" },
+  });
+  assert.deepEqual(runInputs(graph, selected, "work"), {
+    dataset_id: "A",
+    inputs: undefined,
+  });
+  const single = { ...graph, edges: [link] };
+  assert.deepEqual(runInputs(single, selected, "work"), {
+    dataset_id: "",
+    inputs: { extra: "B" },
+  });
+  const cleaned = clearDisconnectedPrimary({
+    ...single,
+    primary: "work",
+    nodes: [{ id: "join", kind: "join", primary: "extra" }],
+  });
+  assert.equal(cleaned.primary, undefined);
+  assert.equal(cleaned.nodes[0].primary, undefined);
+  const layout = arrangeGraph(combined);
+  assert.equal(layout.nodes.find((n) => n.id === "extra").x, 0);
+  assert.ok(layout.nodes.find((n) => n.id === "extra").y > 0);
+  assert.ok(
+    layout.nodes.find((n) => n.id === "work").x >
+      layout.nodes.find((n) => n.id === "batch").x,
+  );
+});
+
+test("多来源回执按卡片显示实际录制数，局部运行不把主输入误报为已读取", () => {
+  const result = run([], "COMPLETED");
+  result.inputs = { b: "B" };
+  result.layout.nodes = [
+    { id: "b", kind: "input" },
+    { id: "both", kind: "append" },
+  ];
+  result.layout.counts = { input: 2, b: 3, both: 5 };
+  const { cards } = summarizeRun(result);
+  assert.equal(cards.get("input").detail, "2 条 Episode");
+  assert.equal(cards.get("b").detail, "3 条 Episode");
+  assert.equal(cards.get("both").detail, "5 条 Episode");
+  result.input_dataset_id = "";
+  result.layout.counts = { b: 3 };
+  const local = summarizeRun(result);
+  assert.equal(local.cards.get("input").phase, "skipped");
+  assert.equal(local.cards.get("both").phase, "skipped");
+});

@@ -184,19 +184,34 @@ export function summarizeRun(run: Run): RunProgress {
     run.status === "RUNNING" &&
     !!run.layout &&
     done === steps.length;
-  const count = run.layout?.episodes.length;
-  cards.set("input", {
-    phase: "done",
-    label: "已读取",
-    detail: count !== undefined ? count + " 条 Episode" : undefined,
-  });
+  const counts = run.layout?.counts;
+  const count = counts?.input;
+  if (!run.input_dataset_id && run.inputs) {
+    cards.set("input", { phase: "skipped", label: "本次未包含" });
+  } else {
+    cards.set("input", {
+      phase: "done",
+      label: "已读取",
+      detail: count !== undefined ? count + " 条 Episode" : undefined,
+    });
+  }
   cards.set("output", outputProgress(run, publishing));
   for (const [id, group] of groupSteps(steps, "node_id")) {
     cards.set(id, workProgress(run, group, focus));
   }
   for (const node of run.layout?.nodes ?? []) {
-    if (!cards.has(node.id))
+    if (cards.has(node.id)) continue;
+    const size = counts?.[node.id];
+    if (node.kind && size !== undefined) {
+      // 数据卡只描述清单规模，算子是否完成仍由逐步回执决定。
+      cards.set(node.id, {
+        phase: "done",
+        label: node.kind === "input" ? "已读取" : "已校验",
+        detail: size + " 条 Episode",
+      });
+    } else {
       cards.set(node.id, { phase: "skipped", label: "本次未包含" });
+    }
   }
   return { cards, focus, done, total: steps.length, publishing };
 }

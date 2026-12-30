@@ -51,7 +51,7 @@ docker compose run --rm admin  # 仅首次部署且未预配管理员时执行
 ## 运行工作流
 
 1. **接入录制。** 在平台管理中配置七牛 Kodo，选择包含 `meta/info.json` 的 LeRobot V3 目录。[登记数据集并预览录制](docs/guide.md#登记数据集并预览录制)。
-2. **组合工作节点。** 在画布上依次连接输入数据集、交互物品识别、动作时序标注、候选 SOP 时序标注和输出数据集。选择机位，让下一步使用同一条录制的上游结果。
+2. **连接工作节点。** 在画布上依次连接输入数据集、交互物品识别、动作时序标注、候选 SOP 时序标注和输出数据集。选择机位，让下一步使用同一条录制的上游结果。
 3. **批量运行。** 配置[视频模型](prd/developer.md#三个视频标注算子)后点击「运行全部」。在画布上查看每个节点的进度，失败时定位到具体录制和分段。
 4. **校对并导出。** 对照原视频修改动作区间，另存为新数据集。原始录制保持不变，校对版可[导出到七牛云](docs/guide.md#校对与交付)或继续用作下一次工作流的输入。
 
@@ -61,7 +61,7 @@ docker compose run --rm admin  # 仅首次部署且未预配管理员时执行
 
 ## 算子广场
 
-六个内置算子都可以单独调用，也可以组合成工作节点。下方链接直接打开示例结果，无需部署或调用模型。
+六个内置算子都可以单独调用，也可以在工作流中按需连接。下方链接直接打开示例结果，无需部署或调用模型。
 
 [![算子广场提供六个算子的样片、参数说明、在线测试和 API 接入入口](docs/images/operators.png)](docs/images/operators.png)
 
@@ -71,4 +71,4 @@ docker compose run --rm admin  # 仅首次部署且未预配管理员时执行
 
 ## 文档
 
-[使用指南](docs/guide.md) · [API 接入](prd/developer.md) · [编写算子与组合工作节点](api/service/worknode/README.md) · [本地开发](docs/development.md) · [MIT 许可](LICENSE)
+[使用指南](docs/guide.md) · [API 接入](prd/developer.md) · [编写算子并接入工作流](api/service/worknode/README.md) · [本地开发](docs/development.md) · [MIT 许可](LICENSE)

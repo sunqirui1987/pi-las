@@ -19,7 +19,9 @@ export function RunDetails({
 }) {
   const { done, total, focus } = summarizeRun(run);
   const [chosenNode, setChosenNode] = useState("");
-  const nodes = run.layout?.nodes ?? [];
+  const nodes = run.layout?.nodes.filter((node) => !node.kind) ?? [];
+  const inputNodes =
+    run.layout?.nodes.filter((node) => node.kind === "input") ?? [];
   const nodeID =
     chosenNode || focus?.node_id || run.target_node_id || nodes[0]?.id;
   const failure = focus?.status === "FAILED" ? focus : undefined;
@@ -37,14 +39,26 @@ export function RunDetails({
             <RunTime value={run.started_at} />
           </div>
           <div className="run-datasets">
-            <Link
-              href={"/datasets/" + run.input_dataset_id}
-              onNavigate={onNavigate}
-            >
-              <Database size={14} aria-hidden />
-              输入数据集
-              <ArrowUpRight size={14} aria-hidden />
-            </Link>
+            {run.input_dataset_id && (
+              <Link
+                href={"/datasets/" + run.input_dataset_id}
+                onNavigate={onNavigate}
+              >
+                <Database size={14} aria-hidden />
+                输入数据集
+                <ArrowUpRight size={14} aria-hidden />
+              </Link>
+            )}
+            {Object.entries(run.inputs ?? {}).map(([node, id], index) => (
+              <Link key={node} href={"/datasets/" + id} onNavigate={onNavigate}>
+                <Database size={14} aria-hidden />
+                输入数据集{" "}
+                {inputNodes.length
+                  ? inputNodes.findIndex((n) => n.id === node) + 2
+                  : index + 2}
+                <ArrowUpRight size={14} aria-hidden />
+              </Link>
+            ))}
             {run.result_dataset_id && (
               <Link
                 href={"/datasets/" + run.result_dataset_id}
@@ -60,7 +74,11 @@ export function RunDetails({
         {run.layout && (
           <div className="run-summary-row run-progress-text">
             <span>
-              {total ? `已完成 ${done} / ${total} 步` : "输入直连输出"}
+              {total
+                ? `已完成 ${done} / ${total} 步`
+                : run.inputs
+                  ? "合并发布"
+                  : "输入直连输出"}
             </span>
             <span>{run.layout.episodes.length} 条 Episode</span>
           </div>

@@ -1,4 +1,4 @@
-/** 画布运行固定一个数据集与已确认修订，按原回执轮询。 */
+/** 画布运行固定各输入数据集与已确认修订，按原回执轮询。 */
 import { useCallback, useRef, useState } from "react";
 import {
   isReadableDataset,

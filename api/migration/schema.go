@@ -23,5 +23,7 @@ func schemaModels() []any {
 		&entity.WorkflowNodeResult{},
 		&entity.WorkflowRunStep{},
 		&entity.DatasetResult{},
+		&entity.WorkflowRunInput{},
+		&entity.DatasetResultSource{},
 	}
 }

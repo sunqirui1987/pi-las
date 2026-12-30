@@ -15,7 +15,9 @@ import (
 	"github.com/sunqirui1987/pi-las/api/logging"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
-	"github.com/sunqirui1987/pi-las/api/service/worknode"
+	"github.com/sunqirui1987/pi-las/api/service/workflow/graph"
+	flowrun "github.com/sunqirui1987/pi-las/api/service/workflow/run"
+	"github.com/sunqirui1987/pi-las/api/service/worknode/binding"
 )
 
 // TestWorkflowPreview 验证目录展示当前坐标和连线，同时排除节点绑定和其他成员的运行信息。
@@ -27,7 +29,7 @@ func TestWorkflowPreview(t *testing.T) {
 	node := &flow.Graph.Nodes[0]
 	node.X = -80
 	node.Y = 215.5
-	node.Steps = fixtureBindings("run", worknode.InputBinding{Source: "literal", Value: []byte(`"private-example-input"`)})
+	node.Steps = fixtureBindings("run", binding.Input{Source: "literal", Value: []byte(`"private-example-input"`)})
 	updateCacheGraph(t, routes, flow)
 	response := accountCall(routes, http.MethodGet, consoleWorkflows, other, "", "")
 	items := workflowResponse[struct{ Items []workflow.DirectoryItem }](t, response, http.StatusOK).Items
@@ -150,12 +152,12 @@ func TestFirstWorkflowRunAndDeleteRace(t *testing.T) {
 	routes, _ := workflowFixture(t, db, newEpisodeStorage(t))
 	change := workflow.Change{
 		Name:  "运行与删除竞争",
-		Graph: workflow.Graph{Edges: []workflow.Edge{{From: workflow.InputNode, To: workflow.OutputNode}}},
+		Graph: graph.Canvas{Edges: []graph.Edge{{From: graph.InputNode, To: graph.OutputNode}}},
 	}
 	created := call(routes, http.MethodPost, consoleWorkflows, consoleToken, consoleOrigin, "", testDatasetJSON(t, change))
 	flow := workflowResponse[workflow.Detail](t, created, http.StatusCreated)
 	path := consoleWorkflows + "/" + flow.ID
-	input := workflow.RunRequest{Revision: flow.Revision, DatasetID: workflowRecording(t, db, routes)}
+	input := flowrun.Request{Revision: flow.Revision, DatasetID: workflowRecording(t, db, routes)}
 	body := testDatasetJSON(t, input)
 	responses := parallelCalls(2, func(index int) *httptest.ResponseRecorder {
 		if index == 0 {
@@ -167,7 +169,7 @@ func TestFirstWorkflowRunAndDeleteRace(t *testing.T) {
 	requireStatus(t, call(routes, http.MethodGet, path, consoleToken, "", "", ""), http.StatusNotFound)
 	requireStatus(t, call(routes, http.MethodPost, path+"/runs", consoleToken, consoleOrigin, "after-delete", body), http.StatusNotFound)
 	if responses[0].Code == http.StatusAccepted {
-		run := workflowResponse[workflow.RunView](t, responses[0], http.StatusAccepted)
+		run := workflowResponse[flowrun.View](t, responses[0], http.StatusAccepted)
 		requireStatus(t, call(routes, http.MethodGet, path+"/runs/"+run.ID, consoleToken, "", "", ""), http.StatusOK)
 		return
 	}

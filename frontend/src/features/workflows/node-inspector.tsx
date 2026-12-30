@@ -10,6 +10,7 @@ import { StatusMark } from "./run-progress";
 /** 顶部展示节点状态，中部只滚动内容，底部保留当前节点的运行操作。 */
 export function NodeInspector({
   id,
+  dataKind,
   name,
   version,
   progress,
@@ -23,6 +24,7 @@ export function NodeInspector({
   onRun,
 }: {
   id: string;
+  dataKind?: string;
   name: string;
   version?: number;
   progress?: NodeProgress;
@@ -39,11 +41,13 @@ export function NodeInspector({
 }) {
   const [results, setResults] = useState(startWithResult);
   const work = version !== undefined;
-  const kind = work
-    ? "工作节点 · v" + version
-    : id === "input"
-      ? "数据来源"
-      : "结果发布";
+  const kind =
+    dataKind ??
+    (work
+      ? "工作节点 · v" + version
+      : id === "input"
+        ? "数据来源"
+        : "结果发布");
   const showing = work && results && !!run;
   return (
     <aside

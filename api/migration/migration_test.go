@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/sunqirui1987/pi-las/api/migration"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
@@ -38,9 +39,9 @@ func TestMigrationConcurrency(t *testing.T) {
 	}
 	slices.Sort(tables)
 	want := []string{
-		"pilas_client_tokens", "pilas_dataset_results", "pilas_datasets", "pilas_kodo_connections",
+		"pilas_client_tokens", "pilas_dataset_result_sources", "pilas_dataset_results", "pilas_datasets", "pilas_kodo_connections",
 		"pilas_las_connections", "pilas_model_connections", "pilas_operator_tasks", "pilas_operators", "pilas_receipts", "pilas_users",
-		"pilas_work_node_versions", "pilas_work_nodes", "pilas_workflow_definitions", "pilas_workflow_node_results", "pilas_workflow_releases", "pilas_workflow_run_steps", "pilas_workflow_runs",
+		"pilas_work_node_versions", "pilas_work_nodes", "pilas_workflow_definitions", "pilas_workflow_node_results", "pilas_workflow_releases", "pilas_workflow_run_inputs", "pilas_workflow_run_steps", "pilas_workflow_runs",
 	}
 	if !slices.Equal(tables, want) {
 		t.Fatalf("空库只应创建当前工作台表，实际：%v", tables)
@@ -108,9 +109,20 @@ func TestMigrationConstraints(t *testing.T) {
 	if !db.Migrator().HasIndex(&entity.OperatorTask{}, "pilas_operator_task_claim") {
 		t.Fatal("缺少任务领取索引")
 	}
-	task := entity.OperatorTask{WorkspaceID: "alpha", ID: "task_invalid", Status: "UNKNOWN", Input: []byte("null")}
+	task := entity.OperatorTask{
+		WorkspaceID: "alpha",
+		ID:          "task_invalid",
+		Status:      "UNKNOWN",
+		Input:       []byte("null"),
+	}
 	requireSQLState(t, db.Create(&task).Error, "23514")
-	dataset := entity.Dataset{WorkspaceID: "alpha", ID: "one", Name: "Clips", Format: "LEROBOT_V3", Source: "UNBOUND"}
+	dataset := entity.Dataset{
+		WorkspaceID: "alpha",
+		ID:          "one",
+		Name:        "Clips",
+		Format:      "LEROBOT_V3",
+		Source:      "UNBOUND",
+	}
 	if err := db.Create(&dataset).Error; err != nil {
 		t.Fatal("创建数据集失败")
 	}
@@ -133,5 +145,72 @@ func requireSQLState(t *testing.T, err error, expected string) {
 	}
 	if !errors.As(err, &state) || state.SQLState() != expected {
 		t.Fatalf("未得到预期的 PostgreSQL SQLSTATE %s", expected)
+	}
+}
+
+// TestWorkflowSourcesUpgrade 从两张来源表均未引入的结构升级，拒绝用空表掩盖单表丢失。
+func TestWorkflowSourcesUpgrade(t *testing.T) {
+	db := testdb.Open(t)
+	ctx := t.Context()
+	if err := migration.Apply(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	migrator := db.WithContext(ctx).Migrator()
+	if err := migrator.DropTable(&entity.WorkflowRunInput{}, &entity.DatasetResultSource{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := migration.Check(ctx, db); err == nil {
+		t.Fatal("只读检查不应补建来源表")
+	}
+	// 旧快照缺少多路依赖。升级必须等旧执行器写入终态，拒绝时两张新表都不能留下。
+	definition := entity.WorkflowDefinition{
+		WorkspaceID: "fixture",
+		ID:          "flow",
+		Revision:    1,
+		Latest:      1,
+		Graph:       []byte("{}"),
+	}
+	release := entity.WorkflowRelease{
+		WorkspaceID: "fixture",
+		WorkflowID:  "flow",
+		Version:     1,
+		Graph:       []byte("{}"),
+	}
+	run := entity.WorkflowRun{
+		WorkspaceID:    "fixture",
+		WorkflowID:     "flow",
+		ID:             "run",
+		ReleaseVersion: 1,
+		Revision:       1,
+		Mode:           "all",
+		Status:         "PENDING",
+		Snapshot:       []byte("{}"),
+	}
+	for _, row := range []any{&definition, &release, &run} {
+		if err := db.WithContext(ctx).Create(row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := migration.Apply(ctx, db); err == nil || migrator.HasTable(&entity.WorkflowRunInput{}) || migrator.HasTable(&entity.DatasetResultSource{}) {
+		t.Fatal("不得在旧工作流仍在执行时升级")
+	}
+	changed := db.WithContext(ctx).Model(&entity.WorkflowRun{}).
+		Where("workspace_id = ? AND id = ? AND status = ?", run.WorkspaceID, run.ID, "PENDING").
+		Updates(map[string]any{"status": "COMPLETED", "ended_at": time.Now().UTC()})
+	if changed.Error != nil || changed.RowsAffected != 1 {
+		t.Fatalf("模拟原运行收束失败 %v", changed.Error)
+	}
+	for range 2 {
+		if err := migration.Apply(ctx, db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertRowCount(t, db, &entity.OperatorRegistration{}, 6)
+	assertRowCount(t, db, &entity.WorkflowRun{}, 1)
+	if err := migrator.DropTable(&entity.WorkflowRunInput{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := migration.Apply(ctx, db); err == nil || migrator.HasTable(&entity.WorkflowRunInput{}) {
+		t.Fatal("部分缺表必须拒绝自动补建")
 	}
 }

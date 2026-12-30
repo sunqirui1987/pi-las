@@ -1,4 +1,4 @@
-// Package worknode 将代码声明的算子组合编译为逐条执行的工作节点。
+// Package worknode 根据算子自己的工作流契约生成节点并适配逐条执行。
 package worknode
 
 import (
@@ -26,89 +26,31 @@ type OperatorTasks interface {
 type Service struct {
 	contracts map[string]*operator.WorkflowSchema
 	tasks     OperatorTasks
-	versions  map[Ref]Detail
-	latest    map[string]int
+	nodes     map[string]Detail
 	choices   []Summary
 }
 
-// NewService 从共享工作台登记的算子派生单步节点，再校验组合声明，不启动执行器。
-func NewService(tasks OperatorTasks, registered []operator.TaskDefinition, definitions ...Definition) (*Service, error) {
+// NewService 只为已声明工作流契约的算子生成节点，不额外注册业务组合。
+func NewService(tasks OperatorTasks, registered []operator.TaskDefinition) (*Service, error) {
 	s := &Service{
 		tasks:     tasks,
 		contracts: make(map[string]*operator.WorkflowSchema),
-		versions:  make(map[Ref]Detail),
-		latest:    make(map[string]int),
+		nodes:     make(map[string]Detail),
 	}
-	operators := make(map[string]operator.TaskDefinition, len(registered))
 	for _, def := range registered {
 		if def.Workflow == nil {
 			continue
 		}
-		if _, err := operator.PublishedIDs([]operator.TaskDefinition{def}); err != nil {
-			return nil, err
-		}
-		if _, exists := operators[def.ID]; exists {
+		if _, exists := s.contracts[def.ID]; exists {
 			return nil, fmt.Errorf("重复的算子 %s", def.ID)
 		}
-		switch def.EpisodeMapping.WindowKind {
-		case "":
-		case "actions", "objects", "sop":
-			if !def.EpisodeVideo || (def.EpisodeMapping.WindowKind == "actions") != def.EpisodeMapping.ActionSegments {
-				return nil, fmt.Errorf("算子 %s 的视频合并声明与契约不一致", def.ID)
-			}
-		default:
-			return nil, fmt.Errorf("算子 %s 的视频合并规则未知", def.ID)
+		if err := checkOperator(def); err != nil {
+			return nil, err
 		}
-		if def.EpisodeMapping.Output != "" && !ValidField(def.EpisodeMapping.Output) {
-			return nil, fmt.Errorf("算子 %s 的默认输出键无效", def.ID)
-		}
-		mapping := operatortask.EpisodeCall{
-			Mapping:     def.EpisodeMapping,
-			ResultField: def.JSONResultField,
-		}
-		pairs := []operator.ExamplePair{def.ExamplePair}
-		for _, example := range def.TestExamples {
-			pairs = append(pairs, example.ExamplePair)
-		}
-		for _, pair := range pairs {
-			var name string
-			if def.Workflow.ExampleTemplate != nil {
-				name = def.Workflow.ExampleTemplate(pair.ExampleInput)
-			}
-			template, ok := def.Workflow.Template(name)
-			if !ok || len(template.Outputs) == 0 {
-				return nil, fmt.Errorf("算子 %s 缺少对应的输出声明", def.ID)
-			}
-			mapping.Output = template.Outputs[0]
-			mapping.Template = template.ID
-			_, err := projectOutput(template, mapping, pair.ExampleOutput)
-			if err != nil {
-				return nil, fmt.Errorf("算子 %s 的输出示例无法写入 Episode：%w", def.ID, err)
-			}
-		}
-		s.contracts[def.ID] = def.Workflow
-		operators[def.ID] = def
 		item := systemNode(def)
-		s.versions[item.Ref] = item
-		s.latest[item.ID] = item.Version
+		s.contracts[def.ID] = def.Workflow
+		s.nodes[item.ID] = item
 		s.choices = append(s.choices, item.Summary)
-	}
-	for _, definition := range definitions {
-		if _, exists := s.versions[definition.Ref]; exists {
-			return nil, fmt.Errorf("重复的工作节点 %s v%d", definition.ID, definition.Version)
-		}
-		item, err := compileDefinition(definition, operators)
-		if err != nil {
-			return nil, fmt.Errorf("工作节点 %s v%d：%w", definition.ID, definition.Version, err)
-		}
-		s.versions[item.Ref] = item
-		s.latest[item.ID] = max(s.latest[item.ID], item.Version)
-	}
-	// 保持代码中的声明顺序，添加菜单只显示每个节点的最新版本。
-	for _, definition := range definitions {
-		if definition.Version == s.latest[definition.ID] {
-			s.choices = append(s.choices, s.versions[definition.Ref].Summary)
-		}
 	}
 	return s, nil
 }
@@ -117,13 +59,6 @@ func NewService(tasks OperatorTasks, registered []operator.TaskDefinition, defin
 type Ref struct {
 	ID      string `json:"node_id"`
 	Version int    `json:"version"`
-}
-
-// Definition 是开发者声明组合节点的入口，不能由画布提交。
-type Definition struct {
-	Ref
-	Name string
-	Spec Spec
 }
 
 // Summary 为添加菜单和画布提供显示信息。
@@ -150,20 +85,16 @@ func (s *Service) List(ctx context.Context) ([]Summary, error) {
 	return slices.Clone(s.choices), nil
 }
 
-// Get 读取明确版本，浏览时省略版本才选取最新定义。
+// Get 读取明确版本，省略版本时读取已登记的当前契约。
 func (s *Service) Get(ctx context.Context, ref Ref) (Detail, error) {
 	if _, err := auth.RequireMember(ctx); err != nil {
 		return Detail{}, err
 	}
-	if ref.Version == 0 {
-		ref.Version = s.latest[ref.ID]
-	}
-	item, ok := s.versions[ref]
-	if !ok {
+	item, ok := s.nodes[ref.ID]
+	if !ok || (ref.Version != 0 && item.Version != ref.Version) {
 		return Detail{}, domain.Problem("NOT_FOUND", "node_id", "未找到工作节点或版本")
 	}
 	item.Spec.Steps = slices.Clone(item.Spec.Steps)
-	item.Spec.Parameters = slices.Clone(item.Spec.Parameters)
 	item.Fields = slices.Clone(item.Fields)
 	return item, nil
 }

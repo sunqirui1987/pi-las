@@ -12,7 +12,10 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
 	"github.com/sunqirui1987/pi-las/api/service/operator"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
+	"github.com/sunqirui1987/pi-las/api/service/workflow/graph"
+	flowrun "github.com/sunqirui1987/pi-las/api/service/workflow/run"
 	"github.com/sunqirui1987/pi-las/api/service/worknode"
+	"github.com/sunqirui1987/pi-las/api/service/worknode/binding"
 	"github.com/sunqirui1987/pi-las/api/storage"
 )
 
@@ -22,7 +25,7 @@ type flowCase struct {
 	expected map[string]string
 }
 
-// flows 覆盖各默认节点、全部内置组合和显式跨卡片传值。
+// flows 覆盖各算子节点和显式跨卡片传值。
 func (s *suite) flows(plan catalog) ([]flowCase, error) {
 	var cases []flowCase
 	single := make(map[string]worknode.Detail)
@@ -34,6 +37,11 @@ func (s *suite) flows(plan catalog) ([]flowCase, error) {
 		cases = append(cases, item)
 		single[node.ID] = node
 	}
+	pair, err := s.chain("物品 → 动作", single["system:"+objects], single["system:"+actions])
+	if err != nil {
+		return nil, err
+	}
+	cases = append(cases, pair)
 	multi, err := s.chain("物品 → 动作 → SOP", single["system:"+objects], single["system:"+actions], single["system:"+sop])
 	if err != nil {
 		return nil, err
@@ -41,68 +49,67 @@ func (s *suite) flows(plan catalog) ([]flowCase, error) {
 	return append(cases, multi), nil
 }
 
-// chain 保留组合节点内部的 previous 绑定，跨卡片使用同条上游输出作为提示。
+// chain 用画布连线和同条上游输出串联算子。
 func (s *suite) chain(name string, nodes ...worknode.Detail) (flowCase, error) {
 	item := flowCase{expected: make(map[string]string)}
 	item.change.Name = "自动验收 " + name
-	graph := &item.change.Graph
-	before := workflow.InputNode
+	canvas := &item.change.Graph
+	before := graph.InputNode
 	field := ""
 	for i, detail := range nodes {
-		if len(detail.Spec.Steps) == 0 {
+		if len(detail.Spec.Steps) != 1 {
 			return item, errors.New("缺少串联所需的工作节点")
 		}
-		node := workflow.Node{
+		node := graph.Node{
 			ID:  fmt.Sprintf("step%d", i+1),
 			Ref: detail.Ref,
 			X:   float64((i + 1) * 310),
 			Y:   180,
 		}
-		for j, step := range detail.Spec.Steps {
-			selected := worknode.StepBinding{Key: step.Key}
-			switch step.OperatorID {
-			case "las_video_depth", "las_embodied_precheck":
-				// 录制索引给每条样本单独提供已授权的业务来源。不得用同一个独立示例代替整批媒体。
-				target := "/inputs"
-				if step.OperatorID == "las_video_depth" {
-					target = "/video_url"
-					selected.Template = "monocular"
-					selected.Bindings = append(selected.Bindings, worknode.InputBinding{Target: "/template", Source: "literal", Value: []byte(`{"id":"depth"}`)})
-				}
-				selected.Bindings = append(selected.Bindings, worknode.InputBinding{Target: target, Source: "annotation", AnnotationID: "las_media", Path: target})
-			default:
-				if step.OperatorID == "embodied_annotation_quality_check" {
-					selected.Template = "video_annotation"
-					selected.Bindings = append(selected.Bindings, worknode.InputBinding{Target: "/inputs/audit_rule", Source: "literal", Value: []byte(`"核对本条操作"`)})
-				}
-				if s.cfg.Camera != "" {
-					selected.Bindings = append(selected.Bindings, worknode.InputBinding{Target: "/video", Source: "camera", Camera: s.cfg.Camera})
-				}
-				model, err := json.Marshal(s.cfg.Model.Default)
-				if err != nil {
-					return item, err
-				}
-				selected.Bindings = append(selected.Bindings, worknode.InputBinding{Target: "/model_name", Source: "literal", Value: model})
-				if step.OperatorID == sop {
-					selected.Bindings = append(selected.Bindings, worknode.InputBinding{Target: "/candidates", Source: "literal", Value: []byte(`["抓取物品","移动物品","放下物品"]`)})
-				}
-				if i > 0 && j == 0 {
-					target := "/query"
-					if step.OperatorID == actions {
-						target = "/prompt_context"
-					}
-					selected.Bindings = append(selected.Bindings, worknode.InputBinding{Target: target, Source: "upstream", NodeID: before, Output: field})
-				}
+		step := detail.Spec.Steps[0]
+		selected := binding.Step{Key: step.Key}
+		switch step.OperatorID {
+		case "las_video_depth", "las_embodied_precheck":
+			// 录制索引给每条样本单独提供已授权的业务来源。不得用同一个独立示例代替整批媒体。
+			target := "/inputs"
+			if step.OperatorID == "las_video_depth" {
+				target = "/video_url"
+				selected.Template = "monocular"
+				selected.Bindings = append(selected.Bindings, binding.Input{Target: "/template", Source: "literal", Value: []byte(`{"id":"depth"}`)})
 			}
-			node.Steps = append(node.Steps, selected)
-			item.expected[node.ID+"/"+step.Output] = step.OperatorID
-			field = step.Output
+			selected.Bindings = append(selected.Bindings, binding.Input{Target: target, Source: "annotation", AnnotationID: "las_media", Path: target})
+		default:
+			if step.OperatorID == "embodied_annotation_quality_check" {
+				selected.Template = "video_annotation"
+				selected.Bindings = append(selected.Bindings, binding.Input{Target: "/inputs/audit_rule", Source: "literal", Value: []byte(`"核对本条操作"`)})
+			}
+			if s.cfg.Camera != "" {
+				selected.Bindings = append(selected.Bindings, binding.Input{Target: "/video", Source: "camera", Camera: s.cfg.Camera})
+			}
+			model, err := json.Marshal(s.cfg.Model.Default)
+			if err != nil {
+				return item, err
+			}
+			selected.Bindings = append(selected.Bindings, binding.Input{Target: "/model_name", Source: "literal", Value: model})
+			if step.OperatorID == sop {
+				selected.Bindings = append(selected.Bindings, binding.Input{Target: "/candidates", Source: "literal", Value: []byte(`["抓取物品","移动物品","放下物品"]`)})
+			}
+			if i > 0 {
+				target := "/query"
+				if step.OperatorID == actions {
+					target = "/prompt_context"
+				}
+				selected.Bindings = append(selected.Bindings, binding.Input{Target: target, Source: "upstream", NodeID: before, Output: field})
+			}
 		}
-		graph.Nodes = append(graph.Nodes, node)
-		graph.Edges = append(graph.Edges, workflow.Edge{From: before, To: node.ID})
+		node.Steps = append(node.Steps, selected)
+		item.expected[node.ID+"/"+step.Output] = step.OperatorID
+		field = step.Output
+		canvas.Nodes = append(canvas.Nodes, node)
+		canvas.Edges = append(canvas.Edges, graph.Edge{From: before, To: node.ID})
 		before = node.ID
 	}
-	graph.Edges = append(graph.Edges, workflow.Edge{From: before, To: workflow.OutputNode})
+	canvas.Edges = append(canvas.Edges, graph.Edge{From: before, To: graph.OutputNode})
 	return item, nil
 }
 
@@ -118,8 +125,8 @@ func (s *suite) workflow(parent context.Context, item flowCase, id string, sampl
 		return errors.New("工作流定义回执无效")
 	}
 	path := "workflows/" + flow.ID + "/runs"
-	input := workflow.RunRequest{Revision: flow.Revision, DatasetID: id, Mode: workflow.ModeAll}
-	var accepted workflow.RunView
+	input := flowrun.Request{Revision: flow.Revision, DatasetID: id, Mode: graph.ModeAll}
+	var accepted flowrun.View
 	if err := s.request(ctx, "POST", path, input, &accepted, 202); err != nil {
 		return fmt.Errorf("受理 %w", err)
 	}
@@ -131,7 +138,7 @@ func (s *suite) workflow(parent context.Context, item flowCase, id string, sampl
 		if err := s.wait(ctx); err != nil {
 			return err
 		}
-		var run workflow.RunView
+		var run flowrun.View
 		if err := s.request(ctx, "GET", path+"/"+accepted.ID, nil, &run, 200); err != nil {
 			return fmt.Errorf("查询 %w", err)
 		}
@@ -190,7 +197,7 @@ func (s *suite) preview(ctx context.Context, id string) ([]dataset.PreviewSample
 }
 
 // verify 只将最后一个时间窗的合并结果与发布标注比较，每个预期字段应恰好出现一次。
-func (item flowCase) verify(run workflow.RunView, source, result []dataset.PreviewSample) error {
+func (item flowCase) verify(run flowrun.View, source, result []dataset.PreviewSample) error {
 	if len(source) != len(result) {
 		return errors.New("发布条数与录制不符")
 	}

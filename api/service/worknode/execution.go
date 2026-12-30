@@ -3,13 +3,14 @@ package worknode
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
-	"github.com/sunqirui1987/pi-las/api/service/dataset"
 	"github.com/sunqirui1987/pi-las/api/service/operator"
 	"github.com/sunqirui1987/pi-las/api/service/operatortask"
+	"github.com/sunqirui1987/pi-las/api/service/worknode/binding"
+	"github.com/sunqirui1987/pi-las/api/service/worknode/result"
+	"github.com/sunqirui1987/pi-las/api/service/worknode/video"
 )
 
 const (
@@ -25,7 +26,7 @@ func (s *Service) SubmitStep(ctx context.Context, step entity.WorkflowRunStep, s
 	if !ok {
 		return "", domain.Problem("INVALID_INPUT", "template", "工作节点模板已失效")
 	}
-	payload, err := assemble(template, call, step, steps, calls)
+	payload, err := binding.Assemble(template, call, step, steps, calls)
 	if err != nil {
 		return "", err
 	}
@@ -57,33 +58,6 @@ func (s *Service) PollStep(ctx context.Context, step entity.WorkflowRunStep, ste
 	default:
 		return nil, domain.Problem(task.Metadata.Code, "", task.Metadata.Message)
 	}
-}
-
-// ApplyResult 在发布副本中追加命名输出，只有声明动作分段的步骤才更新动作轨道。
-func ApplyResult(sample *dataset.PreviewSample, step entity.WorkflowRunStep, call operatortask.EpisodeCall) error {
-	if call.Mapping.ActionSegments {
-		if err := sample.ApplyActionSummary(step.OutputText); err != nil {
-			return err
-		}
-	}
-	sample.Annotations = append(sample.Annotations, dataset.Annotation{
-		ID:         step.RunID + "/" + step.NodeID + "/" + step.OutputField,
-		Node:       step.NodeName,
-		Field:      step.OutputField,
-		Kind:       call.Mapping.WindowKind,
-		ValueType:  call.Output.Type,
-		Semantic:   call.Output.Semantic,
-		OperatorID: step.OperatorID,
-		Text:       step.OutputText,
-	})
-	encoded, err := json.Marshal(sample.Annotations)
-	if err != nil {
-		return err
-	}
-	if len(sample.Annotations) > 64 || len(encoded) > 8<<20 {
-		return domain.Problem("DATASET_LIMIT", "annotations", "标注数量或编码体积超出导出上限")
-	}
-	return nil
 }
 
 // CheckDependencies 拒绝更换连接或策略后继续执行和发布，按算子复用本次检查。
@@ -159,12 +133,12 @@ func (s *Service) projectStep(step entity.WorkflowRunStep, steps []entity.Workfl
 	if !ok {
 		return nil, domain.Problem("CONFLICT", "template", "任务模板已变化")
 	}
-	output, err := projectOutput(template, call, data)
+	output, err := result.Project(template, call, data)
 	if err != nil {
 		return nil, domain.Problem("PROJECTION_INVALID", "output", "算子已完成，结果类型、时间或大小不符合标注限制")
 	}
 	if call.WindowEnd > 0 && !call.Partial {
-		output, err = mergeWindows(steps, step, snapshot.Calls, output)
+		output, err = video.Merge(steps, step, snapshot.Calls, output)
 		if err != nil {
 			return nil, domain.Problem("PROJECTION_INVALID", "output", "算子已完成，结果类型、时间或大小不符合标注限制")
 		}

@@ -31,8 +31,9 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/taskcenter"
 	"github.com/sunqirui1987/pi-las/api/service/taskqueue"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
+	flowrun "github.com/sunqirui1987/pi-las/api/service/workflow/run"
 	"github.com/sunqirui1987/pi-las/api/service/worknode"
-	nodebuiltin "github.com/sunqirui1987/pi-las/api/service/worknode/builtin"
+
 	"github.com/sunqirui1987/pi-las/api/storage/kodo"
 	"github.com/sunqirui1987/pi-las/api/store"
 	"github.com/sunqirui1987/pi-las/api/testutil/greeting"
@@ -103,22 +104,16 @@ func assembleVideoTaskRoutes(t *testing.T, db *gorm.DB, objects dataset.Storage,
 // assembleRoutesWithWorkflows 装配与网关一致的工作流路由和共享执行池。
 func assembleRoutesWithWorkflows(t *testing.T, db *gorm.DB, objects dataset.Storage, client *http.Client, resolver modelconnection.VideoResolver, concurrency int, extras ...operator.Registration) (http.Handler, *taskqueue.Pool) {
 	t.Helper()
-	return assembleRoutesWithNodes(t, db, objects, client, resolver, concurrency, nil, extras...)
-}
-
-// assembleRoutesWithNodes 为组合测试注入额外的代码定义，不提供客户端编辑入口。
-func assembleRoutesWithNodes(t *testing.T, db *gorm.DB, objects dataset.Storage, client *http.Client, resolver modelconnection.VideoResolver, concurrency int, definitions []worknode.Definition, extras ...operator.Registration) (http.Handler, *taskqueue.Pool) {
-	t.Helper()
 	// 仅向临时工作台登记本地夹具，生产发布清单不包含测试算子。
 	extras = append(extras, operator.Registration{
 		Definition:     greeting.Definition(),
 		Implementation: greeting.NewTask(),
 	})
-	return assemblePublishedRoutes(t, db, objects, client, resolver, concurrency, definitions, extras...)
+	return assemblePublishedRoutes(t, db, objects, client, resolver, concurrency, extras...)
 }
 
 // assemblePublishedRoutes 按调用方指定的发布清单装配，可单独验收不含测试算子的生产目录。
-func assemblePublishedRoutes(t *testing.T, db *gorm.DB, objects dataset.Storage, client *http.Client, resolver modelconnection.VideoResolver, concurrency int, definitions []worknode.Definition, extras ...operator.Registration) (http.Handler, *taskqueue.Pool) {
+func assemblePublishedRoutes(t *testing.T, db *gorm.DB, objects dataset.Storage, client *http.Client, resolver modelconnection.VideoResolver, concurrency int, extras ...operator.Registration) (http.Handler, *taskqueue.Pool) {
 	t.Helper()
 	database := store.NewDatabase(db)
 	grants, err := store.NewKodoRepository(database, []byte(testKodoKey))
@@ -168,12 +163,13 @@ func assemblePublishedRoutes(t *testing.T, db *gorm.DB, objects dataset.Storage,
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodes, err := worknode.NewService(tasks, published, append(nodebuiltin.Definitions(), definitions...)...)
+	nodes, err := worknode.NewService(tasks, published)
 	if err != nil {
 		t.Fatal(err)
 	}
-	flows := workflow.NewService(db, nodes)
-	runs := workflow.NewRunService(flows, datasets, accounts, store.NewWorkflowRunRepository(database), nodes)
+	runRepo := store.NewWorkflowRunRepository(database)
+	flows := workflow.NewService(db, nodes, runRepo)
+	runs := flowrun.NewService(flows, datasets, accounts, runRepo, nodes)
 	workflowHandler := handler.NewWorkflowHandler(flows, nodes, runs, receipts)
 	pool := taskqueue.NewPool(store.NewTaskQueueRepository(database), tasks, runs, concurrency)
 	return router.New(authenticator, consoleOrigin, router.Handlers{

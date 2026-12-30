@@ -8,13 +8,14 @@ import (
 	"fmt"
 
 	"github.com/sunqirui1987/pi-las/api/model/entity"
-	"github.com/sunqirui1987/pi-las/api/service/workflow"
+	"github.com/sunqirui1987/pi-las/api/service/workflow/artifact"
+	flowrun "github.com/sunqirui1987/pi-las/api/service/workflow/run"
 
 	"gorm.io/gorm"
 )
 
 // FindArtifact 仅返回同一工作台、发起人、流程、节点和 Episode 的实际产物。
-func (r *WorkflowRunRepository) FindArtifact(ctx context.Context, key workflow.CacheKey) (*entity.WorkflowNodeResult, error) {
+func (r *WorkflowRunRepository) FindArtifact(ctx context.Context, key flowrun.CacheKey) (*entity.WorkflowNodeResult, error) {
 	var result entity.WorkflowNodeResult
 	runs := r.runScope(r.database.Session(ctx), key.Scope).Select("id")
 	err := r.database.Session(ctx).Where("workspace_id = ? AND node_id = ? AND episode = ? AND fingerprint = ? AND run_id IN (?)",
@@ -51,21 +52,21 @@ func (r *WorkflowRunRepository) readSteps(tx *gorm.DB, run entity.WorkflowRun, s
 	if len(ids) == 0 {
 		return nil
 	}
-	scope := workflow.RunScope{Workspace: run.WorkspaceID, Workflow: run.WorkflowID, Subject: run.Subject}
+	scope := flowrun.Scope{Workspace: run.WorkspaceID, Workflow: run.WorkflowID, Subject: run.Subject}
 	runs := r.runScope(tx, scope).Select("id")
 	var results []entity.WorkflowNodeResult
 	if err := tx.Where("workspace_id = ? AND id IN ? AND run_id IN (?)", run.WorkspaceID, ids, runs).Find(&results).Error; err != nil {
 		return err
 	}
-	values := make(map[string]map[string]workflow.OutputValue, len(results))
+	values := make(map[string]map[string]artifact.Value, len(results))
 	artifacts := make(map[string]entity.WorkflowNodeResult, len(results))
 	for _, result := range results {
 		artifacts[result.ID] = result
-		var fields []workflow.OutputValue
+		var fields []artifact.Value
 		if err := json.Unmarshal(result.Outputs, &fields); err != nil {
 			return err
 		}
-		values[result.ID] = make(map[string]workflow.OutputValue, len(fields))
+		values[result.ID] = make(map[string]artifact.Value, len(fields))
 		for _, field := range fields {
 			values[result.ID][field.Field] = field
 		}

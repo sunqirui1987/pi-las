@@ -49,3 +49,34 @@ func TestCorrectionFormats(t *testing.T) {
 		}
 	}
 }
+
+// TestPrimaryReview 只允许当前主轨的校对更新动作分段，移除主轨不能提升其他分支。
+func TestPrimaryReview(t *testing.T) {
+	original := `{"task_description":"初标","segments":[{"start":0,"end":1,"skill":"Pick","description":"抓取"}]}`
+	changed := `{"task_description":"复核","segments":[{"start":0,"end":2,"skill":"Pick","description":"抓取"}]}`
+	samples := []PreviewSample{{
+		PrimaryAction: "chosen",
+		Annotations: []Annotation{
+			{ID: "chosen", Kind: "actions", Text: original},
+			{ID: "other", Kind: "actions", Text: original},
+		},
+	}}
+	sample := &samples[0]
+	sample.Episode.FPS = 10
+	sample.Episode.Length = 30
+	if err := sample.ApplyActionSummary(original); err != nil {
+		t.Fatal(err)
+	}
+	if err := correctSamples(samples, []Correction{{ID: "other", Text: &changed}}); err != nil {
+		t.Fatal(err)
+	}
+	if sample.Episode.ActionSegments[0].End != 1 {
+		t.Fatal("旁支校对覆盖主轨")
+	}
+	if err := correctSamples(samples, []Correction{{ID: "chosen", Remove: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(sample.Episode.ActionSegments) != 0 || sample.PrimaryAction != "" || len(sample.Annotations) != 1 {
+		t.Fatal("删除主轨时错误地改写其他标注")
+	}
+}

@@ -6,14 +6,14 @@
 
 | 需求                             | 入口                                                          | 业务实现                                                                                 |
 | -------------------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| 账号创建、登录、改密与停用             | [会话路由](router/console.go)、[管理路由](router/admin.go)    | [account](service/account)                                                               |
+| 账号创建、登录、改密与停用       | [会话路由](router/console.go)、[管理路由](router/admin.go)    | [account](service/account)                                                               |
 | 判断成员、API Key 和平台设置权限 | [认证中间件](router/middleware.go)                            | [auth](auth/policy.go)                                                                   |
 | 管理存储、模型、LAS 和 API Key   | [管理路由](router/admin.go)                                   | [admin](service/admin)                                                                   |
 | 登记录制、预览、校对或导出       | [数据集接口](handler/dataset.go)                              | [dataset](service/dataset/README.md)、[storage](storage)                                 |
 | 新增算子或修改参数与示例         | [发布清单](service/operator/builtin/tasks.go)                 | [operator](service/operator/README.md)                                                   |
 | 受理算子并查询回执               | [客户路由](router/public.go)、[控制台路由](router/console.go) | [operatortask](service/operatortask/service.go)                                          |
-| 编辑和运行共享画布               | [工作流路由](router/workflows.go)                             | [workflow](service/workflow)、[worknode](service/worknode/README.md)                     |
-| 领取任务、执行和接管             | [队列](service/taskqueue/pool.go)                             | [算子执行](service/operatortask/worker.go)、[工作流执行](service/workflow/run_worker.go) |
+| 编辑和运行共享画布               | [工作流路由](router/workflows.go)                             | [workflow](service/workflow/README.md)、[worknode](service/worknode/README.md)           |
+| 领取任务、执行和接管             | [队列](service/taskqueue/pool.go)                             | [算子执行](service/operatortask/worker.go)、[工作流执行](service/workflow/run/worker.go) |
 | 列出本人回执                     | [任务中心](handler/task_center.go)                            | [taskcenter](service/taskcenter/service.go)                                              |
 
 ## 共享与隔离

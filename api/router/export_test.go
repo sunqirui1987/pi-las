@@ -13,6 +13,8 @@ import (
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
+	"github.com/sunqirui1987/pi-las/api/service/workflow/graph"
+	flowrun "github.com/sunqirui1987/pi-las/api/service/workflow/run"
 	"github.com/sunqirui1987/pi-las/api/storage"
 )
 
@@ -64,19 +66,19 @@ func TestExportRecovery(t *testing.T) {
 	input := workflowRecording(t, db, routes)
 	change := workflow.Change{
 		Name: "完整交付",
-		Graph: workflow.Graph{
-			Edges: []workflow.Edge{{From: workflow.InputNode, To: workflow.OutputNode}},
+		Graph: graph.Canvas{
+			Edges: []graph.Edge{{From: graph.InputNode, To: graph.OutputNode}},
 		},
 	}
 	created := call(routes, http.MethodPost, consoleWorkflows, consoleToken, consoleOrigin, "", testDatasetJSON(t, change))
 	flow := workflowResponse[workflow.Detail](t, created, http.StatusCreated)
 	runs := consoleWorkflows + "/" + flow.ID + "/runs"
-	body := testDatasetJSON(t, workflow.RunRequest{Revision: flow.Revision, DatasetID: input})
+	body := testDatasetJSON(t, flowrun.Request{Revision: flow.Revision, DatasetID: input})
 	submitted := call(routes, http.MethodPost, runs, consoleToken, consoleOrigin, "export", body)
-	queued := workflowResponse[workflow.RunView](t, submitted, http.StatusAccepted)
+	queued := workflowResponse[flowrun.View](t, submitted, http.StatusAccepted)
 	runQueuedStep(t, t.Context(), pool)
 	polled := call(routes, http.MethodGet, runs+"/"+queued.ID, consoleToken, "", "", "")
-	result := workflowResponse[workflow.RunView](t, polled, http.StatusOK)
+	result := workflowResponse[flowrun.View](t, polled, http.StatusOK)
 	if result.ResultID == "" {
 		t.Fatal("没有发布结果")
 	}

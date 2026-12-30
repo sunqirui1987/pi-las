@@ -7,6 +7,8 @@ import (
 
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
+	"github.com/sunqirui1987/pi-las/api/service/workflow/graph"
+	flowrun "github.com/sunqirui1987/pi-las/api/service/workflow/run"
 	"github.com/sunqirui1987/pi-las/api/service/worknode"
 )
 
@@ -16,15 +18,15 @@ func TestReviewDelivery(t *testing.T) {
 	routes, pool, id := mockVideoWorkflow(t, model)
 	change := workflow.Change{
 		Name: "结果复核",
-		Graph: workflow.Graph{
-			Nodes: []workflow.Node{{ID: "actions", Ref: worknode.Ref{ID: "system:" + actionTask, Version: 2}}},
-			Edges: []workflow.Edge{{From: "input", To: "actions"}, {From: "actions", To: "output"}},
+		Graph: graph.Canvas{
+			Nodes: []graph.Node{{ID: "actions", Ref: worknode.Ref{ID: "system:" + actionTask, Version: 2}}},
+			Edges: []graph.Edge{{From: "input", To: "actions"}, {From: "actions", To: "output"}},
 		},
 	}
 	flow := workflowResponse[workflow.Detail](t, call(routes, http.MethodPost, consoleWorkflows, consoleToken, consoleOrigin, "", testDatasetJSON(t, change)), http.StatusCreated)
 	path := consoleWorkflows + "/" + flow.ID + "/runs"
-	input := workflow.RunRequest{Revision: flow.Revision, DatasetID: id, Parallelism: 2}
-	accepted := workflowResponse[workflow.RunView](t, call(routes, http.MethodPost, path, consoleToken, consoleOrigin, "review-input", testDatasetJSON(t, input)), http.StatusAccepted)
+	input := flowrun.Request{Revision: flow.Revision, DatasetID: id, Parallelism: 2}
+	accepted := workflowResponse[flowrun.View](t, call(routes, http.MethodPost, path, consoleToken, consoleOrigin, "review-input", testDatasetJSON(t, input)), http.StatusAccepted)
 	result := finishCacheRun(t, t.Context(), routes, pool, path, accepted.ID)
 	if result.Status != "COMPLETED" || len(result.Steps) != 2 || model.clips != 2 {
 		t.Fatalf("批次执行失败 %s", result.Code)

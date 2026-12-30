@@ -42,6 +42,42 @@ func applyIncremental(tx *gorm.DB, tables map[string]*tableShape) ([]string, err
 			steps = append(steps, "workflow_resume_origin")
 		}
 	}
+	// 来源明细成对引入。仅两张表均不存在且父表完整时允许升级，缺单表交给最终检查拒绝。
+	inputs := &entity.WorkflowRunInput{}
+	sources := &entity.DatasetResultSource{}
+	if tables[inputs.TableName()] == nil && tables[sources.TableName()] == nil && tables["pilas_users"] != nil {
+		for _, parent := range []any{&entity.DatasetResult{}, &entity.WorkflowRun{}} {
+			stmt := &gorm.Statement{DB: tx}
+			if err := stmt.Parse(parent); err != nil {
+				return nil, migrationError("解析多输入来源表", err)
+			}
+			original := tables[stmt.Schema.Table]
+			if original == nil {
+				return nil, incompatible("缺少工作流或数据集结果父表")
+			}
+			shape := *original
+			shape.columns = maps.Clone(original.columns)
+			if _, ok := parent.(*entity.WorkflowRun); ok {
+				if _, found := shape.columns["center_batch"]; !found {
+					shape.columns["center_batch"] = columnShape{dataType: "text"}
+				}
+			}
+			if err := shape.check(tx, stmt.Schema); err != nil {
+				return nil, err
+			}
+		}
+		var active int64
+		if err := tx.Model(&entity.WorkflowRun{}).Where("ended_at IS NULL").Count(&active).Error; err != nil {
+			return nil, migrationError("复核在途工作流", err)
+		}
+		if active != 0 {
+			return nil, incompatible("请先等待在途工作流收束再升级多输入结构")
+		}
+		if err := tx.Migrator().CreateTable(inputs, sources); err != nil {
+			return nil, migrationError("创建工作流输入和录制来源表", err)
+		}
+		steps = append(steps, "workflow_data_sources")
+	}
 	// 两类回执必须同时来自未支持隐藏的版本。部分缺列交由最终结构检查拒绝。
 	task := &entity.OperatorTask{}
 	run := &entity.WorkflowRun{}

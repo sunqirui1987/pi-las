@@ -1,9 +1,15 @@
-// 本文件组合共享工作流缩略图与当前账号的最近运行摘要。
+// 本文件只为当前成员组合工作流缩略图和最近运行。
 package workflow
 
 import (
 	"context"
+	"encoding/json"
 	"time"
+
+	"github.com/sunqirui1987/pi-las/api/auth"
+	"github.com/sunqirui1987/pi-las/api/logging"
+	"github.com/sunqirui1987/pi-las/api/model/entity"
+	"github.com/sunqirui1987/pi-las/api/service/workflow/graph"
 )
 
 // PreviewNode 只公开已保存的位置和连线使用的实例编号，不携带参数或绑定。
@@ -15,8 +21,9 @@ type PreviewNode struct {
 
 // GraphPreview 只包含目录绘图所需的字段，输入与输出端点由画布统一定位。
 type GraphPreview struct {
-	Nodes []PreviewNode `json:"nodes"`
-	Edges []Edge        `json:"edges"`
+	Preview *graph.PreviewPosition `json:"preview,omitempty"`
+	Nodes   []PreviewNode          `json:"nodes"`
+	Edges   []graph.Edge           `json:"edges"`
 }
 
 // LatestRun 保持最近一次本人运行的状态和发起时间来自同一回执。
@@ -32,21 +39,34 @@ type DirectoryItem struct {
 	Preview GraphPreview `json:"preview"`
 }
 
-// Directory 展示共享定义，最近运行只按当前发起人查询。
-func (s *RunService) Directory(ctx context.Context) ([]DirectoryItem, error) {
-	scope, err := scopeForRun(ctx, "", "")
+// List 从共享定义直接提取缩略图，避免为每张卡片读取完整详情。
+func (s *Service) List(ctx context.Context) ([]DirectoryItem, error) {
+	actor, err := auth.RequireMember(ctx)
 	if err != nil {
 		return nil, err
 	}
-	items, err := s.flows.List(ctx)
-	if err != nil {
-		return nil, err
+	var rows []entity.WorkflowDefinition
+	if err := s.db.WithContext(ctx).Where("workspace_id = ? AND revision <> ?", actor.WorkspaceID, DeletedRevision).
+		Order("id DESC").Find(&rows).Error; err != nil {
+		return nil, logging.DatabaseError("列举工作流", err)
+	}
+	items := make([]DirectoryItem, 0, len(rows))
+	for _, row := range rows {
+		item := DirectoryItem{Summary: summary(row)}
+		if err := json.Unmarshal(row.Graph, &item.Preview); err != nil {
+			return nil, logging.Diagnose(err, logging.Failure{
+				Component: "workflow",
+				Operation: "read_preview",
+				Reason:    "invalid_graph",
+			})
+		}
+		items = append(items, item)
 	}
 	ids := make([]string, 0, len(items))
 	for _, item := range items {
 		ids = append(ids, item.ID)
 	}
-	latest, err := s.repo.LatestRuns(ctx, scope.Workspace, scope.Subject, ids)
+	latest, err := s.recent.LatestRuns(ctx, actor.WorkspaceID, actor.Subject, ids)
 	if err != nil {
 		return nil, err
 	}

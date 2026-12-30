@@ -38,7 +38,7 @@ Operators, workflows, and subtasks share a PostgreSQL queue. The development con
 
 ### Adding operators and workflow nodes
 
-Register an operator in [operator/builtin/tasks.go](../api/service/operator/builtin/tasks.go) and run `make migrate` to make its single-step node available. Define reusable multi-step nodes in Go under [worknode/builtin](../api/service/worknode/builtin). See the [operator and workflow guide](../api/service/worknode/README.md).
+Register an operator in [operator/builtin/tasks.go](../api/service/operator/builtin/tasks.go) and run `make migrate` to make its single-step node available. Connect operators on the canvas and select the upstream output for each input. See the [operator and workflow guide](../api/service/worknode/README.md).
 
 ## Tests and coverage
 

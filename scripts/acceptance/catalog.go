@@ -16,7 +16,6 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/operator/las/precheck"
 	"github.com/sunqirui1987/pi-las/api/service/operatortask"
 	"github.com/sunqirui1987/pi-las/api/service/worknode"
-	nodebuiltin "github.com/sunqirui1987/pi-las/api/service/worknode/builtin"
 )
 
 const (
@@ -110,9 +109,6 @@ func (s *suite) catalog(ctx context.Context) (catalog, error) {
 			expected["system:"+entry.Definition.ID] = schema.Version
 		}
 	}
-	for _, def := range nodebuiltin.Definitions() {
-		expected[def.ID] = max(expected[def.ID], def.Version)
-	}
 	for _, node := range nodes.Items {
 		if !node.Ready || node.Version <= 0 || expected[node.ID] != node.Version {
 			return result, errors.New("工作节点未就绪、重复或版本不符")
@@ -123,7 +119,7 @@ func (s *suite) catalog(ctx context.Context) (catalog, error) {
 		if err := s.request(ctx, "GET", path, nil, &detail, 200); err != nil {
 			return result, err
 		}
-		if !detail.Ready || detail.Ref != node.Ref || len(detail.Spec.Steps) == 0 || len(detail.Fields) != len(detail.Spec.Steps) {
+		if !detail.Ready || detail.Ref != node.Ref || len(detail.Spec.Steps) != 1 || len(detail.Fields) != len(detail.Spec.Steps) {
 			return result, errors.New("工作节点详情不完整")
 		}
 		result.nodes = append(result.nodes, detail)

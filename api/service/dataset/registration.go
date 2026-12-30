@@ -99,6 +99,9 @@ func (s *DatasetService) Delete(ctx context.Context, id string) error {
 
 // requireReadable 拒绝预览尚未绑定录制目录的登记。
 func (item Dataset) requireReadable() error {
+	if item.IsResult && item.Result != nil && len(item.Result.Sources) > 0 {
+		return nil
+	}
 	if item.Source != SourceKodo || !item.Location.Valid() {
 		return domain.Problem("NO_ALLOWED_ROUTE", "location", "数据集尚未绑定可读的录制目录")
 	}

@@ -8,11 +8,7 @@ import type {
   StepBinding,
   SchemaField,
 } from "../../adapters/workflows/workflows";
-import {
-  activeTemplate,
-  outputChoices,
-  type Choice,
-} from "./use-binding-choices";
+import { activeTemplate, type Choice } from "./use-binding-choices";
 
 /** 来源的身份由引用决定，固定值与标注的子路径通过另外的控件编辑。 */
 function sameChoice(b: InputBinding, c: Choice["binding"]) {
@@ -26,9 +22,7 @@ function sameChoice(b: InputBinding, c: Choice["binding"]) {
     return b.annotation_id === c.annotation_id;
   }
   return (
-    b.parameter === c.parameter &&
     b.node_id === c.node_id &&
-    b.step_key === c.step_key &&
     b.output === c.output &&
     (b.path ?? "") === (c.path ?? "")
   );
@@ -89,7 +83,6 @@ function BindingField({
   choices,
   cameras,
   disabled,
-  initial,
   change,
   finish,
 }: {
@@ -98,7 +91,6 @@ function BindingField({
   choices: Choice[];
   cameras: string[];
   disabled: boolean;
-  initial?: string;
   /** 更新当前目标，清空后恢复模板默认。 */
   change: (value?: InputBinding) => void;
   /** 提交连续编辑的最后一次修改。 */
@@ -110,7 +102,7 @@ function BindingField({
     return (
       <label>
         {label}
-        <small>仅使用当前 Episode 授权的片段</small>
+
         <select
           disabled={disabled}
           value={selected?.camera ?? ""}
@@ -122,7 +114,7 @@ function BindingField({
             )
           }
         >
-          <option value="">各 Episode 的首个机位</option>
+          <option value="">自动选择首个机位</option>
           {selected?.camera && !cameras.includes(selected.camera) && (
             <option value={selected.camera}>待核对 · {selected.camera}</option>
           )}
@@ -143,10 +135,14 @@ function BindingField({
         value: field.default ?? field.enum?.[0] ?? "",
       },
     },
-    {
-      label: "Episode 索引字段",
-      binding: { source: "episode", path: field.select ?? "/tasks" },
-    },
+    ...(selected?.source === "episode"
+      ? [
+          {
+            label: "录制信息",
+            binding: { source: "episode" as const, path: selected.path },
+          },
+        ]
+      : []),
     ...choices.filter(({ field: output }) => {
       if (!output) {
         return true;
@@ -174,12 +170,12 @@ function BindingField({
     ? options.findIndex((item) => sameChoice(selected, item.binding))
     : -1;
   const unavailable = !!selected && current === -1;
-  let fallback = initial ?? "未绑定";
+  let fallback = "未填写";
   if (field.source === "default_model") {
     fallback = "平台默认模型";
   }
   if (field.source === "episode") {
-    fallback = "本条 Episode " + (field.select ?? "");
+    fallback = field.select === "/tasks" ? "使用录制任务列表" : "使用录制信息";
   }
   if (field.default !== undefined) {
     fallback = "默认 · " + String(field.default);
@@ -188,14 +184,53 @@ function BindingField({
   function literal(value: unknown) {
     change({ target, source: "literal", value });
   }
+  // 没有其他可用来源时，直接编辑文本，清空后恢复算子声明的默认值。
+  const simpleText =
+    field.type === "string" &&
+    !field.enum &&
+    !field.per_episode &&
+    (!selected || selected.source === "literal") &&
+    options.length === 1;
+  if (simpleText) {
+    const input = {
+      "aria-label": field.label,
+      disabled,
+      maxLength: field.max ?? 16000,
+      value: String(selected?.value ?? ""),
+      placeholder:
+        field.source === "default_model"
+          ? "使用平台默认模型"
+          : String(
+              field.default ??
+                (field.required ? "请输入" + field.label : "选填"),
+            ),
+      onBlur: finish,
+      /** 删除手填文本时撤销覆盖，避免提交空模型名。 */
+      onChange: (
+        event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
+      ) => {
+        if (event.target.value === "") {
+          change();
+          return;
+        }
+        literal(event.target.value);
+      },
+    };
+    return (
+      <label>
+        {label}
+        {field.source === "default_model" ? (
+          <input {...input} />
+        ) : (
+          <textarea {...input} rows={2} />
+        )}
+      </label>
+    );
+  }
   return (
     <div className="studio-binding-field">
       <label>
         {label}
-        <small>
-          {field.item ? field.item + "[]" : field.type} · {field.path || "根值"}
-          {field.per_episode ? " · 逐条取值" : ""}
-        </small>
         <select
           aria-label={field.label + "来源"}
           disabled={disabled}
@@ -208,8 +243,7 @@ function BindingField({
           <option value="-1">{fallback}</option>
           {unavailable && (
             <option value="missing" disabled>
-              来源已失效 ·{" "}
-              {selected.output ?? selected.annotation_id ?? selected.parameter}
+              来源已失效 · {selected.output ?? selected.annotation_id}
             </option>
           )}
           {options.map((choice, i) => (
@@ -293,7 +327,7 @@ function BindingField({
   );
 }
 
-/** 每一步绑定独立的目标字段，切换模板后只保存新模板的选择。 */
+/** 每张卡片编辑一个算子，切换模板后只保存新模板的选择。 */
 export function NodeBindings({
   node,
   spec,
@@ -315,91 +349,69 @@ export function NodeBindings({
   /** 结束一次字段编辑。 */
   onFinish: () => void;
 }) {
+  const [step] = spec.steps;
+  const [contract] = contracts;
+  const selected = node.steps?.find((entry) => entry.key === step.key);
+  const template = activeTemplate(contract.templates, selected);
   return (
     <div className="studio-dataset-form" aria-label="步骤输入绑定">
-      {spec.steps.map((step, index) => {
-        const contract = contracts[index];
-        const selected = node.steps?.find((entry) => entry.key === step.key);
-        const template = activeTemplate(contract.templates, selected);
-        const available: Choice[] = [
-          ...spec.parameters.map((parameter): Choice => ({
-            label: "参数 · " + parameter,
-            binding: { source: "parameter", parameter },
-          })),
-          ...outputChoices(node, spec, contracts, index),
-          ...choices,
-        ];
-        return (
-          <div className="studio-binding" key={step.key}>
-            <header className="studio-step-heading">
-              <strong>
-                {index + 1}. {contract.operator_name}
-              </strong>
-              <small>输出 · {step.output}</small>
-            </header>
-            {contract.templates.length > 1 && (
-              <label>
-                执行模板
-                <select
-                  disabled={!editable}
-                  value={template?.id ?? ""}
-                  onChange={(event) =>
-                    onBinding({
-                      key: step.key,
-                      template: event.target.value,
-                      bindings: [],
-                    })
-                  }
-                >
-                  <option value="" disabled>
-                    请选择模板
-                  </option>
-                  {contract.templates.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {template?.inputs
-              .filter((field) => field.source !== "constant")
-              .map((field) => (
-                <BindingField
-                  key={template.id + field.path}
-                  field={field}
-                  choices={available}
-                  cameras={cameras}
-                  disabled={!editable}
-                  initial={
-                    step.target === field.path && step.source === "previous"
-                      ? "此前步骤 · " + step.field
-                      : undefined
-                  }
-                  selected={selected?.bindings?.find(
-                    (b) => b.target === field.path,
-                  )}
-                  finish={onFinish}
-                  change={(value) => {
-                    const bindings = (selected?.bindings ?? []).filter(
-                      (b) => b.target !== field.path,
-                    );
-                    if (value) {
-                      bindings.push(value);
-                    }
-                    onBinding(
-                      { key: step.key, template: template.id, bindings },
-                      value?.source === "literal" ? field.path : undefined,
-                    );
-                  }}
-                />
+      <div className="studio-binding">
+        {contract.templates.length > 1 && (
+          <label>
+            执行模板
+            <select
+              disabled={!editable}
+              value={template?.id ?? ""}
+              onChange={(event) =>
+                onBinding({
+                  key: step.key,
+                  template: event.target.value,
+                  bindings: [],
+                })
+              }
+            >
+              <option value="" disabled>
+                请选择模板
+              </option>
+              {contract.templates.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
               ))}
-            {contract.action_segments && (
-              <small className="muted">动作分段同步到结果时间轴。</small>
-            )}
-          </div>
-        );
-      })}
+            </select>
+          </label>
+        )}
+        {template?.inputs
+          .filter((field) => field.source !== "constant")
+          .map((field) => (
+            <BindingField
+              key={template.id + field.path}
+              field={field}
+              choices={choices}
+              cameras={cameras}
+              disabled={!editable}
+              selected={selected?.bindings?.find(
+                (b) => b.target === field.path,
+              )}
+              finish={onFinish}
+              change={(value) => {
+                const bindings = (selected?.bindings ?? []).filter(
+                  (b) => b.target !== field.path,
+                );
+                if (value) {
+                  bindings.push(value);
+                }
+                onBinding(
+                  { key: step.key, template: template.id, bindings },
+                  value?.source === "literal" ? field.path : undefined,
+                );
+              }}
+            />
+          ))}
+        {contract.action_segments && (
+          <small className="muted">动作分段同步到结果时间轴。</small>
+        )}
+      </div>
     </div>
   );
 }

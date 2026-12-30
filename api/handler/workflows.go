@@ -7,6 +7,7 @@ import (
 
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
+	flowrun "github.com/sunqirui1987/pi-las/api/service/workflow/run"
 	"github.com/sunqirui1987/pi-las/api/service/worknode"
 )
 
@@ -14,18 +15,18 @@ import (
 type WorkflowHandler struct {
 	flows    *workflow.Service
 	nodes    *worknode.Service
-	runs     *workflow.RunService
+	runs     *flowrun.Service
 	receipts Receipts
 }
 
 // NewWorkflowHandler 注入现有业务服务，不管理数据库或后台任务。
-func NewWorkflowHandler(flows *workflow.Service, nodes *worknode.Service, runs *workflow.RunService, receipts Receipts) *WorkflowHandler {
+func NewWorkflowHandler(flows *workflow.Service, nodes *worknode.Service, runs *flowrun.Service, receipts Receipts) *WorkflowHandler {
 	return &WorkflowHandler{flows: flows, nodes: nodes, runs: runs, receipts: receipts}
 }
 
 // ListWorkflow 返回当前成员可见的工作流目录。
 func (h *WorkflowHandler) ListWorkflow(w http.ResponseWriter, r *http.Request) {
-	list, err := h.runs.Directory(r.Context())
+	list, err := h.flows.List(r.Context())
 	respondResult(w, http.StatusOK, workflowItems[workflow.DirectoryItem]{Items: list}, err)
 }
 

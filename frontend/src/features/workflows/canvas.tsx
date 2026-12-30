@@ -18,6 +18,9 @@ import {
 } from "@xyflow/react";
 import {
   Database,
+  Merge,
+  ListPlus,
+  Eye,
   FolderOpen,
   Hand,
   Link2,
@@ -37,14 +40,27 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type {
   FlowEdge,
+  DataKind,
   Graph,
   WorkNodeSummary,
 } from "../../adapters/workflows/workflows";
 import { CanvasButton, CanvasPalette } from "./canvas-chrome";
+import {
+  occupiedInput,
+  connectionError,
+  insertData,
+  nodeLabel,
+  inputNodes,
+} from "./flow-data";
 import { CanvasPorts } from "./canvas-ports";
 import { StatusMark } from "./run-progress";
 import type { NodeProgress, RunProgress } from "./run-status";
-import { arrangeGraph, cardSize, outputPosition } from "./canvas-layout";
+import {
+  spacing,
+  arrangeGraph,
+  cardSize,
+  outputPosition,
+} from "./canvas-layout";
 
 /** 画布展示的数据与服务端业务图分开，位置始终由业务图保存。 */
 type CardNode = Node<
@@ -52,13 +68,14 @@ type CardNode = Node<
     label: string;
     note: string;
     progress?: NodeProgress;
-    kind: "input" | "output" | "work";
+    kind: "input" | "output" | "work" | "preview" | "join" | "append";
+    previewEnabled?: boolean;
     blocked?: string;
   },
   "studioCard"
 >;
 
-/** 单链端点不写入业务节点，输出随流程长度移动。 */
+/** 数据集端点不写入业务节点，输出随流程长度移动。 */
 function endpoint(id: "input" | "output", position: XYPosition): CardNode {
   const input = id === "input";
   return {
@@ -77,8 +94,14 @@ function endpoint(id: "input" | "output", position: XYPosition): CardNode {
 
 /** 卡片只展示节点信息与运行状态，操作集中在属性面板。 */
 function StudioCard({ data, isConnectable }: NodeProps<CardNode>) {
-  const Icon =
-    data.kind === "input" ? LogIn : data.kind === "output" ? LogOut : Puzzle;
+  const Icon = {
+    input: LogIn,
+    output: LogOut,
+    work: Puzzle,
+    preview: Eye,
+    join: Merge,
+    append: ListPlus,
+  }[data.kind];
   const status = data.progress;
   const phase = status?.phase ?? "idle";
   return (
@@ -118,13 +141,14 @@ function StudioCard({ data, isConnectable }: NodeProps<CardNode>) {
           value={status.stepsDone}
         />
       )}
-      {data.kind !== "output" && (
-        <Handle
-          type="source"
-          position={Position.Right}
-          isConnectable={isConnectable}
-        />
-      )}
+      {data.kind !== "preview" &&
+        (data.kind !== "output" || data.previewEnabled) && (
+          <Handle
+            type="source"
+            position={Position.Right}
+            isConnectable={isConnectable}
+          />
+        )}
     </div>
   );
 }
@@ -143,6 +167,8 @@ type CanvasProps = {
   canUndo: boolean;
   canRedo: boolean;
   inputNote?: string;
+  inputNotes: Record<string, string>;
+  counts?: Record<string, number>;
   episodeCount?: number;
   progress?: RunProgress;
   queued: boolean;
@@ -182,30 +208,42 @@ function canvasNodes(
   return [
     endpoint("input", { x: 0, y: 0 }),
     endpoint("output", outputPosition(graph)),
+    ...(graph.preview ? [previewCard(graph)] : []),
     ...graph.nodes.map((node): CardNode => {
+      if (node.kind) {
+        const incoming = graph.edges.filter((e) => e.to === node.id).length;
+        const note =
+          node.kind === "input" ? "请选择数据集" : incoming + " 路输入";
+        return {
+          id: node.id,
+          type: "studioCard",
+          position: { x: node.x, y: node.y },
+          data: { kind: node.kind, label: nodeLabel(graph, node.id), note },
+        };
+      }
       const item =
-        (selectedSummary?.node_id === node.ref.node_id &&
-        selectedSummary.version === node.ref.version
+        (selectedSummary?.node_id === node.ref?.node_id &&
+        selectedSummary?.version === node.ref?.version
           ? selectedSummary
           : undefined) ??
         nodeCatalog.find(
           (entry) =>
-            entry.node_id === node.ref.node_id &&
-            entry.version === node.ref.version,
+            entry.node_id === node.ref?.node_id &&
+            entry.version === node.ref?.version,
         );
       const name =
         item?.name ??
-        nodeCatalog.find((entry) => entry.node_id === node.ref.node_id)?.name;
+        nodeCatalog.find((entry) => entry.node_id === node.ref?.node_id)?.name;
       return {
         id: node.id,
         type: "studioCard",
         position: { x: node.x, y: node.y },
         data: {
           kind: "work",
-          label: node.name || name || "工作节点",
+          label: node.name ? nodeLabel(graph, node.id) : name || "工作节点",
           note:
             "工作节点 · v" +
-            node.ref.version +
+            node.ref?.version +
             (item ? " · " + item.step_count + " 个步骤" : ""),
           blocked:
             item && !item.ready ? item.blocked_by || "暂不可运行" : undefined,
@@ -215,25 +253,23 @@ function canvasNodes(
   ];
 }
 
-/** 运行时只支持一条链，拖线和键盘共用规则。 */
-function connectionError(graph: Graph, edge: FlowEdge) {
-  if (edge.from === "output" || edge.to === "input")
-    return "请选择输出端口与输入端口。";
-  if (
-    graph.edges.some((link) => link.from === edge.from || link.to === edge.to)
-  )
-    return "这个端口已有连线，请先断开。";
-  let hops = 0;
-  for (
-    let next = edge.to;
-    next;
-    next = graph.edges.find((link) => link.from === next)?.to ?? ""
-  ) {
-    if (next === edge.from || hops > graph.edges.length)
-      return "工作流不能形成循环。";
-    hops += 1;
-  }
-  return "";
+/** 预览卡只接受数据集端点，点击后打开已有的录制浏览器。 */
+function previewCard(graph: Graph): CardNode {
+  const from = graph.edges.find((edge) => edge.to === "preview")?.from;
+  const labels: Record<string, string> = {
+    input: "输入数据集",
+    output: "输出数据集",
+  };
+  return {
+    id: "preview",
+    type: "studioCard",
+    position: graph.preview!,
+    data: {
+      kind: "preview",
+      label: "数据集预览",
+      note: labels[from ?? ""] ?? nodeLabel(graph, from ?? ""),
+    },
+  };
 }
 
 /** 浮层关闭后归还焦点，点击画布则回到编排。 */
@@ -247,6 +283,8 @@ function CanvasSurface({
   canUndo,
   canRedo,
   inputNote,
+  inputNotes,
+  counts,
   episodeCount,
   progress,
   queued,
@@ -271,6 +309,7 @@ function CanvasSurface({
   const [pan, setPan] = useState(true);
   const [map, setMap] = useState(false);
   const [error, setError] = useState("");
+  const [pending, setPending] = useState<FlowEdge>();
   const [markedNodes, setMarkedNodes] = useState<string[]>([]);
   const [markedEdges, setMarkedEdges] = useState<string[]>([]);
   const [moving, setMoving] = useState<Record<string, XYPosition>>({});
@@ -282,6 +321,23 @@ function CanvasSurface({
     if (state) return state;
     if (node.data.blocked)
       return { phase: "blocked", label: node.data.blocked };
+    if (node.data.kind === "join" || node.data.kind === "append") {
+      const count = counts?.[node.id];
+      const enough = graph.edges.filter((e) => e.to === node.id).length >= 2;
+      if (!enough) return { phase: "idle", label: "等待连接" };
+      if (count === undefined) return { phase: "idle", label: "等待预检" };
+      return { phase: "done", label: "已就绪", detail: count + " 条 Episode" };
+    }
+    if (node.data.kind === "input" && node.id !== "input") {
+      const count = counts?.[node.id];
+      return inputNotes[node.id]
+        ? {
+            phase: "done",
+            label: "已选择",
+            detail: count === undefined ? undefined : count + " 条 Episode",
+          }
+        : { phase: "idle", label: "待选择" };
+    }
     if (node.id === "input") {
       const detail =
         episodeCount === undefined ? undefined : episodeCount + " 条 Episode";
@@ -292,12 +348,15 @@ function CanvasSurface({
       };
     }
     if (node.id === "output") return { phase: "idle", label: "未发布" };
+    if (node.id === "preview") {
+      return { phase: "idle", label: "点击查看" };
+    }
     if (queued) return { phase: "waiting", label: "读取进度中" };
     return { phase: "idle", label: "等待运行" };
   }
   const nodes = canvasNodes(graph, nodeCatalog, selectedSummary).map((node) => {
     const status = cardStatus(node);
-    const note = node.id === "input" && inputNote ? inputNote : node.data.note;
+    const note = inputNotes[node.id] || node.data.note;
     const count =
       status.total === undefined
         ? status.detail
@@ -305,7 +364,12 @@ function CanvasSurface({
     return {
       ...node,
       ...cardSize,
-      data: { ...node.data, note, progress: status },
+      data: {
+        ...node.data,
+        note,
+        progress: status,
+        previewEnabled: !!graph.preview,
+      },
       ariaLabel: [node.data.label, note, status.label, count]
         .filter(Boolean)
         .join("，"),
@@ -387,7 +451,10 @@ function CanvasSurface({
   }
 
   /** 用当前窗口中央或右键位置插入，避开重叠的卡片。 */
-  function insert(node: WorkNodeSummary) {
+  function insert(
+    node: WorkNodeSummary | "preview" | DataKind,
+    link?: FlowEdge,
+  ) {
     const bounds = root.current?.getBoundingClientRect();
     if (!bounds) return;
     const point =
@@ -407,15 +474,63 @@ function CanvasSurface({
     ) {
       y += cardSize.height + 30;
     }
-    onInsert(node, {
+    const position = {
       x: Math.round(x),
       y: Math.round(Math.max(-9900, Math.min(9900, y))),
-    });
+    };
+    if (typeof node === "string" && node !== "preview") {
+      if (graph.nodes.length >= 12 || !editable) {
+        return;
+      }
+      const id = "node_" + crypto.randomUUID();
+      const inserted = insertData(graph, node, id, position, link);
+      // 快捷合并占用原来算子的位置，只将该列和后面的卡片右移，避免向左折返。
+      const target = link && graph.nodes.find((n) => n.id === link.to);
+      const right = Math.max(
+        ...graph.nodes.map((n) => n.x),
+        graph.preview?.x ?? 0,
+      );
+      if (target && right + spacing <= 9900) {
+        inserted.nodes = inserted.nodes.map((n) => {
+          if (n.id === id) return { ...n, x: target.x, y: target.y };
+          return n.x >= target.x ? { ...n, x: n.x + spacing } : n;
+        });
+        if (graph.preview && graph.preview.x >= target.x) {
+          inserted.preview = { ...graph.preview, x: graph.preview.x + spacing };
+        }
+      }
+      onChange(inserted);
+      onSelect(id);
+      setPending(undefined);
+    } else if (node === "preview") {
+      const from =
+        selected === "output" || inputNodes(graph).includes(selected)
+          ? selected
+          : "input";
+      onChange({
+        ...graph,
+        preview: position,
+        edges: [...graph.edges, { from, to: "preview" }],
+      });
+      onSelect("preview");
+    } else {
+      onInsert(node, position);
+    }
     closeTools();
   }
 
-  /** 数据集端点已有固定实例，菜单导航至对应卡片。 */
-  function focusEndpoint(id: "input" | "output") {
+  /** 追加输入和合并卡可重复创建，输出和预览卡只定位唯一实例。 */
+  function focusEndpoint(
+    id: "input" | "output" | "preview" | "join" | "append",
+  ) {
+    if (id === "join" || id === "append" || id === "input") {
+      insert(id);
+      return;
+    }
+    if (id === "preview" && !graph.preview) {
+      insert("preview");
+      return;
+    }
     const viewport = root.current;
     const node = canvas.getNode(id);
     if (viewport && node) centerCard(canvas, node, viewport);
@@ -433,7 +548,14 @@ function CanvasSurface({
       return;
     const problem = connectionError(graph, edge);
     setError(problem);
-    if (!problem) onChange({ ...graph, edges: [...graph.edges, edge] });
+    setPending(problem === occupiedInput ? edge : undefined);
+    if (!problem) {
+      const edges =
+        edge.to === "preview"
+          ? graph.edges.filter((item) => item.to !== "preview")
+          : graph.edges;
+      onChange({ ...graph, edges: [...edges, edge] });
+    }
   }
 
   /** 适配 React Flow 端口拖线。 */
@@ -479,6 +601,7 @@ function CanvasSurface({
     if (!positions.size) return;
     onChange({
       ...graph,
+      preview: positions.get("preview") ?? graph.preview,
       nodes: graph.nodes.map((node) => {
         const position = positions.get(node.id);
         return position ? { ...node, x: position.x, y: position.y } : node;
@@ -553,6 +676,8 @@ function CanvasSurface({
             previous.filter((id) => !deletedIDs.has(id)),
           );
           onChange({
+            ...graph,
+            preview: removedIDs.has("preview") ? undefined : graph.preview,
             nodes: graph.nodes.filter((node) => !removedIDs.has(node.id)),
             edges: graph.edges.filter(
               (edge) => !deletedIDs.has(edge.from + ":" + edge.to),
@@ -620,6 +745,7 @@ function CanvasSurface({
             <CanvasPorts
               ports={nodes.map((node) => ({
                 id: node.id,
+                input: node.data.kind === "input",
                 label: node.data.label,
               }))}
               edges={graph.edges}
@@ -637,6 +763,25 @@ function CanvasSurface({
           {error && (
             <p role="alert" className="studio-connect-error">
               {error}
+              {pending &&
+                editable &&
+                graph.nodes.length < 12 &&
+                connectionError(graph, pending) === error && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => insert("join", pending)}
+                    >
+                      合并标注
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => insert("append", pending)}
+                    >
+                      追加数据集
+                    </button>
+                  </>
+                )}
             </p>
           )}
           <div className="studio-dock" role="group" aria-label="画布工具栏">

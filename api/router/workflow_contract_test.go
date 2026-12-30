@@ -13,13 +13,16 @@ import (
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/service/operator"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
+	"github.com/sunqirui1987/pi-las/api/service/workflow/graph"
+	flowrun "github.com/sunqirui1987/pi-las/api/service/workflow/run"
 	"github.com/sunqirui1987/pi-las/api/service/worknode"
+	"github.com/sunqirui1987/pi-las/api/service/worknode/binding"
 )
 
 // timelineResponse 核对前八次窗口推理及最后两次整条质检的帧数、来源与相对时间。
 func (m *workflowVideoModel) timelineResponse(clip []byte, prompt string) (*http.Response, error) {
 	m.t.Helper()
-	episode := m.clips / 4
+	episode := m.clips % 4 / 2
 	length := 8
 	audit := m.clips >= 8
 	if audit {
@@ -39,14 +42,14 @@ func (m *workflowVideoModel) timelineResponse(clip []byte, prompt string) (*http
 			m.t.Fatal("质检没有收到本条合并后的动作时间")
 		}
 		summary = `{"reviews":[{"index":1,"verdict":"PASS","evidence":"动作可见","issues":[]}]}`
-	case m.clips%4 < 2:
+	case m.clips < 4:
 		summary = fmt.Sprintf(`{"objects":[{"category":"物品","instances":[{"id":"obj_001","name":%q,"description":"物品","interactions":[{"start":1,"end":2,"arm":"unknown","evidence":"接触物品"}]}]}]}`, label)
 	default:
 		if !strings.Contains(prompt, label) || strings.Contains(prompt, other) {
 			m.t.Fatal("物品提示跨条或缺失")
 		}
 		segments := "[]"
-		if m.clips%4 == 3 {
+		if m.clips%2 == 1 {
 			segments = fmt.Sprintf(`[{"start":%d,"end":%d,"skill":"Pick","description":%q}]`, 1+episode, 3+episode, label)
 		}
 		summary = fmt.Sprintf(`{"task_description":%q,"segments":%s}`, label, segments)
@@ -64,31 +67,36 @@ func (m *workflowVideoModel) timelineResponse(clip []byte, prompt string) (*http
 func TestWorkflowTimelineContract(t *testing.T) {
 	model := &workflowVideoModel{t: t, timeline: true}
 	routes, pool, dataset := mockVideoWorkflow(t, model)
-	selected := worknode.StepBinding{
+	selected := binding.Step{
 		Key: "run", Template: "action_timeline",
-		Bindings: []worknode.InputBinding{
+		Bindings: []binding.Input{
 			{Target: "/video", Source: "camera", Camera: "cam"},
 			{Target: "/model_name", Source: "default_model"},
-			{Target: "/inputs/annotation", Source: "upstream", NodeID: "motion", Output: "actions"},
+			{Target: "/inputs/annotation", Source: "upstream", NodeID: "motion", Output: actionTask},
 			{Target: "/inputs/audit_rule", Source: "literal", Value: []byte(`"检查动作边界"`)},
 		},
 	}
-	change := workflow.Change{Name: "分窗标注与整条质检", Graph: workflow.Graph{
-		Nodes: []workflow.Node{
-			{ID: "motion", Ref: worknode.Ref{ID: "object_actions", Version: 2}},
-			{ID: "inspect", Ref: worknode.Ref{ID: "system:embodied_annotation_quality_check", Version: 2}, Steps: []worknode.StepBinding{selected}},
+	change := workflow.Change{Name: "分窗标注与整条质检", Graph: graph.Canvas{
+		Nodes: append(objectAndActionNodes(), graph.Node{
+			ID: "inspect", Ref: worknode.Ref{ID: "system:embodied_annotation_quality_check", Version: 2},
+			Steps: []binding.Step{selected},
+		}),
+		Edges: []graph.Edge{
+			{From: "input", To: "objects"},
+			{From: "objects", To: "motion"},
+			{From: "motion", To: "inspect"},
+			{From: "inspect", To: "output"},
 		},
-		Edges: []workflow.Edge{{From: "input", To: "motion"}, {From: "motion", To: "inspect"}, {From: "inspect", To: "output"}},
 	}}
 	created := call(routes, http.MethodPost, consoleWorkflows, consoleToken, consoleOrigin, "", testDatasetJSON(t, change))
 	flow := workflowResponse[workflow.Detail](t, created, http.StatusCreated)
 	path := consoleWorkflows + "/" + flow.ID
-	input := workflow.RunRequest{Revision: flow.Revision, DatasetID: dataset}
+	input := flowrun.Request{Revision: flow.Revision, DatasetID: dataset}
 	// preflight 始终查询已保存版本，拒绝越权和跨原点访问。
-	preflight := func() workflow.Preflight {
+	preflight := func() flowrun.Preflight {
 		t.Helper()
 		res := call(routes, http.MethodPost, path+"/preflight", consoleToken, consoleOrigin, "", testDatasetJSON(t, input))
-		return workflowResponse[workflow.Preflight](t, res, http.StatusOK)
+		return workflowResponse[flowrun.Preflight](t, res, http.StatusOK)
 	}
 	requireStatus(t, call(routes, http.MethodPost, path+"/preflight", "", consoleOrigin, "", testDatasetJSON(t, input)), http.StatusUnauthorized)
 	requireStatus(t, call(routes, http.MethodPost, path+"/preflight", "", "", "", testDatasetJSON(t, input)), http.StatusForbidden)
@@ -98,7 +106,7 @@ func TestWorkflowTimelineContract(t *testing.T) {
 		t.Fatal("预检未定位错误的质检来源")
 	}
 	requireStatus(t, call(routes, http.MethodPost, path+"/runs", consoleToken, consoleOrigin, "bad-field", testDatasetJSON(t, input)), http.StatusUnprocessableEntity)
-	flow.Graph.Nodes[1].Steps[0].Bindings[2].Path = "/segments"
+	flow.Graph.Nodes[2].Steps[0].Bindings[2].Path = "/segments"
 	input.Revision = updateCacheGraph(t, routes, flow).Revision
 	preview := preflight()
 	if !preview.Runnable || preview.Steps != 10 || preview.Submissions != 10 || preview.Episodes != 2 || preview.Basis == "" {
@@ -113,13 +121,13 @@ func TestWorkflowTimelineContract(t *testing.T) {
 	input.Basis = preview.Basis
 	body := testDatasetJSON(t, input)
 	accepted := call(routes, http.MethodPost, path+"/runs", consoleToken, consoleOrigin, "timeline", body)
-	run := workflowResponse[workflow.RunView](t, accepted, http.StatusAccepted)
+	run := workflowResponse[flowrun.View](t, accepted, http.StatusAccepted)
 	result := finishCacheRun(t, t.Context(), routes, pool, path+"/runs", run.ID)
 	if result.Status != "COMPLETED" || result.ResultID == "" || model.clips != 10 {
 		t.Fatalf("质检链路未完成 %s %s，共外发 %d 次", result.Status, result.Code, model.clips)
 	}
 	replay := call(routes, http.MethodPost, path+"/runs", consoleToken, consoleOrigin, "timeline", body)
-	if workflowResponse[workflow.RunView](t, replay, http.StatusAccepted).ID != run.ID {
+	if workflowResponse[flowrun.View](t, replay, http.StatusAccepted).ID != run.ID {
 		t.Fatal("重放产生另一条运行")
 	}
 	requireIdleQueue(t, t.Context(), pool)
@@ -148,15 +156,15 @@ func TestWorkflowProjectionNoRedispatch(t *testing.T) {
 	remote := &largeResult{}
 	reg := operator.Registration{Definition: resumableDefinition(), Implementation: remote}
 	routes, pool := workflowPoolFixture(t, db, objects, 1, reg)
-	change := workflow.Change{Name: "超限结果", Graph: workflow.Graph{
-		Nodes: []workflow.Node{{ID: "remote", Ref: worknode.Ref{ID: "system:" + remoteTask, Version: 1}}},
-		Edges: []workflow.Edge{{From: "input", To: "remote"}, {From: "remote", To: "output"}},
+	change := workflow.Change{Name: "超限结果", Graph: graph.Canvas{
+		Nodes: []graph.Node{{ID: "remote", Ref: worknode.Ref{ID: "system:" + remoteTask, Version: 1}}},
+		Edges: []graph.Edge{{From: "input", To: "remote"}, {From: "remote", To: "output"}},
 	}}
 	flow := workflowResponse[workflow.Detail](t, call(routes, http.MethodPost, consoleWorkflows, consoleToken, consoleOrigin, "", testDatasetJSON(t, change)), http.StatusCreated)
 	path := consoleWorkflows + "/" + flow.ID + "/runs"
-	input := workflow.RunRequest{Revision: flow.Revision, DatasetID: workflowRecording(t, db, routes)}
+	input := flowrun.Request{Revision: flow.Revision, DatasetID: workflowRecording(t, db, routes)}
 	accepted := call(routes, http.MethodPost, path, consoleToken, consoleOrigin, "oversize", testDatasetJSON(t, input))
-	run := workflowResponse[workflow.RunView](t, accepted, http.StatusAccepted)
+	run := workflowResponse[flowrun.View](t, accepted, http.StatusAccepted)
 	runQueuedStep(t, t.Context(), pool)
 	runQueuedStep(t, t.Context(), pool)
 	routes, pool = workflowPoolFixture(t, db, objects, 1, reg)

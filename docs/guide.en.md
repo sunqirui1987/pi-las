@@ -14,6 +14,19 @@ Deploy with [Qiniu LAS](../deploy/qiniu/README.md#first-login) or [self-host wit
 
 To process a single public video, go straight to [Operators](#operators).
 
+### Connect multiple inputs
+
+![Available input, merge, append, output and preview nodes](images/workflow-input-menu.png)
+
+Drag another connection from a dataset to run several operators on the same recordings. Connect the branches directly to the output to save their annotations. If a downstream operator needs both branches, drag a second connection onto its input and choose a merge operation.
+
+- **Merge annotations (合并标注)** matches the same recordings and revisions. Two episodes with object and action annotations stay two episodes. Choose the fields the next operator needs. Select a primary action timeline if two branches changed it independently.
+- **Append datasets (追加数据集)** combines disjoint batches. Add a second input under **＋ → 输入与输出**, choose a dataset for each input, and use **上移** to change their order. A batch of two followed by a batch of three produces five episodes. Duplicate recordings block the run.
+
+![Two episodes from Kitchen A and three from Kitchen B feed one operator](images/workflow-append.png)
+
+The screenshot uses sample data. Click **上移** to place Kitchen B first. Use **数据集预览** to switch between inputs and the published result. Multi-source results show the original episode number and play the corresponding clip.
+
 ### Annotate a batch
 
 Choose recordings that show the task. Connect **Input dataset → Object recognition → Action timeline → SOP timeline → Output dataset**.
@@ -37,7 +50,7 @@ The administrator configures a separate Kodo output directory, an official Qiniu
 | `meta/annotations.jsonl`     | Read annotations line by line for sampling or custom scripts.                                                              |
 | `meta/episodes/**/*.parquet` | Decode `pi_las/action_segments` and `pi_las/annotations`. Timestamps are in seconds relative to the start of each episode. |
 
-Repeat exports verify and reuse identical files. See [export examples and run limits](../api/service/dataset/README.md#使用导出文件).
+Multi-source exports keep recordings and annotations in separate source directories. The top-level `_SUCCESS.json` records the output order and original episode locations. Repeat exports verify and reuse identical files. See [export examples and run limits](../api/service/dataset/README.md#使用导出文件).
 
 ## Example annotations
 

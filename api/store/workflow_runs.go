@@ -9,6 +9,7 @@ import (
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
+	flowrun "github.com/sunqirui1987/pi-las/api/service/workflow/run"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -24,7 +25,13 @@ func NewWorkflowRunRepository(database *Database) *WorkflowRunRepository {
 }
 
 // Create 在受理事务中固定画布并插入运行和步骤，回执失败时全部回滚。
-func (r *WorkflowRunRepository) Create(ctx context.Context, row *entity.WorkflowRun, revision int, steps []entity.WorkflowRunStep) error {
+func (r *WorkflowRunRepository) Create(
+	ctx context.Context,
+	row *entity.WorkflowRun,
+	revision int,
+	steps []entity.WorkflowRunStep,
+	inputs map[string]string,
+) error {
 	if !r.database.InTransaction(ctx) {
 		return errors.New("工作流受理需要幂等事务")
 	}
@@ -56,6 +63,17 @@ func (r *WorkflowRunRepository) Create(ctx context.Context, row *entity.Workflow
 	if err := session.Create(row).Error; err != nil {
 		return databaseError("登记工作流运行", err)
 	}
+	for node, id := range inputs {
+		input := entity.WorkflowRunInput{
+			WorkspaceID: row.WorkspaceID,
+			RunID:       row.ID,
+			NodeID:      node,
+			DatasetID:   id,
+		}
+		if err := session.Create(&input).Error; err != nil {
+			return databaseError("登记工作流分支输入", err)
+		}
+	}
 	if len(steps) == 0 {
 		return nil
 	}
@@ -77,7 +95,11 @@ func pinWorkflowDefinition(tx *gorm.DB, row *entity.WorkflowRun, revision int) e
 	if definition.Revision != revision {
 		return domain.Problem("CONFLICT", "revision", "工作流在准备运行时已更新，请重新读取后运行")
 	}
-	if err := checkActiveRun(tx, workflow.RunScope{Workspace: row.WorkspaceID, Workflow: row.WorkflowID, Subject: row.Subject}); err != nil {
+	if err := checkActiveRun(tx, flowrun.Scope{
+		Workspace: row.WorkspaceID,
+		Workflow:  row.WorkflowID,
+		Subject:   row.Subject,
+	}); err != nil {
 		return err
 	}
 	// 快照编号独立于修订，已有快照保持原编号及引用。
@@ -105,12 +127,12 @@ func pinWorkflowDefinition(tx *gorm.DB, row *entity.WorkflowRun, revision int) e
 }
 
 // CheckActive 在访问录制前提示原发起人；受理事务仍在行锁下复核。
-func (r *WorkflowRunRepository) CheckActive(ctx context.Context, scope workflow.RunScope) error {
+func (r *WorkflowRunRepository) CheckActive(ctx context.Context, scope flowrun.Scope) error {
 	return checkActiveRun(r.database.Session(ctx), scope)
 }
 
 // checkActiveRun 只公开原发起人自己进行中的回执。
-func checkActiveRun(tx *gorm.DB, scope workflow.RunScope) error {
+func checkActiveRun(tx *gorm.DB, scope flowrun.Scope) error {
 	var active entity.WorkflowRun
 	err := tx.Select("id").Where("workspace_id = ? AND workflow_id = ? AND subject = ? AND ended_at IS NULL",
 		scope.Workspace, scope.Workflow, scope.Subject).Take(&active).Error
@@ -126,7 +148,7 @@ func checkActiveRun(tx *gorm.DB, scope workflow.RunScope) error {
 }
 
 // List 返回指定流程和原发起人的最近 50 条回执。
-func (r *WorkflowRunRepository) List(ctx context.Context, scope workflow.RunScope) ([]entity.WorkflowRun, error) {
+func (r *WorkflowRunRepository) List(ctx context.Context, scope flowrun.Scope) ([]entity.WorkflowRun, error) {
 	var rows []workflowRunReceipt
 	err := r.receiptScope(r.database.Session(ctx), scope).Order("started_at DESC, id DESC").Limit(50).Find(&rows).Error
 	if err != nil {
@@ -140,7 +162,11 @@ func (r *WorkflowRunRepository) List(ctx context.Context, scope workflow.RunScop
 }
 
 // LatestRuns 只读取本人运行状态和发起时间，不查询运行载荷。
-func (r *WorkflowRunRepository) LatestRuns(ctx context.Context, workspace, subject string, workflows []string) (map[string]workflow.LatestRun, error) {
+func (r *WorkflowRunRepository) LatestRuns(
+	ctx context.Context,
+	workspace, subject string,
+	workflows []string,
+) (map[string]workflow.LatestRun, error) {
 	if len(workflows) == 0 {
 		return nil, nil
 	}
@@ -164,7 +190,7 @@ func (r *WorkflowRunRepository) LatestRuns(ctx context.Context, workspace, subje
 }
 
 // Get 使用可重复读，使运行终态和步骤检查点同属于一个快照。
-func (r *WorkflowRunRepository) Get(ctx context.Context, scope workflow.RunScope) (entity.WorkflowRun, []entity.WorkflowRunStep, error) {
+func (r *WorkflowRunRepository) Get(ctx context.Context, scope flowrun.Scope) (entity.WorkflowRun, []entity.WorkflowRunStep, error) {
 	var row workflowRunReceipt
 	var steps []entity.WorkflowRunStep
 	var callbackErr error
@@ -197,7 +223,7 @@ func (row workflowRunReceipt) view() entity.WorkflowRun {
 }
 
 // receiptScope 在查询回执的同一快照核对工作台内的结果索引。
-func (r *WorkflowRunRepository) receiptScope(tx *gorm.DB, scope workflow.RunScope) *gorm.DB {
+func (r *WorkflowRunRepository) receiptScope(tx *gorm.DB, scope flowrun.Scope) *gorm.DB {
 	runTable := (entity.WorkflowRun{}).TableName()
 	result := tx.Model(&entity.DatasetResult{}).Select("1").
 		Where("workspace_id = ? AND dataset_id = "+runTable+".result_id", scope.Workspace)
@@ -212,11 +238,36 @@ func (r *WorkflowRunRepository) Work(ctx context.Context, row entity.WorkflowRun
 }
 
 // runScope 将私有回执查询约束到工作台、流程及原发起人。
-func (r *WorkflowRunRepository) runScope(tx *gorm.DB, scope workflow.RunScope) *gorm.DB {
+func (r *WorkflowRunRepository) runScope(tx *gorm.DB, scope flowrun.Scope) *gorm.DB {
 	return tx.Model(&entity.WorkflowRun{}).Where("workspace_id = ? AND workflow_id = ? AND subject = ?", scope.Workspace, scope.Workflow, scope.Subject)
 }
 
 // steps 始终按步骤的持久化位置读取。
 func (r *WorkflowRunRepository) steps(tx *gorm.DB, row entity.WorkflowRun) *gorm.DB {
 	return tx.Model(&entity.WorkflowRunStep{}).Where("workspace_id = ? AND run_id = ?", row.WorkspaceID, row.ID).Order("position ASC")
+}
+
+// Inputs 从原发起人拥有的运行中读取额外输入，不通过画布或公开编号越权查询。
+func (r *WorkflowRunRepository) Inputs(
+	ctx context.Context,
+	scope flowrun.Scope,
+	ids []string,
+) (map[string]map[string]string, error) {
+	values := map[string]map[string]string{}
+	if len(ids) == 0 {
+		return values, nil
+	}
+	tx := r.database.Session(ctx)
+	runs := r.runScope(tx, scope).Where("id IN ?", ids).Select("id")
+	var rows []entity.WorkflowRunInput
+	if err := tx.Where("workspace_id = ? AND run_id IN (?)", scope.Workspace, runs).Find(&rows).Error; err != nil {
+		return nil, databaseError("读取分支输入", err)
+	}
+	for _, input := range rows {
+		if values[input.RunID] == nil {
+			values[input.RunID] = map[string]string{}
+		}
+		values[input.RunID][input.NodeID] = input.DatasetID
+	}
+	return values, nil
 }

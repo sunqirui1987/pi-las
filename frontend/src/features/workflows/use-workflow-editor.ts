@@ -8,6 +8,7 @@ import {
   type Workflow,
   type WorkNodeSummary,
 } from "../../adapters/workflows/workflows";
+import { clearDisconnectedPrimary } from "./flow-data";
 import { useWorkflowSave } from "./use-workflow-save";
 import { useCanvasHistory } from "./use-canvas-history";
 import { useResource } from "../shared/use-resource";
@@ -16,13 +17,17 @@ import { useResource } from "../shared/use-resource";
 export function useWorkflowEditor(initial: Workflow) {
   const [name, setName] = useState(initial.name);
   const history = useCanvasHistory(initial.graph);
-  const { graph, change: setGraph } = history;
+  const { graph } = history;
+  /** 连线、批量删除和属性更新共用清理规则，撤销时仍能恢复原来的主轨。 */
+  function setGraph(next: Graph, merge = false) {
+    history.change(clearDisconnectedPrimary(next), merge);
+  }
   const save = useWorkflowSave(initial, name, graph);
   const parameterField = useRef("");
   const [selectedID, setSelected] = useState("");
   const selected = graph.nodes.find((node) => node.id === selectedID);
-  const nodeID = selected?.ref.node_id;
-  const version = selected?.ref.version;
+  const nodeID = selected?.ref?.node_id;
+  const version = selected?.ref?.version;
   const loadNode = useCallback(
     (signal: AbortSignal) =>
       nodeID && version
@@ -56,30 +61,9 @@ export function useWorkflowEditor(initial: Workflow) {
     parameterField.current = "";
   }
 
-  /** 改变所选实例的参数，不改代码声明的版本。 */
-  function parameter(node: FlowNode, field: string, value: string) {
-    const key = node.id + ":" + field;
-    const merge = parameterField.current === key;
-    parameterField.current = key;
-    setGraph(
-      {
-        ...graph,
-        nodes: graph.nodes.map((entry) =>
-          entry.id === node.id
-            ? { ...entry, parameters: { ...entry.parameters, [field]: value } }
-            : entry,
-        ),
-      },
-      merge,
-    );
-  }
-
   /** 更新指定步骤，连续编辑同一个目标字段只占一个撤销记录。 */
   function binding(node: FlowNode, selection: StepBinding, target?: string) {
-    const steps = [
-      ...(node.steps ?? []).filter((item) => item.key !== selection.key),
-      selection,
-    ];
+    const steps = [selection];
     const key =
       target === undefined ? "" : [node.id, selection.key, target].join(":");
     const merge = !!key && parameterField.current === key;
@@ -98,6 +82,7 @@ export function useWorkflowEditor(initial: Workflow) {
   /** 删除节点时同时移除关联端口。 */
   function remove(id: string) {
     setGraph({
+      ...graph,
       nodes: graph.nodes.filter((node) => node.id !== id),
       edges: graph.edges.filter((edge) => edge.from !== id && edge.to !== id),
     });
@@ -121,7 +106,6 @@ export function useWorkflowEditor(initial: Workflow) {
     selected,
     select,
     insert,
-    parameter,
     binding,
     remove,
     nodeDetail,

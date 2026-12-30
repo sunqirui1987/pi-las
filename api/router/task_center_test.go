@@ -17,7 +17,7 @@ import (
 	"github.com/sunqirui1987/pi-las/api/logging"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/taskcenter"
-	"github.com/sunqirui1987/pi-las/api/service/workflow"
+	flowrun "github.com/sunqirui1987/pi-las/api/service/workflow/run"
 )
 
 // TestTaskCenterReceipts 核对混合分页、同一时间边界、私人回执和安全日志。
@@ -36,23 +36,23 @@ func TestTaskCenterReceipts(t *testing.T) {
 	completedID := completed.Items[0].ID
 	userTask := taskReceipt(t, submitOperator(routes, memberOperators, consoleToken, "center-run", greetingTask, robot, false), http.StatusAccepted, "PENDING")
 	clientTask := taskReceipt(t, submitOperator(routes, clientOperators, publicToken, "center-client", greetingTask, robot, false), http.StatusAccepted, "PENDING")
-	input := workflow.RunRequest{Revision: flow.Revision, DatasetID: workflowRecording(t, db, routes)}
+	input := flowrun.Request{Revision: flow.Revision, DatasetID: workflowRecording(t, db, routes)}
 	flowPath := consoleWorkflows + "/" + flow.ID + "/runs"
 	queued := call(routes, http.MethodPost, flowPath, consoleToken, consoleOrigin, "center-workflow", testDatasetJSON(t, input))
-	run := workflowResponse[workflow.RunView](t, queued, http.StatusAccepted)
+	run := workflowResponse[flowrun.View](t, queued, http.StatusAccepted)
 	for range 3 {
 		runQueuedStep(t, t.Context(), pool)
 	}
 	// 结算父运行后才允许在列表删除，避免把已派发步骤当成已结束运行。
 	for range 12 {
-		status := workflowResponse[workflow.RunView](t, call(routes, http.MethodGet, flowPath+"/"+run.ID, consoleToken, "", "", ""), http.StatusOK).Status
+		status := workflowResponse[flowrun.View](t, call(routes, http.MethodGet, flowPath+"/"+run.ID, consoleToken, "", "", ""), http.StatusOK).Status
 		if status == "COMPLETED" || status == "FAILED" {
 			break
 		}
 		runQueuedStep(t, t.Context(), pool)
 	}
 	finished := call(routes, http.MethodGet, flowPath+"/"+run.ID, consoleToken, "", "", "")
-	if details := workflowResponse[workflow.RunView](t, finished, http.StatusOK); len(details.Steps) == 0 {
+	if details := workflowResponse[flowrun.View](t, finished, http.StatusOK); len(details.Steps) == 0 {
 		t.Fatal("原工作流回执应可查看步骤")
 	}
 	// 删除已完成运行的定义后，任务中心仍应从原快照读取名称及回执。

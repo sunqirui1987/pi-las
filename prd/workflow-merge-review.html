@@ -1,0 +1,671 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>工作流 · 三种连线示例</title>
+    <style>
+      /* 独立示例页只用本地样例，场景切换不会访问工作台或运行算子。 */
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        color-scheme: dark;
+        font:
+          15px/1.65 -apple-system,
+          BlinkMacSystemFont,
+          "PingFang SC",
+          "Microsoft YaHei",
+          sans-serif;
+        background: #121212;
+        color: #f2f2f2;
+      }
+      body {
+        margin: 0;
+      }
+      main {
+        max-width: 1200px;
+        margin: auto;
+        padding: 42px 32px;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+      }
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: 26px;
+        letter-spacing: 0.02em;
+      }
+      header span,
+      footer {
+        color: #a5a5a5;
+        font-size: 13px;
+      }
+      nav {
+        margin: 24px 0 22px;
+        display: flex;
+        gap: 28px;
+        border-bottom: 1px solid #333;
+      }
+
+      nav label {
+        position: relative;
+        padding: 9px 0 12px;
+        color: #aaa;
+        cursor: pointer;
+        border-bottom: 2px solid transparent;
+      }
+      nav input {
+        position: absolute;
+        opacity: 0;
+        width: 1px;
+        height: 1px;
+      }
+      nav label:has(:checked) {
+        color: white;
+        border-color: #baa6ff;
+      }
+      nav label:hover {
+        color: white;
+      }
+      nav label:focus-within,
+      button:focus-visible,
+      summary:focus-visible {
+        outline: 2px solid #cabaff;
+        outline-offset: 3px;
+      }
+      h2 {
+        font-size: 19px;
+      }
+      p {
+        color: #bbb;
+      }
+      .actions {
+        display: flex;
+        gap: 16px;
+        align-items: center;
+        justify-content: space-between;
+      }
+      button {
+        font: inherit;
+        font-size: 14px;
+        white-space: nowrap;
+        color: #eee;
+        border: 1px solid #555;
+        background: #232323;
+        border-radius: 7px;
+        padding: 7px 14px;
+        cursor: pointer;
+      }
+      button:hover {
+        background: #303030;
+      }
+      .actions p {
+        font-size: 14px;
+        margin-top: 3px;
+      }
+      .canvas {
+        margin: 18px 0;
+        border: 1px solid #343434;
+        border-radius: 12px;
+        overflow: hidden;
+        background:
+          radial-gradient(#292929 0.86px, transparent 1px) 0 0/18px 18px,
+          #0d0d0d;
+      }
+      svg {
+        width: 100%;
+        display: block;
+      }
+      svg text {
+        fill: #f0f0f0;
+        font:
+          550 15px -apple-system,
+          BlinkMacSystemFont,
+          "PingFang SC",
+          "Microsoft YaHei",
+          sans-serif;
+      }
+      svg .detail {
+        fill: #b6b6b6;
+        font-size: 13px;
+        font-weight: 400;
+      }
+      svg .wire {
+        fill: none;
+        stroke: #858585;
+        stroke-width: 1.8;
+      }
+      svg .port {
+        fill: #aaa;
+        stroke: #121212;
+        stroke-width: 2;
+      }
+      #feedback {
+        margin: 8px 0 10px;
+        color: #a6e5ce;
+        font-size: 14px;
+      }
+      #feedback.waiting {
+        color: #f2c98b;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        font-size: 14px;
+        text-align: left;
+      }
+      td,
+      th {
+        padding: 8px 12px;
+        border-bottom: 1px solid #303030;
+      }
+      th {
+        color: #a5a5a5;
+        font-weight: normal;
+      }
+      td:last-child {
+        color: #a6e5ce;
+      }
+      tr.waiting td:last-child {
+        color: #f2c98b;
+      }
+      details {
+        margin-top: 17px;
+        font-size: 14px;
+      }
+      summary {
+        cursor: pointer;
+        color: #ccc;
+      }
+      details p {
+        margin-top: 8px;
+      }
+      footer {
+        margin-top: 22px;
+      }
+      @media (max-width: 900px) {
+        main {
+          padding: 18px 14px;
+          max-width: 570px;
+        }
+        header,
+        .actions {
+          display: block;
+        }
+        h1 {
+          font-size: 22px;
+        }
+        h2 {
+          font-size: 17px;
+        }
+        nav {
+          margin: 12px 0 16px;
+          gap: 0;
+          justify-content: space-between;
+          font-size: 14px;
+        }
+        button {
+          margin-top: 12px;
+        }
+        p,
+        td,
+        th {
+          font-size: 13px;
+        }
+        td,
+        th {
+          padding: 8px 4px;
+        }
+        .canvas {
+          margin: 14px 0;
+        }
+        svg {
+          max-width: 412px;
+          margin: auto;
+        }
+        svg text {
+          font-size: 13px;
+        }
+        svg .detail {
+          font-size: 12px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>多路数据，怎么连？</h1>
+        <span>工作流连线 · 本地示例</span>
+      </header>
+      <nav aria-label="选择场景">
+        <label
+          ><input
+            type="radio"
+            name="scene"
+            value="end"
+            checked
+          />分支直接发布</label
+        >
+        <label><input type="radio" name="scene" value="join" />合并标注</label>
+        <label
+          ><input type="radio" name="scene" value="append" />追加数据集</label
+        >
+      </nav>
+      <section aria-labelledby="title">
+        <div class="actions">
+          <div>
+            <h2 id="title"></h2>
+            <p id="description"></p>
+          </div>
+          <button
+            type="button"
+            id="change"
+            aria-controls="flow samples feedback"
+          ></button>
+        </div>
+        <div class="canvas">
+          <svg id="flow" role="img" aria-label="工作流连线"></svg>
+        </div>
+        <p id="feedback" role="status"></p>
+        <table id="samples" aria-label="逐条录制示例">
+          <thead></thead>
+          <tbody></tbody>
+        </table>
+        <details>
+          <summary id="question"></summary>
+          <p id="answer"></p>
+        </details>
+      </section>
+      <footer>模拟数据 · 切换示例只更新本页，不会提交任务或写入工作台。</footer>
+    </main>
+    <script>
+      /** 示例页只演示连线、同条等待和来源顺序。所有值来自本地静态示例。 */
+      const flow = document.querySelector("#flow");
+      const change = document.querySelector("#change");
+      const compact = window.matchMedia("(max-width: 900px)");
+      const recordings = {
+        A: ["拿起杯子", "放下盘子"],
+        B: ["打开抽屉", "取出勺子", "关上抽屉"],
+      };
+      const drawings = {
+        input: ["#253b5e", "#a5c6ff", "M12 3h7v18h-7 M3 12h12 M10 7l5 5-5 5"],
+        output: ["#1d4039", "#97e2c5", "M11 3H4v18h7 M9 12h12 M16 7l5 5-5 5"],
+        work: [
+          "#352951",
+          "#bda7ff",
+          "M3 8h5V5a3 3 0 0 1 6 0v3h6v5h-2a3 3 0 0 0 0 6h2v3H3v-5h2a3 3 0 0 0 0-6H3Z",
+        ],
+        merge: [
+          "#373441",
+          "#d1c1ff",
+          "M2 5h3c6 0 4 7 10 7h6 M2 19h3c6 0 4-7 10-7 M16 7l5 5-5 5",
+        ],
+      };
+      const input = {
+        kind: "input",
+        title: "输入数据集",
+        detail: "厨房 A · 2 条录制",
+      };
+      const objects = {
+        kind: "work",
+        title: "交互物品识别",
+        detail: "识别物品",
+        sources: [input],
+      };
+      /** 直接发布时，质检可以只依赖动作分段，两个分支在末端汇合。 */
+      function endScene(withCheck) {
+        const actions = {
+          kind: "work",
+          title: "动作时序标注",
+          detail: "生成动作分段",
+          sources: [input],
+        };
+        const check = {
+          kind: "work",
+          title: "具身标注质检",
+          detail: "只读动作分段",
+          sources: [actions],
+        };
+        const output = {
+          kind: "output",
+          title: "输出数据集",
+          detail: withCheck ? "2 条 · 各 3 份标注" : "2 条 · 各 2 份标注",
+          sources: [objects, withCheck ? check : actions],
+        };
+        const stages = [[input], [objects, actions]];
+        if (withCheck) {
+          stages.push([null, check]);
+        }
+        stages.push([output]);
+        const columns = ["原录制", "识别物品", "动作标注"];
+        const rows = [
+          ["A · 0", "杯子", "拿起杯子"],
+          ["A · 1", "盘子", "放下盘子"],
+        ];
+        if (withCheck) {
+          columns.push("动作质检");
+          rows[0].push("通过");
+          rows[1].push("通过");
+        }
+        return {
+          title: "同一批录制，分头处理后一起保存",
+          description: "已有能力 · 每条分支直接接到输出，保留原来的 2 条录制。",
+          button: withCheck ? "移除动作质检" : "在动作分支加质检",
+          stages,
+          columns,
+          rows,
+          feedback: withCheck
+            ? "质检只等动作分段。物品识别可以同时进行，两路都成功后再发布。"
+            : "两条分支各处理 2 条录制。输出按同一条录制汇集标注，无需合并节点。",
+          question: "动作标注要参考识别到的物品，怎么连？",
+          answer:
+            "把物品识别直接连到动作标注，在「物品或技能提示」里选识别结果。此时动作依赖物品，应按顺序执行。",
+        };
+      }
+      /** 演示初标回执延迟时，复标只能读取同一条录制中已经到齐的结果。 */
+      function joinScene(waiting) {
+        const initial = {
+          kind: "work",
+          title: "动作时序标注",
+          detail: "初标 · 任务描述",
+          sources: [input],
+        };
+        const merge = {
+          kind: "merge",
+          title: "合并标注",
+          detail: waiting ? "1 / 2 条已就绪" : "2 路汇合 · 仍为 2 条",
+          sources: [objects, initial],
+        };
+        const review = {
+          kind: "work",
+          title: "动作时序标注",
+          detail: "复标 · 使用两路结果",
+          sources: [merge],
+        };
+        const output = {
+          kind: "output",
+          title: "输出数据集",
+          detail: waiting ? "等待全部完成" : "2 条 · 保留两次标注",
+          sources: [review],
+        };
+        return {
+          title: "同一条录制，复标需要两路结果",
+          description:
+            "物品识别与动作初标并行。每条录制的两路结果到齐后，再做复标。",
+          button: waiting ? "补齐第 1 条初标" : "模拟第 1 条初标延迟",
+          stages: [[input], [objects, initial], [merge], [review], [output]],
+          columns: ["原录制", "物品提示", "初标任务描述", "复标状态"],
+          rows: [
+            ["A · 0", "杯子", "抬起桌上的物体", "可开始"],
+            [
+              "A · 1",
+              "盘子",
+              waiting ? "生成中" : "放下手中的物体",
+              waiting ? "等待初标" : "可开始",
+            ],
+          ],
+          waiting,
+          feedback: waiting
+            ? "第 0 条可以先复标。第 1 条只等自己的初标，暂不发布整批结果。"
+            : "2 条均可复标。合并不调用模型，复标会再运行一次动作时序标注。",
+          question: "复标实际读取哪两个字段？",
+          answer:
+            "「物品或技能提示」取交互物品识别结果，由算子转换为提示。「附加要求」取初标的任务描述。表中只展示摘要。初标和复标分别留存，复标更新主时间线。如果只用物品提示，直接串联即可省掉初标。",
+        };
+      }
+      /** 调整来源顺序时只改变输出位置，原始录制编号和视频内容保持不变。 */
+      function appendScene(reverse) {
+        const order = reverse ? ["B", "A"] : ["A", "B"];
+        const sources = [];
+        for (const name of order) {
+          sources.push({
+            kind: "input",
+            title: "厨房 " + name,
+            detail: recordings[name].length + " 条录制",
+          });
+        }
+        const merge = {
+          kind: "merge",
+          title: "追加数据集",
+          detail: order.join(" → ") + " · 共 5 条",
+          sources,
+        };
+        const actions = {
+          kind: "work",
+          title: "动作时序标注",
+          detail: "按原视频逐条标注",
+          sources: [merge],
+        };
+        const output = {
+          kind: "output",
+          title: "输出数据集",
+          detail: "5 条 · 各 1 份标注",
+          sources: [actions],
+        };
+        const rows = [];
+        for (const name of order) {
+          for (const [index, video] of recordings[name].entries()) {
+            rows.push([
+              "第 " + rows.length + " 条",
+              "厨房 " + name,
+              String(index),
+              video,
+            ]);
+          }
+        }
+        return {
+          title: "不同批次的录制，放在一起处理",
+          description:
+            "A 有 2 条，B 有 3 条。试着交换顺序，观察两条 Episode 0 的位置。",
+          button: reverse ? "改为先 A 后 B" : "改为先 B 后 A",
+          stages: [sources, [merge], [actions], [output]],
+          columns: ["输出位置", "来源", "原 Episode", "视频内容"],
+          rows,
+          feedback: reverse
+            ? "厨房 A 的第 0 条移到了输出第 3 条，仍然播放「拿起杯子」。"
+            : "输出第 0 条和第 2 条的原编号都是 0，视频分别来自 A 和 B。",
+          question: "两份输入里有相同的录制怎么办？",
+          answer:
+            "重复录制会阻止追加。若两份数据是同一批录制的不同标注，且修订一致，可改用合并标注。部分重叠时先处理重复项，不会自动删掉任何录制。",
+        };
+      }
+      /** 创建图形元素，文字只通过文本节点写入。 */
+      function shape(parent, tag, attributes, text) {
+        const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+        for (const [key, value] of Object.entries(attributes)) {
+          el.setAttribute(key, value);
+        }
+        if (text !== undefined) {
+          el.textContent = text;
+        }
+        parent.append(el);
+        return el;
+      }
+      /** 根据画布方向分配卡片中心。宽屏从左到右，窄屏从上到下。 */
+      function layout(stages) {
+        const positions = new Map();
+        for (const [level, stage] of stages.entries()) {
+          for (const [slot, node] of stage.entries()) {
+            if (!node) {
+              continue;
+            }
+            const track = slot - (stage.length - 1) / 2;
+            const x = compact.matches
+              ? 180 + track * 174
+              : 112 + (level * 896) / (stages.length - 1);
+            const y = compact.matches ? 52 + level * 102 : 134 + track * 128;
+            positions.set(node, { x, y });
+          }
+        }
+        return positions;
+      }
+      /** 箭头只表示来自真实上游的数据依赖。 */
+      function connect(from, to) {
+        let d;
+        if (compact.matches) {
+          const mid = (from.y + to.y) / 2;
+          d = `M${from.x} ${from.y + 34} C${from.x} ${mid} ${to.x} ${mid} ${to.x} ${to.y - 39}`;
+        } else {
+          const mid = (from.x + to.x) / 2;
+          d = `M${from.x + 88} ${from.y} C${mid} ${from.y} ${mid} ${to.y} ${to.x - 94} ${to.y}`;
+        }
+        shape(flow, "path", { d, class: "wire", "marker-end": "url(#arrow)" });
+      }
+      /** 沿用输入、算子、输出卡片的图标和配色，突出各路汇合点。 */
+      function card(node, position) {
+        const w = compact.matches ? 81 : 88;
+        const h = compact.matches ? 34 : 42;
+        const [bg, stroke, d] = drawings[node.kind];
+        const group = shape(flow, "g", {
+          transform: `translate(${position.x} ${position.y})`,
+        });
+        shape(group, "rect", {
+          x: -w,
+          y: -h,
+          width: 2 * w,
+          height: 2 * h,
+          rx: 10,
+          fill: "#1c1c1c",
+          stroke: node.kind === "merge" ? "#bda7ff" : "#414141",
+          "stroke-width": 1.5,
+        });
+        shape(group, "rect", {
+          x: 10 - w,
+          y: -h + 10,
+          width: 26,
+          height: 26,
+          rx: 7,
+          fill: bg,
+        });
+        shape(group, "path", {
+          d,
+          fill: "none",
+          stroke,
+          "stroke-width": 2,
+          "stroke-linecap": "round",
+          "stroke-linejoin": "round",
+          transform: `translate(${14 - w},${14 - h}) scale(.75)`,
+        });
+        shape(group, "text", { x: 43 - w, y: 28 - h }, node.title);
+        shape(
+          group,
+          "text",
+          { class: "detail", x: 12 - w, y: h - 12 },
+          node.detail,
+        );
+        for (const side of [-1, 1]) {
+          if (side < 0 && !node.sources) {
+            continue;
+          }
+          if (side > 0 && node.kind === "output") {
+            continue;
+          }
+          shape(group, "circle", {
+            class: "port",
+            cx: compact.matches ? 0 : w * side,
+            cy: compact.matches ? h * side : 0,
+            r: 4.5,
+          });
+        }
+      }
+      /** 使用同一份示例数据绘制所有卡片和连线，切换时移除旧图。 */
+      function diagram(scene) {
+        flow.replaceChildren();
+        flow.setAttribute("aria-label", scene.title + "。" + scene.description);
+        flow.setAttribute(
+          "viewBox",
+          compact.matches
+            ? `0 0 360 ${scene.stages.length * 102 + 2}`
+            : "0 0 1120 268",
+        );
+        const marker = shape(shape(flow, "defs", {}), "marker", {
+          id: "arrow",
+          markerWidth: 6,
+          markerHeight: 6,
+          refX: 5,
+          refY: 3,
+          orient: "auto",
+        });
+        shape(marker, "path", { fill: "#858585", d: "M0 0L6 3L0 6Z" });
+        const positions = layout(scene.stages);
+        for (const [node, position] of positions) {
+          for (const source of node.sources ?? []) {
+            connect(positions.get(source), position);
+          }
+        }
+        for (const [node, position] of positions) {
+          card(node, position);
+        }
+      }
+      /** 将当前场景的示例行投影到表格，逐条显示来源和等待情况。 */
+      function table(scene) {
+        const head = document.querySelector("thead");
+        const body = document.querySelector("tbody");
+        head.replaceChildren();
+        body.replaceChildren();
+        const header = head.insertRow();
+        for (const label of scene.columns) {
+          const cell = document.createElement("th");
+          cell.scope = "col";
+          cell.textContent = label;
+          header.append(cell);
+        }
+        for (const values of scene.rows) {
+          const row = body.insertRow();
+          if (values.at(-1) === "等待初标") {
+            row.className = "waiting";
+          }
+          for (const value of values) {
+            row.insertCell().textContent = value;
+          }
+        }
+      }
+      const scenes = { end: endScene, join: joinScene, append: appendScene };
+      let alternate = false;
+      /** 按原生单选按钮选择场景，保留当前按钮的键盘焦点。 */
+      function render() {
+        const selected = document.querySelector("input:checked").value;
+        const scene = scenes[selected](alternate);
+        for (const id of [
+          "title",
+          "description",
+          "feedback",
+          "question",
+          "answer",
+        ]) {
+          document.getElementById(id).textContent = scene[id];
+        }
+        change.textContent = scene.button;
+        document
+          .querySelector("#feedback")
+          .classList.toggle("waiting", Boolean(scene.waiting));
+        diagram(scene);
+        table(scene);
+      }
+      /** 切换示例时从默认输入开始。 */
+      function resetScene() {
+        alternate = false;
+        document.querySelector("details").open = false;
+        render();
+      }
+      /** 对当前示例切换一次可逆操作。 */
+      function toggleExample() {
+        alternate = !alternate;
+        render();
+      }
+      document.querySelector("nav").addEventListener("change", resetScene);
+      change.addEventListener("click", toggleExample);
+      compact.addEventListener("change", render);
+      render();
+    </script>
+  </body>
+</html>

@@ -142,7 +142,7 @@ def verify_config():
 
 
 def verify():
-    """在临时数据库中初始化管理员，保存组合节点并在重启后回读。"""
+    """在临时数据库中初始化管理员，保存算子节点并在重启后回读。"""
     credentials = {"email": "admin@example.test", "password": secrets.token_hex(18)}
     setup = "/internal/auth/setup"
     with running():
@@ -192,7 +192,7 @@ def verify():
             raise RuntimeError("找不到已登记的算子")
         node = {
             "id": "label",
-            "ref": {"node_id": "object_actions", "version": 1},
+            "ref": {"node_id": "system:embodied_action_timeline", "version": 2},
             "x": 350,
             "y": 100,
         }

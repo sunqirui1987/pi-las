@@ -20,6 +20,8 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/admin"
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
+	"github.com/sunqirui1987/pi-las/api/service/workflow/graph"
+	flowrun "github.com/sunqirui1987/pi-las/api/service/workflow/run"
 	"github.com/sunqirui1987/pi-las/api/storage"
 	"github.com/sunqirui1987/pi-las/api/storage/kodo"
 	"github.com/sunqirui1987/pi-las/api/store"
@@ -223,11 +225,11 @@ func TestKodoCredentialRecovery(t *testing.T) {
 	var logs bytes.Buffer
 	ctx := logging.WithLogger(t.Context(), logging.New(&logs))
 	change := workflow.Change{Name: "凭证恢复测试"}
-	change.Graph.Edges = []workflow.Edge{{From: workflow.InputNode, To: workflow.OutputNode}}
+	change.Graph.Edges = []graph.Edge{{From: graph.InputNode, To: graph.OutputNode}}
 	created := accountCall(routes, http.MethodPost, consoleWorkflows, reader, consoleOrigin, testDatasetJSON(t, change))
 	flow := workflowResponse[workflow.Detail](t, created, http.StatusCreated)
 	runs := consoleWorkflows + "/" + flow.ID + "/runs"
-	body := testDatasetJSON(t, workflow.RunRequest{Revision: flow.Revision, DatasetID: input.ID})
+	body := testDatasetJSON(t, flowrun.Request{Revision: flow.Revision, DatasetID: input.ID})
 	start := httptest.NewRequestWithContext(ctx, http.MethodPost, runs, strings.NewReader(body))
 	start.Header.Set("Content-Type", "application/json")
 	start.Header.Set("Origin", consoleOrigin)

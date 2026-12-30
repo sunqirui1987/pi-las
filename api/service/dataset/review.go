@@ -55,7 +55,7 @@ func (s *DatasetService) PrepareReview(ctx context.Context, id string, input Rev
 	return PreparedReview{source: id, name: input.Name, snapshot: *item.Result}, nil
 }
 
-// correctSamples 对校对批次去重并同步动作轨道，删除最后一条动作输出时清空轨道。
+// correctSamples 对校对批次去重并同步动作轨道，删除选定的动作输出时清空主轨。
 func correctSamples(samples []PreviewSample, changes []Correction) error {
 	byID := make(map[int64]*PreviewSample, len(samples))
 	for i := range samples {
@@ -92,14 +92,13 @@ func correctSamples(samples []PreviewSample, changes []Correction) error {
 			}
 			item.Text = text
 		}
-		if action {
+		// 修改旁路标注不能覆盖用户选择的主轨。删除主轨时不自动提升其他分支。
+		if action && sample.PrimaryAction == change.ID {
 			sample.Episode.ActionSegments = nil
-			for _, ann := range sample.Annotations {
-				if isAction(ann) {
-					if err := sample.ApplyActionSummary(ann.Text); err != nil {
-						return err
-					}
-				}
+			if change.Remove {
+				sample.PrimaryAction = ""
+			} else if err := sample.ApplyActionSummary(item.Text); err != nil {
+				return err
 			}
 		}
 	}
@@ -245,7 +244,7 @@ func (s *DatasetService) Quality(ctx context.Context, id string) (Quality, error
 	if err != nil {
 		return Quality{}, err
 	}
-	if err := s.storage.AuthorizeRead(ctx, actor.WorkspaceID, item.Location); err != nil {
+	if err := s.authorizeResult(ctx, actor.WorkspaceID, *item.Result); err != nil {
 		return Quality{}, err
 	}
 	result := Quality{Total: len(item.Result.Samples), Inspect: []int64{}}

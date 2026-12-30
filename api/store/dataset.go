@@ -1,3 +1,4 @@
+// 本文件管理登记和结果清单的工作台范围查询，多来源结果按登记载入各原始目录。
 package store
 
 import (
@@ -88,6 +89,12 @@ func (r *DatasetRepository) Dataset(ctx context.Context, workspaceID, datasetID 
 		var result dataset.ResultSnapshot
 		if err := json.Unmarshal(row.ResultSnapshot, &result); err != nil {
 			return dataset.Dataset{}, err
+		}
+		if !item.Location.Valid() {
+			result.Sources, err = r.resultSources(ctx, workspaceID, datasetID)
+			if err != nil {
+				return dataset.Dataset{}, err
+			}
 		}
 		item.Result = &result
 		item.IsResult = true

@@ -18,7 +18,10 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/operator"
 	"github.com/sunqirui1987/pi-las/api/service/operator/modelconnection"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
+	"github.com/sunqirui1987/pi-las/api/service/workflow/graph"
+	flowrun "github.com/sunqirui1987/pi-las/api/service/workflow/run"
 	"github.com/sunqirui1987/pi-las/api/service/worknode"
+	"github.com/sunqirui1987/pi-las/api/service/worknode/binding"
 )
 
 // episodeProjection 仅接受声明的公开字段，返回可被下一步继续消费的 JSON。
@@ -87,15 +90,7 @@ func TestWorkflowEpisodeMapping(t *testing.T) {
 		},
 		Implementation: &episodeProjection{},
 	}
-	projection := worknode.Definition{
-		Ref:  worknode.Ref{ID: "projection", Version: 1},
-		Name: "逐条整理",
-		Spec: worknode.Spec{Steps: []worknode.Step{
-			{OperatorID: id, Source: "episode", Output: "project"},
-			{OperatorID: id, Source: "previous", Field: "project", Output: "copy"},
-		}},
-	}
-	routes, pool := assembleRoutesWithNodes(t, db, newEpisodeStorage(t), modelconnection.NewHTTPClient(), net.DefaultResolver, 1, []worknode.Definition{projection}, registration)
+	routes, pool := assembleRoutesWithWorkflows(t, db, newEpisodeStorage(t), modelconnection.NewHTTPClient(), net.DefaultResolver, 1, registration)
 	// readNode 通过画布实际使用的入口读取默认节点。
 	readNode := func() worknode.Detail {
 		t.Helper()
@@ -103,14 +98,11 @@ func TestWorkflowEpisodeMapping(t *testing.T) {
 		return workflowResponse[worknode.Detail](t, response, http.StatusOK)
 	}
 	node := readNode()
-	if !node.Ready || len(node.Fields) != 1 || node.Fields[0].Templates[0].Inputs[0].Type != "object" || !worknode.ValidField(node.Fields[0].Output) {
+	if !node.Ready || len(node.Fields) != 1 || node.Fields[0].Templates[0].Inputs[0].Type != "object" || !binding.ValidField(node.Fields[0].Output) {
 		t.Fatal("默认节点应按契约生成可绑定的字段")
 	}
 	response := call(routes, http.MethodGet, "/internal/work-nodes/projection", consoleToken, "", "", "")
-	published := workflowResponse[worknode.Detail](t, response, http.StatusOK)
-	if published.Ref != projection.Ref || len(published.Spec.Steps) != 2 {
-		t.Fatal("画布应按代码声明读取组合节点")
-	}
+	requireStatus(t, response, http.StatusNotFound)
 	for method, path := range map[string]string{
 		http.MethodPost: "/internal/work-nodes",
 		http.MethodPut:  "/internal/work-nodes/projection",
@@ -119,17 +111,26 @@ func TestWorkflowEpisodeMapping(t *testing.T) {
 	}
 	change := workflow.Change{
 		Name: "逐条整理",
-		Graph: workflow.Graph{
-			Nodes: []workflow.Node{{ID: "clean", Ref: published.Ref}},
-			Edges: []workflow.Edge{{From: "input", To: "clean"}, {From: "clean", To: "output"}},
+		Graph: graph.Canvas{
+			Nodes: []graph.Node{
+				{ID: "clean", Ref: node.Ref},
+				{ID: "copy", Ref: node.Ref, Steps: fixtureBindings("run", binding.Input{
+					Source: "upstream", NodeID: "clean", Output: node.Fields[0].Output,
+				})},
+			},
+			Edges: []graph.Edge{
+				{From: "input", To: "clean"},
+				{From: "clean", To: "copy"},
+				{From: "copy", To: "output"},
+			},
 		},
 	}
 	created := call(routes, http.MethodPost, consoleWorkflows, consoleToken, consoleOrigin, "", testDatasetJSON(t, change))
 	flow := workflowResponse[workflow.Detail](t, created, http.StatusCreated)
 	path := consoleWorkflows + "/" + flow.ID + "/runs"
-	input := workflow.RunRequest{DatasetID: workflowRecording(t, db, routes), Revision: flow.Revision}
+	input := flowrun.Request{DatasetID: workflowRecording(t, db, routes), Revision: flow.Revision}
 	accepted := call(routes, http.MethodPost, path, consoleToken, consoleOrigin, "map", testDatasetJSON(t, input))
-	run := workflowResponse[workflow.RunView](t, accepted, http.StatusAccepted)
+	run := workflowResponse[flowrun.View](t, accepted, http.StatusAccepted)
 	result := finishCacheRun(t, t.Context(), routes, pool, path, run.ID)
 	assertCacheRun(t, result, []bool{false, false, false, false}, `{"episode_index":1}`, true)
 	preview := call(routes, http.MethodGet, consoleDatasets+"/"+result.ResultID+"/preview", consoleToken, "", "", "")
@@ -143,7 +144,7 @@ func TestWorkflowEpisodeMapping(t *testing.T) {
 			t.Fatal("前序输出必须只在对应的 Episode 中传递")
 		}
 	}
-	flow.Graph.Nodes[0].Steps = fixtureBindings("project", worknode.InputBinding{Source: "literal", Value: []byte("[]")})
+	flow.Graph.Nodes[0].Steps = fixtureBindings("run", binding.Input{Source: "literal", Value: []byte("[]")})
 	input.Revision = updateCacheGraph(t, routes, flow).Revision
 	rejected := call(routes, http.MethodPost, path, consoleToken, consoleOrigin, "bad", testDatasetJSON(t, input))
 	problem := workflowResponse[domain.Error](t, rejected, http.StatusUnprocessableEntity)
@@ -171,17 +172,17 @@ func TestWorkflowAsyncMapping(t *testing.T) {
 	}
 	change := workflow.Change{
 		Name: "异步标注",
-		Graph: workflow.Graph{
-			Nodes: []workflow.Node{{ID: "remote", Ref: worknode.Ref{ID: "system:" + remoteTask, Version: 1}}},
-			Edges: []workflow.Edge{{From: "input", To: "remote"}, {From: "remote", To: "output"}},
+		Graph: graph.Canvas{
+			Nodes: []graph.Node{{ID: "remote", Ref: worknode.Ref{ID: "system:" + remoteTask, Version: 1}}},
+			Edges: []graph.Edge{{From: "input", To: "remote"}, {From: "remote", To: "output"}},
 		},
 	}
 	created := call(routes, http.MethodPost, consoleWorkflows, consoleToken, consoleOrigin, "", testDatasetJSON(t, change))
 	flow := workflowResponse[workflow.Detail](t, created, http.StatusCreated)
 	path := consoleWorkflows + "/" + flow.ID
-	input := workflow.RunRequest{DatasetID: workflowRecording(t, db, routes), Revision: flow.Revision}
+	input := flowrun.Request{DatasetID: workflowRecording(t, db, routes), Revision: flow.Revision}
 	accepted := call(routes, http.MethodPost, path+"/runs", consoleToken, consoleOrigin, "async", testDatasetJSON(t, input))
-	run := workflowResponse[workflow.RunView](t, accepted, http.StatusAccepted)
+	run := workflowResponse[flowrun.View](t, accepted, http.StatusAccepted)
 	if run.Status != "PENDING" || run.Code != "" {
 		t.Fatal("异步算子应直接排队")
 	}
@@ -216,22 +217,22 @@ func TestWorkflowFieldPreflight(t *testing.T) {
 	db := newMemberTestDatabase(t)
 	routes, pool := workflowFixture(t, db, newEpisodeStorage(t))
 	flow := saveFixtureWorkflow(t, routes)
-	flow.Graph.Nodes = append(flow.Graph.Nodes, workflow.Node{
+	flow.Graph.Nodes = append(flow.Graph.Nodes, graph.Node{
 		ID:    "consumer",
 		Ref:   flow.Graph.Nodes[0].Ref,
-		Steps: fixtureBindings("run", worknode.InputBinding{Source: "upstream", NodeID: "greet", Output: "removed_field"}),
+		Steps: fixtureBindings("run", binding.Input{Source: "upstream", NodeID: "greet", Output: "removed_field"}),
 	})
-	flow.Graph.Edges = []workflow.Edge{
+	flow.Graph.Edges = []graph.Edge{
 		{From: "input", To: "greet"},
 		{From: "greet", To: "consumer"},
 		{From: "consumer", To: "output"},
 	}
 	flow = updateCacheGraph(t, routes, flow)
 	path := consoleWorkflows + "/" + flow.ID + "/runs"
-	input := workflow.RunRequest{Revision: flow.Revision, DatasetID: "missing_dataset"}
-	for _, mode := range []string{workflow.ModeAll, workflow.ModeThrough, workflow.ModeNode} {
+	input := flowrun.Request{Revision: flow.Revision, DatasetID: "missing_dataset"}
+	for _, mode := range []string{graph.ModeAll, graph.ModeThrough, graph.ModeNode} {
 		input.Mode = mode
-		if mode != workflow.ModeAll {
+		if mode != graph.ModeAll {
 			input.TargetNodeID = "consumer"
 		}
 		response := call(routes, http.MethodPost, path, consoleToken, consoleOrigin, mode, testDatasetJSON(t, input))
@@ -242,11 +243,11 @@ func TestWorkflowFieldPreflight(t *testing.T) {
 	}
 	requireIdleQueue(t, t.Context(), pool)
 	assertWorkflowTaskCount(t, db, 0)
-	input.Mode = workflow.ModeThrough
+	input.Mode = graph.ModeThrough
 	input.TargetNodeID = "greet"
 	input.DatasetID = workflowRecording(t, db, routes)
 	response := call(routes, http.MethodPost, path, consoleToken, consoleOrigin, "prefix", testDatasetJSON(t, input))
-	accepted := workflowResponse[workflow.RunView](t, response, http.StatusAccepted)
+	accepted := workflowResponse[flowrun.View](t, response, http.StatusAccepted)
 	result := finishCacheRun(t, t.Context(), routes, pool, path, accepted.ID)
 	assertCacheRun(t, result, []bool{false, false}, "Hello, 1!", false)
 	requireIdleQueue(t, t.Context(), pool)

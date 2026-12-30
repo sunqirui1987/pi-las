@@ -7,29 +7,29 @@ import (
 	"net/http"
 
 	"github.com/sunqirui1987/pi-las/api/logging"
-	"github.com/sunqirui1987/pi-las/api/service/workflow"
+	flowrun "github.com/sunqirui1987/pi-las/api/service/workflow/run"
 )
 
 // SubmitRun 使用原点、身份和幂等回执保护工作流受理。
 func (h *WorkflowHandler) SubmitRun(w http.ResponseWriter, r *http.Request) {
-	var input workflow.RunRequest
+	var input flowrun.Request
 	if err := ReadFormLimit(w, r, &input, 4096); err != nil {
 		Error(w, err)
 		return
 	}
 	id := r.PathValue("workflow_id")
 	requestID := w.Header().Get(RequestIDHeader)
-	var prepared workflow.PreparedRun
+	var prepared flowrun.Prepared
 	saved := writeOncePrepared(w, r, h.receipts, "workflow.run", id, http.StatusAccepted, input,
 		func(ctx context.Context) error {
 			var err error
 			prepared, err = h.runs.Prepare(ctx, id, input)
 			return err
-		}, func(ctx context.Context) (workflow.RunView, error) {
+		}, func(ctx context.Context) (flowrun.View, error) {
 			return h.runs.Submit(ctx, prepared, requestID)
 		})
 	if saved != nil {
-		var receipt workflow.RunView
+		var receipt flowrun.View
 		if err := json.Unmarshal(saved, &receipt); err == nil {
 			logging.FromContext(r.Context()).InfoContext(r.Context(), "workflow.submit_receipt", "workflow_id", id,
 				"run_id", receipt.ID, "workflow_version", receipt.Version, "mode", receipt.Mode, "target_node_id", receipt.TargetNodeID)
@@ -40,7 +40,7 @@ func (h *WorkflowHandler) SubmitRun(w http.ResponseWriter, r *http.Request) {
 // ListRuns 不向流程维护者或管理员公开其他成员的运行。
 func (h *WorkflowHandler) ListRuns(w http.ResponseWriter, r *http.Request) {
 	list, err := h.runs.List(r.Context(), r.PathValue("workflow_id"))
-	respondResult(w, http.StatusOK, workflowItems[workflow.RunView]{Items: list}, err)
+	respondResult(w, http.StatusOK, workflowItems[flowrun.View]{Items: list}, err)
 }
 
 // GetRun 读取数据库中已有的检查点和结果引用。
@@ -51,7 +51,7 @@ func (h *WorkflowHandler) GetRun(w http.ResponseWriter, r *http.Request) {
 
 // Preflight 仅返回当前成员的安全估算，不进入幂等写入路径。
 func (h *WorkflowHandler) Preflight(w http.ResponseWriter, r *http.Request) {
-	var input workflow.RunRequest
+	var input flowrun.Request
 	if err := ReadFormLimit(w, r, &input, 4096); err != nil {
 		Error(w, err)
 		return

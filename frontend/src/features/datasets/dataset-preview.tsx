@@ -144,7 +144,9 @@ export function DatasetBrowser({ id, item }: { id: string; item: Dataset }) {
             <dd>
               {item.location
                 ? item.location.bucket + " / " + item.location.prefix
-                : "尚未绑定存储目录"}
+                : result
+                  ? "多来源结果 · 分来源导出"
+                  : "尚未绑定存储目录"}
             </dd>
           </dl>
         </Modal>

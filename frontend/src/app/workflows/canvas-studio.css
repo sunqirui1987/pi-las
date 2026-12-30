@@ -408,7 +408,8 @@
 .studio-palette button > svg {
   flex: none;
 }
-.studio-palette button > svg:last-child {
+/* 只把一级菜单的展开箭头推到右侧。子菜单按钮的文字是文本节点，图标也会匹配 :last-child。 */
+.studio-palette-groups > button > .lucide-chevron-right {
   margin-left: auto;
   color: var(--muted);
 }
@@ -493,6 +494,9 @@
   color: var(--danger);
   background: var(--danger-soft);
   border-radius: 6px;
+}
+.studio-connect-error button {
+  margin: 4px 6px 0 0;
 }
 .studio-connections ~ .studio-connect-error {
   position: static;
@@ -954,7 +958,7 @@
   .studio-palette-groups .studio-menu-title {
     grid-column: 1 / -1;
   }
-  .studio-palette-groups button > svg:last-child {
+  .studio-palette-groups > button > .lucide-chevron-right {
     transform: rotate(90deg);
   }
   .studio-palette .studio-node-picker {

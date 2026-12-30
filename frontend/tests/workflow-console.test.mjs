@@ -27,12 +27,10 @@ const node = {
   ready: true,
   step_count: 1,
   spec: {
-    parameters: ["提示词"],
     steps: [
       {
         key: "run",
         operator_id: "caption",
-        source: "episode",
         output: "labels",
       },
     ],
@@ -267,6 +265,7 @@ test("画布连线、添加、撤销与显式保存", async (t) => {
   await click("断开");
   await click("关闭端口面板");
   await click("添加节点");
+  assert.equal(screen.queryByText("通用节点"), null);
   await click("工作节点");
   fill('[aria-label="搜索工作节点"]', "无效");
   await screen.findByText("没有匹配的工作节点");
@@ -295,10 +294,9 @@ test("节点面板编辑视频绑定并保留历史回执", async (t) => {
   await screen.findByText("无匹配项");
   await click("节点配置");
   await screen.findByLabelText("模型来源");
+  assert.equal(screen.queryByText("提取为节点"), null);
+  assert.equal(screen.queryByText(/string · \/query/), null);
   await screen.findByText(/最多外发 2 次/);
-  fireEvent.change(screen.getByLabelText("提示词"), {
-    target: { value: "夹取" },
-  });
   for (const name of ["模型", "提示", "视角", "候选"]) {
     fireEvent.change(screen.getByLabelText(name + "来源"), {
       target: { value: "0" },
@@ -328,7 +326,7 @@ test("节点面板编辑视频绑定并保留历史回执", async (t) => {
   );
   const saved = calls.filter((c) => c.key === "PUT " + flowPath).at(-1).body
     .graph.nodes[0];
-  assert.equal(saved.parameters["提示词"], "夹取");
+  assert.equal(saved.parameters, undefined);
   const bindings = saved.steps[0].bindings;
   assert.deepEqual(bindings.find((b) => b.target === "/candidates").value, [
     "拿起",
@@ -357,4 +355,52 @@ test("保存冲突阻止运行", async (t) => {
     calls.some((c) => c.key === "POST " + runs),
     false,
   );
+});
+
+/** 从保存的图读取预览位置，防止重新进入画布后只剩一条悬空连线。 */
+test("重新打开工作流保留预览卡", async (t) => {
+  editor(t, {
+    ["GET " + flowPath]: {
+      ...flow,
+      graph: {
+        ...graph,
+        preview: { x: 30, y: 200 },
+        edges: [...graph.edges, { from: "input", to: "preview" }],
+      },
+    },
+  });
+  await until(() =>
+    document.querySelector('.react-flow__node[data-id="preview"]'),
+  );
+});
+
+/** 从原有菜单打开预览，切换来源仅更新预览连线，不新建运行。 */
+test("预览输入和已发布结果时不提交运行", async (t) => {
+  const empty = { samples: [], empty: true, total: 0 };
+  const { calls } = editor(t, {
+    "GET /internal/datasets/d/preview": empty,
+    "GET /internal/datasets/out/preview": empty,
+  });
+  await screen.findByLabelText("运行概览");
+  await click("添加节点");
+  await click("输入与输出");
+  await click("数据集预览");
+  await screen.findByText("没有可预览的录制。");
+  assert.ok(calls.some((c) => c.key === "GET /internal/datasets/d/preview"));
+  fireEvent.change(screen.getByLabelText("预览来源"), {
+    target: { value: "output" },
+  });
+  await until(() =>
+    calls.some((c) => c.key === "GET /internal/datasets/out/preview"),
+  );
+  await click("关闭弹窗");
+  await click("保存工作流");
+  await until(() => calls.some((c) => c.body?.graph?.preview));
+  const saved = calls.filter((c) => c.body?.graph?.preview).at(-1).body.graph;
+  assert.deepEqual(saved.edges, [
+    ...graph.edges,
+    { from: "output", to: "preview" },
+  ]);
+  assert.equal(saved.nodes.length, 1);
+  assert.ok(!calls.some((c) => c.key === "POST " + runs));
 });

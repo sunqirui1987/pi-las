@@ -14,11 +14,14 @@ import {
 } from "../../adapters/workflows/workflows";
 import { ResourceFeedback } from "../../components/resource-feedback";
 import { useResource } from "../shared/use-resource";
+import { inputNodes, nodeLabel, runInputs } from "./flow-data";
+import { MergeSettings } from "./merge-settings";
 import { Canvas } from "./canvas";
 import { CanvasButton, StudioHeader } from "./canvas-chrome";
 import { InputDatasetSettings, OutputDatasetSettings } from "./canvas-datasets";
 import { NodeBindings } from "./node-bindings";
 import { useBindingChoices } from "./use-binding-choices";
+import { DatasetPreview } from "./dataset-preview";
 import { NodeInspector } from "./node-inspector";
 import { RunOverview } from "./run-progress";
 import { RunHistory } from "./run-panel";
@@ -62,7 +65,7 @@ function WorkflowEditor({
   const [historyRun, setHistoryRun] = useState<string>();
   const nodeCatalog = availableNodes.value?.items ?? [];
   const item = initial;
-  const [chosenDataset, setChosenDataset] = useState<string>();
+  const [chosen, setChosen] = useState<Record<string, string>>({});
   const [accepted, setAccepted] = useState<Run>();
   const [viewRun, setViewRun] = useState("");
   // 提示可以关闭，但在拿到新回执前，上一份结果仍属于历史运行。
@@ -86,10 +89,33 @@ function WorkflowEditor({
   const { graph, selected, selectedID, nodeDetail } = editor;
   const details = nodeDetail.value;
   const execution = useWorkflowSubmit(item.workflow_id);
-  const datasetID = chosenDataset ?? currentRun?.input_dataset_id ?? "";
   const inputs = useWorkflowInputs();
-  const bindings = useBindingChoices(graph, selected?.id ?? "", datasetID);
-  const dataset = inputs.value?.find((entry) => entry.dataset_id === datasetID);
+  const allInputs = inputNodes(graph);
+  const selectedInputs: Record<string, string> = {
+    input: currentRun?.input_dataset_id ?? "",
+    ...currentRun?.inputs,
+    ...chosen,
+  };
+  const datasetID = selectedInputs.input;
+  const inputNotes: Record<string, string> = {};
+  for (const id of allInputs) {
+    const dataset = inputs.value?.find(
+      (item) => item.dataset_id === selectedInputs[id],
+    );
+    if (dataset) inputNotes[id] = dataset.display_name || dataset.name;
+  }
+  const complete = allInputs.every((id) => Boolean(inputNotes[id]));
+  const dataset = inputs.value?.find((item) => item.dataset_id === datasetID);
+  const extraInputs = allInputs.slice(1).map((id) => ({
+    id,
+    label: nodeLabel(graph, id),
+    dataset: selectedInputs[id],
+  }));
+  const workID = selected?.ref ? selected.id : "";
+  const sources = workID
+    ? inputNodes(graph, workID).map((id) => selectedInputs[id])
+    : [];
+  const bindings = useBindingChoices(graph, workID, sources);
   const preparing = useRef(false);
   const [parallelism, setParallelism] = useState(2);
   const [runBusy, setRunBusy] = useState(false);
@@ -98,10 +124,10 @@ function WorkflowEditor({
   const runUnavailable = runBusy || active;
   const preview = usePreflight(
     item.workflow_id,
-    dataset && !editor.unsaved && !active
+    complete && !editor.unsaved && !active
       ? {
           revision: editor.revision,
-          dataset_id: datasetID,
+          ...runInputs(graph, selectedInputs),
           mode: "all",
           parallelism,
         }
@@ -116,17 +142,19 @@ function WorkflowEditor({
     (conflict
       ? "工作流已在其他页面更新。当前编辑仍在，请先保留改动，再刷新读取新版。"
       : editor.error);
-  const input = selectedID === "input";
+  const input = allInputs.includes(selectedID);
+  const merging = selected?.kind === "join" || selected?.kind === "append";
+  const dataKind = input ? "数据来源" : merging ? "数据合并" : undefined;
   const endpoint = input || selectedID === "output";
   const nodeName = nodeCatalog.find(
-    (entry) => entry.node_id === selected?.ref.node_id,
+    (entry) => entry.node_id === selected?.ref?.node_id,
   )?.name;
   const swappable =
-    selected &&
+    selected?.ref &&
     nodeCatalog.find(
       (node) =>
-        node.node_id === selected.ref.node_id &&
-        node.version > selected.ref.version,
+        node.node_id === selected.ref?.node_id &&
+        node.version > (selected.ref?.version ?? 0),
     );
   const problemNode = graph.nodes.find(
     (node) => node.id === execution.problem?.node_id,
@@ -134,7 +162,7 @@ function WorkflowEditor({
   const problemName =
     problemNode &&
     (problemNode.name ||
-      nodeCatalog.find((node) => node.node_id === problemNode.ref.node_id)
+      nodeCatalog.find((node) => node.node_id === problemNode.ref?.node_id)
         ?.name ||
       problemNode.id);
   const activeRunID = execution.problem?.run_id;
@@ -142,8 +170,8 @@ function WorkflowEditor({
     details ??
     nodeCatalog.find(
       (node) =>
-        node.node_id === selected?.ref.node_id &&
-        node.version === selected?.ref.version,
+        node.node_id === selected?.ref?.node_id &&
+        node.version === selected?.ref?.version,
     );
   const ready = selectedSummary?.ready ?? true;
   const nodeBlocked = !ready
@@ -152,23 +180,34 @@ function WorkflowEditor({
   const intentNode = graph.nodes.find((node) => node.id === intent.target);
   const intentNodeName =
     intentNode?.name ||
-    nodeCatalog.find((node) => node.node_id === intentNode?.ref.node_id)?.name;
+    nodeCatalog.find((node) => node.node_id === intentNode?.ref?.node_id)?.name;
   const inputAction = intentNode
     ? runModeText[intent.mode] + " · " + (intentNodeName || "目标节点")
     : "从此运行";
 
-  const previousResult = isHistoricalRun(
-    currentRun,
-    datasetID,
-    editor.revision,
-    editor.unsaved,
-    submittedWithoutReceipt,
+  const scopeInputs = runInputs(
+    graph,
+    selectedInputs,
+    currentRun?.target_node_id,
   );
+  const changedInput = Object.entries(scopeInputs.inputs ?? {}).some(
+    ([node, id]) => id !== currentRun?.inputs?.[node],
+  );
+  const previousResult =
+    changedInput ||
+    isHistoricalRun(
+      currentRun,
+      scopeInputs.dataset_id,
+      editor.revision,
+      editor.unsaved,
+      submittedWithoutReceipt,
+    );
   const progress = currentRun && summarizeRun(currentRun);
   const inspecting = !!selected || endpoint;
   const inspectedProgress = progress?.cards.get(selectedID);
-  const selectedName =
-    selected?.name || details?.name || nodeName || "工作节点";
+  const selectedName = selected?.kind
+    ? nodeLabel(graph, selected.id)
+    : selected?.name || details?.name || nodeName || "工作节点";
   const hasResults = inspectedProgress?.total !== undefined;
   const showResults =
     !previousResult &&
@@ -194,9 +233,9 @@ function WorkflowEditor({
     }
     execution.clearError();
     setIntent({ mode, target });
-    if (!dataset || inputs.error) {
-      editor.select("input");
-      setReveal({ id: "input" });
+    const missing = inputNodes(graph, target).find((id) => !inputNotes[id]);
+    if (missing || inputs.error) {
+      locateNode(missing ?? "input");
       return;
     }
     preparing.current = true;
@@ -209,7 +248,7 @@ function WorkflowEditor({
       const result = await execution.submit(
         {
           revision,
-          dataset_id: dataset.dataset_id,
+          ...runInputs(graph, selectedInputs, target),
           mode,
           target_node_id: target,
           parallelism,
@@ -223,6 +262,12 @@ function WorkflowEditor({
         preview.refresh();
       }
       if (!result || window.location.href !== url.href) return;
+      // 局部回执只列出实际来源，保留其他分支已经选择的数据集。
+      setChosen(
+        Object.fromEntries(
+          allInputs.map((id) => [id, selectedInputs[id] ?? ""]),
+        ),
+      );
       setAccepted(result);
       showReceipt(result.run_id);
       // 整链执行时保留完整画布，局部执行时直接打开目标节点的回执。
@@ -242,7 +287,9 @@ function WorkflowEditor({
 
   /** 直接打开输入节点时，默认从数据源运行整个工作流。 */
   function selectCard(id: string) {
-    if (id === "input") setIntent({ mode: "all" });
+    if (allInputs.includes(id)) {
+      setIntent({ mode: "all" });
+    }
     editor.select(id);
   }
 
@@ -263,7 +310,7 @@ function WorkflowEditor({
     }
   }
 
-  /** 显式切换节点版本，清除旧版本参数并保留可撤销性。 */
+  /** 显式切换节点版本，保留字段选择和撤销记录。 */
   function upgrade(version: WorkNodeSummary) {
     editor.setGraph({
       ...graph,
@@ -272,8 +319,6 @@ function WorkflowEditor({
           ? {
               ...node,
               ref: { node_id: version.node_id, version: version.version },
-              parameters: {},
-              steps: node.steps,
             }
           : node,
       ),
@@ -312,9 +357,7 @@ function WorkflowEditor({
             progress && (
               <RunOverview
                 onResume={
-                  !runUnavailable &&
-                  datasetID === currentRun.input_dataset_id &&
-                  !editor.unsaved
+                  !runUnavailable && !previousResult && !editor.unsaved
                     ? () => void run("all", undefined, currentRun.run_id)
                     : undefined
                 }
@@ -326,7 +369,7 @@ function WorkflowEditor({
               />
             )
           )}
-          {!active && dataset && !editor.unsaved && (
+          {!active && complete && !editor.unsaved && (
             <section
               className="studio-estimate"
               aria-label="整链预检"
@@ -377,7 +420,12 @@ function WorkflowEditor({
               editable={editable}
               canUndo={editor.canUndo}
               canRedo={editor.canRedo}
-              inputNote={dataset?.display_name || dataset?.name}
+              inputNote={inputNotes.input}
+              inputNotes={inputNotes}
+              counts={
+                estimate?.counts ??
+                (previousResult ? undefined : currentRun?.layout?.counts)
+              }
               episodeCount={dataset?.episodes}
               progress={previousResult || receiptError ? undefined : progress}
               queued={
@@ -396,18 +444,40 @@ function WorkflowEditor({
               onUndo={editor.undo}
               onRedo={editor.redo}
             />
+            {selectedID === "preview" && graph.preview && (
+              <DatasetPreview
+                source={graph.edges.find((edge) => edge.to === "preview")?.from}
+                inputID={datasetID}
+                additional={extraInputs}
+                outputID={currentRun?.result_dataset_id}
+                historical={previousResult}
+                onClose={() => editor.select("")}
+                onSource={(from) =>
+                  editor.setGraph({
+                    ...graph,
+                    edges: [
+                      ...graph.edges.filter((edge) => edge.to !== "preview"),
+                      { from, to: "preview" },
+                    ],
+                  })
+                }
+              />
+            )}
             {inspecting && (
               <NodeInspector
                 key={selectedID + ":" + runID}
                 id={selectedID}
                 name={
-                  endpoint
-                    ? input
-                      ? "输入数据集"
-                      : "输出数据集"
-                    : selectedName
+                  selected?.kind
+                    ? nodeLabel(graph, selectedID)
+                    : endpoint
+                      ? input
+                        ? "输入数据集"
+                        : "输出数据集"
+                      : selectedName
                 }
-                version={selected?.ref.version}
+                dataKind={dataKind}
+                version={selected?.ref?.version}
                 progress={inspectedProgress}
                 run={currentRun}
                 historical={previousResult}
@@ -423,17 +493,49 @@ function WorkflowEditor({
                     onParallelism={setParallelism}
                     datasets={inputs}
                     episodes={
-                      previousResult ? undefined : currentRun?.layout?.episodes
+                      previousResult || extraInputs.length
+                        ? undefined
+                        : currentRun?.layout?.episodes
                     }
-                    datasetID={datasetID}
+                    datasetID={selectedInputs[selectedID] ?? ""}
                     busy={runUnavailable}
                     onNavigate={protectEdits}
-                    onSelect={setChosenDataset}
+                    onSelect={(id) =>
+                      setChosen((values) => ({ ...values, [selectedID]: id }))
+                    }
                     action={inputAction}
                     onRun={() =>
                       void run(intentNode ? intent.mode : "all", intentNode?.id)
                     }
                   />
+                )}
+                {(merging || selectedID === "output") && (
+                  <MergeSettings
+                    graph={graph}
+                    node={selectedID}
+                    editable={editable}
+                    counts={
+                      estimate?.counts ??
+                      (previousResult ? undefined : currentRun?.layout?.counts)
+                    }
+                    inputNotes={inputNotes}
+                    conflict={
+                      issue?.node_id === selectedID &&
+                      issue.target === "primary"
+                    }
+                    onChange={editor.setGraph}
+                  />
+                )}
+                {selected?.kind && editable && (
+                  <div className="studio-node-maintenance">
+                    <button
+                      type="button"
+                      className="danger"
+                      onClick={() => editor.remove(selected.id)}
+                    >
+                      移除节点
+                    </button>
+                  </div>
                 )}
                 {selectedID === "output" && (
                   <OutputDatasetSettings
@@ -446,7 +548,7 @@ function WorkflowEditor({
                     onOpenHistory={() => setHistoryRun("")}
                   />
                 )}
-                {selected && (
+                {selected?.ref && (
                   <>
                     {swappable && nodeDetail.error ? (
                       <p role="alert">
@@ -456,24 +558,6 @@ function WorkflowEditor({
                     ) : (
                       <ResourceFeedback {...nodeDetail} />
                     )}
-                    {details?.spec.parameters.map((field) => (
-                      <label key={field}>
-                        {field}
-                        <input
-                          maxLength={16000}
-                          disabled={!editable}
-                          value={selected.parameters?.[field] ?? ""}
-                          onBlur={editor.finishParameter}
-                          onChange={(event) =>
-                            editor.parameter(
-                              selected,
-                              field,
-                              event.target.value,
-                            )
-                          }
-                        />
-                      </label>
-                    ))}
                     {details && (
                       <>
                         {bindings.error && (

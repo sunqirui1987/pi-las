@@ -28,8 +28,9 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/taskcenter"
 	"github.com/sunqirui1987/pi-las/api/service/taskqueue"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
+	flowrun "github.com/sunqirui1987/pi-las/api/service/workflow/run"
 	"github.com/sunqirui1987/pi-las/api/service/worknode"
-	nodebuiltin "github.com/sunqirui1987/pi-las/api/service/worknode/builtin"
+
 	"github.com/sunqirui1987/pi-las/api/storage/kodo"
 	"github.com/sunqirui1987/pi-las/api/store"
 )
@@ -125,12 +126,13 @@ func Run(ctx context.Context, configPath string, force, dev bool) (err error) {
 	datasets := dataset.NewDatasetService(repository, objects, kodo.NewResultWriter(grants))
 	datasetHandler := handler.NewDatasetHandler(datasets, receipts)
 	tasks := operatortask.NewTaskService(taskCatalog, bindings, store.NewOperatorTaskRepository(database), accounts, tokens, datasets)
-	nodes, err := worknode.NewService(tasks, published, nodebuiltin.Definitions()...)
+	nodes, err := worknode.NewService(tasks, published)
 	if err != nil {
 		return gatewayFailure(err, "configure_work_nodes", "assembly_failed", "")
 	}
-	flows := workflow.NewService(db, nodes)
-	runs := workflow.NewRunService(flows, datasets, accounts, store.NewWorkflowRunRepository(database), nodes)
+	runRepo := store.NewWorkflowRunRepository(database)
+	flows := workflow.NewService(db, nodes, runRepo)
+	runs := flowrun.NewService(flows, datasets, accounts, runRepo, nodes)
 	connections := admin.NewConnectionService(grants, modelConnections, lake, kodo.NewRegionResolver())
 	routes := router.Handlers{
 		Connections:   handler.NewConnectionHandler(connections),

@@ -14,6 +14,8 @@ import (
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
+	"github.com/sunqirui1987/pi-las/api/service/workflow/graph"
+	flowrun "github.com/sunqirui1987/pi-las/api/service/workflow/run"
 )
 
 // TestWorkflowDatasetPassthrough 验证固定修订输出，以及删除定义和结果后的回执与恢复能力。
@@ -29,16 +31,16 @@ func TestWorkflowDatasetPassthrough(t *testing.T) {
 	input := workflowRecording(t, db, routes)
 	path := consoleWorkflows + "/" + flow.ID
 	runs := path + "/runs"
-	incomplete := testDatasetJSON(t, workflow.RunRequest{Revision: flow.Revision, DatasetID: input})
+	incomplete := testDatasetJSON(t, flowrun.Request{Revision: flow.Revision, DatasetID: input})
 	requireStatus(t, call(routes, http.MethodPost, runs, consoleToken, consoleOrigin, "incomplete", incomplete), http.StatusUnprocessableEntity)
 
 	change.Revision = flow.Revision
-	change.Graph.Edges = []workflow.Edge{{From: workflow.InputNode, To: workflow.OutputNode}}
+	change.Graph.Edges = []graph.Edge{{From: graph.InputNode, To: graph.OutputNode}}
 	saved := call(routes, http.MethodPut, path, consoleToken, consoleOrigin, "", testDatasetJSON(t, change))
 	flow = workflowResponse[workflow.Detail](t, saved, http.StatusOK)
-	body := testDatasetJSON(t, workflow.RunRequest{Revision: flow.Revision, DatasetID: input})
+	body := testDatasetJSON(t, flowrun.Request{Revision: flow.Revision, DatasetID: input})
 	response := call(routes, http.MethodPost, runs, consoleToken, consoleOrigin, "passthrough", body)
-	accepted := workflowResponse[workflow.RunView](t, response, http.StatusAccepted)
+	accepted := workflowResponse[flowrun.View](t, response, http.StatusAccepted)
 	if accepted.ID == "" || accepted.Status != "PENDING" || len(accepted.Steps) != 0 {
 		t.Fatal("直连应持久化一个无需子步骤的待处理回执")
 	}
@@ -54,7 +56,7 @@ func TestWorkflowDatasetPassthrough(t *testing.T) {
 	_, restarted := workflowFixture(t, db, objects)
 	runQueuedStep(t, ctx, restarted)
 	result := call(routes, http.MethodGet, runs+"/"+accepted.ID, consoleToken, "", "", "")
-	finished := workflowResponse[workflow.RunView](t, result, http.StatusOK)
+	finished := workflowResponse[flowrun.View](t, result, http.StatusOK)
 	if finished.Status != "COMPLETED" || finished.ResultID == "" || finished.ResultID == input || len(finished.Steps) != 0 {
 		t.Fatalf("直连结算应生成独立结果且没有子步骤，实际 %s/%s", finished.Status, finished.Code)
 	}
@@ -69,7 +71,7 @@ func TestWorkflowDatasetPassthrough(t *testing.T) {
 	}
 
 	second := call(routes, http.MethodPost, runs, consoleToken, consoleOrigin, "changed-source", body)
-	queued := workflowResponse[workflow.RunView](t, second, http.StatusAccepted)
+	queued := workflowResponse[flowrun.View](t, second, http.StatusAccepted)
 	directory := call(routes, http.MethodGet, consoleWorkflows, consoleToken, "", "", "")
 	items := workflowResponse[struct{ Items []workflow.DirectoryItem }](t, directory, http.StatusOK).Items
 	if len(items) != 1 || items[0].ID != flow.ID {
@@ -97,7 +99,7 @@ func TestWorkflowDatasetPassthrough(t *testing.T) {
 	}
 	runQueuedStep(t, ctx, restarted)
 	result = call(routes, http.MethodGet, runs+"/"+queued.ID, consoleToken, "", "", "")
-	failed := workflowResponse[workflow.RunView](t, result, http.StatusOK)
+	failed := workflowResponse[flowrun.View](t, result, http.StatusOK)
 	if failed.Status != "FAILED" || failed.Code != "INPUT_REVISION_CHANGED" || failed.ResultID != "" {
 		t.Fatalf("输入修订变化时不能发布结果，实际 %s/%s", failed.Status, failed.Code)
 	}
@@ -141,11 +143,11 @@ func TestWorkflowDatasetPassthrough(t *testing.T) {
 	if err != nil || remaining != 0 {
 		t.Fatalf("删除登记应同时移除固定结果索引：%d，%v", remaining, err)
 	}
-	retained := workflowResponse[workflow.RunView](t, call(routes, http.MethodGet, runs+"/"+accepted.ID, consoleToken, "", "", ""), http.StatusOK)
+	retained := workflowResponse[flowrun.View](t, call(routes, http.MethodGet, runs+"/"+accepted.ID, consoleToken, "", "", ""), http.StatusOK)
 	if retained.Status != "COMPLETED" || retained.ResultID != "" || !retained.ResultDeleted {
 		t.Fatal("已删除的结果应从原成功回执移除链接并标为已删除")
 	}
-	history := workflowResponse[struct{ Items []workflow.RunView }](t, call(routes, http.MethodGet, runs, consoleToken, "", "", ""), http.StatusOK)
+	history := workflowResponse[struct{ Items []flowrun.View }](t, call(routes, http.MethodGet, runs, consoleToken, "", "", ""), http.StatusOK)
 	if len(history.Items) != 2 || !history.Items[1].ResultDeleted || history.Items[1].ResultID != "" {
 		t.Fatal("历史列表也应标记结果已删除")
 	}

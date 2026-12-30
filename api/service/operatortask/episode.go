@@ -16,6 +16,12 @@ import (
 
 // WorkflowSnapshot 的步骤映射仅供运行使用，发布时只提取结果清单。
 type WorkflowSnapshot struct {
+	// Counts 固定本次执行范围内各卡的录制数，禁止用总输出数替代分支输入数。
+	Counts map[string]int `json:"counts,omitempty"`
+	// Parents 固定各工作节点的直接上游，供重启后继续调度。
+	Parents map[string][]string `json:"dependencies,omitempty"`
+	// Actions 为每条录制保留唯一的主时间线来源。
+	Actions map[int64]string `json:"actions,omitempty"`
 	dataset.ResultSnapshot
 	Parallelism int
 	ResumeID    string
@@ -134,9 +140,14 @@ func (s *TaskService) workflowInput(ctx context.Context, task entity.OperatorTas
 			// 本地步骤也必须有当前运行的一条确切关联，不能借工作流用途独立调用。
 			return nil, 0, nil
 		}
+		// 视频可能还绑定其他分支的标注。取片只核验实际目录，多输入外发还须复核其余来源。
+		if call.Kind != "video" || len(snapshot.Bindings) > 1 {
+			if err := s.datasets.VerifyWorkflowInput(ctx, row.InputID, snapshot.ResultSnapshot); err != nil {
+				return nil, 0, err
+			}
+		}
 		if call.Kind != "video" {
-			// 普通 JSON 已由步骤固定；外发前仍检查输入修订，禁止换绑后继续发送。
-			return nil, 0, s.datasets.VerifyWorkflowInput(ctx, row.InputID, snapshot.ResultSnapshot)
+			return nil, 0, nil
 		}
 		camera, duration, err := dataset.WorkflowCamera(sample, call.Camera)
 		if err != nil {
@@ -149,8 +160,12 @@ func (s *TaskService) workflowInput(ctx context.Context, task entity.OperatorTas
 			}
 			duration = call.WindowEnd - call.WindowStart
 		}
-		clip, err := s.datasets.PreviewVideo(ctx, row.InputID, dataset.VideoSelection{
-			Episode:     int(step.Episode),
+		media, ok := snapshot.Media[step.Episode]
+		if !ok || media.DatasetID == "" {
+			return nil, 0, forbiddenEpisode()
+		}
+		clip, err := s.datasets.PreviewVideo(ctx, media.DatasetID, dataset.VideoSelection{
+			Episode:     int(media.Episode),
 			Camera:      camera,
 			Revision:    sample.Revision,
 			WaitForSlot: true,

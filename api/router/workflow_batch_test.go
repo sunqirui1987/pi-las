@@ -13,6 +13,8 @@ import (
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/service/operator"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
+	"github.com/sunqirui1987/pi-las/api/service/workflow/graph"
+	flowrun "github.com/sunqirui1987/pi-las/api/service/workflow/run"
 	"github.com/sunqirui1987/pi-las/api/service/worknode"
 )
 
@@ -85,19 +87,19 @@ func TestBatchResume(t *testing.T) {
 	routes, pool := assembleTaskRoutes(t, db, newEpisodeStorage(t), task)
 	change := workflow.Change{
 		Name: "断点检查",
-		Graph: workflow.Graph{
-			Nodes: []workflow.Node{{ID: "check", Ref: worknode.Ref{ID: "system:batch_projection", Version: 1}}},
-			Edges: []workflow.Edge{{From: "input", To: "check"}, {From: "check", To: "output"}},
+		Graph: graph.Canvas{
+			Nodes: []graph.Node{{ID: "check", Ref: worknode.Ref{ID: "system:batch_projection", Version: 1}}},
+			Edges: []graph.Edge{{From: "input", To: "check"}, {From: "check", To: "output"}},
 		},
 	}
 	flow := workflowResponse[workflow.Detail](t, call(routes, http.MethodPost, consoleWorkflows, consoleToken, consoleOrigin, "", testDatasetJSON(t, change)), http.StatusCreated)
 	path := consoleWorkflows + "/" + flow.ID + "/runs"
-	input := workflow.RunRequest{Revision: flow.Revision, DatasetID: workflowRecording(t, db, routes), Parallelism: 2}
+	input := flowrun.Request{Revision: flow.Revision, DatasetID: workflowRecording(t, db, routes), Parallelism: 2}
 	// execute 只通过正式控制台路由受理和读取，工作进程使用真实数据库租约。
-	execute := func(key string) workflow.RunView {
+	execute := func(key string) flowrun.View {
 		t.Helper()
 		response := call(routes, http.MethodPost, path, consoleToken, consoleOrigin, key, testDatasetJSON(t, input))
-		run := workflowResponse[workflow.RunView](t, response, http.StatusAccepted)
+		run := workflowResponse[flowrun.View](t, response, http.StatusAccepted)
 		return finishCacheRun(t, t.Context(), routes, pool, path, run.ID)
 	}
 	first := execute("batch-1")

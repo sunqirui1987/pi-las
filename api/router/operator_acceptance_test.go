@@ -72,7 +72,7 @@ func TestOperatorAcceptance(t *testing.T) {
 		files:          make(map[string][]byte),
 	}}
 	cloud := &acceptanceCloud{media: make(map[string]bool)}
-	routes, pool := assemblePublishedRoutes(t, db, bucket, &http.Client{Transport: cloud}, lasResolver{}, 1, nil)
+	routes, pool := assemblePublishedRoutes(t, db, bucket, &http.Client{Transport: cloud}, lasResolver{}, 1)
 	logger := logging.New(io.Discard)
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		routes.ServeHTTP(w, r.WithContext(logging.WithLogger(r.Context(), logger)))

@@ -21,6 +21,8 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/operatortask"
 	"github.com/sunqirui1987/pi-las/api/service/taskqueue"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
+	"github.com/sunqirui1987/pi-las/api/service/workflow/graph"
+	flowrun "github.com/sunqirui1987/pi-las/api/service/workflow/run"
 	"github.com/sunqirui1987/pi-las/api/storage"
 )
 
@@ -165,14 +167,14 @@ func TestSharedQueueConcurrency(t *testing.T) {
 	routes, pool := workflowPoolFixture(t, db, objects, 8, registration)
 	change := workflow.Change{
 		Name:  "共享队列输出夹具",
-		Graph: workflow.Graph{Edges: []workflow.Edge{{From: "input", To: "output"}}},
+		Graph: graph.Canvas{Edges: []graph.Edge{{From: "input", To: "output"}}},
 	}
 	created := call(routes, http.MethodPost, consoleWorkflows, consoleToken, consoleOrigin, "", testDatasetJSON(t, change))
 	flow := workflowResponse[workflow.Detail](t, created, http.StatusCreated)
-	input := workflow.RunRequest{Revision: flow.Revision, DatasetID: workflowRecording(t, db, routes)}
+	input := flowrun.Request{Revision: flow.Revision, DatasetID: workflowRecording(t, db, routes)}
 	path := consoleWorkflows + "/" + flow.ID + "/runs"
 	accepted := call(routes, http.MethodPost, path, consoleToken, consoleOrigin, "mixed-run", testDatasetJSON(t, input))
-	run := workflowResponse[workflow.RunView](t, accepted, http.StatusAccepted)
+	run := workflowResponse[flowrun.View](t, accepted, http.StatusAccepted)
 	var operatorIDs []string
 	for index := range 7 {
 		key := fmt.Sprintf("job-%d", index)
@@ -218,7 +220,7 @@ func TestSharedQueueConcurrency(t *testing.T) {
 	}
 	waitQueueReceipt(t, func() string { return queueOperatorStatus(t, routes, greetingTask, ninthID) })
 	waitQueueReceipt(t, func() string {
-		return workflowResponse[workflow.RunView](t, call(routes, http.MethodGet, path+"/"+run.ID, consoleToken, "", "", ""), http.StatusOK).Status
+		return workflowResponse[flowrun.View](t, call(routes, http.MethodGet, path+"/"+run.ID, consoleToken, "", "", ""), http.StatusOK).Status
 	})
 	stop()
 	logText := logs.String()
@@ -238,17 +240,17 @@ func TestSharedQueueSingleWorker(t *testing.T) {
 	routes, pool := workflowPoolFixture(t, db, newEpisodeStorage(t), 1)
 	flow := saveFixtureWorkflow(t, routes)
 	flowID := flow.ID
-	input := workflow.RunRequest{Revision: flow.Revision, DatasetID: workflowRecording(t, db, routes)}
+	input := flowrun.Request{Revision: flow.Revision, DatasetID: workflowRecording(t, db, routes)}
 	path := consoleWorkflows + "/" + flowID + "/runs"
 	var logs bytes.Buffer
 	stop := startQueueWorkers(t, pool, &logs)
 	accepted := call(routes, http.MethodPost, path, consoleToken, consoleOrigin, "single-run", testDatasetJSON(t, input))
-	run := workflowResponse[workflow.RunView](t, accepted, http.StatusAccepted)
+	run := workflowResponse[flowrun.View](t, accepted, http.StatusAccepted)
 	acceptedTask := submitOperator(routes, memberOperators, consoleToken, "single-op", greetingTask, robot, false)
 	taskID := taskReceipt(t, acceptedTask, http.StatusAccepted, "PENDING").Metadata.ID
 	waitQueueReceipt(t, func() string { return queueOperatorStatus(t, routes, greetingTask, taskID) })
 	waitQueueReceipt(t, func() string {
-		current := workflowResponse[workflow.RunView](t, call(routes, http.MethodGet, path+"/"+run.ID, consoleToken, "", "", ""), http.StatusOK)
+		current := workflowResponse[flowrun.View](t, call(routes, http.MethodGet, path+"/"+run.ID, consoleToken, "", "", ""), http.StatusOK)
 		if current.Status == "COMPLETED" && current.ResultID == "" {
 			t.Fatal("工作流成功时必须已发布结果数据集")
 		}

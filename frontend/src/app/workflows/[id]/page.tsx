@@ -2,6 +2,7 @@
 import { notFound } from "next/navigation";
 import { WorkflowPageContent } from "../../../features/workflows/workflow-editor";
 import "@xyflow/react/dist/style.css";
+import "../../../features/datasets/dataset-preview.css";
 import "../workflows.css";
 import "../run-history.css";
 import "../canvas-studio.css";

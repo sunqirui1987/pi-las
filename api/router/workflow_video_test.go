@@ -20,7 +20,10 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/operator/modelconnection"
 	"github.com/sunqirui1987/pi-las/api/service/taskqueue"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
+	"github.com/sunqirui1987/pi-las/api/service/workflow/graph"
+	flowrun "github.com/sunqirui1987/pi-las/api/service/workflow/run"
 	"github.com/sunqirui1987/pi-las/api/service/worknode"
+	"github.com/sunqirui1987/pi-las/api/service/worknode/binding"
 	"github.com/sunqirui1987/pi-las/api/store"
 )
 
@@ -60,13 +63,13 @@ func TestWorkflowVideoRun(t *testing.T) {
 	}
 	change := workflow.Change{
 		Name: "逐条动作标注",
-		Graph: workflow.Graph{
-			Nodes: []workflow.Node{{ID: "annotate", Ref: worknode.Ref{ID: "system:" + actionTask, Version: 2}}},
-			Edges: []workflow.Edge{{From: "input", To: "annotate"}, {From: "annotate", To: "output"}},
+		Graph: graph.Canvas{
+			Nodes: []graph.Node{{ID: "annotate", Ref: worknode.Ref{ID: "system:" + actionTask, Version: 2}}},
+			Edges: []graph.Edge{{From: "input", To: "annotate"}, {From: "annotate", To: "output"}},
 		},
 	}
 	flow := workflowResponse[workflow.Detail](t, call(routes, http.MethodPost, consoleWorkflows, consoleToken, consoleOrigin, "", testDatasetJSON(t, change)), http.StatusCreated)
-	input := workflow.RunRequest{Revision: flow.Revision, DatasetID: workflowRecording(t, db, routes)}
+	input := flowrun.Request{Revision: flow.Revision, DatasetID: workflowRecording(t, db, routes)}
 	other := workflowOtherMember(t, db)
 	path := consoleWorkflows + "/" + flow.ID
 	body := testDatasetJSON(t, input)
@@ -84,7 +87,7 @@ func TestWorkflowVideoRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	// submit 使用成员会话和显式幂等键受理一次运行。
-	submit := func(key string) workflow.RunView {
+	submit := func(key string) flowrun.View {
 		t.Helper()
 		request := httptest.NewRequest(http.MethodPost, path+"/runs", strings.NewReader(body))
 		request.Header.Set("Content-Type", "application/json")
@@ -93,16 +96,16 @@ func TestWorkflowVideoRun(t *testing.T) {
 		request.AddCookie(other)
 		response := httptest.NewRecorder()
 		routes.ServeHTTP(response, request)
-		run := workflowResponse[workflow.RunView](t, response, http.StatusAccepted)
+		run := workflowResponse[flowrun.View](t, response, http.StatusAccepted)
 		if run.Status != "PENDING" || run.Code != "" {
 			t.Fatal("视频运行应与普通步骤一样直接排队")
 		}
 		return run
 	}
 	// read 使用原发起人的会话读取运行结果。
-	read := func(id string) workflow.RunView {
+	read := func(id string) flowrun.View {
 		t.Helper()
-		return workflowResponse[workflow.RunView](t, accountCall(routes, http.MethodGet, path+"/runs/"+id, other, "", ""), http.StatusOK)
+		return workflowResponse[flowrun.View](t, accountCall(routes, http.MethodGet, path+"/runs/"+id, other, "", ""), http.StatusOK)
 	}
 	queued := submit("direct")
 	if submit("direct").ID != queued.ID || model.clips != 0 {
@@ -147,13 +150,13 @@ func TestWorkflowVideoRun(t *testing.T) {
 	}
 
 	// 画布的两种局部运行也直接调用算子，只返回本人的逐条结果。
-	for _, mode := range []string{workflow.ModeNode, workflow.ModeThrough} {
+	for _, mode := range []string{graph.ModeNode, graph.ModeThrough} {
 		local := input
 		local.Mode = mode
 		local.TargetNodeID = "annotate"
 		model.clips = 0
 		response := call(routes, http.MethodPost, path+"/runs", consoleToken, consoleOrigin, mode, testDatasetJSON(t, local))
-		accepted := workflowResponse[workflow.RunView](t, response, http.StatusAccepted)
+		accepted := workflowResponse[flowrun.View](t, response, http.StatusAccepted)
 		result := finishCacheRun(t, ctx, routes, restarted, path+"/runs", accepted.ID)
 		if result.Status != "COMPLETED" || result.ResultID != "" || len(result.Steps) != 2 || model.clips != 2 {
 			t.Fatalf("%s 应逐条执行且不发布共享数据集，实际 %s/%s", mode, result.Status, result.Code)
@@ -280,7 +283,7 @@ func (m *workflowVideoModel) respond(request *http.Request) (*http.Response, err
 	}
 	episode := m.clips
 	if m.combined {
-		episode = m.clips / 2
+		episode = m.clips % 2
 	}
 	if !ok || err != nil || episode >= 2 {
 		m.t.Fatal("模型必须按顺序收到每条 Episode 的独立片段")
@@ -299,7 +302,7 @@ func (m *workflowVideoModel) respond(request *http.Request) (*http.Response, err
 		summary = fmt.Sprintf(`{"segments":[{"start":0,"end":1,"description":%q}]}`, m.sopCandidate)
 	}
 	if m.combined {
-		if m.clips%2 == 0 {
+		if m.clips < 2 {
 			summary = fmt.Sprintf(`{"objects":[{"category":"杯子","instances":[{"id":"obj_001","name":%q,"description":"杯子","interactions":[{"start":0,"end":1,"arm":"unknown","evidence":"拿起杯子"}]}]}]}`, label)
 		} else {
 			if !strings.Contains(prompt.String(), label) || strings.Contains(prompt.String(), fmt.Sprintf("fixture-episode-%d", 1-episode)) {
@@ -339,23 +342,41 @@ func mockVideoWorkflow(t *testing.T, model *workflowVideoModel) (http.Handler, *
 	return routes, pool, workflowRecording(t, db, routes)
 }
 
-// TestWorkflowObjectActions 在 HTTP 替身中检查组合节点跨两条视频传递提示并写回两个字段。
+// objectAndActionNodes 在画布上显式连接两个独立算子，物品输出只作为同一条录制的动作提示。
+func objectAndActionNodes() []graph.Node {
+	return []graph.Node{
+		{ID: "objects", Ref: worknode.Ref{ID: "system:" + objectTask, Version: 2}},
+		{
+			ID:  "motion",
+			Ref: worknode.Ref{ID: "system:" + actionTask, Version: 2},
+			Steps: fixtureBindings("run", binding.Input{
+				Source: "upstream", NodeID: "objects", Output: objectTask, Target: "/prompt_context",
+			}),
+		},
+	}
+}
+
+// TestWorkflowObjectActions 在 HTTP 替身中检查两个工作节点跨两条视频传递提示并写回结果。
 func TestWorkflowObjectActions(t *testing.T) {
 	model := &workflowVideoModel{t: t, combined: true}
 	routes, pool, datasetID := mockVideoWorkflow(t, model)
 	change := workflow.Change{
 		Name: "物品与动作",
-		Graph: workflow.Graph{
-			Nodes: []workflow.Node{{ID: "both", Ref: worknode.Ref{ID: "object_actions", Version: 2}}},
-			Edges: []workflow.Edge{{From: "input", To: "both"}, {From: "both", To: "output"}},
+		Graph: graph.Canvas{
+			Nodes: objectAndActionNodes(),
+			Edges: []graph.Edge{
+				{From: "input", To: "objects"},
+				{From: "objects", To: "motion"},
+				{From: "motion", To: "output"},
+			},
 		},
 	}
 	created := call(routes, http.MethodPost, consoleWorkflows, consoleToken, consoleOrigin, "", testDatasetJSON(t, change))
 	flow := workflowResponse[workflow.Detail](t, created, http.StatusCreated)
 	path := consoleWorkflows + "/" + flow.ID + "/runs"
-	input := workflow.RunRequest{Revision: flow.Revision, DatasetID: datasetID}
+	input := flowrun.Request{Revision: flow.Revision, DatasetID: datasetID}
 	response := call(routes, http.MethodPost, path, consoleToken, consoleOrigin, "both", testDatasetJSON(t, input))
-	accepted := workflowResponse[workflow.RunView](t, response, http.StatusAccepted)
+	accepted := workflowResponse[flowrun.View](t, response, http.StatusAccepted)
 	result := finishCacheRun(t, t.Context(), routes, pool, path, accepted.ID)
 	if result.Status != "COMPLETED" || result.ResultID == "" || len(result.Steps) != 4 || model.clips != 4 {
 		t.Fatalf("两条录制各运行两个算子，实际 %s/%s，片段数 %d", result.Status, result.Code, model.clips)
@@ -369,10 +390,10 @@ func TestWorkflowObjectActions(t *testing.T) {
 		if len(sample.Annotations) != 2 || len(sample.Episode.ActionSegments) != 1 {
 			t.Fatal("每条录制应保留物品、动作和时间轴")
 		}
-		for j, field := range []string{"objects", "actions"} {
+		for j, field := range []string{objectTask, actionTask} {
 			annotation := sample.Annotations[j]
 			if annotation.Field != field || !strings.Contains(annotation.Text, fmt.Sprintf("fixture-episode-%d", i)) {
-				t.Fatal("组合结果的字段或 Episode 不符")
+				t.Fatal("节点结果的字段或 Episode 不符")
 			}
 		}
 	}
@@ -382,22 +403,22 @@ func TestWorkflowObjectActions(t *testing.T) {
 func TestWorkflowSOP(t *testing.T) {
 	model := &workflowVideoModel{t: t, sopCandidate: "放下盒子"}
 	routes, pool, datasetID := mockVideoWorkflow(t, model)
-	node := workflow.Node{
+	node := graph.Node{
 		ID:    "sop",
 		Ref:   worknode.Ref{ID: "system:" + sopTask, Version: 2},
-		Steps: fixtureBindings("run", worknode.InputBinding{Source: "literal", Target: "/candidates", Value: []byte(`["重复","重复"]`)}),
+		Steps: fixtureBindings("run", binding.Input{Source: "literal", Target: "/candidates", Value: []byte(`["重复","重复"]`)}),
 	}
 	change := workflow.Change{
 		Name: "SOP 标注",
-		Graph: workflow.Graph{
-			Nodes: []workflow.Node{node},
-			Edges: []workflow.Edge{{From: "input", To: "sop"}, {From: "sop", To: "output"}},
+		Graph: graph.Canvas{
+			Nodes: []graph.Node{node},
+			Edges: []graph.Edge{{From: "input", To: "sop"}, {From: "sop", To: "output"}},
 		},
 	}
 	created := call(routes, http.MethodPost, consoleWorkflows, consoleToken, consoleOrigin, "", testDatasetJSON(t, change))
 	flow := workflowResponse[workflow.Detail](t, created, http.StatusCreated)
 	path := consoleWorkflows + "/" + flow.ID + "/runs"
-	input := workflow.RunRequest{Revision: flow.Revision, DatasetID: datasetID}
+	input := flowrun.Request{Revision: flow.Revision, DatasetID: datasetID}
 	bad := call(routes, http.MethodPost, path, consoleToken, consoleOrigin, "bad-sop", testDatasetJSON(t, input))
 	problem := workflowResponse[domain.Error](t, bad, http.StatusUnprocessableEntity)
 	if problem.NodeID != "sop" || model.clips != 0 {
@@ -407,7 +428,7 @@ func TestWorkflowSOP(t *testing.T) {
 	flow.Graph.Nodes[0].Steps[0].Bindings[0].Value = []byte(`["放下盒子"]`)
 	input.Revision = updateCacheGraph(t, routes, flow).Revision
 	response := call(routes, http.MethodPost, path, consoleToken, consoleOrigin, "fixed-sop", testDatasetJSON(t, input))
-	accepted := workflowResponse[workflow.RunView](t, response, http.StatusAccepted)
+	accepted := workflowResponse[flowrun.View](t, response, http.StatusAccepted)
 	result := finishCacheRun(t, t.Context(), routes, pool, path, accepted.ID)
 	if result.Status != "COMPLETED" || result.ResultID == "" || len(result.Steps) != 2 || model.clips != 2 {
 		t.Fatalf("修正后应逐条运行 SOP 并发布，实际 %s/%s", result.Status, result.Code)

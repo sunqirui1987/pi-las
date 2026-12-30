@@ -5,7 +5,7 @@ import type { FlowEdge } from "../../adapters/workflows/workflows";
 import { CanvasButton } from "./canvas-chrome";
 
 /** 端口选择只需要画布节点的地址与显示名称。 */
-type Port = { id: string; label: string };
+type Port = { id: string; label: string; input: boolean };
 
 /** 可访问地连接和断开端口，校验由画布共用规则处理。 */
 export function CanvasPorts({
@@ -26,8 +26,14 @@ export function CanvasPorts({
 }) {
   const [source, setSource] = useState("input");
   const [target, setTarget] = useState("output");
-  const from = ports.some((node) => node.id === source) ? source : "input";
+
   const to = ports.some((node) => node.id === target) ? target : "output";
+  const sources = ports.filter((port) =>
+    to === "preview"
+      ? port.input || port.id === "output"
+      : port.id !== "preview" && port.id !== "output",
+  );
+  const from = sources.some((node) => node.id === source) ? source : "input";
   return (
     <section
       className="studio-popover studio-connections"
@@ -54,13 +60,11 @@ export function CanvasPorts({
             value={from}
             onChange={(event) => setSource(event.target.value)}
           >
-            {ports
-              .filter((port) => port.id !== "output")
-              .map((port) => (
-                <option key={port.id} value={port.id}>
-                  {port.label}
-                </option>
-              ))}
+            {sources.map((port) => (
+              <option key={port.id} value={port.id}>
+                {port.label}
+              </option>
+            ))}
           </select>
         </label>
         <label>
@@ -70,7 +74,7 @@ export function CanvasPorts({
             onChange={(event) => setTarget(event.target.value)}
           >
             {ports
-              .filter((port) => port.id !== "input")
+              .filter((port) => !port.input)
               .map((port) => (
                 <option key={port.id} value={port.id}>
                   {port.label}

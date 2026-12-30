@@ -59,7 +59,7 @@ Provide a [private administrator configuration](deploy/README.md#首次部署与
 
 ## Operators
 
-Run any of the six built-in operators on its own or combine them into workflow nodes. The links below open sample results without calling a model.
+Run any of the six built-in operators on its own or connect their nodes in a workflow. The links below open sample results without calling a model.
 
 [![Catalog of six operators with sample media, online tests, and API instructions](docs/images/operators.png)](docs/images/operators.png)
 

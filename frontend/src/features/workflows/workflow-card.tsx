@@ -28,7 +28,7 @@ function WorkflowPreview({ preview }: { preview: GraphPreview }) {
         const bend = Math.max(width / 4, (target.x - x) / 2);
         return (
           <path
-            key={from}
+            key={from + ":" + to}
             d={`M ${x} ${y} C ${x + bend} ${y} ${target.x - bend} ${endY} ${target.x} ${endY}`}
           />
         );
@@ -94,7 +94,11 @@ export function WorkflowCard({
                 <RunTime value={item.last_run_at} compact /> ·{" "}
               </>
             )}
-            {item.preview && (item.preview.nodes?.length ?? 0) + 2 + " 个节点"}
+            {item.preview &&
+              (item.preview.nodes?.length ?? 0) +
+                2 +
+                (item.preview.preview ? 1 : 0) +
+                " 个节点"}
           </span>
         </span>
       </Link>

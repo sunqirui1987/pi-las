@@ -6,9 +6,9 @@ import (
 	"testing"
 
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
-	"github.com/sunqirui1987/pi-las/api/service/operator"
 	"github.com/sunqirui1987/pi-las/api/service/operator/builtin"
 	"github.com/sunqirui1987/pi-las/api/service/operatortask"
+	"github.com/sunqirui1987/pi-las/api/service/worknode/binding"
 )
 
 // mappingSample 构造有两个机位和一项任务的固定公开索引。
@@ -35,9 +35,9 @@ func TestBuiltinEpisodePlan(t *testing.T) {
 			continue
 		}
 		step := systemNode(def).Spec.Steps[0]
-		selected := StepBinding{Key: "run"}
+		selected := binding.Step{Key: "run"}
 		if def.EpisodeVideo {
-			selected.Bindings = []InputBinding{
+			selected.Bindings = []binding.Input{
 				{Target: "/video", Source: "camera", Camera: "side"},
 				{Target: "/query", Source: "literal", Value: []byte(`"补充提示"`)},
 			}
@@ -54,16 +54,16 @@ func TestBuiltinEpisodePlan(t *testing.T) {
 				if field.Source != "" {
 					continue
 				}
-				value, err := selectJSON(string(def.ExampleInput), field.Path, "json")
+				value, err := binding.SelectJSON(string(def.ExampleInput), field.Path, "json")
 				if err == nil {
-					selected.Bindings = append(selected.Bindings, InputBinding{Target: field.Path, Source: "literal", Value: []byte(value)})
+					selected.Bindings = append(selected.Bindings, binding.Input{Target: field.Path, Source: "literal", Value: []byte(value)})
 				}
 			}
 			if template.ID == "video_annotation" {
-				selected.Bindings = []InputBinding{{Target: "/inputs/audit_rule", Source: "literal", Value: []byte(`"按规则审核"`)}}
+				selected.Bindings = []binding.Input{{Target: "/inputs/audit_rule", Source: "literal", Value: []byte(`"按规则审核"`)}}
 			}
 		}
-		node := Instance{ID: "fixture", Steps: []StepBinding{selected}}
+		node := Instance{ID: "fixture", Steps: []binding.Step{selected}}
 		compiled, call, err := compileStep(node, sample, step, nil, entry, state, nil, false)
 		if err != nil || compiled.Episode != 7 || !call.Matches(def, state.Revision) {
 			t.Fatalf("%s 生成步骤失败 %v", def.ID, err)
@@ -74,7 +74,7 @@ func TestBuiltinEpisodePlan(t *testing.T) {
 		if call.Camera != "side" || compiled.Execution != "" {
 			t.Fatal("未固定机位或错误复用")
 		}
-		raw, err := assemble(def.Workflow.Templates[0], call, compiled, nil, nil)
+		raw, err := binding.Assemble(def.Workflow.Templates[0], call, compiled, nil, nil)
 		var params struct {
 			Model      string   `json:"model_name"`
 			Query      string   `json:"query"`
@@ -94,29 +94,6 @@ func TestBuiltinEpisodePlan(t *testing.T) {
 		if _, _, err := compileStep(node, sample, step, nil, entry, state, nil, false); err == nil {
 			t.Fatal("不能回退到其他机位")
 		}
-	}
-}
-
-// TestEpisodeValues 验证不同 JSON 契约的默认值与结果类型，不为布尔值猜测业务含义。
-func TestEpisodeValues(t *testing.T) {
-	sample := mappingSample(t)
-	for kind, want := range map[string]string{"number": "7", "integer": "7", "string": "7", "array": `["移动"]`, "null": "null"} {
-		value, err := EpisodeInput(sample, operator.TaskDefinition{TaskInput: operator.TaskInput{InputType: kind}})
-		if err != nil || value != want {
-			t.Fatalf("%s 默认映射错误：%v", kind, err)
-		}
-	}
-	if _, err := EpisodeInput(sample, operator.TaskDefinition{TaskInput: operator.TaskInput{InputType: "boolean"}}); err == nil {
-		t.Fatal("布尔输入需要明确的绑定")
-	}
-	for raw, want := range map[string]string{`""`: "", "false": "false", "[]": "[]", "9007199254740993": "9007199254740993"} {
-		value, err := stepOutput(operatortask.EpisodeCall{}, json.RawMessage(raw))
-		if err != nil || value != want {
-			t.Fatal("结果投影改变了空值、数组或精确数值")
-		}
-	}
-	if _, err := stepOutput(operatortask.EpisodeCall{ResultField: "summary"}, json.RawMessage(`{"summary":null}`)); err == nil {
-		t.Fatal("显式 null 不能替代已声明的 JSON 文本")
 	}
 }
 

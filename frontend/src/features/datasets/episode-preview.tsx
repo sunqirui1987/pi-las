@@ -99,6 +99,12 @@ export function EpisodePreview({
       <header className="dataset-episode-heading">
         <div>
           <h3>Episode {episode.episode_index}</h3>
+          {sample.origin && (
+            <p>
+              来源 {sample.origin.dataset_id.slice(-8)} · 原 Episode{" "}
+              {sample.origin.episode}
+            </p>
+          )}
           {!!episode.tasks?.length && <p>{episode.tasks.join("；")}</p>}
         </div>
         <dl className="dataset-episode-facts" aria-label="录制信息">

@@ -3,6 +3,8 @@ package dataset
 
 import (
 	"context"
+	"encoding/json"
+	"github.com/sunqirui1987/pi-las/api/domain"
 
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/lerobot"
@@ -13,10 +15,12 @@ const previewSamples = 20
 
 // PreviewSample 返回样本身份与 Episode 索引摘要。
 type PreviewSample struct {
-	Annotations []Annotation    `json:"annotations,omitempty"`
-	ID          string          `json:"sample_id"`
-	Revision    string          `json:"input_revision"`
-	Episode     lerobot.Episode `json:"episode"`
+	PrimaryAction string          `json:"primary_action,omitempty"`
+	Origin        *Origin         `json:"origin,omitempty"`
+	Annotations   []Annotation    `json:"annotations,omitempty"`
+	ID            string          `json:"sample_id"`
+	Revision      string          `json:"input_revision"`
+	Episode       lerobot.Episode `json:"episode"`
 }
 
 // Preview 是完整索引的一个有界页面，不读取视频和轨迹正文。
@@ -44,7 +48,7 @@ func (s *DatasetService) PreviewDataset(ctx context.Context, id string, page int
 	read, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
 	if item.Result != nil {
-		if err := s.storage.AuthorizeRead(read, identity.WorkspaceID, item.Location); err != nil {
+		if err := s.authorizeResult(read, identity.WorkspaceID, *item.Result); err != nil {
 			return Preview{}, err
 		}
 		return resultPage(*item.Result, page), nil
@@ -84,4 +88,16 @@ func previewPage(total, page int) (Preview, int, int) {
 // preview 投影可公开的 Episode 摘要，不返回底层对象清单。
 func (sample recordingSample) preview() PreviewSample {
 	return PreviewSample{Annotations: sample.Annotations, ID: sample.ID, Revision: sample.Revision, Episode: sample.Episode}
+}
+
+// ValidateAnnotations 对直接合并与算子发布执行相同的单条导出限制。
+func (sample *PreviewSample) ValidateAnnotations() error {
+	encoded, err := json.Marshal(sample.Annotations)
+	if err != nil {
+		return err
+	}
+	if len(sample.Annotations) > 64 || len(encoded) > 8<<20 {
+		return domain.Problem("DATASET_LIMIT", "annotations", "标注数量或编码体积超出导出上限")
+	}
+	return nil
 }

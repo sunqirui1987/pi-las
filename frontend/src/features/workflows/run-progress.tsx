@@ -91,7 +91,9 @@ export function RunOverview({
           </span>
         </div>
       )}
-      {run.layout && !total && <span>输入直连输出</span>}
+      {run.layout && !total && (
+        <span>{run.inputs ? "合并发布" : "输入直连输出"}</span>
+      )}
       {caption && (
         <span className="studio-current-step" title={caption}>
           {caption}

@@ -24,6 +24,8 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/operator/modelconnection"
 	"github.com/sunqirui1987/pi-las/api/service/taskqueue"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
+	"github.com/sunqirui1987/pi-las/api/service/workflow/graph"
+	flowrun "github.com/sunqirui1987/pi-las/api/service/workflow/run"
 	"github.com/sunqirui1987/pi-las/api/service/worknode"
 	"github.com/sunqirui1987/pi-las/api/storage"
 	"github.com/sunqirui1987/pi-las/api/storage/kodo"
@@ -92,9 +94,9 @@ func saveFixtureWorkflow(t *testing.T, routes http.Handler) workflow.Detail {
 	t.Helper()
 	change := workflow.Change{
 		Name: "录制标注",
-		Graph: workflow.Graph{
-			Nodes: []workflow.Node{{ID: "greet", Ref: worknode.Ref{ID: "system:" + greetingTask, Version: 1}}},
-			Edges: []workflow.Edge{{From: "input", To: "greet"}, {From: "greet", To: "output"}},
+		Graph: graph.Canvas{
+			Nodes: []graph.Node{{ID: "greet", Ref: worknode.Ref{ID: "system:" + greetingTask, Version: 1}}},
+			Edges: []graph.Edge{{From: "input", To: "greet"}, {From: "greet", To: "output"}},
 		},
 	}
 	created := call(routes, http.MethodPost, consoleWorkflows, consoleToken, consoleOrigin, "", testDatasetJSON(t, change))
@@ -115,7 +117,7 @@ func TestWorkflowRunRecovery(t *testing.T) {
 	routes = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		loggedRoutes.ServeHTTP(w, r.WithContext(logging.WithLogger(r.Context(), logger)))
 	})
-	input := workflow.RunRequest{Revision: flow.Revision, DatasetID: workflowRecording(t, db, routes)}
+	input := flowrun.Request{Revision: flow.Revision, DatasetID: workflowRecording(t, db, routes)}
 	path := consoleWorkflows + "/" + flowID + "/runs"
 	body := testDatasetJSON(t, input)
 	requireStatus(t, call(routes, http.MethodPost, path, "", consoleOrigin, "anonymous", body), http.StatusUnauthorized)
@@ -125,7 +127,7 @@ func TestWorkflowRunRecovery(t *testing.T) {
 		return call(routes, http.MethodPost, path, consoleToken, consoleOrigin, "shared-key", body)
 	})
 	first := responses[0]
-	accepted := workflowResponse[workflow.RunView](t, first, http.StatusAccepted)
+	accepted := workflowResponse[flowrun.View](t, first, http.StatusAccepted)
 	if accepted.ID == "" || accepted.Status != "PENDING" || accepted.Version != 1 {
 		t.Fatal("首次受理必须写入快照和排队回执")
 	}
@@ -138,7 +140,7 @@ func TestWorkflowRunRecovery(t *testing.T) {
 	updated := workflow.Change{Name: "录制标注已更新", Revision: flow.Revision, Graph: flow.Graph}
 	response := call(routes, http.MethodPut, consoleWorkflows+"/"+flowID, consoleToken, consoleOrigin, "", testDatasetJSON(t, updated))
 	latest := workflowResponse[workflow.Detail](t, response, http.StatusOK)
-	newRevision := testDatasetJSON(t, workflow.RunRequest{Revision: latest.Revision, DatasetID: input.DatasetID})
+	newRevision := testDatasetJSON(t, flowrun.Request{Revision: latest.Revision, DatasetID: input.DatasetID})
 	requireStatus(t, call(routes, http.MethodPost, path, consoleToken, consoleOrigin, "shared-key", newRevision), http.StatusConflict)
 	requireStatus(t, call(routes, http.MethodPost, path, consoleToken, consoleOrigin, "stale-revision", body), http.StatusConflict)
 	replayed := call(routes, http.MethodPost, path, consoleToken, consoleOrigin, "shared-key", body)
@@ -155,7 +157,7 @@ func TestWorkflowRunRecovery(t *testing.T) {
 	requireDirectoryRunStatus(t, call(routes, http.MethodGet, consoleWorkflows, consoleToken, "", "", ""), flowID, "PENDING")
 	requireDirectoryRunStatus(t, accountCall(routes, http.MethodGet, consoleWorkflows, other, "", ""), flowID, "")
 	requireStatus(t, accountCall(routes, http.MethodGet, runURL, other, "", ""), http.StatusNotFound)
-	list := workflowResponse[struct{ Items []workflow.RunView }](t, accountCall(routes, http.MethodGet, path, other, "", ""), http.StatusOK)
+	list := workflowResponse[struct{ Items []flowrun.View }](t, accountCall(routes, http.MethodGet, path, other, "", ""), http.StatusOK)
 	if len(list.Items) != 0 {
 		t.Fatal("其他成员不能列出原发起人回执")
 	}
@@ -215,7 +217,7 @@ func TestWorkflowRunRecovery(t *testing.T) {
 	for range 4 {
 		runQueuedStep(t, ctx, restarted)
 	}
-	finished := workflowResponse[workflow.RunView](t, call(routes, http.MethodGet, runURL, consoleToken, "", "", ""), http.StatusOK)
+	finished := workflowResponse[flowrun.View](t, call(routes, http.MethodGet, runURL, consoleToken, "", "", ""), http.StatusOK)
 	if finished.Status != "COMPLETED" || finished.Version != 1 || finished.ResultID == "" || finished.EndedAt == nil {
 		t.Fatal("成功回执没有提交固定版本与结果数据集")
 	}
@@ -255,7 +257,7 @@ func TestWorkflowRunRecovery(t *testing.T) {
 	input.DatasetID = finished.ResultID
 	input.Revision = latest.Revision
 	next := call(routes, http.MethodPost, path, consoleToken, consoleOrigin, "use-result", testDatasetJSON(t, input))
-	nextRun := workflowResponse[workflow.RunView](t, next, http.StatusAccepted)
+	nextRun := workflowResponse[flowrun.View](t, next, http.StatusAccepted)
 	for range 2 {
 		for range 3 {
 			runQueuedStep(t, ctx, restarted)
@@ -267,7 +269,7 @@ func TestWorkflowRunRecovery(t *testing.T) {
 		}
 	}
 	runQueuedStep(t, ctx, restarted)
-	failed := workflowResponse[workflow.RunView](t, call(routes, http.MethodGet, path+"/"+nextRun.ID, consoleToken, "", "", ""), http.StatusOK)
+	failed := workflowResponse[flowrun.View](t, call(routes, http.MethodGet, path+"/"+nextRun.ID, consoleToken, "", "", ""), http.StatusOK)
 	if failed.Status != "FAILED" || failed.Code != "INPUT_REVISION_CHANGED" || failed.ResultID != "" {
 		t.Fatalf("输入修订变化应结算失败且没有输出，实际 %s/%s", failed.Status, failed.Code)
 	}

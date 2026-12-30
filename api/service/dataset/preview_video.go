@@ -85,7 +85,23 @@ func (s *DatasetService) PreviewVideo(ctx context.Context, id string, selection 
 	}) {
 		return nil, previewRevisionChanged()
 	}
-	samples, err := s.readRecordingSamples(read, identity.WorkspaceID, item.Location)
+	location := item.Location
+	if item.Result != nil && len(item.Result.Sources) > 0 {
+		if err := s.authorizeResult(read, identity.WorkspaceID, *item.Result); err != nil {
+			return nil, err
+		}
+		for _, sample := range item.Result.Samples {
+			if sample.Episode.Index == int64(selection.Episode) && sample.Origin != nil {
+				location = item.Result.Sources[sample.Origin.DatasetID]
+				selection.Episode = int(sample.Origin.Episode)
+				break
+			}
+		}
+		if !location.Valid() {
+			return nil, previewRevisionChanged()
+		}
+	}
+	samples, err := s.readRecordingSamples(read, identity.WorkspaceID, location)
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +111,7 @@ func (s *DatasetService) PreviewVideo(ctx context.Context, id string, selection 
 	if index < 0 || samples[index].Revision != selection.Revision {
 		return nil, previewRevisionChanged()
 	}
-	clip, err := s.readPreviewClip(read, identity.WorkspaceID, item.Location, samples[index], selection)
+	clip, err := s.readPreviewClip(read, identity.WorkspaceID, location, samples[index], selection)
 	if err != nil {
 		return nil, err
 	}

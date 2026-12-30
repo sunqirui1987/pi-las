@@ -1,9 +1,12 @@
 /** 深色画布的工具按钮、顶部命令以及添加菜单。 */
 import {
   ArrowLeft,
+  Merge,
+  ListPlus,
   ChevronRight,
   History,
   Layers3,
+  Eye,
   LogIn,
   LogOut,
   Play,
@@ -191,8 +194,10 @@ export function CanvasPalette({
   retry: () => void;
   /** 插入一个工作节点实例。 */
   onInsert: (node: WorkNodeSummary) => void;
-  /** 将视图定位到已有的唯一数据集端点。 */
-  onEndpoint: (type: "input" | "output") => void;
+  /** 添加输入或合并节点，也可定位输出与预览。 */
+  onEndpoint: (
+    type: "input" | "output" | "preview" | "append" | "join",
+  ) => void;
   /** 关闭菜单并把焦点交还工具栏。 */
   onClose: () => void;
 }) {
@@ -241,13 +246,37 @@ export function CanvasPalette({
       </div>
       {group === "io" && (
         <div className="studio-popover">
-          <button type="button" onClick={() => onEndpoint("input")}>
+          <button
+            type="button"
+            disabled={limit}
+            onClick={() => onEndpoint("input")}
+          >
             <LogIn size={18} />
             输入数据集
+          </button>
+          <button
+            type="button"
+            disabled={limit}
+            onClick={() => onEndpoint("join")}
+          >
+            <Merge size={18} />
+            合并标注
+          </button>
+          <button
+            type="button"
+            disabled={limit}
+            onClick={() => onEndpoint("append")}
+          >
+            <ListPlus size={18} />
+            追加数据集
           </button>
           <button type="button" onClick={() => onEndpoint("output")}>
             <LogOut size={18} />
             输出数据集
+          </button>
+          <button type="button" onClick={() => onEndpoint("preview")}>
+            <Eye size={18} />
+            数据集预览
           </button>
         </div>
       )}
@@ -259,7 +288,7 @@ export function CanvasPalette({
             value={search}
             onChange={setSearch}
           />
-          {limit && <p>画布最多包含 12 个工作节点</p>}
+          {limit && <p>画布最多包含 12 个可编辑节点</p>}
           {/* 关键词变化后从首条结果开始，避免沿用上一次滚动位置。 */}
           <div key={keyword} className="studio-node-options nowheel">
             {/* 按完整目录预留行高，长名称和阻塞原因可撑开对应行。 */}
