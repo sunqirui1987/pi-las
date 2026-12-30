@@ -10,21 +10,13 @@ frontend/.next/
 frontend/node_modules/
 frontend/next-env.d.ts
 frontend/tsconfig.tsbuildinfo
-# 固定回归样例存放在 api/router/testdata，真实录制只在本地和授权空间同步。
-/data/*
-!/data/README.md
-/api/router/testdata/*
-!/api/router/testdata/embodied-caption-demo/
-/api/router/testdata/embodied-caption-demo/**
-!/api/router/testdata/embodied-caption-demo/**/
-!/api/router/testdata/embodied-caption-demo/meta/info.json
-!/api/router/testdata/embodied-caption-demo/meta/stats.json
-!/api/router/testdata/embodied-caption-demo/meta/tasks.parquet
-!/api/router/testdata/embodied-caption-demo/meta/episodes/chunk-000/file-000.parquet
-!/api/router/testdata/embodied-caption-demo/data/chunk-000/file-000.parquet
-!/api/router/testdata/embodied-caption-demo/videos/observation.images.front/chunk-000/file-000.mp4
+# 本地录制与导出数据
+/data/
 
 # 部署者独立生成的数据库口令和网关配置
 /deploy/private/
-/deploy/__pycache__/
-/deploy/qiniu/__pycache__/
+
+# 本地工具生成的缓存和目录元数据
+__pycache__/
+.ruff_cache/
+.DS_Store

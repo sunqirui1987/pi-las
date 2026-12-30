@@ -6,13 +6,13 @@ Deploy with [Qiniu LAS](../deploy/qiniu/README.md#first-login) or [self-host wit
 
 ## Running a workflow
 
-### Try two episodes without a model
+### Register a dataset and preview recordings
 
-This walkthrough requires a Qiniu Kodo recording source. You can skip the model and Volcengine LAS setup. To try a single public video instead, see [Operators](#operators).
+1. Upload your LeRobot V3 recording directory to an authorized Qiniu Kodo bucket. Preserve the relative paths under `meta/`, `data/`, and `videos/`. Skip this step if your recordings are already in Kodo.
+2. As administrator, configure the source in storage settings (存储管理). In Datasets (数据集), register the directory that directly contains `meta/info.json`. Select an episode and a camera to check playback.
+3. Create a workflow, select the dataset, and connect the input directly to the output. Choose Run all (运行全部). Open the new dataset from the output node and check the recordings and existing annotations. This direct connection requires no model or Volcengine LAS configuration and adds no annotations.
 
-1. Upload the entire [sample dataset](../api/router/testdata/embodied-caption-demo) to an authorized Kodo bucket. Preserve the relative paths under `meta/`, `data/`, and `videos/`. The sample has two simulated robot arm episodes with 144 frames in total at 12 FPS.
-2. As administrator, configure the source in storage settings (存储管理). In Datasets (数据集), register the directory that directly contains `meta/info.json`. Check that you can preview the front camera in both episodes.
-3. Create a workflow, select the dataset, and connect the input directly to the output. Choose Run all (运行全部). Open the new dataset from the output node and verify both episodes. A direct connection validates recordings and preserves existing annotations without generating new ones.
+To process a single public video, go straight to [Operators](#operators).
 
 ### Annotate a batch
 

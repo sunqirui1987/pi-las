@@ -29,16 +29,17 @@ type datasetStorage struct {
 
 // episodeRow 对应 SDK 的 Episode 索引物理列。
 type episodeRow struct {
-	Index      int64   `parquet:"episode_index"`
-	Length     int64   `parquet:"length"`
-	Start      int64   `parquet:"dataset_from_index"`
-	End        int64   `parquet:"dataset_to_index"`
-	DataChunk  int64   `parquet:"data/chunk_index"`
-	DataFile   int64   `parquet:"data/file_index"`
-	VideoChunk int64   `parquet:"videos/cam/chunk_index"`
-	VideoFile  int64   `parquet:"videos/cam/file_index"`
-	From       float64 `parquet:"videos/cam/from_timestamp"`
-	To         float64 `parquet:"videos/cam/to_timestamp"`
+	Tasks      []string `parquet:"tasks,list"`
+	Index      int64    `parquet:"episode_index"`
+	Length     int64    `parquet:"length"`
+	Start      int64    `parquet:"dataset_from_index"`
+	End        int64    `parquet:"dataset_to_index"`
+	DataChunk  int64    `parquet:"data/chunk_index"`
+	DataFile   int64    `parquet:"data/file_index"`
+	VideoChunk int64    `parquet:"videos/cam/chunk_index"`
+	VideoFile  int64    `parquet:"videos/cam/file_index"`
+	From       float64  `parquet:"videos/cam/from_timestamp"`
+	To         float64  `parquet:"videos/cam/to_timestamp"`
 }
 
 // taskRow 对应任务文本索引和编号。
@@ -61,22 +62,63 @@ type frameRow struct {
 // newEpisodeStorage 创建两个共享 Parquet 和视频引用的 Episode；不验证媒体解码。
 func newEpisodeStorage(t *testing.T) *datasetStorage {
 	t.Helper()
-	root := "raw/episodes/"
-	bodies := map[string][]byte{
-		root + "meta/info.json":     []byte(`{"codebase_version":"v3.0","fps":10,"total_episodes":2,"total_frames":3,"total_tasks":2,"data_path":"data/chunk-{chunk_index:03d}/file-{file_index:03d}.parquet","video_path":"videos/{video_key}/chunk-{chunk_index:03d}/file-{file_index:03d}.mp4","features":{"observation.state":{"dtype":"float64","shape":[1]},"action":{"dtype":"float64","shape":[1]},"cam":{"dtype":"video","shape":[3,8,8]}}}`),
-		root + "meta/tasks.parquet": parquetBytes(t, []taskRow{{Text: "Pick up", Index: 0}, {Text: "Place", Index: 1}}),
-		root + "meta/episodes/chunk-000/file-000.parquet": parquetBytes(t, []episodeRow{
-			{Index: 0, Length: 1, Start: 0, End: 1, From: 0, To: 0.1},
-			{Index: 1, Length: 2, Start: 1, End: 3, From: 0.1, To: 0.3},
-		}),
-		root + "data/chunk-000/file-000.parquet": parquetBytes(t, []frameRow{
-			{Episode: 0, Task: 0, State: []float64{0}, Action: []float64{0}},
-			{Episode: 1, Global: 1, Task: 1, State: []float64{1}, Action: []float64{1}},
-			{Episode: 1, Frame: 1, Global: 2, Task: 1, Seconds: 0.1, State: []float64{2}, Action: []float64{2}},
-		}),
-		root + "videos/cam/chunk-000/file-000.mp4": []byte("视频引用测试，不解码"),
+	return singleCameraStorage(t, []int{1, 2}, []byte("视频引用测试，不解码"))
+}
+
+const recordingFPS = 10
+
+// singleCameraStorage 按各段帧数建立连续索引和轨迹，两种任务交替出现，共用一个视频分片。
+func singleCameraStorage(t *testing.T, lengths []int, video []byte) *datasetStorage {
+	t.Helper()
+	tasks := []taskRow{
+		{Text: "Pick up", Index: 0},
+		{Text: "Place", Index: 1},
 	}
-	return storageFromBodies(bodies)
+	episodes := make([]episodeRow, len(lengths))
+	var frames []frameRow
+	for i, length := range lengths {
+		task := tasks[i%len(tasks)]
+		start := len(frames)
+		episodes[i] = episodeRow{
+			Tasks:  []string{task.Text},
+			Index:  int64(i),
+			Length: int64(length),
+			Start:  int64(start),
+			End:    int64(start + length),
+			From:   float64(start) / recordingFPS,
+			To:     float64(start+length) / recordingFPS,
+		}
+		for frame := range length {
+			global := start + frame
+			frames = append(frames, frameRow{
+				Episode: int64(i),
+				Frame:   int64(frame),
+				Global:  int64(global),
+				Task:    task.Index,
+				Seconds: float64(frame) / recordingFPS,
+				State:   []float64{float64(global)},
+				Action:  []float64{float64(global)},
+			})
+		}
+	}
+	info := fmt.Sprintf(`{
+		"codebase_version":"v3.0","fps":%d,"total_episodes":%d,"total_frames":%d,"total_tasks":%d,
+		"data_path":"data/chunk-{chunk_index:03d}/file-{file_index:03d}.parquet",
+		"video_path":"videos/{video_key}/chunk-{chunk_index:03d}/file-{file_index:03d}.mp4",
+		"features":{
+			"observation.state":{"dtype":"float64","shape":[1]},
+			"action":{"dtype":"float64","shape":[1]},
+			"cam":{"dtype":"video","shape":[3,32,32]}
+		}
+	}`, recordingFPS, len(episodes), len(frames), len(tasks))
+	const root = "raw/episodes/"
+	return storageFromBodies(map[string][]byte{
+		root + "meta/info.json":                           []byte(info),
+		root + "meta/tasks.parquet":                       parquetBytes(t, tasks),
+		root + "meta/episodes/chunk-000/file-000.parquet": parquetBytes(t, episodes),
+		root + "data/chunk-000/file-000.parquet":          parquetBytes(t, frames),
+		root + "videos/cam/chunk-000/file-000.mp4":        video,
+	})
 }
 
 // twoCameraRow 定义双机位共享分片的物理列，时间单位为秒。

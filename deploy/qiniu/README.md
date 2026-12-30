@@ -7,11 +7,10 @@
 ## 首次登录
 
 1. 保留仓库 `sunqirui1987/pi-las`、分支 `main` 和默认配置路径。选择可联网的 Linux x86_64 或 ARM64 模板，使用普通用户，需要 Python 3.9+、curl 7.71+、tar、gzip 和 glibc 2.28+。建议至少 2 核、4 GiB 内存。在控制台核对资源和费用后确认。
-2. 等待健康检查通过，复制应用的 **HTTPS 地址** 和实例 ID。首次启动仅建立空工作台，公网不能注册管理员。
-3. 使用已认证的 [qshell](https://developer.qiniu.com/products/sandbox/sandbox-qshell/0-sandbox-qshell-sandbox) 连接该实例，替换下方 ID。在实例终端以部署用户执行第二条命令。
+2. 等待健康检查通过，复制应用的 **HTTPS 地址**。首次启动仅建立空工作台，公网不能注册管理员。
+3. 连接部署实例的私有终端，使用运行 PI-LAS 的同一账号执行以下命令。
 
 ```sh
-qshell sandbox connect sb-xxxxxxxxxxxx
 python3 ~/.pi-las/activate.py
 ```
 
@@ -19,13 +18,13 @@ python3 ~/.pi-las/activate.py
 
 ## 运行与排查
 
-- 安装脚本校验工具包摘要，按 `go.sum` 和 `package-lock.json` 编译网关、迁移命令与控制台。下载失败时检查模板能否访问 Go、Node.js、npm、PyPI 软件源。安装阶段不读取个人开发配置。
+- 构建使用[国内镜像](../../prd/technical-prd.md#部署目录与构建依赖)。Go 和 Node.js 从阿里云下载，备用源分别为南京大学和清华大学。PostgreSQL 使用 npmmirror 和腾讯云，FFmpeg 使用阿里云和清华大学的 PyPI 镜像。网络失败时查看日志中的来源和 curl 错误码。摘要不符时停止安装。
 - 只对外开放 Next.js 的 `3000`。`/healthz` 经同源代理到回环地址上的 Go 网关，成功返回 `204`。网关运行任务队列并调用 FFmpeg。PostgreSQL 16 只监听私有 Unix 套接字。任一进程退出，启动脚本都会关闭其余进程。
 - `~/.pi-las/` 保存当前实例的数据库、私有配置与密钥。普通重启复用这些文件。重复初始化不会改写管理员。登录遇到 `403` 时，核对浏览器地址和初始化时输入的原点，避免使用控制台管理页地址。
-- Fork 后将按钮里的 `repo` 改成自己的 `所有者%2F仓库名`。[GitHub Actions](../../.github/workflows/qiniu.yml) 使用固定版本的[官方 Schema](https://github.com/qiniu/deployment/blob/main/schemas/v1/deploy.schema.json) 校验配置，并在 Linux 上执行 `python3 deploy/qiniu/install.py` 和 `python3 deploy/qiniu/smoke.py`。测试使用临时数据库，不会创建云实例或调用模型。
+- Fork 后将按钮里的 `repo` 改成自己的 `所有者%2F仓库名`。部署只执行安装和启动命令，不创建测试账号或示例工作流。[CI](../../.github/workflows/qiniu.yml) 使用仓库内的 [Schema](../../.qiniu/deploy.schema.json)（[上游版本](https://github.com/qiniu/deployment/blob/5653ef7e4cf5081451a46646fc1bba58200f73b3/schemas/v1/deploy.schema.json)）校验配置，在独立目录运行[服务验收](../../scripts/verify_qiniu.py)。
 
 ## First login
 
 Confirm the repository and branch in Qiniu LAS. Choose a network-enabled Linux template with a non-root user, Python 3.9+, curl, tar and gzip.
 
-Once healthy, copy the public HTTPS origin and instance ID. Connect with `qshell sandbox connect <instance-id>`, then run `python3 ~/.pi-las/activate.py` as the deployment user. Enter the origin without a path, administrator email and password. Open `/login` after the gateway reloads. Configure storage and models in the workspace before running operators.
+Once healthy, copy the public HTTPS origin. In the private terminal of the deployed instance, run `python3 ~/.pi-las/activate.py` as the deployment user. Enter the origin without a path, administrator email and password. Open `/login` after the gateway reloads. Configure storage and models in the workspace before running operators.

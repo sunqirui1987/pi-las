@@ -1,62 +1,52 @@
-// 本文件加载视频预览使用的 LeRobot 夹具。
+// 本文件在内存中编码、解码双色视频，检查共享视频分片的裁剪边界。
 package router_test
 
 import (
 	"bytes"
-	"io/fs"
-	"os"
+	"fmt"
 	"os/exec"
-	"path/filepath"
 	"testing"
-
-	"github.com/sunqirui1987/pi-las/api/storage"
 )
 
-// loadPreviewRecording 将指定数据集目录装入测试存储授权根之下。
-func loadPreviewRecording(t *testing.T, root string) *datasetStorage {
+const episodeSeconds = 2
+const episodeFrames = episodeSeconds * recordingFPS
+
+// newVideoStorage 生成红、蓝两段连续画面，防止按关键帧切片时混入相邻录制。
+func newVideoStorage(t *testing.T) *datasetStorage {
 	t.Helper()
-	fixture := &datasetStorage{bodies: map[string][]byte{}}
-	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() {
-			return err
-		}
-		name, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		body, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		key := "raw/episodes/" + filepath.ToSlash(name)
-		fixture.bodies[key] = body
-		fixture.objects = append(fixture.objects, storage.Object{Key: key, Hash: "source-fixture", Size: int64(len(body)), PutTime: 1})
-		return nil
-	})
+	source := fmt.Sprintf("color=red:s=32x32:r=%d:d=%d[r];color=blue:s=32x32:r=%d:d=%d[b];[r][b]concat=n=2:v=1:a=0",
+		recordingFPS, episodeSeconds, recordingFPS, episodeSeconds)
+	command := exec.CommandContext(t.Context(), "ffmpeg",
+		"-v", "error", "-f", "lavfi", "-i", source,
+		"-c:v", "libx264", "-threads", "1", "-bf", "0", "-sc_threshold", "0",
+		"-movflags", "+frag_keyframe+empty_moov", "-f", "mp4", "pipe:1",
+	)
+	var diagnostic bytes.Buffer
+	command.Stderr = &diagnostic
+	video, err := command.Output()
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("生成双色视频失败：%v %s", err, diagnostic.String())
 	}
-	return fixture
+	return singleCameraStorage(t, []int{episodeFrames, episodeFrames}, video)
 }
 
-// assertEpisodeColor 解码每帧的角标；72 帧均须属于所选 Episode。
+// assertEpisodeColor 逐帧检查颜色和总帧数，确保每段只包含对应的 Episode。
 func assertEpisodeColor(t *testing.T, clip []byte, red bool) {
 	t.Helper()
-	// 角标只有 2×2 像素，与片段生成端一致，限制解码、滤镜和原始帧输出的并行度。
 	command := exec.CommandContext(t.Context(), "ffmpeg",
 		"-v", "error", "-filter_threads", "1", "-threads", "1", "-i", "pipe:0",
-		"-an", "-vf", "crop=2:2:22:22", "-threads", "1",
+		"-an", "-vf", "scale=1:1", "-threads", "1",
 		"-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1",
 	)
 	command.Stdin = bytes.NewReader(clip)
 	pixels, err := command.Output()
-	if err != nil || len(pixels) != 72*2*2*3 {
-		t.Fatalf("每段只能包含本 Episode 的 72 帧，实际字节 %d：%v", len(pixels), err)
+	if err != nil || len(pixels) != episodeFrames*3 {
+		t.Fatalf("应有 %d 帧，实际字节 %d：%v", episodeFrames, len(pixels), err)
 	}
 	for index := 0; index < len(pixels); index += 3 {
 		r, b := int(pixels[index]), int(pixels[index+2])
 		if red && r-b < 90 || !red && b-r < 90 {
-			t.Fatalf("第 %d 帧混入其他 Episode", index/12)
+			t.Fatalf("第 %d 帧混入其他 Episode", index/3)
 		}
 	}
 }

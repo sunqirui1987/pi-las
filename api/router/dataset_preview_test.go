@@ -17,8 +17,8 @@ import (
 
 // TestConsoleDatasetVideo 检查共享分片的精确边界和实际访问权限。
 func TestConsoleDatasetVideo(t *testing.T) {
-	objects := loadPreviewRecording(t, "testdata/embodied-caption-demo")
 	db := newMemberTestDatabase(t)
+	objects := newVideoStorage(t)
 	location := datasetRoot
 	location.Prefix += "episodes/"
 	item := dataset.Dataset{ID: "ds_recording", Name: "录制", Source: dataset.SourceKodo, Location: location}
@@ -40,7 +40,7 @@ func TestConsoleDatasetVideo(t *testing.T) {
 	if preview.Page != 1 || preview.Total != 2 || len(preview.Samples) != 2 {
 		t.Fatal("索引应包含两条 Episode")
 	}
-	for index, label := range []string{"把红色积木放入右侧托盘", "把蓝色积木放入左侧托盘"} {
+	for index, label := range []string{"Pick up", "Place"} {
 		episode := preview.Samples[index].Episode
 		if len(episode.Tasks) != 1 || episode.Tasks[0] != label {
 			t.Fatal("任务文本必须对应各自的 Episode")
@@ -49,7 +49,7 @@ func TestConsoleDatasetVideo(t *testing.T) {
 			t.Fatal("没有扩展列时不应生成动作标注")
 		}
 	}
-	const camera = "observation.images.front"
+	const camera = "cam"
 	videoPath := func(sample dataset.PreviewSample, key string) string {
 		query := url.Values{
 			"episode":        {strconv.FormatInt(sample.Episode.Index, 10)},
@@ -85,28 +85,11 @@ func TestConsoleDatasetVideo(t *testing.T) {
 // TestConsoleDatasetPreviewPagination 使用完整索引验证末页不会遗漏或重复录制。
 func TestConsoleDatasetPreviewPagination(t *testing.T) {
 	const total = 21
-	objects := newEpisodeStorage(t)
-	rows := make([]episodeRow, total)
-	for index := range rows {
-		start := int64(index)
-		rows[index] = episodeRow{Index: start, Length: 1, Start: start, End: start + 1, From: float64(start) / 10, To: float64(start+1) / 10}
+	lengths := make([]int, total)
+	for i := range lengths {
+		lengths[i] = 1
 	}
-	for index := range objects.objects {
-		object := &objects.objects[index]
-		body := objects.bodies[object.Key]
-		switch {
-		case strings.HasSuffix(object.Key, "/meta/info.json"):
-			count := strconv.Itoa(total)
-			body = []byte(strings.NewReplacer(
-				`"total_episodes":2`, `"total_episodes":`+count,
-				`"total_frames":3`, `"total_frames":`+count,
-			).Replace(string(body)))
-		case strings.Contains(object.Key, "/meta/episodes/"):
-			body = parquetBytes(t, rows)
-		}
-		objects.bodies[object.Key] = body
-		object.Size = int64(len(body))
-	}
+	objects := singleCameraStorage(t, lengths, []byte("分页测试，不解码"))
 	db := newMemberTestDatabase(t)
 	location := datasetRoot
 	location.Prefix += "episodes/"

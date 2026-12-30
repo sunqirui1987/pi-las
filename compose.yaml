@@ -1,0 +1,6 @@
+# 仓库根目录直接启动源码版，镜像部署复用 deploy/docker/compose.yaml。
+name: pi-las
+include:
+  - path:
+      - deploy/docker/compose.yaml
+      - deploy/docker/compose.build.yaml

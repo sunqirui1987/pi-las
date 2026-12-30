@@ -37,24 +37,20 @@ Deploy the PI-LAS console, Go gateway, background workers, and PostgreSQL togeth
 
 ### Self-host with Docker Compose
 
-To deploy from source, install Docker Compose v2 and Python 3.9+. Start in the repository root and replace the example email with the administrator’s address.
+Run these commands from the repository root. Docker builds the images, initializes PostgreSQL, and starts the workspace.
 
 ```sh
-cd deploy
-python3 init.py --email admin@example.com --port 13000
-docker compose -f compose.yaml -f compose.build.yaml build api web
-docker compose up -d --wait postgres
-docker compose run --rm migrate
-docker compose up -d --wait api web
+docker compose up -d
+docker compose run --rm admin  # First setup only
 ```
 
-Sign in to the [console](http://127.0.0.1:13000/login) with that address and the initial password in `deploy/private/config.yaml`. Store the password securely and remove the entire `admin` section. Back up `deploy/private/` and `deploy/.env` alongside the database.
+Choose an administrator email and password, then sign in to the [console](http://127.0.0.1:13000/login). For subsequent starts, run just `docker compose up -d`.
 
-[Prebuilt images, HTTPS, backups, and recovery](deploy/README.md)
+[Custom ports, prebuilt images, and deployment guide](deploy/README.md)
 
 ## Running a workflow
 
-1. **Connect recordings.** Configure Qiniu Kodo and select a LeRobot V3 directory containing `meta/info.json`. Try the [two sample episodes](docs/guide.en.md#try-two-episodes-without-a-model) to check import and playback.
+1. **Connect recordings.** Configure Qiniu Kodo and select a LeRobot V3 directory containing `meta/info.json`. [Register the dataset and preview recordings](docs/guide.en.md#register-a-dataset-and-preview-recordings).
 2. **Connect nodes.** Between the input and output datasets, add object recognition, action labeling, and SOP matching. Choose a camera and pass each step’s output to the next step for the same episode.
 3. **Run a batch.** Configure a [video model](prd/developer.md#三个视频标注算子), then select **Run all**. Track progress on each node and locate the episode and segment behind a failure.
 4. **Review and export.** Adjust action boundaries against the video and save a new dataset. Keep the originals and [export the reviewed version to Kodo](docs/guide.en.md#review-and-export) or use it in another workflow.

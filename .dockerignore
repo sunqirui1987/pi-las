@@ -1,12 +1,13 @@
 # 只发送编译所需源码，排除私有配置、工作台录制、测试和本地依赖。
 **
+!deploy/build/*.py
 !go.mod
 !go.sum
 !api/**/*.go
 !api/service/operator/**/examples/**/*.json
 api/**/*_test.go
 api/testutil/
-api/router/testdata/
+!frontend/.npmrc
 !frontend/package.json
 !frontend/package-lock.json
 !frontend/next.config.ts

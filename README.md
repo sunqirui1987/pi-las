@@ -37,24 +37,20 @@
 
 ### Docker Compose 自托管
 
-首次从源码部署需要 Docker Compose v2 和 Python 3.9+。在仓库根目录执行以下命令，先把示例邮箱换成管理员邮箱。
+在仓库根目录运行，Docker 会自动构建镜像、初始化数据库并启动工作台。
 
 ```sh
-cd deploy
-python3 init.py --email admin@example.com --port 13000
-docker compose -f compose.yaml -f compose.build.yaml build api web
-docker compose up -d --wait postgres
-docker compose run --rm migrate
-docker compose up -d --wait api web
+docker compose up -d
+docker compose run --rm admin  # 仅首次设置管理员
 ```
 
-打开 [控制台](http://127.0.0.1:13000/login)，使用上述邮箱和 `deploy/private/config.yaml` 中的初始口令登录。妥善保存口令后，删除配置中的整个 `admin` 段。备份数据库时一并保存 `deploy/private/` 和 `deploy/.env`。
+按提示设置邮箱和密码，然后登录[控制台](http://127.0.0.1:13000/login)。以后启动只需 `docker compose up -d`。
 
-[预构建镜像、HTTPS 和备份恢复](deploy/README.md)
+[自定义端口、预构建镜像与部署手册](deploy/README.md)
 
 ## 运行工作流
 
-1. **接入录制。** 在平台管理中配置七牛 Kodo，选择包含 `meta/info.json` 的 LeRobot V3 目录。可先用[两条示例录制](docs/guide.md#先用两条录制跑通数据集)验证导入和预览。
+1. **接入录制。** 在平台管理中配置七牛 Kodo，选择包含 `meta/info.json` 的 LeRobot V3 目录。[登记数据集并预览录制](docs/guide.md#登记数据集并预览录制)。
 2. **组合工作节点。** 在画布上依次连接输入数据集、交互物品识别、动作时序标注、候选 SOP 时序标注和输出数据集。选择机位，让下一步使用同一条录制的上游结果。
 3. **批量运行。** 配置[视频模型](prd/developer.md#三个视频标注算子)后点击「运行全部」。在画布上查看每个节点的进度，失败时定位到具体录制和分段。
 4. **校对并导出。** 对照原视频修改动作区间，另存为新数据集。原始录制保持不变，校对版可[导出到七牛云](docs/guide.md#校对与交付)或继续用作下一次工作流的输入。

@@ -9,6 +9,7 @@ from pathlib import Path
 
 from activate import ROOT, RUNTIME, STATE, configuration, write_config
 
+TOOLS = ROOT / ".pilas/tools"
 PG = RUNTIME / "postgres/native/bin"
 DATA = STATE / "data"
 CONFIG = STATE / "config.yaml"
@@ -117,7 +118,7 @@ def serve():
         active = (STATE / "active").exists()
         gateway = start_gateway()
         web = subprocess.Popen(
-            [RUNTIME / "node/bin/node", "server.js"],
+            [TOOLS / "node/bin/node", "server.js"],
             cwd=ROOT / "frontend/.next/standalone",
             env={
                 "PATH": os.environ["PATH"],
@@ -150,7 +151,7 @@ def main():
     STATE.mkdir(mode=0o700, exist_ok=True)
     if STATE.is_symlink() or STATE.stat().st_uid != os.getuid() or STATE.stat().st_mode & 0o077:
         raise SystemExit("请检查实例私有目录权限")
-    os.environ["PATH"] = str(RUNTIME / "bin") + ":" + os.environ["PATH"]
+    os.environ["PATH"] = str(TOOLS / "bin") + ":" + os.environ["PATH"]
     signal.signal(signal.SIGTERM, request_stop)
     signal.signal(signal.SIGINT, request_stop)
     with (STATE / "server.lock").open("a") as lock:

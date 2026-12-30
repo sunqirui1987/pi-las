@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: postgres:16
+        image: docker.m.daocloud.io/library/postgres:16@sha256:f1c3376c26f2609ab9f29f71f824103fe2fcd8ee0346485cb6122a4f93df6f94
         env:
           POSTGRES_USER: pilas
           POSTGRES_DB: pilas
@@ -34,20 +34,22 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
-        with:
-          go-version: "1.25.x"
-          check-latest: true
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: "24"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
+      - name: 从国内镜像安装 Go 和 Node.js
+        run: |
+          python3 deploy/build/toolchains.py
+          echo "$GITHUB_WORKSPACE/.pilas/tools/node/bin" >> "$GITHUB_PATH"
+          echo "$GITHUB_WORKSPACE/.pilas/tools/go/bin" >> "$GITHUB_PATH"
       - name: 安装测试依赖
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg lsof
-          npm --prefix frontend ci --no-fund --no-audit --replace-registry-host=always --registry=https://registry.npmjs.org
+          # 仅本次安装使用国内 Ubuntu 仓库，避免混入运行器预装的其他源。
+          sources="$RUNNER_TEMP/ubuntu.list"
+          for suite in noble noble-updates noble-security; do
+            echo "deb https://mirrors.aliyun.com/ubuntu/ $suite main universe" >> "$sources"
+          done
+          apt_options=(-o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${apt_options[@]}" update
+          sudo apt-get "${apt_options[@]}" install -y --no-install-recommends ffmpeg lsof
+          make ui-install
       - name: 验证格式、契约、临时数据库、竞态与前端构建
         env:
           PILAS_TEST_DATABASE_URL: postgres://pilas:ci-temporary@127.0.0.1:5432/pilas?sslmode=disable
@@ -67,8 +69,8 @@ jobs:
       - name: 构建并验证本地镜像
         if: github.event_name != 'push'
         run: |
-          docker compose -f deploy/compose.yaml -f deploy/compose.build.yaml build --pull api web
-          python3 deploy/smoke.py
+          docker compose build --pull api web
+          python3 -m scripts.verify_compose
 
   # 独立任务只上传本次验收的报告，不执行仓库中的测试和构建脚本。
   codecov:
@@ -108,8 +110,8 @@ jobs:
           persist-credentials: false
       - name: 构建并验证待发布镜像
         run: |
-          docker compose -f deploy/compose.yaml -f deploy/compose.build.yaml build --pull api web
-          python3 deploy/smoke.py
+          docker compose build --pull api web
+          python3 -m scripts.verify_compose
       - name: 发布通过验收的镜像到 GHCR
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

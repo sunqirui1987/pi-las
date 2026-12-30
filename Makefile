@@ -1,4 +1,8 @@
 # PI-LAS 本地入口；Go 默认读取 configs/config.yaml。
+# 任一代理不可用时只尝试另一国内源，保留 Go 签名校验。
+export GOPROXY := https://goproxy.cn|https://mirrors.aliyun.com/goproxy
+export GOSUMDB := sum.golang.org https://goproxy.cn/sumdb/sum.golang.org
+
 .PHONY: test check verify check-go check-go-static check-ui require-test-db test-db run pg migrate ui-install ui
 
 test:
@@ -72,11 +76,11 @@ endif
 
 # 开发库只监听回环地址，迁移另外执行。
 pg:
-	docker compose --env-file /dev/null -f deploy/compose.dev.yaml -f configs/postgres.yaml up -d --wait postgres
+	docker compose --env-file /dev/null -f deploy/docker/compose.dev.yaml -f configs/postgres.yaml up -d --wait postgres
 
 # 初始化空工作台 schema，或校验当前结构并登记新发布算子。
 migrate:
 	go run ./api/cmd/migrate
 
 ui-install:
-	npm --prefix frontend ci
+	npm --prefix frontend ci --no-audit --no-fund

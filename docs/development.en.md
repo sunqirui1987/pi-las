@@ -6,6 +6,13 @@
 
 Install [Go 1.25](../go.mod), Node.js 24 (as in CI), npm, Make, and Docker Compose. Video previews and related tests also require FFmpeg with `libx264`.
 
+Make, Docker, CI and Qiniu builds use mirrors in China. Make sets the Go proxy for its subprocesses. The frontend reads `frontend/.npmrc`. For direct Go commands, set these variables in your shell to use the same mirrors.
+
+```sh
+export GOPROXY='https://goproxy.cn|https://mirrors.aliyun.com/goproxy'
+export GOSUMDB='sum.golang.org https://goproxy.cn/sumdb/sum.golang.org'
+```
+
 From the repository root, copy the sample configuration files.
 
 ```sh
@@ -53,6 +60,15 @@ Open `coverage/go.html` and `coverage/frontend/lcov-report/index.html` in a brow
 **CI requires Go statement coverage above 85% and frontend line coverage above 80%.** If either check fails, `make verify` blocks publication.
 
 [GitHub Actions](../.github/workflows/docker.yml) retains the Go profile and LCOV for 14 days and uploads them to [Codecov](https://app.codecov.io/gh/sunqirui1987/pi-las) using [OIDC](https://github.com/codecov/codecov-action#using-oidc). [Codecov settings](../codecov.yml) track overall, backend, and frontend coverage. The 80% target for changed lines is informational and does not gate releases. Pushes to `main` or version tags publish [GHCR images](../deploy/README.md) after verification and container tests pass.
+
+### Container checks
+
+Run these commands from the repository root. The script uses a separate Compose project and temporary volumes to check initialization retries, same-origin login, permissions, video encoding, gateway recreation, and backup restoration. It removes its project on exit and requires no cloud credentials.
+
+```sh
+docker compose build api web
+python3 -m scripts.verify_compose
+```
 
 ## Documentation
 

@@ -4,13 +4,19 @@ x-source: &source
   org.opencontainers.image.revision: "${GITHUB_SHA:-local}"
 
 services:
+  migrate:
+    pull_policy: never
+  admin:
+    pull_policy: never
   api:
+    pull_policy: never
     build:
-      context: ..
-      dockerfile: deploy/Dockerfile.api
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.api
       labels: *source
   web:
+    pull_policy: never
     build:
-      context: ..
-      dockerfile: deploy/Dockerfile.web
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.web
       labels: *source

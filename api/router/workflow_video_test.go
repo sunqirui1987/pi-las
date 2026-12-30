@@ -28,7 +28,7 @@ import (
 func TestWorkflowVideoRun(t *testing.T) {
 	db := newMemberTestDatabase(t)
 	promoteFixtureActor(t, db)
-	objects := loadPreviewRecording(t, "testdata/embodied-caption-demo")
+	objects := newVideoStorage(t)
 	var events bytes.Buffer
 	logger := logging.New(&events)
 	ctx := logging.WithLogger(t.Context(), logger)
@@ -309,7 +309,7 @@ func mockVideoWorkflow(t *testing.T, model *workflowVideoModel) (http.Handler, *
 	t.Helper()
 	db := newMemberTestDatabase(t)
 	promoteFixtureActor(t, db)
-	objects := loadPreviewRecording(t, "testdata/embodied-caption-demo")
+	objects := newVideoStorage(t)
 	client := &http.Client{Transport: annotationTransport(model.respond)}
 	routes, pool := assembleRoutesWithWorkflows(t, db, objects, client, annotationResolver{}, 1)
 	connections, err := store.NewModelConnectionRepository(store.NewDatabase(db), []byte(testKodoKey))

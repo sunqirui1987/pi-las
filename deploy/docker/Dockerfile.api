@@ -1,0 +1,36 @@
+# 网关和显式迁移命令使用同一次编译的算子清单。
+FROM docker.m.daocloud.io/library/golang:1.25-bookworm@sha256:3b4a11519ad929d1e1d261a12cff056f0c85b735253d7d861346b9c6f8b36437 AS tools
+
+# 编码器与源码并行构建，运行镜像只复制已校验的可执行文件。
+FROM tools AS media
+WORKDIR /src
+COPY deploy/build/ ./deploy/build/
+RUN python3 -m deploy.build.ffmpeg
+
+FROM tools AS build
+ENV GOPROXY="https://goproxy.cn|https://mirrors.aliyun.com/goproxy" \
+    GOSUMDB="sum.golang.org https://goproxy.cn/sumdb/sum.golang.org" \
+    GOTOOLCHAIN=local
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod \
+    (go mod download || go mod download) && go mod verify
+COPY api ./api
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/ ./api/cmd/server ./api/cmd/migrate
+
+# 预览和工作流在同一网关裁剪视频。安装证书和探针，构建时验证编码能力。
+FROM docker.m.daocloud.io/library/debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
+# 精简镜像没有 CA 包，首次访问 HTTPS 镜像时复用构建阶段的系统证书。
+COPY --from=tools /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+RUN sed -i 's|^URIs: .*/\(debian[^/]*\)$|URIs: https://mirrors.aliyun.com/\1 https://mirrors.tuna.tsinghua.edu.cn/\1|' /etc/apt/sources.list.d/debian.sources \
+    && apt-get -o Acquire::Retries=3 update \
+    && apt-get -o Acquire::Retries=3 install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=media --chmod=755 /src/.pilas/tools/bin/ffmpeg /usr/local/bin/ffmpeg
+WORKDIR /app
+COPY --from=build /out/ /usr/local/bin/
+USER 10001:10001
+RUN ffmpeg -v error -f lavfi -i color=size=32x32 -frames:v 1 -c:v libx264 -f null -
+EXPOSE 8080
+CMD ["server", "-config", "/app/config.yaml"]

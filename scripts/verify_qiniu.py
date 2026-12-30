@@ -32,7 +32,9 @@ def request(path, status, data=None, cookie="", origin=ORIGIN):
 @contextmanager
 def running():
     """等待整套服务就绪，结束时验证前台进程能够响应 SIGTERM。"""
-    server = subprocess.Popen([sys.executable, Path(__file__).with_name("start.py")])
+    server = subprocess.Popen(
+        [sys.executable, Path(__file__).resolve().parents[1] / "deploy/qiniu/start.py"]
+    )
     try:
         for _ in range(120):
             if server.poll() is not None:
@@ -53,7 +55,8 @@ def running():
 
 def verify():
     """在临时数据库中初始化管理员，保存组合节点并在重启后回读。"""
-    import activate
+    # 设置临时 HOME 后再加载激活模块，避免接触部署者的私有目录。
+    from deploy.qiniu import activate
 
     credentials = {"email": "admin@example.test", "password": secrets.token_hex(18)}
     with running():

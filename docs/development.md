@@ -6,6 +6,13 @@
 
 准备 [Go 1.25](../go.mod)、Node.js 24（与 CI 一致）、npm、Make 和 Docker Compose。录制预览及相关测试还需要带 `libx264` 的 FFmpeg。
 
+本地 Make、Docker、CI 和七牛部署统一使用[国内镜像](../prd/technical-prd.md#部署目录与构建依赖)。Make 在当前进程中设置 Go 模块代理，前端读取 `frontend/.npmrc`。单独运行 Go 命令时，可在当前终端设置同一组代理。
+
+```sh
+export GOPROXY='https://goproxy.cn|https://mirrors.aliyun.com/goproxy'
+export GOSUMDB='sum.golang.org https://goproxy.cn/sumdb/sum.golang.org'
+```
+
 在仓库根目录复制本地配置。
 
 ```sh
@@ -51,6 +58,15 @@ make coverage
 在浏览器打开 `coverage/go.html` 和 `coverage/frontend/lcov-report/index.html` 可逐行查看。Go 统计路由测试跨包调用到的业务代码，前端统计包含测试未加载的源码。**CI 要求 Go 语句覆盖率超过 85%，前端行覆盖率超过 80%。** 任一项未达标，`make verify` 失败并阻止发布。
 
 [GitHub Actions](../.github/workflows/docker.yml) 将 Go profile 和 LCOV 归档 14 天，通过 [OIDC](https://github.com/codecov/codecov-action#using-oidc) 上传至 [Codecov](https://app.codecov.io/gh/sunqirui1987/pi-las)。[覆盖率配置](../codecov.yml) 分别展示整体、后端和前端的变化，另对新增及修改行给出 80% 的参考目标。工程验收和容器测试通过后，推送到 `main` 或版本标签会触发 [GHCR 镜像发布](../deploy/README.md)。
+
+### 容器验收
+
+在仓库根目录运行以下命令。验收脚本用独立的 Compose 项目和临时卷检查初始化失败重试、同源登录、权限、视频编码、网关重建和备份恢复，退出时清理本次项目。无需云服务凭证。
+
+```sh
+docker compose build api web
+python3 -m scripts.verify_compose
+```
 
 ## 文档
 
