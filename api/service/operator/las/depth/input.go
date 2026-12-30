@@ -29,13 +29,9 @@ func parseInput(data json.RawMessage) (las.Sources, error) {
 			ID     string          `json:"id"`
 			Params json.RawMessage `json:"paras"`
 		} `json:"template"`
-		Output *string `json:"output_tos_path"`
 	}
 	if err := las.Decode(data, &input); err != nil {
 		return las.Sources{}, err
-	}
-	if input.Output != nil && !las.TOSAddress(*input.Output, true) {
-		return las.Sources{}, las.Invalid("output_tos_path 必须是可写的 TOS 目录")
 	}
 	var address string
 	single := json.Unmarshal(input.Video, &address) == nil

@@ -51,6 +51,10 @@ func (c *Client) List(ctx context.Context, workspaceID string, location storage.
 		if !strings.HasPrefix(object.Key, location.Prefix) {
 			return nil, "", storageReadError(grant, "校验对象列表", "list", "out_of_scope_response", http.StatusOK)
 		}
+		// 测试上传不能改变登记在同一个授权根的录制修订。
+		if strings.HasPrefix(object.Key, grant.Prefix+storage.TestMediaPrefix) {
+			continue
+		}
 		objects = append(objects, storage.Object(object))
 	}
 	return objects, page.Marker, nil

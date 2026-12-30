@@ -136,8 +136,8 @@ func Run(ctx context.Context, configPath string, force, dev bool) (err error) {
 		Connections:   handler.NewConnectionHandler(connections),
 		Tokens:        handler.NewClientTokenHandler(admin.NewClientTokenService(tokens)),
 		Accounts:      accountHandler,
-		OperatorTasks: handler.NewOperatorTaskHandler(taskCatalog, tasks, receipts),
-		TaskCenter:    handler.NewTaskCenterHandler(taskcenter.NewService(store.NewTaskCenterRepository(database), taskCatalog)),
+		OperatorTasks: handler.NewOperatorTaskHandler(tasks, receipts),
+		TaskCenter:    handler.NewTaskCenterHandler(taskcenter.NewService(store.NewTaskCenterRepository(database), taskCatalog), receipts),
 		Datasets:      datasetHandler,
 		Workflows:     handler.NewWorkflowHandler(flows, nodes, runs, receipts),
 	}

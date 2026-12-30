@@ -48,7 +48,7 @@ func (s *AccountService) Login(ctx context.Context, email, password string) (Pro
 	}
 	expiresAt := time.Now().Add(SessionLifetime)
 	token := hex.EncodeToString(random[:])
-	if err := s.repository.IssueSession(ctx, user.ID, auth.TokenDigest(token), expiresAt); err != nil {
+	if err := s.repository.IssueSession(ctx, user.ID, user.PasswordHash, auth.TokenDigest(token), expiresAt); err != nil {
 		if errors.Is(err, ErrMissing) {
 			return Profile{}, "", invalidLogin()
 		}

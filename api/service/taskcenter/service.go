@@ -24,18 +24,21 @@ var receiptID = regexp.MustCompile(`^(task|run)_[0-9a-f]{32}$`)
 
 // Summary 只包含列表所需的回执和原业务资源引用。
 type Summary struct {
-	ID          string    `json:"id"`
-	Kind        string    `json:"kind"`
-	ResourceID  string    `json:"resource_id"`
-	Name        string    `json:"name,omitempty"`
-	Status      string    `json:"status"`
-	SubmittedAt time.Time `json:"submitted_at"`
+	ID             string    `json:"id"`
+	Kind           string    `json:"kind"`
+	ResourceID     string    `json:"resource_id"`
+	Name           string    `json:"name,omitempty"`
+	Status         string    `json:"status"`
+	SubmittedAt    time.Time `json:"submitted_at"`
+	Steps          int64     `json:"steps,omitempty"`
+	CompletedSteps int64     `json:"completed_steps,omitempty"`
 }
 
 // Page 提供按固定顺序读取的摘要及下一页游标。
 type Page struct {
-	Items []Summary `json:"items"`
-	Next  string    `json:"next_cursor,omitempty"`
+	Counts Counts    `json:"counts"`
+	Items  []Summary `json:"items"`
+	Next   string    `json:"next_cursor,omitempty"`
 }
 
 // Cursor 以受理时间和平台编号共同定位分页边界。
@@ -50,10 +53,12 @@ type Scope struct {
 	Subject   string
 }
 
-// Repository 只读取现有执行回执的摘要。
+// Repository 按本人范围读取摘要并维护列表可见性。
 type Repository interface {
 	// Recent 分别读取两类受限回执，每类最多 limit 条，均位于游标之后。
-	Recent(ctx context.Context, scope Scope, before Cursor, limit int) ([]Summary, error)
+	Recent(ctx context.Context, scope Scope, filter Filter, before Cursor, limit int) ([]Summary, Counts, error)
+	// ChangeVisibility 在回执事务内标记或恢复两类已结束任务。
+	ChangeVisibility(ctx context.Context, scope Scope, change Visibility) (int64, error)
 }
 
 // Service 应用工作台权限并把各类任务合并成同一条时间线。
@@ -68,7 +73,7 @@ func NewService(repository Repository, catalog *operator.TaskCatalog) *Service {
 }
 
 // List 读取当前账号发起的工作流与独立算子运行。
-func (s *Service) List(ctx context.Context, token string) (Page, error) {
+func (s *Service) List(ctx context.Context, token, group, query string) (Page, error) {
 	actor, err := auth.RequireMember(ctx)
 	if err != nil {
 		return Page{}, err
@@ -78,7 +83,11 @@ func (s *Service) List(ctx context.Context, token string) (Page, error) {
 		return Page{}, err
 	}
 	scope := Scope{Workspace: actor.WorkspaceID, Subject: actor.Subject}
-	items, err := s.repository.Recent(ctx, scope, before, pageSize+1)
+	filter, err := s.filter(ctx, scope, group, query)
+	if err != nil {
+		return Page{}, err
+	}
+	items, counts, err := s.repository.Recent(ctx, scope, filter, before, pageSize+1)
 	if err != nil {
 		return Page{}, err
 	}
@@ -88,7 +97,7 @@ func (s *Service) List(ctx context.Context, token string) (Page, error) {
 		}
 		return cmp.Compare(b.ID, a.ID)
 	})
-	page := Page{Items: items}
+	page := Page{Items: items, Counts: counts}
 	if len(items) > pageSize {
 		page.Items = items[:pageSize]
 		last := page.Items[pageSize-1]

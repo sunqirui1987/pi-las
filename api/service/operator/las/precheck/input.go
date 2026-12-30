@@ -1,4 +1,4 @@
-// 本文件校验视频、文本和 IMU 预检输入，保留各检测项的专有选项。
+// 本文件校验视频和 IMU 预检输入，保留各检测项的专有选项。
 package precheck
 
 import (
@@ -11,7 +11,7 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/operator/las"
 )
 
-// inputSpec 按来源类型隔离视频、惯性数据和文本。
+// inputSpec 按来源类型隔离视频和惯性数据。
 type inputSpec struct {
 	ID     *string         `json:"id"`
 	Type   string          `json:"type"`
@@ -19,7 +19,6 @@ type inputSpec struct {
 	Video  string          `json:"video_uri"`
 	IMU    string          `json:"imu_uri"`
 	CSV    json.RawMessage `json:"imu_csv"`
-	Text   string          `json:"text"`
 }
 
 // viewSpec 描述一个输入视频的整幅、裁剪区域或 MCAP 主题。
@@ -41,13 +40,12 @@ type interval struct {
 	End   float64  `json:"end"`
 }
 
-// precheckRequest 使用原始规则分组区分预设与自定义的可扩展参数。
+// precheckRequest 保留内置检测项的可扩展参数。
 type precheckRequest struct {
 	Inputs     []inputSpec       `json:"inputs"`
 	Views      []viewSpec        `json:"views"`
 	Intervals  []interval        `json:"interval_seconds"`
 	Presets    []json.RawMessage `json:"preset_checks"`
-	Custom     []json.RawMessage `json:"custom_checks"`
 	Resolution string            `json:"media_resolution"`
 }
 
@@ -62,7 +60,7 @@ func parseInput(data json.RawMessage) (las.Sources, error) {
 	default:
 		return las.Sources{}, las.Invalid("media_resolution 档位无效")
 	}
-	media := las.Sources{NeedsArk: len(input.Custom) > 0}
+	media := las.Sources{}
 	seen := map[string]bool{}
 	videos := map[string]bool{}
 	hasIMU := false
@@ -83,29 +81,25 @@ func parseInput(data json.RawMessage) (las.Sources, error) {
 		seen[id] = true
 		switch item.Type {
 		case "input_video":
-			if item.Video == "" || item.IMU != "" || item.CSV != nil || item.Text != "" || !slices.Contains([]string{"", "video", "mcap"}, item.Format) {
+			if item.Video == "" || item.IMU != "" || item.CSV != nil || !slices.Contains([]string{"", "video", "mcap"}, item.Format) {
 				return las.Sources{}, las.Invalid("视频输入需要 video_uri，format 仅支持 video 或 mcap")
 			}
 			videos[id] = item.Format == "mcap"
 			media.Addresses = append(media.Addresses, item.Video)
 		case "input_imu":
-			if item.IMU == "" || item.Video != "" || item.Text != "" || (item.Format != "" && item.Format != "csv") {
+			if item.IMU == "" || item.Video != "" || (item.Format != "" && item.Format != "csv") {
 				return las.Sources{}, las.Invalid("IMU 输入需要 CSV 文件的 imu_uri")
 			}
 			hasIMU = true
 			media.Addresses = append(media.Addresses, item.IMU)
-		case "input_text":
-			if strings.TrimSpace(item.Text) == "" || item.Format != "" || item.Video != "" || item.IMU != "" || item.CSV != nil || !media.NeedsArk {
-				return las.Sources{}, las.Invalid("文本只可作为自定义检查的非空上下文")
-			}
 		default:
 			return las.Sources{}, las.Invalid("inputs 中包含未知输入类型")
 		}
 	}
-	if len(media.Addresses) == 0 || (input.Presets != nil && len(input.Presets) == 0 && !media.NeedsArk) {
+	if len(media.Addresses) == 0 || (input.Presets != nil && len(input.Presets) == 0) {
 		return las.Sources{}, las.Invalid("请提供视频或 IMU 输入，并至少选择一项检查")
 	}
-	if len(videos) == 0 && (len(input.Intervals) > 0 || len(input.Presets) != 1 || media.NeedsArk) {
+	if len(videos) == 0 && (len(input.Intervals) > 0 || len(input.Presets) != 1) {
 		return las.Sources{}, las.Invalid("纯 IMU 输入须仅选择 imu_quality，不设置视频区间")
 	}
 	if !validIntervals(input.Intervals) {
@@ -115,7 +109,7 @@ func parseInput(data json.RawMessage) (las.Sources, error) {
 	if err != nil {
 		return las.Sources{}, err
 	}
-	if !validGroups(input.Presets, views, hasIMU, false) || !validGroups(input.Custom, views, hasIMU, true) {
+	if !validGroups(input.Presets, views, hasIMU) {
 		return las.Sources{}, las.Invalid("检查组、视角引用或规则无效，请核对输入类型和检查项")
 	}
 	return media, nil

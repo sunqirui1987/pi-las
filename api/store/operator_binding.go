@@ -34,15 +34,12 @@ func (r *OperatorBindingRepository) Binding(ctx context.Context, workspace strin
 	}
 	var state operatortask.ExecutionBinding
 	switch dependency.Connection {
-	case operator.LASConnection, operator.LASArkConnection:
+	case operator.LASConnection:
 		row, keys, err := r.lake.read(ctx, workspace, false)
 		if err != nil || keys.APIKey == "" {
 			return state, err
 		}
 		state.Revision = row.Revision
-		if dependency.Connection == operator.LASArkConnection {
-			state.Revision = row.ArkRevision
-		}
 	case operator.ModelConnection:
 		connection, err := r.connections.read(ctx, workspace)
 		if err != nil {
@@ -63,7 +60,7 @@ func lockConnectionRevision(db *gorm.DB, workspace, revision string) error {
 	if strings.HasPrefix(revision, lasRevisionPrefix) {
 		var row entity.LASConnection
 		err := db.Clauses(clause.Locking{Strength: "SHARE"}).
-			Where("workspace_id = ? AND (revision = ? OR ark_revision = ?)", workspace, revision, revision).Take(&row).Error
+			Where("workspace_id = ? AND revision = ?", workspace, revision).Take(&row).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return las.Changed()
 		}

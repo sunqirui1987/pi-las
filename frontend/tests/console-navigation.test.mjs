@@ -15,9 +15,9 @@ const workflow = "flow_" + "a".repeat(32);
 const run = "run_" + "b".repeat(32);
 const origin = "https://console.example.test";
 
-/** 只允许独立首页、登录和邀请页面直接渲染，登录后不回到公开页。 */
+/** 只允许独立首页和登录页面直接渲染，登录后不回到公开页。 */
 test("产品首页和独立登录页均不挂载受保护的业务区", () => {
-  for (const path of ["/", "/login", "/invite"]) {
+  for (const path of ["/", "/login"]) {
     assert.equal(isPublicPage(path), true);
     assert.equal(
       loginDestination("user", origin + "/login?next=" + path),
@@ -29,7 +29,7 @@ test("产品首页和独立登录页均不挂载受保护的业务区", () => {
     "/admin",
     "/datasets",
     "/login/workflows",
-    "/invite/members",
+    "/invite",
   ]) {
     assert.equal(isPublicPage(path), false);
   }

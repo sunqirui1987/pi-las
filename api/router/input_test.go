@@ -53,7 +53,7 @@ func TestInvalidSubmissions(t *testing.T) {
 		{submit, `{"data":{},"unknown":true}`, "body"},
 		{clientOperators + "/poll", `{}{}`, "body"},
 		{loginPath, `{"password":"` + strings.Repeat("x", 4096) + `"}`, "body"},
-		{"/internal/auth/invitations/accept", `[]`, "body"},
+		{loginPath, `[]`, "body"},
 	} {
 		response := call(routes, http.MethodPost, tc.path, publicToken, consoleOrigin, "invalid-form", tc.body)
 		requireStatus(t, response, http.StatusBadRequest)

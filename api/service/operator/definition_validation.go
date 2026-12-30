@@ -13,12 +13,12 @@ import (
 // validatePresentation 拒绝无法渲染的格式、缺失的演示资源声明和不一致的默认模板。
 func (d TaskDefinition) validatePresentation() error {
 	switch d.ResultView {
-	case "", PrivacyReport, PrecheckReport, QualityReport:
+	case "", PrecheckReport, QualityReport:
 	default:
 		return errors.New("未知的结果视图")
 	}
 	if demo := d.VideoDemo; demo != nil {
-		if strings.TrimSpace(demo.Title) == "" || !validDemoURL(demo.Before) || (demo.After != "" && !validDemoURL(demo.After)) {
+		if strings.TrimSpace(demo.Title) == "" || !validDemoURL(demo.Before) {
 			return errors.New("演示缺少标题或公开 HTTPS 原片地址")
 		}
 	}
@@ -54,7 +54,7 @@ func validDemoURL(raw string) bool {
 	return err == nil && target.Scheme == "https" && target.Hostname() != "" && target.User == nil && target.RawQuery == ""
 }
 
-// validateParameters 限定文档字段的名称、类型和可用的前端格式。
+// validateParameters 限定文档字段的名称、类型和说明。
 func (d TaskDefinition) validateParameters() error {
 	if d.InputType != "object" && len(d.Parameters) > 0 {
 		return errors.New("仅对象输入可声明参数表")
@@ -66,9 +66,6 @@ func (d TaskDefinition) validateParameters() error {
 		}
 		if strings.TrimSpace(field.Type) == "" || strings.TrimSpace(field.Description) == "" {
 			return errors.New("参数缺少类型或说明")
-		}
-		if field.Format != "" && (field.Format != TOSDirectory || field.Type != "string") {
-			return errors.New("参数格式未知或与类型不符")
 		}
 		fields[field.Name] = true
 	}

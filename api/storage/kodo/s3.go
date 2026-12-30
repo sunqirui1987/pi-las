@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -87,11 +88,7 @@ func (e s3Endpoint) request(ctx context.Context, grant Connection, key, method s
 func (e s3Endpoint) payloadRequest(ctx context.Context, grant Connection, key, method string, data []byte) (*http.Request, error) {
 	digest := sha256.Sum256(data)
 	payloadHash := hex.EncodeToString(digest[:])
-	path := "/" + key
-	if e.bucket == "" {
-		path = "/" + grant.Bucket + path
-	}
-	address := grant.S3Endpoint + httpbinding.EscapePath(path, false)
+	address := e.objectAddress(grant, key)
 	req, err := http.NewRequestWithContext(ctx, method, address, bytes.NewReader(data))
 	if err != nil {
 		return nil, err
@@ -154,4 +151,28 @@ func validS3Region(region string) bool {
 	default:
 		return false
 	}
+}
+
+// objectAddress 保持内部读取和临时读取地址的转义、寻址方式一致。
+func (e s3Endpoint) objectAddress(grant Connection, key string) string {
+	path := "/" + key
+	if e.bucket == "" {
+		path = "/" + grant.Bucket + path
+	}
+	return grant.S3Endpoint + httpbinding.EscapePath(path, false)
+}
+
+// presignTestMedia 签发只允许读取单个测试文件的 GET 请求，不要求浏览器另附请求头。
+func (e s3Endpoint) presignTestMedia(ctx context.Context, grant Connection, key string, ttl time.Duration) (string, error) {
+	address := e.objectAddress(grant, key) + "?X-Amz-Expires=" + strconv.Itoa(int(ttl.Seconds()))
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return "", err
+	}
+	credentials := aws.Credentials{AccessKeyID: grant.AccessKey, SecretAccessKey: grant.SecretKey}
+	signer := v4.NewSigner(func(options *v4.SignerOptions) {
+		options.DisableURIPathEscaping = true
+	})
+	signed, _, err := signer.PresignHTTP(ctx, credentials, req, "UNSIGNED-PAYLOAD", "s3", e.region, time.Now())
+	return signed, err
 }

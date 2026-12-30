@@ -1,7 +1,7 @@
 /** 在线测试装配表单、逐次外发确认和后台回执。 */
 "use client";
 
-import { Play } from "lucide-react";
+import { Braces, Play } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import {
   operatorExample,
@@ -9,9 +9,16 @@ import {
 } from "../../adapters/operators/catalog";
 import { Feedback } from "../../components/feedback";
 import { Modal } from "../../components/modal";
-import { initialTestDraft, validateTestJSON } from "./operator-test-input";
+import {
+  draftModel,
+  initialTestDraft,
+  modelField,
+  replaceModel,
+  validateTestJSON,
+} from "./operator-test-input";
 import { OperatorExampleSelect } from "./operator-example-select";
 import { OperatorDemo, OperatorLimits } from "./operator-demo";
+import { OperatorTestMedia } from "./operator-test-media";
 import { OperatorTestResult } from "./operator-test-result";
 import { isPending, useOperatorRun } from "./use-operator-run";
 
@@ -32,8 +39,7 @@ export function OperatorTest({
   });
 
   return (
-    <section className="operator-test" aria-labelledby="operator-test-title">
-      <h2 id="operator-test-title">在线测试</h2>
+    <section className="operator-test" aria-label="在线测试">
       <OperatorTestSession
         key={session.sequence}
         visible={visible}
@@ -64,10 +70,12 @@ function OperatorTestSession({
   onNewTask: (draft?: string) => void;
 }) {
   const inputID = useId();
-  const [draft, setDraft] = useState(
-    () => initialDraft ?? initialTestDraft(item),
-  );
   const [template, setTemplate] = useState(initialDraft ? -1 : 0);
+  const [edited, setDraft] = useState(initialDraft);
+  const draft = edited ?? initialTestDraft(operatorExample(item, template));
+  const field = modelField(item);
+  const model = field ? draftModel(draft, field) : undefined;
+  const blocked = Boolean(item.missing_connection);
   const [drafts, setDrafts] = useState<Record<number, string>>({});
   const [confirmation, setConfirmation] = useState<string>();
   const [inputError, setInputError] = useState("");
@@ -78,10 +86,17 @@ function OperatorTestSession({
     visible && !locked ? operatorExample(item, template).video_demo : undefined;
   const readyForNext = Boolean(run.task) && !isPending(run.receipt);
 
+  /** 地址输入和 JSON 编辑区始终共用同一份待提交原文。 */
+  function updateDraft(value: string) {
+    setDraft(value);
+    setInputError("");
+    run.clearSubmitError();
+  }
+
   /** 检查输入后逐次确认本次运行要发送的原文。 */
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (locked || confirmation) {
+    if (blocked || locked || confirmation) {
       return;
     }
     const error = validateTestJSON(draft, item);
@@ -109,7 +124,37 @@ function OperatorTestSession({
           className="operator-test-panel operator-task-form"
           onSubmit={submit}
         >
-          <h3>测试输入</h3>
+          <header className="test-input-heading">
+            <h3>测试输入</h3>
+            {!run.task && (
+              <div className="operator-test-controls">
+                {run.unconfirmed && (
+                  <button
+                    className="primary"
+                    type="button"
+                    disabled={run.busy}
+                    onClick={run.retrySubmit}
+                  >
+                    {run.busy ? "正在提交…" : "重试原提交"}
+                  </button>
+                )}
+                {!run.unconfirmed && (
+                  <button
+                    className="primary"
+                    type="submit"
+                    disabled={blocked || run.busy}
+                  >
+                    <Play size={16} aria-hidden />
+                    {run.busy ? "正在提交…" : "运行测试"}
+                  </button>
+                )}
+              </div>
+            )}
+          </header>
+          {!run.task && (inputError || run.error) && (
+            <Feedback kind="error">{inputError || run.error}</Feedback>
+          )}
+          {run.unconfirmed && <p>尚未确认受理。重试将使用原输入和原幂等键。</p>}
           <OperatorExampleSelect
             examples={item.test_examples}
             value={template}
@@ -117,23 +162,65 @@ function OperatorTestSession({
             disabled={locked}
             onSelect={(next) => {
               setDrafts({ ...drafts, [template]: draft });
-              setDraft(
-                drafts[next] ?? initialTestDraft(operatorExample(item, next)),
-              );
+              const example = initialTestDraft(operatorExample(item, next));
+              const fresh =
+                field && model ? replaceModel(example, field, model) : example;
+              setDraft(drafts[next] ?? fresh);
               setTemplate(next);
               setInputError("");
               run.clearSubmitError();
             }}
           />
+          {!locked && field && (
+            <label className="operator-model-field">
+              <span>
+                模型 ID <code>{field}</code>
+              </span>
+              <input
+                type="text"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder={
+                  model === undefined
+                    ? "请先修正输入 JSON"
+                    : "填写当前连接支持的模型 ID"
+                }
+                value={model ?? ""}
+                disabled={model === undefined}
+                onChange={(event) =>
+                  updateDraft(replaceModel(draft, field, event.target.value))
+                }
+              />
+            </label>
+          )}
+          {!locked && !blocked && (
+            <OperatorTestMedia
+              key={template}
+              draft={draft}
+              onChange={updateDraft}
+            />
+          )}
           <div className="operator-test-field">
-            <label htmlFor={inputID}>输入 JSON</label>
+            <div className="test-json-heading">
+              <label htmlFor={inputID}>
+                <Braces size={16} aria-hidden />
+                输入 JSON
+              </label>
+              {!locked && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateDraft(
+                      initialTestDraft(operatorExample(item, template)),
+                    )
+                  }
+                >
+                  恢复示例
+                </button>
+              )}
+            </div>
             <small id={inputID + "-hint"}>
               编辑请求中的 <code>data</code>。{item.input_hint}
-              {item.example_model_field && (
-                <>
-                  在 <code>{item.example_model_field}</code> 中填入模型 ID。
-                </>
-              )}
             </small>
             <textarea
               id={inputID}
@@ -146,38 +233,10 @@ function OperatorTestSession({
               autoComplete="off"
               readOnly={locked}
               value={draft}
-              onChange={(event) => {
-                setDraft(event.target.value);
-                setInputError("");
-                run.clearSubmitError();
-              }}
+              onChange={(event) => updateDraft(event.target.value)}
             />
           </div>
           <OperatorLimits item={item} compact />
-          {!run.task && (inputError || run.error) && (
-            <Feedback kind="error">{inputError || run.error}</Feedback>
-          )}
-          {run.unconfirmed && <p>尚未确认受理。重试将使用原输入和原幂等键。</p>}
-          {!run.task && (
-            <div className="operator-test-controls">
-              {run.unconfirmed && (
-                <button
-                  className="primary"
-                  type="button"
-                  disabled={run.busy}
-                  onClick={run.retrySubmit}
-                >
-                  {run.busy ? "正在提交…" : "重试原提交"}
-                </button>
-              )}
-              {!run.unconfirmed && (
-                <button className="primary" type="submit" disabled={run.busy}>
-                  <Play size={16} aria-hidden />
-                  {run.busy ? "正在提交…" : "运行测试"}
-                </button>
-              )}
-            </div>
-          )}
         </form>
       )}
       {demo ? (
@@ -191,6 +250,7 @@ function OperatorTestSession({
         </section>
       ) : (
         <OperatorTestResult
+          exampleOutput={operatorExample(item, template).example_output}
           resultView={item.result_view}
           task={run.task}
           receipt={run.receipt}
@@ -200,7 +260,7 @@ function OperatorTestSession({
           error={run.task ? run.error : ""}
           onRetry={run.task && run.error ? run.retryPoll : undefined}
           next={
-            run.task && (readyForNext || (initialTask && run.error))
+            !blocked && run.task && (readyForNext || (initialTask && run.error))
               ? {
                   label:
                     initialTask || status === "COMPLETED"
@@ -215,12 +275,17 @@ function OperatorTestSession({
           }
         />
       )}
-      {confirmation && (
+      {confirmation && !blocked && (
         <Modal
           title="确认发送本次输入"
           description={item.external_data}
           onClose={() => setConfirmation(undefined)}
         >
+          {field && (
+            <p className="operator-confirm-model">
+              本次模型 <code>{draftModel(confirmation, field)}</code>
+            </p>
+          )}
           <div className="modal-actions">
             <button
               type="button"

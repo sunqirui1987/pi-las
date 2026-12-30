@@ -41,6 +41,9 @@ func (c *Client) ListDirectories(ctx context.Context, workspaceID string, locati
 		if !within || !strings.HasSuffix(relative, "/") || strings.Contains(child, "/") {
 			return storage.DirectoryPage{}, storageReadError(grant, "校验目录列表", "list", "out_of_scope_response", http.StatusOK)
 		}
+		if prefix == grant.Prefix+storage.TestMediaPrefix {
+			continue
+		}
 		// 七牛允许不规范的对象键，但这些键不能作为目录选择。
 		loc := location
 		loc.Prefix = prefix

@@ -44,61 +44,22 @@ test("模型字段和输入体积在外发确认前检查", () => {
   assert.match(validateTestJSON(large, item), /512 KiB/);
 });
 
-/** 只在打码测试中拦截示例目录，不改写用户输入的视频签名。 */
-test("隐私打码使用处理前原片，发送前必须替换 TOS 占位目录", () => {
-  const original = "https://example.test/card.MOV?e=123&token=fixture";
+/** 地址栏与 API 示例均须保留视频签名。 */
+test("深度估计的 HTTPS 输入和 API 示例一致", () => {
+  const video_url = "https://example.test/input.mp4?e=123&token=fixture";
   const item = {
-    parameters: [
-      {
-        name: "output_tos_path",
-        type: "string",
-        format: "tos_directory",
-        required: true,
-      },
-    ],
+    operator_id: "las_video_depth",
     input_type: "object",
     example_input: {
-      url: original,
-      output_tos_path: "tos://your-bucket/privacy-results",
+      camera_type: "monocular",
+      video_url,
+      template: { id: "depth" },
     },
   };
   const draft = initialTestDraft(item);
-  assert.equal(JSON.parse(draft).url, original);
-  assert.match(validateTestJSON(draft, item), /your-bucket/);
-  for (const path of [
-    undefined,
-    "tos://bucket/",
-    "https://cdn.example.test/out",
-    "kodo://bucket/out",
-    "tos://bucket/out?query",
-    "tos://bucket/out#fragment",
-    "tos://bucket/../out",
-  ]) {
-    const data = JSON.stringify({ url: original, output_tos_path: path });
-    assert.match(validateTestJSON(data, item), /output_tos_path/);
-  }
-  assert.equal(
-    validateTestJSON(draft.replace("your-bucket", "demo"), item),
-    "",
-  );
-  assert.equal(validateTestJSON(draft, { ...item, parameters: [] }), "");
-});
-
-/** 同一种格式可用于其他字段，未声明格式的字段不触发特定服务的检查。 */
-test("目录格式按声明的字段名检查", () => {
-  const item = {
-    input_type: "object",
-    parameters: [{ name: "destination", format: "tos_directory" }],
-  };
-  assert.equal(validateTestJSON("{}", item), "");
-  assert.match(
-    validateTestJSON('{"destination":"invalid"}', item),
-    /destination/,
-  );
-  assert.equal(
-    validateTestJSON('{"destination":"tos://bucket/out"}', item),
-    "",
-  );
+  assert.equal(JSON.parse(draft).video_url, video_url);
+  assert.deepEqual(JSON.parse(draft), operatorSubmitExample(item).data);
+  assert.equal(validateTestJSON(draft, item), "");
 });
 
 /** 模板内容与是否预览视频相互独立，恢复的旧草稿不能决定媒体来源。 */

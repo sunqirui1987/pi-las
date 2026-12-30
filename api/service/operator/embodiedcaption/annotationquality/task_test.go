@@ -13,12 +13,15 @@ import (
 
 // sample 构造固定的公网地址，纯规则测试不解析域名。
 func sample(template, inputs string) json.RawMessage {
-	return json.RawMessage(`{"template_name":"` + template + `","assets":[{"asset_id":"video","kind":"video","uri":"https://example.test/video.mp4"}],"inputs":` + inputs + `}`)
+	return json.RawMessage(`{"model_name":"quality-fixture","template_name":"` + template + `","assets":[{"asset_id":"video","kind":"video","uri":"https://example.test/video.mp4"}],"inputs":` + inputs + `}`)
 }
 
 // TestExamples 验证五种模板能独立提交，统计仅传入必要字段。
 func TestExamples(t *testing.T) {
-	def := Definition()
+	def, err := Definition().WithExampleModel("quality-fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if def.Dependency.Connection != operator.ModelConnection || len(def.TestExamples) != 5 || !strings.Contains(string(def.ExampleInput), def.VideoDemo.Before) {
 		t.Fatal("质检必须使用模型连接和完整演示")
 	}
@@ -30,6 +33,9 @@ func TestExamples(t *testing.T) {
 		var result output
 		if err := json.Unmarshal(example.ExampleOutput, &result); err != nil || result.Template != p.Template || result.Status != "completed" {
 			t.Fatalf("%s 输入与输出模板不匹配", example.Name)
+		}
+		if p.ModelName != "quality-fixture" {
+			t.Fatal("质检模板未采用请求中的模型")
 		}
 		if example.ShowVideo != (p.URL != "") || !reflect.DeepEqual(result.Result.Batch, p.Batch) || !reflect.DeepEqual(result.Result.Pose, p.Pose) {
 			t.Fatalf("%s 样片或本地统计与输入不符", example.Name)
@@ -77,6 +83,10 @@ func TestInputBoundaries(t *testing.T) {
 		t.Fatal("层级片段或省略时间解析错误")
 	}
 	for _, raw := range []json.RawMessage{
+		json.RawMessage(strings.Replace(string(valid), `"model_name":"quality-fixture",`, "", 1)),
+		json.RawMessage(strings.Replace(string(valid), "quality-fixture", "   ", 1)),
+		json.RawMessage(strings.Replace(string(valid), "quality-fixture", operator.ExampleModelPlaceholder, 1)),
+		json.RawMessage(strings.Replace(string(valid), "quality-fixture", strings.Repeat("模", 129), 1)),
 		sample(videoTemplate, `{"annotation":{"result":"完成"}}`),
 		sample(videoTemplate, `{"annotation":{"result":"自定义"},"audit_rule":"核验"}`),
 		sample(videoTemplate, `{"annotation":{"result":"完成"},"audit_rule":"核验","options":{"annotation_label_map":{"完成":"true"}}}`),
@@ -87,8 +97,8 @@ func TestInputBoundaries(t *testing.T) {
 		sample(timelineTemplate, `{"annotation":[{"end":1,"description":"拿起"}],"options":{"check_items":["bogus"]}}`),
 		json.RawMessage(strings.Replace(string(valid), "https://example.test", "tos://bucket", 1)),
 		json.RawMessage(strings.Replace(string(valid), "example.test", "127.0.0.1", 1)),
-		json.RawMessage(`{"template_name":"batch_report","inputs":{"batch":{"results":[]}}}`),
-		json.RawMessage(`{"template_name":"hand_pose","inputs":{"fps":30,"frames":[{"source_frame_index":1,"hands":[]},{"source_frame_index":0,"hands":[]}]}}`),
+		json.RawMessage(`{"model_name":"quality-fixture","template_name":"batch_report","inputs":{"batch":{"results":[]}}}`),
+		json.RawMessage(`{"model_name":"quality-fixture","template_name":"hand_pose","inputs":{"fps":30,"frames":[{"source_frame_index":1,"hands":[]},{"source_frame_index":0,"hands":[]}]}}`),
 	} {
 		if _, err := prepare(raw); err == nil {
 			t.Errorf("错误输入被接受 %s", raw)

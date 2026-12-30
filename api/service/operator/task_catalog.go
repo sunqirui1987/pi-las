@@ -97,7 +97,7 @@ func PublishedIDs(definitions []TaskDefinition) ([]string, error) {
 			return nil, fmt.Errorf("视频算子须声明对象输入及模型依赖：%s", definition.ID)
 		}
 		switch definition.Dependency.Connection {
-		case "", ModelConnection, LASConnection, LASArkConnection:
+		case "", ModelConnection, LASConnection:
 		default:
 			return nil, fmt.Errorf("算子声明了未知连接：%s", definition.ID)
 		}
@@ -146,15 +146,21 @@ func (c *TaskCatalog) Lookup(ctx context.Context, workspace, id string) (Registr
 	return Registration{}, domain.Problem("NOT_FOUND", "operator_id", "未找到算子")
 }
 
-// ListTasks 返回卡片所需的字段，模型配置不会影响列表。
-func (c *TaskCatalog) ListTasks(ctx context.Context, workspace, query, category string) ([]TaskSummary, error) {
+// CatalogItem 携带卡片摘要与内部连接声明，任务中心仅使用摘要。
+type CatalogItem struct {
+	TaskSummary
+	Dependency Dependency `json:"-"`
+}
+
+// ListTasks 只枚举工作台登记与当前发布清单的交集，不读取连接。
+func (c *TaskCatalog) ListTasks(ctx context.Context, workspace, query, category string) ([]CatalogItem, error) {
 	ids, err := c.registry.List(ctx, workspace)
 	if err != nil {
 		return nil, err
 	}
 	sort.Strings(ids)
 	term := strings.ToLower(strings.TrimSpace(query))
-	items := make([]TaskSummary, 0, len(ids))
+	items := make([]CatalogItem, 0, len(ids))
 	for _, id := range ids {
 		task, found := c.tasks[id]
 		item := task.Definition.TaskSummary
@@ -162,7 +168,7 @@ func (c *TaskCatalog) ListTasks(ctx context.Context, workspace, query, category 
 			continue
 		}
 		if strings.Contains(strings.ToLower(item.ID+" "+item.Name+" "+item.Description), term) {
-			items = append(items, item)
+			items = append(items, CatalogItem{TaskSummary: item, Dependency: task.Definition.Dependency})
 		}
 	}
 	return items, nil

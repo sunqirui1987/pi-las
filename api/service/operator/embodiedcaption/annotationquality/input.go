@@ -10,13 +10,15 @@ import (
 
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/service/operator"
+	"github.com/sunqirui1987/pi-las/api/service/operator/embodiedcaption"
 	"github.com/sunqirui1987/pi-las/api/service/operator/modelconnection"
 )
 
 // input 将视频资产与业务参数分离，禁止客户端指定服务地址和密钥。
 type input struct {
-	Template string `json:"template_name"`
-	Assets   []struct {
+	ModelName string `json:"model_name"`
+	Template  string `json:"template_name"`
+	Assets    []struct {
 		ID   string `json:"asset_id"`
 		Kind string `json:"kind"`
 		URI  string `json:"uri"`
@@ -39,16 +41,17 @@ type videoInput struct {
 
 // plan 只将审核必要的规范化字段交给模型，链接单独通过视频通道传递。
 type plan struct {
-	Template string        `json:"template_name"`
-	URL      string        `json:"-"`
-	FPS      float64       `json:"-"`
-	Rule     string        `json:"audit_rule,omitempty"`
-	Goal     string        `json:"task_description,omitempty"`
-	Claim    *bool         `json:"claimed_success,omitempty"`
-	Checks   []string      `json:"check_items,omitempty"`
-	Segments []Segment     `json:"segments,omitempty"`
-	Batch    *batchSummary `json:"batch_report,omitempty"`
-	Pose     *poseSummary  `json:"hand_pose_summary,omitempty"`
+	ModelName string        `json:"-"`
+	Template  string        `json:"template_name"`
+	URL       string        `json:"-"`
+	FPS       float64       `json:"-"`
+	Rule      string        `json:"audit_rule,omitempty"`
+	Goal      string        `json:"task_description,omitempty"`
+	Claim     *bool         `json:"claimed_success,omitempty"`
+	Checks    []string      `json:"check_items,omitempty"`
+	Segments  []Segment     `json:"segments,omitempty"`
+	Batch     *batchSummary `json:"batch_report,omitempty"`
+	Pose      *poseSummary  `json:"hand_pose_summary,omitempty"`
 }
 
 // invalid 仅返回固定提示，不回显标注、签名或模型正文。
@@ -105,7 +108,11 @@ func prepare(raw json.RawMessage) (*plan, error) {
 	if err := decode(raw, &req); err != nil {
 		return nil, err
 	}
-	p := &plan{Template: req.Template}
+	model, err := embodiedcaption.ModelName(req.ModelName)
+	if err != nil {
+		return nil, err
+	}
+	p := &plan{Template: req.Template, ModelName: model}
 	if req.Template == batchTemplate || req.Template == poseTemplate {
 		if len(req.Assets) != 0 {
 			return nil, invalid("数据检查使用内联 batch.results 或 frames，请先将清单转换为结构化数据")

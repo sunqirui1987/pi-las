@@ -12,4 +12,4 @@
 
 每个算子在 `definition.go` 中将 `input.go` 与 `output.go` 对应的示例一起发布。三个标注场景的 `examples/input.json` 是 Submit 的 `data`，`examples/output.json` 保存可读的标注对象，发布时统一编码到 `data.final_summary` 字符串中。模型 ID 占位符只用于展示。
 
-[具身标注质检](annotationquality/definition.go)按[模板目录](annotationquality/examples)成对保存输入与完整业务报告，直接作为 Submit 和 Poll 的 `data`。这些报告用模拟的模型观察结果与本地规则生成，仅用于说明格式。
+[具身标注质检](annotationquality/definition.go)按[模板目录](annotationquality/examples)成对保存输入与完整业务报告，直接作为 Submit 和 Poll 的 `data`。提交前须把每个模板的 `model_name` 改为当前连接支持的模型 ID。这些报告用模拟的模型观察结果与本地规则生成，仅用于说明格式。

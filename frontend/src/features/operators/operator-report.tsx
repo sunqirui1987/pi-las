@@ -1,6 +1,5 @@
 /** 从演示或任务业务数据展示检查结论，执行状态由回执组件单独呈现。 */
 import type { ResultView } from "../../adapters/operators/catalog";
-import { jsonObject } from "./operator-json";
 import { precheckGroups } from "./precheck-report";
 import { QualityReport } from "./quality-report";
 
@@ -12,23 +11,6 @@ export function OperatorReport({
   view?: ResultView;
   data: unknown;
 }) {
-  if (view === "privacy") {
-    const output = jsonObject(data);
-    if (typeof output?.result_json !== "string") {
-      return null;
-    }
-    return (
-      <p role="status">
-        <strong>
-          {output.output_tos_path === null
-            ? "仅检测 · 已生成 JSON"
-            : "已生成打码 MP4 和检测 JSON"}
-        </strong>
-        <br />
-        请按下方路径从火山 TOS 读取文件。需要保存在七牛云时，请另行转存。
-      </p>
-    );
-  }
   if (view === "annotation_quality") {
     return <QualityReport data={data} />;
   }

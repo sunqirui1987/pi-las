@@ -63,7 +63,7 @@ func TestLASRecovery(t *testing.T) {
 		},
 	})
 	ctx := t.Context()
-	call := operator.TaskCall{Input: json.RawMessage(`{"url":"tos://sample/clip.mp4"}`)}
+	call := operator.TaskCall{Input: json.RawMessage(`{"url":"https://8.8.8.8/clip.mp4"}`)}
 	if _, err := task.Submit(ctx, call); err == nil {
 		t.Fatal("缺少派发检查点")
 	}
@@ -73,7 +73,7 @@ func TestLASRecovery(t *testing.T) {
 	if _, err := task.Submit(ctx, call); !errors.Is(err, context.Canceled) {
 		t.Fatal("应停止派发")
 	}
-	for _, input := range []string{`{}`, `{"url":"tos://sample"}`, `{"url":"test"}`, `{"unknown":"key"}`} {
+	for _, input := range []string{`{}`, `{"url":"http://sample.test/movie.mp4"}`, `{"url":"test"}`, `{"unknown":"key"}`} {
 		if _, err := task.Submit(ctx, operator.TaskCall{Input: []byte(input)}); err == nil {
 			t.Error("未拒绝无效输入")
 		}

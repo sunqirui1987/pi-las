@@ -141,6 +141,24 @@
 .sidebar-account > .feedback {
   width: 100%;
 }
+.sidebar-profile {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 1;
+  min-width: 0;
+  padding: 0.25rem;
+  text-align: left;
+  background: transparent;
+  border: 0;
+}
+.sidebar-profile:hover {
+  background: var(--soft);
+}
+.sidebar-profile svg {
+  flex: none;
+  color: var(--muted);
+}
 .sidebar-identity {
   flex: 1;
   min-width: 0;

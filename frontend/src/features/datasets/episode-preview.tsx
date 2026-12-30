@@ -10,14 +10,16 @@ import {
   SkipForward,
   Video,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   EpisodeCamera,
   PreviewSample,
 } from "../../adapters/datasets/datasets";
 import { EmptyState, Feedback } from "../../components/feedback";
 import { cameraLabel, clock } from "./episode-time";
-import { reviewTimeline } from "./result-draft";
+import { objectValue } from "./object-annotations";
+import { changeKey, reviewTimeline } from "./result-draft";
+import { Modal } from "../../components/modal";
 import { AnnotationReview } from "./annotation-review";
 import type { ReviewDraft } from "./use-result-review";
 import { EpisodeTimeline } from "./episode-timeline";
@@ -46,6 +48,7 @@ export function EpisodePreview({
   const { episode, annotations } = sample;
   const { cameras } = episode;
   const [selected, setSelected] = useState(cameras[0]?.camera_key);
+  const [reviewing, setReviewing] = useState(false);
   const [multi, setMulti] = useState(false);
   const selectedCameras = cameras.filter(
     (camera) => camera.camera_key === selected,
@@ -58,6 +61,25 @@ export function EpisodePreview({
     : selectedCameras;
   const duration = episode.length / episode.fps;
   const playback = useEpisodePlayback(duration, episode.fps);
+  // 播放时复用摘要，不随每次进度更新重新解析物品与动作。
+  const track = useMemo(
+    () => reviewTimeline(sample, draft?.changes),
+    [sample, draft?.changes],
+  );
+  const objectCount = useMemo(() => {
+    let count = 0;
+    for (const entry of annotations ?? []) {
+      const change = draft?.changes[changeKey(episode.episode_index, entry.id)];
+      if (change?.remove) {
+        continue;
+      }
+      const result = objectValue(change?.text ?? entry.text);
+      for (const group of result?.objects ?? []) {
+        count += group.instances.length;
+      }
+    }
+    return count;
+  }, [annotations, draft?.changes, episode.episode_index]);
 
   /** 机位切换只暂停回放，新的片段会对齐到原来的时间。 */
   function selectCamera(key: string) {
@@ -90,30 +112,30 @@ export function EpisodePreview({
           </div>
           <div>
             <dt>帧数</dt>
-            <dd>{episode.length}</dd>
+            <dd>{episode.length} 帧</dd>
           </div>
         </dl>
       </header>
       {cameras.length ? (
         <>
           <section className="dataset-playback" aria-label="录制播放器">
-            <div
-              className="dataset-camera-picker"
-              role="group"
-              aria-label="相机机位"
-            >
-              {cameras.map((camera) => (
-                <button
-                  key={camera.camera_key}
-                  type="button"
-                  aria-pressed={!multi && selected === camera.camera_key}
-                  onClick={() => selectCamera(camera.camera_key)}
-                >
-                  <Camera size={15} aria-hidden />{" "}
-                  {cameraLabel(camera.camera_key)}
-                </button>
-              ))}
-              {cameras.length > 1 && (
+            {cameras.length > 1 && (
+              <div
+                className="dataset-camera-picker"
+                role="group"
+                aria-label="相机机位"
+              >
+                {cameras.map((camera) => (
+                  <button
+                    key={camera.camera_key}
+                    type="button"
+                    aria-pressed={!multi && selected === camera.camera_key}
+                    onClick={() => selectCamera(camera.camera_key)}
+                  >
+                    <Camera size={15} aria-hidden />{" "}
+                    {cameraLabel(camera.camera_key)}
+                  </button>
+                ))}
                 <button
                   type="button"
                   aria-pressed={multi}
@@ -126,8 +148,8 @@ export function EpisodePreview({
                 >
                   <Columns2 size={15} aria-hidden /> 多视角
                 </button>
-              )}
-            </div>
+              </div>
+            )}
             {multi && cameras.length > multiViewLimit && (
               <p className="muted dataset-multi-hint">
                 并排显示 {visibleCameras.length} / {cameras.length}{" "}
@@ -210,45 +232,60 @@ export function EpisodePreview({
         <EmptyState icon={Video} title="该 Episode 没有相机视频" />
       )}
       <EpisodeTimeline
-        segments={reviewTimeline(sample, draft?.changes)}
+        segments={track}
         duration={duration}
         fps={episode.fps}
         time={playback.time}
         onSeek={playback.seek}
       />
-      <section className="dataset-annotations" aria-label="工作流标注">
-        <header>
-          <h3>
-            <FileText size={16} aria-hidden /> 工作流标注
-          </h3>
-          <span className="muted">{annotations?.length ?? 0} 条</span>
-        </header>
-        {draft && annotations?.length ? (
-          annotations.map((entry) => (
-            <AnnotationReview
-              key={entry.id}
-              draft={draft}
-              entry={entry}
-              episode={episode.episode_index}
-              duration={duration}
-              seek={playback.seek}
-            />
-          ))
-        ) : annotations?.length ? (
-          <dl>
-            {annotations.map((entry) => (
-              <div key={entry.id}>
-                <dt>
-                  {entry.node} · {entry.field}
-                </dt>
-                <dd>{entry.text}</dd>
-              </div>
-            ))}
-          </dl>
-        ) : (
-          <p className="muted">此 Episode 暂无工作流标注。</p>
-        )}
-      </section>
+      {!!annotations?.length && (
+        <section className="dataset-annotations" aria-label="工作流标注">
+          <header>
+            <h3>
+              <FileText size={16} aria-hidden />
+              工作流标注{" "}
+              <span className="muted">
+                {annotations.length} 条
+                {objectCount > 0 && <> · {objectCount} 件物品</>}
+                {!!track?.length && <> · {track.length} 段动作</>}
+              </span>
+            </h3>
+            <button
+              type="button"
+              onClick={() => {
+                playback.pause();
+                setReviewing(true);
+              }}
+            >
+              查看标注
+            </button>
+          </header>
+          {reviewing && (
+            <Modal
+              title={"Episode " + episode.episode_index + " · 标注详情"}
+              wide
+              className="annotation-dialog"
+              onClose={() => setReviewing(false)}
+            >
+              {annotations.map((entry) => (
+                <AnnotationReview
+                  key={entry.id}
+                  draft={draft}
+                  entry={entry}
+                  episode={episode.episode_index}
+                  duration={duration}
+                  seek={(seconds) => {
+                    if (Number.isFinite(seconds)) {
+                      playback.seek(seconds);
+                      setReviewing(false);
+                    }
+                  }}
+                />
+              ))}
+            </Modal>
+          )}
+        </section>
+      )}
     </article>
   );
 }
@@ -294,7 +331,7 @@ function CameraVideo({
   return (
     <figure className="dataset-video-tile">
       <figcaption>
-        {label}
+        <span>{label}</span>
         {media.url && document.fullscreenEnabled && (
           <button
             type="button"

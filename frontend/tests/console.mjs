@@ -51,7 +51,10 @@ export function mount(t, content, routes = {}, path = "/operators") {
     const request = {
       key,
       query: searchParams,
-      body: options.body ? JSON.parse(options.body) : undefined,
+      body:
+        typeof options.body === "string"
+          ? JSON.parse(options.body)
+          : options.body,
       options,
     };
     calls.push(request);

@@ -1,4 +1,4 @@
-// 本文件校验预检组与输入视角、检测项和方舟窗口之间的约束。
+// 本文件校验预检组与输入视角、检测项之间的约束。
 package precheck
 
 import (
@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// presetItems 限制每组可选择的内置检测项，自定义检查不使用此列表。
+// presetItems 限制每组可选择的内置检测项。
 var presetItems = map[string][]string{
 	"video_basic_v2":    {"blackScreen", "whiteScreen", "solidColor", "underexposure", "overexposure", "opticalDegradation", "videoFlicker", "videoFreeze", "videoIntegrity", "videoShake", "padding", "localBlur"},
 	"fisheye":           {"fisheyeView"},
@@ -17,31 +17,28 @@ var presetItems = map[string][]string{
 	"imu_quality":       {"imuSamplingGap", "imuRapidRotation", "imuSuspectedVerticalDisplacement"},
 }
 
-// checkGroup 限制共享选择条件，不截断模型、提示或细分阈值。
+// checkGroup 限制共享选择条件，不截断各项的细分阈值。
 type checkGroup struct {
 	Type    string   `json:"type"`
 	Views   []string `json:"view_ids"`
 	Include []string `json:"include"`
 	Options []struct {
-		Name  string   `json:"name"`
-		Query string   `json:"query"`
-		FPS   *float64 `json:"fps"`
+		Name string   `json:"name"`
+		FPS  *float64 `json:"fps"`
 	} `json:"options"`
-	FPS     *float64 `json:"fps"`
-	Window  float64  `json:"window_seconds"`
-	Overlap float64  `json:"overlap_seconds"`
+	FPS *float64 `json:"fps"`
 }
 
-// validGroups 校验同类组的唯一性、视角引用、预设名称和规则窗口。
-func validGroups(groups []json.RawMessage, views map[string]bool, hasIMU, custom bool) bool {
+// validGroups 校验同类组的唯一性、视角引用、预设名称和采样帧率。
+func validGroups(groups []json.RawMessage, views map[string]bool, hasIMU bool) bool {
 	seen := map[string]bool{}
 	for _, raw := range groups {
-		group := checkGroup{Window: 10, Overlap: 2}
+		group := checkGroup{}
 		if json.Unmarshal(raw, &group) != nil || strings.TrimSpace(group.Type) == "" || seen[group.Type] {
 			return false
 		}
 		seen[group.Type] = true
-		if !group.validSources(views, hasIMU, custom) || !group.validOptions(custom) {
+		if !group.validSources(views, hasIMU) || !group.validOptions() {
 			return false
 		}
 	}
@@ -49,14 +46,14 @@ func validGroups(groups []json.RawMessage, views map[string]bool, hasIMU, custom
 }
 
 // validSources 区分普通视频和 MCAP 视角，IMU 组不引用视频。
-func (g *checkGroup) validSources(views map[string]bool, hasIMU, custom bool) bool {
-	if !custom && g.Type == "imu_quality" {
+func (g *checkGroup) validSources(views map[string]bool, hasIMU bool) bool {
+	if g.Type == "imu_quality" {
 		return hasIMU && g.Views == nil
 	}
 	if len(views) == 0 {
 		return false
 	}
-	timing := !custom && g.Type == "multi_view_timing"
+	timing := g.Type == "multi_view_timing"
 	if timing && len(g.Views) == 0 {
 		for _, mcap := range views {
 			if !mcap {
@@ -76,13 +73,9 @@ func (g *checkGroup) validSources(views map[string]bool, hasIMU, custom bool) bo
 }
 
 // validOptions 仅检查已声明的组和规则，具体指标阈值由 LAS 检查。
-func (g *checkGroup) validOptions(custom bool) bool {
+func (g *checkGroup) validOptions() bool {
 	allowed := presetItems[g.Type]
-	if custom {
-		if len(g.Options) == 0 || g.Overlap < 0 || g.Overlap >= g.Window || (g.FPS != nil && *g.FPS <= 0) {
-			return false
-		}
-	} else if allowed == nil {
+	if allowed == nil || (g.FPS != nil && *g.FPS <= 0) {
 		return false
 	}
 	included := map[string]bool{}
@@ -98,10 +91,7 @@ func (g *checkGroup) validOptions(custom bool) bool {
 			return false
 		}
 		names[option.Name] = true
-		if !custom && !slices.Contains(allowed, option.Name) {
-			return false
-		}
-		if custom && (strings.TrimSpace(option.Name) == "" || strings.TrimSpace(option.Query) == "" || option.Name == "_unknown" || option.Name == "_review") {
+		if !slices.Contains(allowed, option.Name) {
 			return false
 		}
 	}

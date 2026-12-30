@@ -176,7 +176,7 @@ func TestFirstWorkflowRunAndDeleteRace(t *testing.T) {
 	requireStatus(t, responses[0], http.StatusNotFound)
 }
 
-// TestSharedWorkflowEdits 验证受邀成员可修改他人画布，保留创建记录并拒绝过期保存。
+// TestSharedWorkflowEdits 验证工作台成员可修改他人画布，保留创建记录并拒绝过期保存。
 func TestSharedWorkflowEdits(t *testing.T) {
 	db := newMemberTestDatabase(t)
 	other := workflowOtherMember(t, db)

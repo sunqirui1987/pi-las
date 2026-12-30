@@ -1,4 +1,4 @@
-// 本文件以真实路由和 PostgreSQL 验证部署者授权、失败重试和管理员唯一性。
+// 本文件以真实路由和 PostgreSQL 验证部署者授权、失败重试和首位管理员只能初始化一次。
 package router_test
 
 import (
@@ -75,9 +75,11 @@ func TestAdminSetup(t *testing.T) {
 	requireStatus(t, setup(invalid, "same-origin"), http.StatusBadRequest)
 	// 两套独立的路由和账号服务同时提交，只有数据库可以裁决胜者。
 	results := make(chan int, 2)
-	for range 2 {
+	for _, address := range []string{email, "second@example.test"} {
+		candidate := payload
+		candidate.Email = address
 		go func() {
-			results <- setup(payload, "same-origin").Code
+			results <- setup(candidate, "same-origin").Code
 		}()
 	}
 	counts := map[int]int{}
@@ -89,7 +91,11 @@ func TestAdminSetup(t *testing.T) {
 	}
 	payload.Password = "must-not-overwrite-password"
 	requireStatus(t, setup(payload, "same-origin"), http.StatusConflict)
-	profile, _, err := accounts.Login(t.Context(), email, testPassword)
+	users, err := repository.ListUsers(t.Context())
+	if err != nil || len(users) != 1 {
+		t.Fatal("并发初始化只能写入一个账号")
+	}
+	profile, _, err := accounts.Login(t.Context(), users[0].Email, testPassword)
 	if err != nil || profile.Role != account.PlatformAdmin {
 		t.Fatal("首位管理员未正确保存")
 	}

@@ -119,7 +119,7 @@ func setTaskFailure(task *entity.OperatorTask, err error) {
 		case "FORBIDDEN", "NO_ALLOWED_ROUTE", "UNAUTHENTICATED":
 			task.Code = "NO_ALLOWED_ROUTE"
 			task.Message = "任务的调用身份或连接已不可用"
-			if problem.Field == "video_url" || problem.Field == "ark_api_key" {
+			if problem.Field == "video_url" {
 				task.Message = problem.Message
 			}
 		case "OPERATOR_FAILED":

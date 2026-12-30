@@ -17,14 +17,13 @@ import (
 
 // OperatorTaskHandler 返回业务目录和使用原发起人授权的独立回执。
 type OperatorTaskHandler struct {
-	catalog  *operator.TaskCatalog
 	tasks    *operatortask.TaskService
 	receipts Receipts
 }
 
-// NewOperatorTaskHandler 注入算子目录、独立任务和受理幂等仓储。
-func NewOperatorTaskHandler(catalog *operator.TaskCatalog, tasks *operatortask.TaskService, receipts Receipts) *OperatorTaskHandler {
-	return &OperatorTaskHandler{catalog: catalog, tasks: tasks, receipts: receipts}
+// NewOperatorTaskHandler 注入独立任务和受理幂等仓储。
+func NewOperatorTaskHandler(tasks *operatortask.TaskService, receipts Receipts) *OperatorTaskHandler {
+	return &OperatorTaskHandler{tasks: tasks, receipts: receipts}
 }
 
 // List 返回工作空间内的公开算子摘要。
@@ -35,7 +34,7 @@ func (h *OperatorTaskHandler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	query := r.URL.Query()
-	items, err := h.catalog.ListTasks(r.Context(), actor.WorkspaceID, query.Get("q"), query.Get("category"))
+	items, err := h.tasks.ListCards(r.Context(), actor.WorkspaceID, query.Get("q"), query.Get("category"))
 	if err != nil {
 		Error(w, err)
 		return
@@ -56,9 +55,10 @@ func (h *OperatorTaskHandler) List(w http.ResponseWriter, r *http.Request) {
 		items = items[:limit]
 		next = items[limit-1].ID
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	Respond(w, http.StatusOK, struct {
-		Items []operator.TaskSummary `json:"items"`
-		Next  string                 `json:"next_cursor,omitempty"`
+		Items []operatortask.CatalogCard `json:"items"`
+		Next  string                     `json:"next_cursor,omitempty"`
 	}{Items: items, Next: next})
 }
 
@@ -74,6 +74,7 @@ func (h *OperatorTaskHandler) Detail(w http.ResponseWriter, r *http.Request) {
 		Error(w, err)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	Respond(w, http.StatusOK, item)
 }
 
@@ -136,6 +137,7 @@ func (h *OperatorTaskHandler) Poll(purpose operatortask.Purpose) http.HandlerFun
 			Error(w, err)
 			return
 		}
+		w.Header().Set("Cache-Control", "no-store")
 		Respond(w, http.StatusOK, item)
 	}
 }

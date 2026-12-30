@@ -63,6 +63,8 @@ jq -r '.result.segment_results[] | select(.verdict != "PASS") |
 
 ## 算子广场
 
+缺少大模型或火山数据湖连接时，相关算子会变灰，仍可查看 API 文档和示例。管理员可以从广场顶部直接进入对应设置，其他成员请联系管理员。保存配置后返回广场，或点击「重新检查连接」。
+
 每个算子都能单独测试。点击下表中的算子查看示例 JSON，或在控制台打开「在线测试」修改预填输入。**运行测试会提交真实任务**，涉及外发时需逐次确认，可能产生服务费用。
 
 | 算子                                                                                                           | 能回答的问题                           | 输出                             |
@@ -72,7 +74,6 @@ jq -r '.result.segment_results[] | select(.verdict != "PASS") |
 | [动作时序标注](../api/service/operator/embodiedcaption/actiontimeline/examples/output.json)                    | 抓取、搬运等动作从何时开始、何时结束？ | 任务描述、技能标签和动作区间     |
 | [候选 SOP 时序标注](../api/service/operator/embodiedcaption/soptimeline/examples/output.json)                  | 给定操作步骤中，哪些实际发生了？       | 与候选原文一致的步骤及时间区间   |
 | [具身标注质检](../api/service/operator/embodiedcaption/annotationquality/examples/action_timeline/output.json) | 哪些片段需要拆分或人工复核？           | 分段判定、证据和修改建议         |
-| [隐私信息打码](../api/service/operator/las/privacy/examples/output.json)                                       | 怎样遮挡卡证、屏幕、车牌等敏感区域？   | 检测 JSON 和可选的打码 MP4       |
 | [视觉深度估计](../api/service/operator/las/depth/examples/output.json)                                         | 如何从单目或双目视频提取深度信息？     | 帧数、帧率和产物清单             |
 
 ### 数据与外部服务
@@ -80,8 +81,8 @@ jq -r '.result.segment_results[] | select(.verdict != "PASS") |
 PI-LAS 的控制台、Go 网关、执行队列和 PostgreSQL 可自托管。成员共用数据集和工作流，在「任务中心」查看本人回执。管理员管理连接和服务令牌。运行前请确认所选服务可以接收对应的视频或链接。
 
 - **物品、动作和 SOP** 使用支持视频输入的 [OpenAI 兼容 Chat Completions 服务](../prd/developer.md#三个视频标注算子)。
-- **具身标注质检** 结合本地规则与 [Seed 2.1 Pro](../prd/developer.md#annotation-quality) 复核视频。
-- **预检、打码和深度估计** 需要[火山 LAS 北京地域](../prd/developer.md#las)的 `LAS_DEFAULT_API_KEY`，自定义预检另需 Ark API Key。七牛可提供可读的视频链接，**打码输出必须写入授权的火山 TOS 目录**。转存七牛需另行复制，详见[打码参数和存储说明](../prd/developer.md#隐私信息打码)。
+- **[具身标注质检](../prd/developer.md#annotation-quality)** 的五个模板都要指定 `model_name`。可使用预填的默认模型，也可在「模型 ID」中修改。
+- **预检和深度估计** 需要管理员在[火山 LAS 北京地域](../prd/developer.md#las)配置 `LAS_DEFAULT_API_KEY`。输入可用公网 HTTPS 直链，也可以在「在线测试」上传文件到共享录制空间。
 
 ## API 接入
 

@@ -1,4 +1,4 @@
-// 本文件只使用平台大模型连接，一次提交最多执行一次 Seed 推理。
+// 本文件只使用平台大模型连接，一次提交最多执行一次模型推理。
 package annotationquality
 
 import (
@@ -48,17 +48,21 @@ func (t *Task) Submit(ctx context.Context, call operator.TaskCall) (operator.Sub
 	result, err := t.model.Infer(ctx, embodiedcaption.InferenceCall{
 		Workspace:          call.Workspace,
 		ConnectionRevision: call.ConnectionRevision,
-		Video:              embodiedcaption.Input{VideoURL: p.URL, ModelName: seedModel, FPS: &p.FPS},
-		TextOnly:           p.URL == "",
-		Prompt:             prompt,
-		BeforeDispatch:     call.BeforeDispatch,
+		Video: embodiedcaption.Input{
+			VideoURL:  p.URL,
+			ModelName: p.ModelName,
+			FPS:       &p.FPS,
+		},
+		TextOnly:       p.URL == "",
+		Prompt:         prompt,
+		BeforeDispatch: call.BeforeDispatch,
 	})
 	if err != nil {
 		return operator.Submission{}, err
 	}
 	report, ok := p.report(result)
 	if !ok {
-		cause := errors.Join(operator.ErrDispatchFinal, domain.Problem("OPERATOR_OUTPUT_INVALID", "data", "Seed 质检结果缺少有效证据、片段或必要字段，请核对模型输出"))
+		cause := errors.Join(operator.ErrDispatchFinal, domain.Problem("OPERATOR_OUTPUT_INVALID", "data", "标注质检结果缺少有效证据、片段或必要字段，请核对模型输出"))
 		return operator.Submission{}, logging.Diagnose(cause, logging.Failure{Component: "operator", Operation: "validate_video_result", Reason: "invalid_audit"})
 	}
 	return operator.Submission{Output: report}, nil
@@ -66,7 +70,7 @@ func (t *Task) Submit(ctx context.Context, call operator.TaskCall) (operator.Sub
 
 // Poll 平台只读取已保存回执，模型协议没有可恢复的异步任务号。
 func (*Task) Poll(context.Context, operator.PollCall) (operator.PollResult, error) {
-	return operator.PollResult{}, errors.New("Seed 质检不支持上游任务轮询")
+	return operator.PollResult{}, errors.New("标注质检不支持上游任务轮询")
 }
 
 // prompt 以数据区隔离用户输入，仅允许模型填写证据和实质性问题。

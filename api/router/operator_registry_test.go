@@ -40,24 +40,34 @@ func TestOperatorDirectoryUsesWorkspaceRegistry(t *testing.T) {
 	if err := db.Where(scope, domain.WorkspaceID, greetingTask).Delete(&entity.OperatorRegistration{}).Error; err != nil {
 		t.Fatal(err)
 	}
+	// 已下架的算子可能仍被历史任务引用，单有登记不能获得展示或执行权限。
+	retired := entity.OperatorRegistration{
+		WorkspaceID: domain.WorkspaceID,
+		OperatorID:  "retired_operator",
+	}
+	if err := db.Create(&retired).Error; err != nil {
+		t.Fatal(err)
+	}
+	requireStatus(t, call(routes, http.MethodGet, memberOperators+"/"+retired.OperatorID, consoleToken, "", "", ""), http.StatusNotFound)
+	requireStatus(t, submitOperator(routes, clientOperators, publicToken, "retired", retired.OperatorID, robot, false), http.StatusNotFound)
 	response = call(routes, http.MethodGet, memberOperators, consoleToken, "", "", "")
 	requireStatus(t, response, http.StatusOK)
 	var list struct {
 		Items []operator.TaskSummary `json:"items"`
 	}
-	if err := json.Unmarshal(response.Body.Bytes(), &list); err != nil || len(list.Items) != 7 {
+	if err := json.Unmarshal(response.Body.Bytes(), &list); err != nil || len(list.Items) != 6 {
 		t.Fatalf("目录必须只返回工作空间内的登记：%v", err)
 	}
 	for _, item := range list.Items {
-		if item.ID == greetingTask {
-			t.Fatal("工作空间外的登记不能进入目录")
+		if item.ID == greetingTask || item.ID == retired.OperatorID {
+			t.Fatal("其他工作台或已下架的登记不能进入目录")
 		}
 	}
 	requireStatus(t, call(routes, http.MethodGet, detailPath, consoleToken, "", "", ""), http.StatusNotFound)
 	requireStatus(t, submitOperator(routes, clientOperators, publicToken, "missing", greetingTask, robot, false), http.StatusNotFound)
 }
 
-// TestPublishedOperatorsFirstCall 验证真实邀请成员和 API Key 均可直接受理全部已发布算子。
+// TestPublishedOperatorsFirstCall 验证新建成员和 API Key 均可直接受理全部已发布算子。
 // 只在临时工作台写入模拟连接，不启动执行池或访问外部服务。
 func TestPublishedOperatorsFirstCall(t *testing.T) {
 	routes, db, manager, first, second := permissionsFixture(t)

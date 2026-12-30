@@ -1,11 +1,9 @@
-// 本文件校验 LAS 通用 JSON、凭证边界和 TOS 地址，场景包负责具体字段。
+// 本文件校验 LAS 通用 JSON 和凭证边界，场景包负责具体字段。
 package las
 
 import (
 	"bytes"
 	"encoding/json"
-	"net/url"
-	"regexp"
 	"strings"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
@@ -80,23 +78,5 @@ func checkValue(decoder *json.Decoder, keys Credentials, output bool) bool {
 
 // safeText 防止上游通过业务字段回显实际凭证。
 func safeText(value string, keys Credentials) bool {
-	return (keys.APIKey == "" || !strings.Contains(value, keys.APIKey)) &&
-		(keys.ArkAPIKey == "" || !strings.Contains(value, keys.ArkAPIKey))
-}
-
-// bucketName 只接受明确的桶名，禁止将用户信息或端口当作桶名。
-var bucketName = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*[a-z0-9]$`)
-
-// TOSAddress 校验无签名、无片段的 TOS 路径。深度输出允许桶根目录。
-func TOSAddress(address string, allowRoot bool) bool {
-	target, err := url.Parse(address)
-	if err != nil || target.Scheme != "tos" || target.User != nil || !bucketName.MatchString(target.Host) || strings.ContainsAny(address, "?#\\ ") {
-		return false
-	}
-	for _, part := range strings.Split(target.Path, "/") {
-		if part == ".." || part == "." {
-			return false
-		}
-	}
-	return allowRoot || strings.Trim(target.Path, "/") != ""
+	return keys.APIKey == "" || !strings.Contains(value, keys.APIKey)
 }

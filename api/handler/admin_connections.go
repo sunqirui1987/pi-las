@@ -1,4 +1,4 @@
-// 本文件处理模型与 LAS 配置的传输，只允许模型配置回填密钥。
+// 本文件仅通过管理员配置接口回填模型与 LAS 密钥。
 package handler
 
 import (
@@ -55,24 +55,25 @@ func (h *ConnectionHandler) SaveModelConnection(w http.ResponseWriter, r *http.R
 
 // lasRequest 仅接受密钥，不允许从管理端覆盖目标地域或地址。
 type lasRequest struct {
-	APIKey    string `json:"las_default_api_key"`
-	ArkAPIKey string `json:"ark_api_key"`
+	APIKey string `json:"las_default_api_key"`
 }
 
-// lasResponse 仅供管理页展示配置状态。
+// lasResponse 仅向管理员表单回填当前工作台的密钥。
 type lasResponse struct {
-	Configured    bool `json:"configured"`
-	ArkConfigured bool `json:"ark_configured"`
+	Configured bool   `json:"configured"`
+	APIKey     string `json:"las_default_api_key"`
 }
 
-// ReadLASConnection 返回已保存的密钥状态。
+// ReadLASConnection 返回管理员可查看的密钥，统一 JSON 响应禁止缓存。
 func (h *ConnectionHandler) ReadLASConnection(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 	settings, err := h.service.ReadLAS(r.Context())
 	respondResult(w, http.StatusOK, lasResponse(settings), err)
 }
 
 // SaveLASConnection 解析管理表单，保存时不调用 LAS。
 func (h *ConnectionHandler) SaveLASConnection(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 	var input lasRequest
 	if err := ReadForm(w, r, &input); err != nil {
 		Error(w, err)

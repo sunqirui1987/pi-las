@@ -18,6 +18,7 @@ const taskLabels = {
 
 /** 回执面板只接收任务状态与可用操作，不发起请求。 */
 type ResultProps = {
+  exampleOutput?: unknown;
   resultView?: ResultView;
   task?: string;
   receipt?: OperatorReceipt;
@@ -69,6 +70,7 @@ function receiptDuration(receipt?: OperatorReceipt) {
 
 /** 结果区依次展示空态、执行进度和已结算的输出。 */
 export function OperatorTestResult({
+  exampleOutput,
   resultView,
   task,
   receipt,
@@ -162,11 +164,23 @@ export function OperatorTestResult({
       ) : busy ? (
         <Feedback kind="loading">正在提交测试。</Feedback>
       ) : (
-        <EmptyState
-          icon={FlaskConical}
-          title="还没有测试结果"
-          description="运行测试后在这里查看进度和输出。"
-        />
+        <>
+          <EmptyState
+            icon={FlaskConical}
+            title="还没有测试结果"
+            description="运行测试后在这里查看进度和输出。"
+          />
+          {exampleOutput !== undefined && (
+            <details className="operator-doc-disclosure">
+              <summary>查看示例输出</summary>
+              <OperatorCode
+                label="复制示例输出"
+                language="示例 · JSON"
+                code={formatJSON(exampleOutput)}
+              />
+            </details>
+          )}
+        </>
       )}
     </section>
   );

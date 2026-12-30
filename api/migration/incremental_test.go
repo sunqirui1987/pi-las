@@ -73,7 +73,7 @@ func TestArchivePreservesWorkspace(t *testing.T) {
 		WorkspaceID: domain.WorkspaceID,
 		Credentials: []byte("fixture-ciphertext"),
 		Revision:    "base",
-		ArkRevision: "combined",
+		SealID:      "combined",
 	}
 	if err := db.Create(&las).Error; err != nil {
 		t.Fatal("创建 LAS 连接夹具失败")
@@ -210,4 +210,38 @@ func TestUnknownMigrationSource(t *testing.T) {
 		t.Fatal("没有明确来源时不得自动恢复丢失的表")
 	}
 	requireVerification(t, db, "pilas_custom", row)
+}
+
+// TestTaskCenterUpgrade 从两张未引入列表批次的回执表升级并验证并发重复执行保留原数据。
+func TestTaskCenterUpgrade(t *testing.T) {
+	db := testdb.Open(t).WithContext(t.Context())
+	if err := migration.Apply(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	task := entity.OperatorTask{WorkspaceID: domain.WorkspaceID, ID: domain.ID("task_"), Status: "COMPLETED", Input: []byte("fixture")}
+	if err := db.Create(&task).Error; err != nil {
+		t.Fatal("无法写入历史回执")
+	}
+	if err := db.Migrator().DropColumn(&entity.OperatorTask{}, "CenterBatch"); err != nil {
+		t.Fatal(err)
+	}
+	if err := migration.Apply(t.Context(), db); err == nil {
+		t.Fatal("单表缺列不得按旧版升级")
+	}
+	if err := db.Migrator().DropColumn(&entity.WorkflowRun{}, "CenterBatch"); err != nil {
+		t.Fatal(err)
+	}
+	var workers sync.WaitGroup
+	for range 2 {
+		workers.Go(func() {
+			if err := migration.Apply(t.Context(), db); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	workers.Wait()
+	var saved entity.OperatorTask
+	if err := db.Where("workspace_id = ? AND id = ?", task.WorkspaceID, task.ID).Take(&saved).Error; err != nil || saved.CenterBatch != nil || string(saved.Input) != "fixture" {
+		t.Fatal("升级后历史回执应原样保留并默认可见")
+	}
 }

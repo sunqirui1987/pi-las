@@ -10,7 +10,6 @@
 | [交互物品识别](embodiedcaption/objectrecognition/task.go) | [definition.go](embodiedcaption/objectrecognition/definition.go) | [input.go](embodiedcaption/objectrecognition/input.go) | [output.go](embodiedcaption/objectrecognition/output.go) | [examples](embodiedcaption/objectrecognition/examples) |
 | [候选 SOP 时序标注](embodiedcaption/soptimeline/task.go)  | [definition.go](embodiedcaption/soptimeline/definition.go)       | [input.go](embodiedcaption/soptimeline/input.go)       | [output.go](embodiedcaption/soptimeline/output.go)       | [examples](embodiedcaption/soptimeline/examples)       |
 | [具身标注质检](embodiedcaption/annotationquality/task.go) | [definition.go](embodiedcaption/annotationquality/definition.go) | [input.go](embodiedcaption/annotationquality/input.go) | [output.go](embodiedcaption/annotationquality/output.go) | [examples](embodiedcaption/annotationquality/examples) |
-| [隐私信息打码](las/privacy/task.go)                       | [definition.go](las/privacy/definition.go)                       | [input.go](las/privacy/input.go)                       | [output.go](las/privacy/output.go)                       | [examples](las/privacy/examples)                       |
 | [具身数据预检](las/precheck/task.go)                      | [definition.go](las/precheck/definition.go)                      | [input.go](las/precheck/input.go)                      | [output.go](las/precheck/output.go)                      | [examples](las/precheck/examples)                      |
 | [视觉深度估计](las/depth/task.go)                         | [definition.go](las/depth/definition.go)                         | [input.go](las/depth/input.go)                         | [output.go](las/depth/output.go)                         | [examples](las/depth/examples)                         |
 
@@ -18,7 +17,7 @@
 
 [TaskDefinition](task_definition.go) 的公开字段与[前端目录类型](../../../frontend/src/adapters/operators/catalog.ts)一一对应。服务端将嵌入结构展开成扁平 JSON。
 
-- `TaskSummary` 提供卡片。按 `TaskInput.Parameters` 的顺序渲染参数表，`format` 指定提交前检查。服务端执行最终校验。
+- `TaskSummary` 提供卡片。按 `TaskInput.Parameters` 的顺序渲染参数表。服务端执行最终校验。
 - `TaskOutput` 指定结果说明、摘要字段和报告类型。未选择报告时展示 JSON。报告组件只接收展示类型与结果数据。
 - `ExamplePair` 将输入与对应输出放在一起。单模板使用 `examples/input.json` 和 `examples/output.json`。多模板按模板名建子目录，参考[质检模板](embodiedcaption/annotationquality/examples.go)。首项同时作为默认示例。
 - `SetupHint`、`Limits`、`VideoDemo`、`ExternalData` 和 `ExternalAction` 分别决定接入提示、限制、样片与确认弹窗。多模板用 `show_video` 选择是否展示样片。

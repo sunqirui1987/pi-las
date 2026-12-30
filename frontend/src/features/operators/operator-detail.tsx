@@ -9,6 +9,7 @@ import { EmptyState } from "../../components/feedback";
 import { PageHeading } from "../../components/page-heading";
 import { ResourceFeedback } from "../../components/resource-feedback";
 import { useAccount } from "../accounts/session-boundary";
+import { OperatorSetup } from "./operator-setup";
 import { OperatorTest } from "./operator-test";
 import { OperatorApiGuide } from "./operator-api-guide";
 import { OperatorMark } from "./operator-mark";
@@ -88,7 +89,7 @@ export function OperatorDetail({
   }
 
   return (
-    <div className="operator-detail">
+    <div className="operator-detail" data-testing={testing}>
       <div className="operator-detail-banner">
         <PageHeading
           title={item?.name ?? "算子详情"}
@@ -106,16 +107,24 @@ export function OperatorDetail({
                 >
                   <Code2 size={16} aria-hidden /> API 接入
                 </Link>
-                <Link
-                  href={testLink}
-                  aria-current={testing ? "page" : undefined}
-                  onNavigate={(event) => {
-                    event.preventDefault();
-                    changeView(testLink);
-                  }}
-                >
-                  <FlaskConical size={16} aria-hidden /> 在线测试
-                </Link>
+                {item.missing_connection &&
+                !query.has("task") &&
+                !initialTask ? (
+                  <button type="button" disabled>
+                    <FlaskConical size={16} aria-hidden /> 在线测试
+                  </button>
+                ) : (
+                  <Link
+                    href={testLink}
+                    aria-current={testing ? "page" : undefined}
+                    onNavigate={(event) => {
+                      event.preventDefault();
+                      changeView(testLink);
+                    }}
+                  >
+                    <FlaskConical size={16} aria-hidden /> 在线测试
+                  </Link>
+                )}
               </nav>
             )
           }
@@ -152,6 +161,9 @@ export function OperatorDetail({
             )}
           </div>
           <div className="operator-detail-main">
+            {item.missing_connection && (
+              <OperatorSetup items={[item]} refresh={details.refresh} detail />
+            )}
             <div hidden={testing}>
               <OperatorApiGuide item={item} admin={admin} visible={!testing} />
             </div>

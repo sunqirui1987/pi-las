@@ -8,7 +8,7 @@ import (
 	"github.com/sunqirui1987/pi-las/api/domain"
 )
 
-// TestWorkspaceIdentity 验证邀请成员与管理员只有平台管理权限不同。
+// TestWorkspaceIdentity 验证普通成员与管理员只有平台管理权限不同。
 func TestWorkspaceIdentity(t *testing.T) {
 	for _, role := range []string{Member, PlatformAdmin} {
 		actor := WorkspaceIdentity(Profile{ID: "caller", Role: role})

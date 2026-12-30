@@ -4,7 +4,11 @@ package router_test
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
+
+	"github.com/sunqirui1987/pi-las/api/service/account"
+	"github.com/sunqirui1987/pi-las/api/service/operatortask"
 )
 
 // TestOperatorCatalogHTTP 验证旧客户目录已移除，当前目录由控制台会话读取且不泄露调用配置。
@@ -62,5 +66,52 @@ func TestOperatorTemplatePairs(t *testing.T) {
 			t.Fatal("示例模板、输出或样片不匹配")
 		}
 	}
-	assertOperators(t, response.Body.String(), []string{"external_action", "setup_hint"}, []string{"TaskExecution", "ConfigRevision", "annotation-quality-seed-v1", "api_key"})
+	assertOperators(t, response.Body.String(), []string{"external_action", "setup_hint"}, []string{"TaskExecution", "ConfigRevision", "annotation-quality-model-v2", "api_key"})
+}
+
+// TestOperatorSetupHints 成员仅看到缺失连接类别，保存后重新读取即更新，不依赖上游探测。
+func TestOperatorSetupHints(t *testing.T) {
+	routes, _, admin, first, _ := permissionsFixture(t)
+	member := loginCookie(t, routes, first.Email, account.Member)
+	const modelSettings = `{"base_url":"https://model.example.test/v1","api_key":"fixture-secret"}`
+	const qualityID = "embodied_annotation_quality_check"
+	// check 逐项核对目录和详情一致，默认模型留空时仍须允许用户自行填写。
+	check := func(wantModel, wantLake string) {
+		t.Helper()
+		list := accountCall(routes, http.MethodGet, memberOperators, member, "", "")
+		cards := workflowResponse[struct {
+			Items []operatortask.CatalogCard `json:"items"`
+		}](t, list, http.StatusOK).Items
+		if list.Header().Get("Cache-Control") != "no-store" || len(cards) < 6 {
+			t.Fatal("目录应包含完整的已发布算子且不缓存")
+		}
+		for _, card := range cards {
+			want := wantModel
+			switch card.ID {
+			case "las_embodied_precheck", "las_video_depth":
+				want = wantLake
+			case qualityID, objectTask, actionTask, sopTask:
+			default:
+				want = ""
+			}
+			response := accountCall(routes, http.MethodGet, memberOperators+"/"+card.ID, member, "", "")
+			detail := workflowResponse[operatortask.TaskDetail](t, response, http.StatusOK)
+			if string(card.MissingConnection) != want || string(detail.MissingConnection) != want {
+				t.Fatalf("%s 的配置状态与依赖不符", card.ID)
+			}
+			if card.ID == qualityID && detail.ExampleModelField != "model_name" {
+				t.Fatal("未配置默认模型须允许手填")
+			}
+			for _, secret := range []string{"fixture-secret", lasSecret, "model.example.test", "connection_revision", "config_revision"} {
+				if strings.Contains(response.Body.String(), secret) || strings.Contains(list.Body.String(), secret) {
+					t.Fatal("目录或详情泄露私有配置")
+				}
+			}
+		}
+	}
+	check("model", "las")
+	requireStatus(t, accountCall(routes, http.MethodPut, "/internal/admin/model-connection", admin, consoleOrigin, modelSettings), http.StatusOK)
+	check("", "las")
+	requireStatus(t, accountCall(routes, http.MethodPut, lasSettingsPath, admin, consoleOrigin, lasSettingsBody), http.StatusOK)
+	check("", "")
 }

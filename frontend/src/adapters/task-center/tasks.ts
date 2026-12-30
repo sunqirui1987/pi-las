@@ -1,6 +1,6 @@
 /** 读取任务摘要，并按原业务入口读取当前账号的详细回执。 */
 import { pollOperatorTask, type OperatorReceipt } from "../operators/runs";
-import { request } from "../shared/http";
+import { jsonWrite, request } from "../shared/http";
 import { getRun, workflowHistoryPath, type Run } from "../workflows/workflows";
 
 /** 工作流与独立算子运行的列表字段。 */
@@ -11,10 +11,26 @@ export type TaskSummary = {
   name?: string;
   status: OperatorReceipt["metadata"]["task_status"];
   submitted_at: string;
+  steps?: number;
+  completed_steps?: number;
 };
 
 /** 按发起时间从新到旧返回一页本人任务。 */
-type TaskPage = { items: TaskSummary[]; next_cursor?: string };
+export type TaskPage = {
+  items: TaskSummary[];
+  next_cursor?: string;
+  counts: Record<"active" | "completed" | "failed", number>;
+};
+
+/** 服务端分类覆盖所有页，包含排队与超时。 */
+export type TaskGroup = "all" | keyof TaskPage["counts"];
+
+/** 单条删除和批量清空互斥，数量为操作者确认时的值。 */
+export type TaskRemoval =
+  { id: string; count: 1 } | { group: TaskGroup; query: string; count: number };
+
+/** 仅凭服务端签发的批次恢复本人的记录。 */
+export type TaskBatch = { batch: string; count: number };
 
 /** 将现有回执映射为面板共用字段，保留原始算子输出和工作流步骤。 */
 export type TaskDetail = {
@@ -27,10 +43,30 @@ export type TaskDetail = {
   workflow?: Run;
 };
 
-/** 仅向同源控制台请求当前页；游标由服务端提供。 */
-export function listTasks(cursor: string, signal: AbortSignal) {
-  const query = cursor ? "?" + new URLSearchParams({ cursor }) : "";
-  return request<TaskPage>("/internal/tasks" + query, { signal });
+/** 同源任务中心只读取本人可见的当前页和各分类总数。 */
+export function listTasks(
+  cursor: string,
+  group: TaskGroup,
+  query: string,
+  signal: AbortSignal,
+) {
+  const params = new URLSearchParams({ group, query });
+  if (cursor) {
+    params.set("cursor", cursor);
+  }
+  return request<TaskPage>("/internal/tasks?" + params, { signal });
+}
+
+/** 使用同一幂等键重试未确认的操作，避免清理随后完成的任务。 */
+export function changeTaskVisibility(
+  input: TaskRemoval | TaskBatch,
+  key: string,
+) {
+  const action = "batch" in input ? "restore" : "hide";
+  return request<TaskBatch>(
+    "/internal/tasks/" + action,
+    jsonWrite("POST", key, input),
+  );
 }
 
 /** 使用各自的权限入口查询已保存回执，不重新提交任务。 */

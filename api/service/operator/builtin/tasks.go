@@ -11,7 +11,6 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/operator/las"
 	"github.com/sunqirui1987/pi-las/api/service/operator/las/depth"
 	"github.com/sunqirui1987/pi-las/api/service/operator/las/precheck"
-	"github.com/sunqirui1987/pi-las/api/service/operator/las/privacy"
 	"github.com/sunqirui1987/pi-las/api/service/operator/modelconnection"
 )
 
@@ -60,12 +59,6 @@ func releases(model embodiedcaption.VideoInference, resolver modelconnection.Vid
 			define: precheck.Definition,
 			build: func() operator.TaskExecutor {
 				return precheck.NewTask(lake)
-			},
-		},
-		{
-			define: privacy.Definition,
-			build: func() operator.TaskExecutor {
-				return privacy.NewTask(lake)
 			},
 		},
 	}

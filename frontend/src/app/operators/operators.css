@@ -64,7 +64,7 @@
   grid-template-columns: repeat(
     auto-fill,
     minmax(
-      min(100%, max(15rem, (100% - 3 * var(--operator-grid-gap)) / 4)),
+      min(100%, max(16rem, (100% - 2 * var(--operator-grid-gap)) / 3)),
       1fr
     )
   );
@@ -176,6 +176,118 @@
   text-decoration: underline;
 }
 
+/* 连接未就绪时保留文档和配置入口，只有运行操作不可用。 */
+.operator-setup {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.9rem;
+  border: 1px solid color-mix(in srgb, #75caba 28%, var(--border));
+  background: color-mix(in srgb, #75caba 6%, var(--surface));
+  border-radius: 0.8rem;
+  padding: 1rem 1.15rem;
+  font-size: 0.92rem;
+}
+.operator-detail-main > .operator-setup {
+  margin: 0 auto 1rem;
+  max-width: 73rem;
+}
+.operator-setup > svg {
+  color: #99e8cd;
+}
+.operator-setup-copy {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+.operator-setup-copy p {
+  text-wrap: balance;
+  margin: 0.3rem 0 0;
+  line-height: 1.5;
+  font-size: 0.83rem;
+  color: var(--muted);
+}
+.operator-setup-actions,
+.operator-setup-actions a,
+.operator-test-blocked {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+.operator-setup-actions a,
+.operator-setup-actions button {
+  border-radius: var(--control-radius);
+  border: 1px solid var(--border-strong);
+  padding: 0.5rem 0.7rem;
+  background: var(--surface);
+  min-height: 2.2rem;
+  font-weight: 600;
+  font-size: 0.84rem;
+}
+.operator-setup-actions a:hover {
+  background: var(--soft);
+}
+.operator-card[data-blocked="true"] {
+  background: var(--surface);
+}
+.operator-card[data-blocked="true"] h3 a {
+  color: var(--muted);
+}
+.operator-card[data-blocked="true"] h3 a:hover {
+  color: var(--text);
+}
+.operator-card[data-blocked="true"] .operator-mark {
+  filter: grayscale(1);
+}
+.operator-card .operator-test-blocked:disabled {
+  padding: 0;
+  min-height: 1.75rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  opacity: 1;
+  cursor: not-allowed;
+}
+.operator-model-field {
+  font-size: 0.87rem;
+  font-weight: 600;
+  min-width: 0;
+}
+.operator-model-field code {
+  font-weight: 400;
+  font-size: 0.76rem;
+  margin-left: 0.3rem;
+  color: var(--muted);
+}
+.operator-model-field input {
+  font-weight: 400;
+  background: var(--surface);
+}
+.operator-confirm-model {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 42rem) {
+  .operator-setup {
+    padding: 0.8rem;
+    gap: 0.75rem;
+  }
+  .operator-setup > svg {
+    display: none;
+  }
+  .operator-setup-actions a,
+  .operator-setup-actions button {
+    padding: 0.4rem 0.5rem;
+    font-size: 0.8rem;
+  }
+}
+
+@media (max-width: 24rem) {
+  .operator-setup-actions a svg {
+    display: none;
+  }
+}
+
 /* 横幅共用页头，正文在 API 文档和在线测试之间切换。 */
 .operator-detail-banner {
   padding: 1.05rem var(--operator-inset);
@@ -194,7 +306,8 @@
   align-items: center;
   gap: 0.55rem;
 }
-.operator-detail-tabs a {
+.operator-detail-tabs a,
+.operator-detail-tabs button {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
@@ -287,8 +400,7 @@
   max-width: 73rem;
   margin-inline: auto;
 }
-.operator-panel-heading h2,
-.operator-test h2 {
+.operator-panel-heading h2 {
   margin: 0;
   font-size: 1.35rem;
   line-height: 1.35;
@@ -527,6 +639,153 @@
   outline-offset: 2px;
 }
 
+/* 测试视图压缩重复的身份区，运行入口始终在长输入的上方。 */
+.operator-detail[data-testing="true"] {
+  --operator-inset: clamp(0.75rem, 1.6vw, 1.2rem);
+  container-type: inline-size;
+}
+.operator-detail[data-testing="true"] .operator-identity-data {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+.operator-detail[data-testing="true"] .operator-identity {
+  padding-block: 0.5rem;
+}
+.operator-detail[data-testing="true"] .operator-mark {
+  width: 1.85rem;
+  height: 1.85rem;
+}
+.operator-detail[data-testing="true"] .operator-mark svg {
+  width: 1.05rem;
+}
+.operator-test {
+  max-width: 90rem;
+}
+.test-input-heading,
+.test-json-heading,
+.test-media-field button,
+.test-json-heading label,
+.test-media-field small {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+.test-input-heading,
+.test-json-heading {
+  justify-content: space-between;
+}
+.test-input-heading {
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+.test-json-heading button {
+  font-size: 0.8rem;
+  background: transparent;
+  color: var(--muted);
+  min-height: 1.8rem;
+  padding: 0.2rem 0.5rem;
+}
+.test-media-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.5rem;
+  font-size: 0.87rem;
+}
+.test-media-field label {
+  font-weight: 600;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.test-media-field code {
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 0.76rem;
+  margin-left: 0.3rem;
+}
+.test-media-address {
+  display: flex;
+  position: relative;
+  align-items: center;
+  min-width: 0;
+}
+.test-media-address svg {
+  position: absolute;
+  left: 0.65rem;
+  color: var(--muted);
+}
+.test-media-address input {
+  min-width: 0;
+  width: 100%;
+  padding-left: 2rem;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  background: var(--surface);
+}
+.test-media-field small {
+  grid-column: 1/-1;
+  color: var(--success);
+  font-size: 0.8rem;
+}
+.test-upload-dialog .modal-body,
+.test-upload-dialog label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.7rem;
+}
+.test-upload-dialog :is(input, select, progress) {
+  width: 100%;
+  min-width: 0;
+}
+.test-upload-dialog small {
+  color: var(--muted);
+  line-height: 1.55;
+}
+.test-file-picker {
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--card-radius);
+  padding: 1.1rem;
+  justify-items: center;
+  text-align: center;
+  position: relative;
+  background: var(--ground);
+}
+.test-file-picker span {
+  color: var(--muted);
+  font-size: 0.87rem;
+}
+.test-file-picker:hover,
+.test-file-picker:focus-within {
+  border-color: var(--accent);
+}
+.test-file-picker:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* 用原生选择器覆盖整个投放区，同时保留键盘、文件拖入和读屏操作。 */
+.test-file-picker input[type="file"] {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+@container (max-width: 49rem) {
+  .operator-test .operator-test-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container (max-width: 25rem) {
+  .test-media-field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .test-media-field button {
+    justify-content: center;
+  }
+}
+
 .operator-test-controls {
   display: flex;
   flex-wrap: wrap;
@@ -539,17 +798,17 @@
 }
 .operator-test-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr);
   align-items: start;
   gap: 1rem;
-  margin-top: 1rem;
 }
 .operator-test-grid.operator-test-receipt {
   grid-template-columns: minmax(0, 1fr);
 }
 .operator-test-panel {
   min-width: 0;
-  padding: clamp(0.9rem, 2vw, 1.35rem);
+  padding: clamp(0.85rem, 1.5vw, 1.15rem);
+  background: var(--ground);
   border: 1px solid var(--border);
   border-radius: 0.65rem;
 }
@@ -558,11 +817,29 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 0.85rem;
 }
+.operator-test-result > h3,
+.operator-demo-panel > h3 {
+  display: flex;
+  align-items: center;
+  min-height: calc(2.5rem + 0.75rem + 1px);
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
 .operator-test-result .workspace-empty {
-  min-height: 12rem;
+  min-height: 11rem;
+  border: 1px dashed var(--border-strong);
   align-content: center;
   background: var(--ground);
   border-radius: var(--card-radius);
+}
+@container (min-width: 49.01rem) {
+  .operator-test-result:has(> .workspace-empty) {
+    align-self: stretch;
+    grid-template-rows: auto minmax(11rem, 1fr) auto;
+  }
+}
+.operator-test-result > .operator-doc-disclosure {
+  margin-top: 0;
 }
 .operator-test-result .operator-code pre {
   max-height: 27rem;
@@ -574,7 +851,8 @@
 }
 .operator-task-form {
   display: grid;
-  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.9rem;
 }
 .operator-task-form p,
 .operator-test-result p {
@@ -591,14 +869,16 @@
 }
 .operator-test-json {
   min-width: 0;
+  height: clamp(17rem, 38vh, 35rem);
+  overflow-wrap: anywhere;
   width: 100%;
   padding: 0.75rem 0.8rem;
   border: 1px solid var(--border-strong);
   border-radius: var(--control-radius);
-  background: var(--control);
+  background: var(--surface);
   color: var(--text);
   font:
-    0.9rem/1.55 ui-monospace,
+    0.84rem/1.6 ui-monospace,
     monospace;
   resize: vertical;
 }
@@ -626,7 +906,6 @@
   overflow-wrap: anywhere;
 }
 @media (max-width: 55rem) {
-  .operator-test-grid,
   .operator-api-fields > div {
     grid-template-columns: minmax(0, 1fr);
   }

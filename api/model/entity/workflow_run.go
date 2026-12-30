@@ -10,6 +10,7 @@ type WorkflowRun struct {
 	WorkflowID     string          `gorm:"column:workflow_id;type:text;not null;index:pilas_workflow_history,priority:2;uniqueIndex:pilas_workflow_active,priority:2"`
 	ReleaseVersion int             `gorm:"column:version;type:int;not null"`
 	Revision       int             `gorm:"column:revision;type:int;not null"`
+	CenterBatch    *string         `gorm:"column:center_batch;type:text"`
 	Subject        string          `gorm:"column:subject;type:text;not null;index:pilas_workflow_history,priority:3;uniqueIndex:pilas_workflow_active,priority:3"`
 	Mode           string          `gorm:"column:mode;type:text;not null;check:pilas_workflow_run_mode,mode IN ('all','node','through')"`
 	TargetNodeID   string          `gorm:"column:target_node_id;type:text;not null"`

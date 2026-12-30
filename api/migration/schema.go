@@ -7,7 +7,6 @@ import "github.com/sunqirui1987/pi-las/api/model/entity"
 func schemaModels() []any {
 	return []any{
 		&entity.User{},
-		&entity.Invitation{},
 		&entity.ClientToken{},
 		&entity.KodoConnection{},
 		&entity.ModelConnection{},

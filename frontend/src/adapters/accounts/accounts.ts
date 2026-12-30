@@ -1,4 +1,5 @@
-import { request, requestWithoutBody } from "../shared/http";
+/** 控制台账号认证和本人密码操作仅通过同源接口完成。 */
+import { jsonBody, request, requestWithoutBody } from "../shared/http";
 
 /** 控制台公开账号资料，不包含密码或会话摘要。 */
 export type Account = {
@@ -10,20 +11,11 @@ export type Account = {
   created_at: string;
 };
 
-/** 编码账号写操作；浏览器自动附加原点和会话 Cookie。 */
-function json(method: "POST", payload: unknown): RequestInit {
-  return {
-    method,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  };
-}
-
 /** 用邮箱密码向后端换取 Cookie，前端不接触会话值。 */
 export function login(email: string, password: string) {
   return request<Account>(
     "/internal/auth/login",
-    json("POST", { email, password }),
+    jsonBody("POST", { email, password }),
   );
 }
 
@@ -37,15 +29,11 @@ export function logout() {
   return requestWithoutBody("/internal/auth/logout", { method: "POST" });
 }
 
-/** 兑换邮箱已固定的一次性链接，不同时登录。 */
-export function acceptInvitation(
-  token: string,
-  name: string,
-  password: string,
-) {
+/** 修改本人密码，成功后后端已撤销会话并清除 Cookie。 */
+export function changePassword(currentPassword: string, password: string) {
   return requestWithoutBody(
-    "/internal/auth/invitations/accept",
-    json("POST", { token, name, password }),
+    "/internal/auth/password",
+    jsonBody("PUT", { current_password: currentPassword, password }),
   );
 }
 
@@ -58,6 +46,6 @@ export function setupStatus(signal: AbortSignal) {
 export function setupAdmin(code: string, email: string, password: string) {
   return requestWithoutBody(
     "/internal/auth/setup",
-    json("POST", { code, email, password }),
+    jsonBody("POST", { code, email, password }),
   );
 }

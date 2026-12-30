@@ -16,7 +16,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import Home from "../src/app/page.tsx";
 import Login from "../src/app/login/page.tsx";
-import Invite from "../src/app/invite/page.tsx";
+import { ConsoleShell } from "../src/app/_components/console-shell.tsx";
 import AdminLayout from "../src/app/admin/layout.tsx";
 import Users from "../src/app/admin/page.tsx";
 import Storage from "../src/app/admin/storage/page.tsx";
@@ -62,21 +62,71 @@ test("登录失败保留邮箱，成功后恢复数据集路径", async (t) => {
   await until(() => navigation[0] === "/datasets");
 });
 
-/** 邀请片段立即从地址栏移除，兑换一次后跳转登录。 */
-test("邀请令牌仅随接受请求发送", async (t) => {
-  const token = "a".repeat(64);
+/** 成员从侧栏修改密码，失败可重试，成功后仅返回登录页。 */
+test("侧栏支持本人修改密码", async (t) => {
+  const key = "PUT /internal/auth/password";
+  const { calls, handlers, navigation } = mount(
+    t,
+    h(ConsoleShell, { active: "operators" }, "工作台"),
+    {
+      "GET /internal/auth/me": member,
+      [key]: () => failure(400, "当前密码不正确"),
+    },
+  );
+  await click(member.name + "，修改密码");
+  fill("[name=current_password]", "old-password");
+  fill("[name=password]", "new-password");
+  fill("[name=confirmation]", "incorrect");
+  await click("保存密码");
+  await screen.findByText("两次输入的密码不一致");
+  assert.equal(calls.length, 1);
+  fill("[name=confirmation]", "new-password");
+  await click("保存密码");
+  await screen.findByText("当前密码不正确");
+  assert.equal(navigation.length, 0);
+  handlers[key] = undefined;
+  fill("[name=current_password]", "correct-password");
+  await click("保存密码");
+  await until(() => navigation[0] === "/login");
+  assert.deepEqual(calls.at(-1).body, {
+    current_password: "correct-password",
+    password: "new-password",
+  });
+});
+
+/** 管理员本人和普通成员的改密入口各自使用对应权限，不提供修改其他管理员的操作。 */
+test("管理页区分本人、其他管理员与成员的改密操作", async (t) => {
+  const peer = { ...admin, id: "peer", email: "peer@example.com" };
   const { calls, navigation } = mount(
     t,
-    h(Invite.default),
-    { "POST /internal/auth/invitations/accept": undefined },
-    "/invite#" + token,
+    h(Users.default),
+    {
+      "GET /internal/admin/users": [admin, member, peer],
+      "PUT /internal/admin/users/member/password": undefined,
+      "PUT /internal/auth/password": undefined,
+    },
+    "/admin",
   );
-  assert.equal(location.hash, "");
-  fill("[name=name]", "新成员");
-  fill("[name=password]", "test-only-password");
-  fireEvent.submit(element("form"));
+  await screen.findByText("仅本人可改密");
+  assert.equal(
+    screen.queryByRole("button", { name: "修改密码 · " + peer.email }),
+    null,
+  );
+  await click("修改密码 · " + member.email);
+  assert.equal(document.querySelector("[name=current_password]"), null);
+  fill("[name=password]", "new-password");
+  fill("[name=confirmation]", "new-password");
+  await click("保存密码");
+  await screen.findByText("已修改 " + member.email + " 的密码");
+  assert.deepEqual(calls.at(-1).body, { password: "new-password" });
+  assert.equal(navigation.length, 0);
+  await click("修改密码 · " + admin.email);
+  fill("[name=current_password]", "old-password");
+  fill("[name=password]", "new-password");
+  fill("[name=confirmation]", "new-password");
+  await click("保存密码");
   await until(() => navigation[0] === "/login");
-  assert.equal(calls[0].body.token, token);
+  assert.equal(calls.at(-1).key, "PUT /internal/auth/password");
 });
 
 /** 权限不足及会话失效均不应加载管理员数据。 */
@@ -96,18 +146,15 @@ for (const [name, account, target] of [
   });
 }
 
-/** 邀请、筛选、停用以及退出失败后的重试共用已验证会话。 */
-test("管理员筛选用户、邀请和停用账号", async (t) => {
+/** 添加、筛选、停用以及退出失败后的重试共用已验证会话。 */
+test("管理员筛选用户、直接添加和停用账号", async (t) => {
   const { handlers, navigation, calls } = mount(
     t,
     h(AdminLayout.default, null, h(Users.default)),
     {
       "GET /internal/auth/me": () => failure(503, "暂不可用"),
       "GET /internal/admin/users": [admin, member],
-      "POST /internal/admin/invitations": {
-        token: "b".repeat(64),
-        expires_at: "2028-01-01",
-      },
+      "POST /internal/admin/users": () => failure(409, "该邮箱已拥有账号"),
       "PATCH /internal/admin/users/member": undefined,
       "POST /internal/auth/logout": () => failure(500, "重试"),
     },
@@ -122,12 +169,37 @@ test("管理员筛选用户、邀请和停用账号", async (t) => {
   await click("停用账号");
   await click("确认停用");
   await until(() => calls.some((c) => c.body?.disabled));
-  await click("邀请成员");
-  fill("[name=email]", "new@example.com");
-  await click("生成邀请链接");
-  await screen.findByText("邀请链接");
-  assert.match(element("dialog input").value, /invite#b{64}/);
-  await click("关闭弹窗");
+  await click("添加用户");
+  assert.equal(element("dialog [name=role]").value, "user");
+  fill("[name=name]", "新管理员");
+  fill("[name=email]", member.email);
+  fill("[name=role]", "platform_admin");
+  fill("[name=password]", "new-password");
+  fill("[name=confirmation]", "new-password");
+  await click("确认添加");
+  await screen.findByText("该邮箱已拥有账号");
+  const created = {
+    ...admin,
+    id: "new",
+    email: "new@example.com",
+    name: "新管理员",
+  };
+  handlers["POST /internal/admin/users"] = created;
+  handlers["GET /internal/admin/users"] = [admin, member, created];
+  fill("[name=email]", created.email);
+  await click("确认添加");
+  await screen.findByText(created.email);
+  assert.deepEqual(
+    calls.filter((call) => call.key === "POST /internal/admin/users").at(-1)
+      .body,
+    {
+      name: created.name,
+      email: created.email,
+      role: "platform_admin",
+      password: "new-password",
+    },
+  );
+  assert.equal(document.querySelector("dialog"), null);
   await click("退出登录");
   await screen.findByText("无法退出，请重试。");
   handlers["POST /internal/auth/logout"] = undefined;
@@ -187,8 +259,8 @@ test("切换模型服务清空密钥草稿", async (t) => {
   assert.equal(calls.at(-1).body.api_key, "new");
 });
 
-/** 密钥失败保留、成功清空，网关版本不匹配可重试加载。 */
-test("LAS 管理页处理读取和保存失败", async (t) => {
+/** 管理员直接查看服务端回填的密钥，失败时保留草稿，成功后显示保存值。 */
+test("LAS 管理页显示已保存的密钥并支持失败重试", async (t) => {
   const path = "/internal/admin/las-connection";
   const { handlers } = mount(
     t,
@@ -200,18 +272,30 @@ test("LAS 管理页处理读取和保存失败", async (t) => {
     "/admin/las-connection",
   );
   await screen.findByText(/当前 Go 网关/);
-  handlers["GET " + path] = { configured: false };
+  handlers["GET " + path] = {
+    configured: true,
+    las_default_api_key: "saved-fixture",
+  };
   await click("重试");
   await screen.findByText("LAS · 北京");
+  const key = element("#las-key");
+  const save = screen.getByRole("button", { name: "保存火山数据湖配置" });
+  assert.equal(key.type, "text");
+  assert.equal(key.value, "saved-fixture");
+  assert.equal(save.disabled, true);
+  fill("#las-key", "");
+  assert.equal(save.disabled, true);
   fill("#las-key", "local-test");
-  fill("#ark-key", "optional");
   await click("保存火山数据湖配置");
   await screen.findByText("配置被拒绝");
   assert.equal(element("#las-key").value, "local-test");
-  handlers["PUT " + path] = { configured: true, ark_configured: true };
+  handlers["PUT " + path] = ({ body }) => ({ ...body, configured: true });
+  fill("#las-key", "  new-fixture  ");
   await click("保存火山数据湖配置");
   await screen.findByText("配置已保存。");
-  assert.equal(element("#ark-key").value, "");
+  assert.equal(key.value, "new-fixture");
+  assert.equal(key.type, "text");
+  assert.equal(save.disabled, true);
 });
 
 /** 验证录制连接编辑、字段级错误、结果用途与停用流程。 */

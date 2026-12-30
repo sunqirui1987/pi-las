@@ -1,4 +1,4 @@
-// 本文件管理火山数据湖与方舟凭证，只返回配置状态。
+// 本文件仅向平台管理员回填当前工作台的火山数据湖凭证。
 package admin
 
 import (
@@ -10,9 +10,9 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/operator/las"
 )
 
-// LASConnections 管理工作台的 LAS 和方舟密钥，不向管理员提供解密接口。
+// LASConnections 管理当前工作台的 LAS 密钥。
 type LASConnections interface {
-	// Read 读取凭证可用状态。
+	// Read 读取管理员表单所需的密钥和配置状态。
 	Read(context.Context, string) (las.Settings, error)
 	// Save 原子更新非空密钥。
 	Save(context.Context, string, las.Credentials) (las.Settings, error)
@@ -34,13 +34,10 @@ func (s *ConnectionService) SaveLAS(ctx context.Context, keys las.Credentials) (
 		return las.Settings{}, err
 	}
 	keys.APIKey = strings.TrimSpace(keys.APIKey)
-	keys.ArkAPIKey = strings.TrimSpace(keys.ArkAPIKey)
-	for _, key := range []string{keys.APIKey, keys.ArkAPIKey} {
-		if len(key) > 4096 || strings.ContainsFunc(key, func(c rune) bool {
-			return c < '!' || c > '~'
-		}) {
-			return las.Settings{}, domain.Problem("INVALID_INPUT", "api_key", "请填写有效的火山数据湖或方舟 API Key")
-		}
+	if keys.APIKey == "" || len(keys.APIKey) > 4096 || strings.ContainsFunc(keys.APIKey, func(c rune) bool {
+		return c < '!' || c > '~'
+	}) {
+		return las.Settings{}, domain.Problem("INVALID_INPUT", "las_default_api_key", "请填写有效的火山数据湖 API Key")
 	}
 	return s.lake.Save(ctx, actor.WorkspaceID, keys)
 }

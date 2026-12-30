@@ -1,0 +1,33 @@
+# 真实验收会登录管理员账号、创建工作流、发布和导出结果，产生外发费用。
+# 请只使用获准外发的小样本。登录会替换管理员原会话。
+gateway: http://127.0.0.1:8080
+origin: http://127.0.0.1:3000
+email: ""
+password: ""
+confirm_external: false
+# 七牛公网 HTTPS 测试视频直链，不能包含签名参数。质检默认使用相同视频。
+video_url: ""
+quality_video_url: ""
+# 已登记录制填写 dataset_id，或者填写 recording 的空间和完整 LeRobot V3 目录。
+dataset_id: ""
+camera: ""
+# 已有连接只复用。仅缺少对应配置时需要填写连接凭证。
+model:
+  base_url: ""
+  api_key: ""
+  default_model: ""
+las_default_api_key: ""
+recording:
+  bucket: ""
+  prefix: ""
+  download_domain: ""
+  s3_endpoint: ""
+  access_key: ""
+  secret_key: ""
+# 指定独立结果目录，已有授权可只填 bucket 和 prefix。
+result:
+  bucket: ""
+  prefix: ""
+  s3_endpoint: ""
+  access_key: ""
+  secret_key: ""

@@ -57,13 +57,15 @@ docker compose run --rm admin  # 仅首次部署且未预配管理员时执行
 
 [![共享工作流列表，卡片显示节点、连线和本人最近一次运行状态](docs/images/workflows.png)](docs/images/workflows.png)
 
+[一次验收算子和工作流](docs/development.md#一次验收算子和工作流) · `make verify-operators` 调用真实服务，`make verify-operators-mock` 使用隔离测试库和模拟云服务。
+
 ## 算子广场
 
-七个内置算子都可以单独调用，也可以组合成工作节点。下方链接直接打开示例结果，无需部署或调用模型。
+六个内置算子都可以单独调用，也可以组合成工作节点。下方链接直接打开示例结果，无需部署或调用模型。
 
-[![算子广场提供七个算子的样片、参数说明、在线测试和 API 接入入口](docs/images/operators.png)](docs/images/operators.png)
+[![算子广场提供六个算子的样片、参数说明、在线测试和 API 接入入口](docs/images/operators.png)](docs/images/operators.png)
 
-- **数据准备** · [具身数据预检](api/service/operator/las/precheck/examples/output.json) · [隐私信息打码](api/service/operator/las/privacy/examples/output.json) · [视觉深度估计](api/service/operator/las/depth/examples/output.json)
+- **数据准备** · [具身数据预检](api/service/operator/las/precheck/examples/output.json) · [视觉深度估计](api/service/operator/las/depth/examples/output.json)
 - **视频标注** · [交互物品识别](api/service/operator/embodiedcaption/objectrecognition/examples/output.json) · [动作时序标注](api/service/operator/embodiedcaption/actiontimeline/examples/output.json) · [候选 SOP 时序标注](api/service/operator/embodiedcaption/soptimeline/examples/output.json)
 - **标注复核** · [具身标注质检](api/service/operator/embodiedcaption/annotationquality/examples/action_timeline/output.json)
 

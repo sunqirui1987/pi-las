@@ -7,16 +7,15 @@ import (
 	"github.com/sunqirui1987/pi-las/api/domain"
 )
 
-// Credentials 包含 LAS 请求头密钥和仅供自定义预检规则使用的方舟密钥。
+// Credentials 包含 LAS 请求头密钥。
 type Credentials struct {
-	APIKey    string
-	ArkAPIKey string
+	APIKey string
 }
 
-// Settings 只返回能否读取已保存的凭证。
+// Settings 仅用于平台管理员配置表单，未配置或解密失败时密钥为空。
 type Settings struct {
-	Configured    bool
-	ArkConfigured bool
+	Configured bool
+	APIKey     string
 }
 
 // Connections 在提交或续查时解析任务固定的工作台连接。

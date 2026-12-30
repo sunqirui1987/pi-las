@@ -318,22 +318,38 @@ test("定位空输出、导出和校对另存", async (t) => {
     "/datasets/record",
   );
   await screen.findByText("标注覆盖 1 / 2");
+  assert.equal(document.querySelector(".dataset-browser pre"), null);
+  await click("存储与读取");
+  await screen.findByText("数据集 ID");
+  await click("关闭弹窗");
   await click("导出到七牛云");
+  assert.equal(
+    calls.some((c) => c.key === deliver),
+    false,
+  );
+  await click("确认导出");
   await screen.findByText(/已核验 8 个文件/);
   assert.deepEqual(calls.find((c) => c.key === deliver).body, {
     connection_id: "output",
   });
+  await click("关闭弹窗");
   fill('[placeholder="本页编号 / 任务"]', "空白");
   await click("清空搜索");
   fill('[aria-label="定位空输出"]', "1");
   await screen.findByText("该 Episode 没有相机视频");
   await click("上一页");
+  await click("查看标注");
+  assert.equal(document.querySelector("dialog pre"), null);
   await click("校对");
   await click("定位第 1 段");
   assert.equal(element("input[type=range]").value, "1");
+  assert.equal(document.querySelector("dialog"), null);
+  await click("查看标注");
+  await click("校对");
   await click("删除此段");
   await click("添加动作段");
   await click("恢复原值");
+  await click("更多");
   await click("移除标注");
   await click("恢复原值");
   if (screen.queryByRole("button", { name: "校对" })) {
@@ -346,6 +362,8 @@ test("定位空输出、导出和校对另存", async (t) => {
   fireEvent.change(screen.getByLabelText("动作说明"), {
     target: { value: "夹起绿瓶" },
   });
+  await click("关闭弹窗");
+  await click(/保存修改/);
   fill('[aria-label="校对版本名称"]', "复核版");
   const alert = new window.Event("beforeunload", { cancelable: true });
   window.dispatchEvent(alert);
@@ -361,4 +379,133 @@ test("定位空输出、导出和校对另存", async (t) => {
     writes[1].options.headers.get("Idempotency-Key"),
   );
   assert.equal(JSON.parse(writes[1].body.changes[0].text).segments[0].end, 3);
+});
+
+/** 分组仅筛选本次名称搜索结果，待绑定项可直接从列表选目录。 */
+test("按数据集来源筛选与直接绑定", async (t) => {
+  mount(
+    t,
+    h(List.default),
+    {
+      ...listRoutes,
+      ["GET " + path]: {
+        items: [
+          dataset,
+          {
+            ...dataset,
+            dataset_id: "output",
+            is_result: true,
+            name: "处理结果",
+          },
+          { dataset_id: "empty", name: "等候录制", source: "UNBOUND" },
+        ],
+      },
+    },
+    "/datasets",
+  );
+  await click(/工作流结果 1/);
+  assert.ok(screen.getByText("处理结果"));
+  assert.equal(screen.queryByText(dataset.name), null);
+  await click(/待绑定 1/);
+  await click("绑定目录");
+  await screen.findByPlaceholderText("例如：project1/");
+  await click("关闭弹窗");
+  await click(/全部 3/);
+  assert.ok(screen.getByText(dataset.name));
+});
+
+/** 弹窗内通过业务字段校对，定位后关闭弹窗，切回保留草稿。 */
+test("单机位物品标注在弹窗查看与定位", async (t) => {
+  const annotation = {
+    id: "objects",
+    node: "物品节点",
+    field: "objects",
+    text: JSON.stringify({
+      objects: [
+        {
+          category: "工具",
+          instances: [
+            {
+              id: "obj_001",
+              name: "机械夹",
+              description: "金属材质",
+              interactions: [
+                { start: 2, end: 4, arm: "right_arm", evidence: "握住夹子" },
+              ],
+            },
+          ],
+        },
+      ],
+    }),
+  };
+  const item = {
+    ...sample,
+    episode: { ...sample.episode, cameras: sample.episode.cameras.slice(0, 1) },
+    annotations: [annotation],
+  };
+  mount(
+    t,
+    h(DatasetDetail, { id: "record" }),
+    {
+      ...resultRoutes,
+      [preview]: { page: 1, page_size: 10, total: 1, samples: [item] },
+    },
+    "/datasets/record",
+  );
+  await screen.findByText("前置相机");
+  assert.equal(document.querySelector(".dataset-camera-picker"), null);
+  assert.equal(screen.queryByText("物品识别"), null);
+  await click("查看标注");
+  await screen.findByText("右臂");
+  assert.equal(document.querySelector("dialog pre"), null);
+  await click("校对");
+  fireEvent.change(screen.getByLabelText("物品名称"), {
+    target: { value: "绿色夹子" },
+  });
+  await click("结束校对");
+  await click(/0:02.00 – 0:04.00/);
+  assert.equal(document.querySelector("dialog"), null);
+  assert.equal(element("input[type=range]").value, "2");
+  await click("查看标注");
+  await screen.findByText("绿色夹子");
+  await click("恢复原值");
+  await screen.findByText("机械夹");
+});
+
+/** 候选 SOP 不引入动作字段，点击时间后返回同一条录制。 */
+test("候选 SOP 以步骤和时间展示", async (t) => {
+  const entry = {
+    id: "sop",
+    node: "步骤定位",
+    kind: "sop",
+    field: "segments",
+    text: JSON.stringify({
+      segments: [{ start: 1, end: 2, description: "移动瓶子" }],
+    }),
+  };
+  mount(
+    t,
+    h(DatasetDetail, { id: "record" }),
+    {
+      ...resultRoutes,
+      [preview]: {
+        page: 1,
+        page_size: 10,
+        total: 1,
+        samples: [{ ...sample, annotations: [entry] }],
+      },
+    },
+    "/datasets/record",
+  );
+  await click("查看标注");
+  await screen.findByText("移动瓶子");
+  await click("校对");
+  assert.equal(screen.queryByLabelText("动作"), null);
+  fireEvent.change(screen.getByLabelText("步骤说明"), {
+    target: { value: "移动绿瓶" },
+  });
+  await click("结束校对");
+  await screen.findByText("移动绿瓶");
+  await click(/0:01.00 – 0:02.00/);
+  assert.equal(element("input[type=range]").value, "1");
 });

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/sunqirui1987/pi-las/api/service/operator/las"
 	"github.com/sunqirui1987/pi-las/api/service/operator/modelconnection"
 )
 
@@ -16,14 +15,13 @@ func validResult(data json.RawMessage) bool {
 		Artifacts []struct {
 			Name string `json:"name"`
 			URL  string `json:"url"`
-			TOS  string `json:"tos_url"`
 		} `json:"artifacts"`
 	}
 	if json.Unmarshal(data, &result) != nil || (result.Class != "" && result.Class != ID) {
 		return false
 	}
 	for _, item := range result.Artifacts {
-		if strings.TrimSpace(item.Name) == "" || (item.TOS != "" && !las.TOSAddress(item.TOS, false)) {
+		if strings.TrimSpace(item.Name) == "" {
 			return false
 		}
 		if _, err := modelconnection.MediaHost(item.URL, false); err != nil {

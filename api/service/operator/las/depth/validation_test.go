@@ -8,7 +8,7 @@ import (
 
 // TestDepthFrames 覆盖采样上界、非法分辨率、错误媒体和产物清单。
 func TestDepthFrames(t *testing.T) {
-	const prefix = `{"camera_type":"monocular","video_url":"tos://lab/a.mp4","template":{"id":"depth","paras":`
+	const prefix = `{"camera_type":"monocular","video_url":"https://media.example.test/a.mp4","template":{"id":"depth","paras":`
 	for _, params := range []string{
 		`{"quality":"invalid"}`,
 		`{"start_frame":-1}`,

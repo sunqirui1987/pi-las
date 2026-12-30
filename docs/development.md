@@ -32,13 +32,39 @@ make run
 
 打开 [开发控制台](http://127.0.0.1:3000/login)，也可以使用同端口的 [localhost](http://localhost:3000/login)。两个地址的 Cookie 独立，切换地址需重新登录。`make run` 只读核对必需表和算子登记，额外表不阻塞启动。
 
-升级已有工作台时，在原库执行 `make migrate`。命令按[已声明的迁移步骤](../prd/technical-prd.md#工作台初始化)保留业务数据、归档已知废弃表并登记新算子。本次将原算子验证表改名为同一 schema 内的 `archive_pilas_operator_verifications`。未识别的额外表保持原样。归档名冲突或缺少未声明可补建的表时，迁移回滚，请核对报错和备份，勿清库重试。
+升级已有工作台时，在原库执行 `make migrate`。命令按[已声明的迁移步骤](../prd/technical-prd.md#工作台初始化)保留业务数据、归档已知废弃表并登记新算子。升级会解除单管理员索引限制，原邀请表和算子验证表分别改名为同一 schema 内的 `archive_pilas_invitations` 和 `archive_pilas_operator_verifications`。旧邀请链接失效，请在「平台管理」中直接添加用户并选择平台角色。未识别的额外表保持原样。归档名冲突或缺少未声明可补建的表时，迁移回滚，请核对报错和备份，勿清库重试。
 
 算子、工作流和子算子共用 PostgreSQL 队列。开发配置默认每个网关启动 8 个 worker，可将 `task_queue.concurrency` 设为 1 至 64，重启网关后生效。
 
 ### 添加算子和组合工作节点
 
 在 [operator/builtin/tasks.go](../api/service/operator/builtin/tasks.go) 登记算子，执行 `make migrate` 后即可在画布选择对应的单步节点。要将固定顺序的多个步骤组合为一张卡片，在 [worknode/builtin](../api/service/worknode/builtin) 用 Go 定义组合节点。详见[从算子到工作流](../api/service/worknode/README.md)。
+
+## 一次验收算子和工作流
+
+**不调用云服务**时，按下方测试说明设置本地 `PILAS_TEST_DATABASE_URL`，安装 FFmpeg，执行 `make verify-operators-mock`。命令使用临时 PostgreSQL schema、实际控制台路由和后台队列。七牛读写、模型推理和火山请求使用测试替身，无需启动开发网关或填写云密钥。
+
+**真实调用**使用已启动的网关。在仓库根目录执行以下命令。首次运行会生成权限为 0600 的 `configs/acceptance.yaml` 并在配置未填时停止。按[配置样例](../configs/acceptance.example.yaml)填好后，重复同一个命令即可。
+
+```sh
+make verify-operators
+```
+
+1. 填入 `gateway`、控制台 `origin`、管理员 `email` 与 `password`。登录会替换该账号的原会话。使用 HTTPS 或本机回环 HTTP，部署在同一 HTTPS 原点时两处填同一地址。
+2. 为 `video_url` 提供允许模型与 LAS 读取的七牛公网 HTTPS 短视频。链接不能带签名或查询参数，部分工作流会在共享画布保存该链接。质检用例沿用电路板示例标注，建议用 `quality_video_url` 指定对应的七牛样片。留空时使用同一视频，核验执行与报告结构，质检结论可以为不通过。
+3. 填已登记的源录制 `dataset_id`，或在 `recording` 填空间与包含 `meta/info.json` 的 LeRobot V3 目录。目录以斜杠结尾。程序会匹配已有授权和登记，缺少登记时先预检再创建。可指定 `camera`，留空选择首个机位。在 `result` 填独立的七牛结果空间和目录。
+4. 已有服务连接会复用。缺少连接时，填写 `model` 的 HTTPS 地址、密钥和默认模型，`las_default_api_key`，以及对应七牛空间的密钥对和地址。录制支持下载域名或七牛 HTTPS S3 端点，结果只用七牛 HTTPS S3 端点。已有模型未指定默认值时，填写 `model.default_model` 供本轮使用。验收用的默认模型需支持视频理解和文本生成。
+5. 确认录制允许外发及费用后，将 `confirm_external` 设为 `true`。**建议使用只有一两条短录制的专用目录**。每次执行都会提交新任务、创建验收画布并保留结果。程序不改动其他工作流。每条工作流处理整份输入，长视频按窗口计次，成功后将包含录制和标注的结果数据集导出到七牛。
+
+| 范围 | 真实七牛验收 | 隔离模拟验收 |
+| --- | --- | --- |
+| 独立算子，含质检的五个模板 | 6 个算子，10 次调用 | 6 个算子，10 次调用 |
+| 单步工作流 | 6 条 | 6 条 |
+| 物品识别与动作时序组合节点、物品识别 → 动作时序 → SOP 跨节点传值 | 2 条 | 2 条 |
+
+视频标注节点读取每条 Episode 的实际片段。LAS 和质检节点接受完整 JSON，每条 Episode 会分别调用一次指定样片。深度估计用临时产物链接，七牛导出保留回执中的链接，不复制上游深度文件。
+
+准备失败时不会提交算子。执行期间某一项失败会继续其余项，最终返回非零状态。按输出的任务号、运行号和请求号查任务中心或服务日志。中断或超时不会取消已受理任务，也不会自动重发，重跑前请先核对原回执。
 
 ## 测试与覆盖率
 

@@ -25,7 +25,6 @@ func registerConsole(mux *http.ServeMux, origin string, handlers Handlers) {
 	// 登录与退出同样校验原点；退出允许已过期或已被替换的 Cookie。
 	mux.Handle("POST /internal/auth/login", consoleOrigin(origin, accounts.Login))
 	mux.Handle("POST /internal/auth/logout", consoleOrigin(origin, accounts.Logout))
-	mux.Handle("POST /internal/auth/invitations/accept", consoleOrigin(origin, accounts.AcceptInvitation))
 	mux.HandleFunc("GET /internal/auth/me", accounts.Current)
 	protected := func(next http.HandlerFunc) http.Handler {
 		return consoleOrigin(origin, consoleIdentity(accounts, false, next))
@@ -34,9 +33,12 @@ func registerConsole(mux *http.ServeMux, origin string, handlers Handlers) {
 	platform := func(next http.HandlerFunc) http.Handler {
 		return consoleOrigin(origin, consoleIdentity(accounts, true, next))
 	}
+	mux.Handle("PUT /internal/auth/password", protected(accounts.ChangePassword))
 	registerAdmin(mux, handlers, platform)
 	if center := handlers.TaskCenter; center != nil {
 		mux.Handle(consoleTaskList, protected(center.List))
+		mux.Handle("POST /internal/tasks/hide", protected(center.Hide))
+		mux.Handle("POST /internal/tasks/restore", protected(center.Restore))
 	}
 	if flows := handlers.Workflows; flows != nil {
 		registerWorkflows(mux, flows, protected)
@@ -44,6 +46,7 @@ func registerConsole(mux *http.ServeMux, origin string, handlers Handlers) {
 	if tasks := handlers.OperatorTasks; tasks != nil {
 		mux.Handle("GET /internal/operators", protected(tasks.List))
 		mux.Handle("GET /internal/operators/{operator_id}", protected(tasks.Detail))
+		mux.Handle("POST /internal/operators/test-media", protected(datasets.UploadTestMedia))
 		mux.Handle("POST /internal/operators/submit", protected(tasks.Submit(operatortask.ConsoleTask)))
 		mux.Handle(consoleOperatorPoll, protected(tasks.Poll(operatortask.ConsoleTask)))
 	}

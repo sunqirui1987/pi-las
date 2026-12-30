@@ -92,3 +92,14 @@ migrate:
 
 ui-install:
 	npm --prefix frontend ci --no-audit --no-fund
+
+.PHONY: verify-operators verify-operators-mock
+
+# 真实验收只使用指定工作台与七牛存储，首次生成不含凭证的私有配置。
+verify-operators:
+	@umask 077 && if [ ! -e configs/acceptance.yaml ]; then cp -n configs/acceptance.example.yaml configs/acceptance.yaml; fi
+	go run ./scripts/verify-operators
+
+# 使用临时 schema 和显式云服务替身，缺少数据库不得跳过。
+verify-operators-mock: require-test-db
+	go test -count=1 -v ./api/router -run '^TestOperatorAcceptance$$'

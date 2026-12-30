@@ -1,4 +1,5 @@
 {
+  "model_name": "YOUR_VIDEO_MODEL_ID",
   "template_name": "batch_report",
   "inputs": {
     "batch": {

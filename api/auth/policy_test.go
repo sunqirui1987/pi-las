@@ -17,7 +17,7 @@ func TestCredentialBoundary(t *testing.T) {
 		admin  bool
 		client bool
 	}{
-		{name: "受邀成员", actor: Identity{Subject: "member", WorkspaceID: domain.WorkspaceID, Kind: ConsoleSession}, member: true},
+		{name: "普通成员", actor: Identity{Subject: "member", WorkspaceID: domain.WorkspaceID, Kind: ConsoleSession}, member: true},
 		{name: "管理员", actor: Identity{Subject: "admin", WorkspaceID: domain.WorkspaceID, Kind: ConsoleSession, Admin: true}, member: true, admin: true},
 		{name: "客户凭证不继承管理员权限", actor: Identity{Subject: "key", WorkspaceID: domain.WorkspaceID, Kind: APIKey, Admin: true}, client: true},
 		{name: "其他工作台", actor: Identity{Subject: "admin", WorkspaceID: "other", Kind: ConsoleSession, Admin: true}},

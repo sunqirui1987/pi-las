@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -13,10 +14,13 @@ import (
 	"github.com/parquet-go/parquet-go"
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/storage"
+	"github.com/sunqirui1987/pi-las/api/store"
 )
 
 // datasetStorage 模拟分页、对象修订、存储中断和目录授权撤销；数据库仍使用真实 PostgreSQL。
 type datasetStorage struct {
+	// grants 用于通过管理路由动态创建授权的全目录验收。
+	grants    *store.KodoRepository
 	readRoot  *storage.Location
 	sourceMu  sync.RWMutex
 	listed    atomic.Int32
@@ -243,8 +247,12 @@ func (s *datasetStorage) ListDirectories(ctx context.Context, workspaceID string
 }
 
 // AuthorizeRead 校验工作空间、目录边界和当下的目录授权。
-func (s *datasetStorage) AuthorizeRead(_ context.Context, workspaceID string, location storage.Location) error {
+func (s *datasetStorage) AuthorizeRead(ctx context.Context, workspaceID string, location storage.Location) error {
 	s.readCalls.Add(1)
+	if s.grants != nil {
+		_, err := s.grants.ReadConnection(ctx, workspaceID, location)
+		return err
+	}
 	root := datasetRoot
 	if s.readRoot != nil {
 		root = *s.readRoot
@@ -294,4 +302,19 @@ func (s *datasetStorage) Verify(ctx context.Context, workspaceID string, locatio
 		}
 	}
 	return domain.Problem("INPUT_REVISION_CHANGED", "input_revision", "测试对象修订已改变")
+}
+
+// UploadTestMedia 模拟授权录制根的文件写入，不向七牛发送测试数据。
+func (s *datasetStorage) UploadTestMedia(ctx context.Context, workspace string, root storage.Location, media storage.TestMedia) (string, error) {
+	if err := s.AuthorizeRead(ctx, workspace, root); err != nil {
+		return "", err
+	}
+	if root != datasetRoot || media.Format != "mp4" {
+		return "", storage.NoReadRoute()
+	}
+	body, err := io.ReadAll(media.Body)
+	if err != nil || int64(len(body)) != media.Size || !bytes.HasPrefix(body, []byte("0000ftyp")) {
+		return "", domain.Problem("INVALID_INPUT", "file", "上传缺少文件头或正文")
+	}
+	return "https://fixture.example.test/video.mp4?token=private-test-token", nil
 }

@@ -62,7 +62,7 @@ location / {
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_set_header X-Forwarded-For $remote_addr;
     proxy_read_timeout 920s;
-    client_max_body_size 8m;
+    client_max_body_size 256m;
 }
 ```
 

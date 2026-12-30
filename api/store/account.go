@@ -1,3 +1,4 @@
+// 本文件集中维护平台账号和单会话的条件读写。
 package store
 
 import (
@@ -30,21 +31,46 @@ func (r *AccountRepository) HasPlatformAdmin(ctx context.Context) (bool, error) 
 	return count != 0, accountLookupError("确认平台管理员", err)
 }
 
-// InsertPlatformAdmin 只允许一次插入成功，重放不更新密码或会话。
+// InsertPlatformAdmin 将部署命令和首次网页设置串行化，已存在管理员时不改动任何账号。
 func (r *AccountRepository) InsertPlatformAdmin(ctx context.Context, user *entity.User) (bool, error) {
-	result := r.database.Session(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(user)
-	if result.Error != nil {
-		return false, databaseError("初始化平台管理员", result.Error)
-	}
-	if result.RowsAffected == 1 {
-		return true, nil
-	}
-	// 邮箱和管理员角色均有唯一约束，只有管理员确实存在时才属于重复初始化。
-	exists, err := r.HasPlatformAdmin(ctx)
-	if err != nil || exists {
+	const bootstrapLockID int64 = 189721442
+	created := false
+	err := r.database.Transaction(ctx, func(txCtx context.Context) error {
+		// 空表没有可锁定的账号行，GORM 无法表达 PostgreSQL 事务级锁。
+		// 该锁仅串行化同一数据库的首次初始化，提交或回滚后自动释放。
+		tx := r.database.Session(txCtx)
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(?)", bootstrapLockID).Error; err != nil {
+			return databaseError("锁定首次管理员设置", err)
+		}
+		exists, err := r.HasPlatformAdmin(txCtx)
+		if err != nil || exists {
+			return err
+		}
+		if err := r.InsertUser(txCtx, user); err != nil {
+			return err
+		}
+		created = true
+		return nil
+	})
+	if err != nil {
 		return false, err
 	}
-	return false, domain.Problem("CONFLICT", "email", "该邮箱已使用")
+	return created, nil
+}
+
+// InsertUser 使用邮箱唯一索引处理并发创建，不覆盖已有密码或启停状态。
+func (r *AccountRepository) InsertUser(ctx context.Context, user *entity.User) error {
+	result := r.database.Session(ctx).Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "email"}},
+		DoNothing: true,
+	}).Create(user)
+	if result.Error != nil {
+		return databaseError("创建工作台账号", result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return domain.Problem("CONFLICT", "email", "该邮箱已拥有账号")
+	}
+	return nil
 }
 
 // UserByEmail 查找登录所需的密码摘要及账号状态。
@@ -54,10 +80,10 @@ func (r *AccountRepository) UserByEmail(ctx context.Context, email string) (enti
 	return user, accountLookupError("查询登录账号", err)
 }
 
-// IssueSession 仅给仍启用的账号发放会话；覆盖旧摘要与写入新期限是同一条更新。
-func (r *AccountRepository) IssueSession(ctx context.Context, userID, digest string, expiresAt time.Time) error {
+// IssueSession 发放时复核已验证的密码摘要，防止并发改密后旧密码仍能登录。
+func (r *AccountRepository) IssueSession(ctx context.Context, userID string, verifiedHash []byte, digest string, expiresAt time.Time) error {
 	result := r.database.Session(ctx).Model(&entity.User{}).
-		Where("id = ? AND disabled = ?", userID, false).
+		Where("id = ? AND disabled = ? AND password_hash = ?", userID, false, verifiedHash).
 		Updates(map[string]any{"auth_key": digest, "auth_expires_at": expiresAt})
 	return accountUpdateError("发放控制台会话", result)
 }
@@ -69,6 +95,42 @@ func (r *AccountRepository) SessionUser(ctx context.Context, digest string, now 
 		Where("auth_key = ? AND auth_expires_at > ? AND disabled = ?", digest, now, false).
 		Take(&user).Error
 	return user, accountLookupError("校验控制台会话", err)
+}
+
+// SessionPasswordHash 仅在校验本人当前密码时读取密码摘要。
+func (r *AccountRepository) SessionPasswordHash(ctx context.Context, userID, digest string) ([]byte, error) {
+	var user entity.User
+	err := r.activeSession(ctx, userID, digest).Select("password_hash").Take(&user).Error
+	return user.PasswordHash, accountLookupError("读取本人密码摘要", err)
+}
+
+// activeSession 将本人改密限定在同一账号和未撤销的有效会话内。
+func (r *AccountRepository) activeSession(ctx context.Context, userID, digest string) *gorm.DB {
+	return r.database.Session(ctx).Model(&entity.User{}).
+		Where("id = ? AND auth_key = ? AND auth_expires_at > ? AND disabled = ?", userID, digest, time.Now(), false)
+}
+
+// ChangePassword 散列期间退出、重新登录或被重设密码都会使原会话失效。
+func (r *AccountRepository) ChangePassword(ctx context.Context, userID, digest string, hash []byte) error {
+	result := r.activeSession(ctx, userID, digest).Updates(passwordChanges(hash))
+	return accountUpdateError("修改本人密码", result)
+}
+
+// ResetMemberPassword 通过角色条件排除管理员，不改变成员启停状态。
+func (r *AccountRepository) ResetMemberPassword(ctx context.Context, userID string, hash []byte) error {
+	result := r.database.Session(ctx).Model(&entity.User{}).
+		Where("id = ? AND role = ?", userID, account.Member).
+		Updates(passwordChanges(hash))
+	return accountUpdateError("重设成员密码", result)
+}
+
+// passwordChanges 将密码变更和旧会话撤销合并为一次条件更新。
+func passwordChanges(hash []byte) map[string]any {
+	return map[string]any{
+		"password_hash":   hash,
+		"auth_key":        nil,
+		"auth_expires_at": nil,
+	}
 }
 
 // RevokeSession 只清除匹配摘要的会话；退出旧 Cookie 不会误撤销新会话。

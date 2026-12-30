@@ -63,6 +63,8 @@ jq -r '.result.segment_results[] | select(.verdict != "PASS") |
 
 ## Operators
 
+If the model or LAS connection is missing, affected operators appear dimmed. Their API documentation and examples remain available. Administrators can open the relevant settings from the banner. Other members can ask the administrator for help. After saving the connection, return to Operators or select Recheck connection (重新检查连接).
+
 Each operator runs independently. Follow the links for sample JSON or open Online test (在线测试) in the console to edit a prefilled input. **Running a test submits a real job.** The console asks for confirmation before each external call, which may incur charges.
 
 | Operator                                                                                                                   | Question                                             | Output                                              |
@@ -72,7 +74,6 @@ Each operator runs independently. Follow the links for sample JSON or open Onlin
 | [Action timeline](../api/service/operator/embodiedcaption/actiontimeline/examples/output.json)                             | When does each grasp or transfer start and end?      | Task description, skill labels, and intervals       |
 | [SOP timeline](../api/service/operator/embodiedcaption/soptimeline/examples/output.json)                                   | Which of the supplied steps occurred?                | Exact candidate text and matched intervals          |
 | [Annotation quality check](../api/service/operator/embodiedcaption/annotationquality/examples/action_timeline/output.json) | Which segments need splitting or human review?       | Per-segment verdicts, evidence, and suggested edits |
-| [Privacy masking](../api/service/operator/las/privacy/examples/output.json)                                                | How can I blur cards, screens, or license plates?    | Detection JSON and an optional masked MP4           |
 | [Depth estimation](../api/service/operator/las/depth/examples/output.json)                                                 | How can I extract depth from mono or stereo video?   | Frame count, frame rate, and artifact manifest      |
 
 ### Data and external services
@@ -80,8 +81,8 @@ Each operator runs independently. Follow the links for sample JSON or open Onlin
 You can self-host the console, Go gateway, task queue, and PostgreSQL. Members share datasets and workflows. Each member sees their own task receipts. The administrator manages connections and service tokens. Confirm the selected provider may receive the relevant video or URL before running a job.
 
 - **Object, action, and SOP labeling** use an [OpenAI-compatible Chat Completions endpoint](../prd/developer.md#三个视频标注算子) that supports video input.
-- **Annotation quality checks** combine local rules with video review by [Seed 2.1 Pro](../prd/developer.md#annotation-quality).
-- **Precheck, masking, and depth estimation** require a [Volcengine LAS Beijing](../prd/developer.md#las) connection with `LAS_DEFAULT_API_KEY`. Custom prechecks also require an Ark API key. Masking accepts a readable Kodo URL and **requires an authorized Volcengine TOS output directory**. Copy the results separately to store them in Kodo. See [masking and storage](../prd/developer.md#隐私信息打码).
+- **[Annotation quality checks](../prd/developer.md#annotation-quality)** require `model_name` for all five templates. Use the prefilled model or enter a different ID supported by your connection.
+- **Precheck and depth estimation** require a [Volcengine LAS Beijing](../prd/developer.md#las) connection with `LAS_DEFAULT_API_KEY`. Use a public HTTPS link or upload a file to shared recording storage from the online test page.
 
 ## API
 

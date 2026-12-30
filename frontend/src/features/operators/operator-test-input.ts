@@ -1,4 +1,5 @@
 /** 准备在线测试的 JSON 草稿；业务字段仍由算子在受理时校验。 */
+import { applyEdits, modify } from "jsonc-parser";
 import type { OperatorDetailData } from "../../adapters/operators/catalog";
 import { formatJSON, jsonObject } from "./operator-json";
 
@@ -10,6 +11,37 @@ export function initialTestDraft(item: OperatorDetailData) {
     return formatJSON({ ...sample, [item.example_model_field]: "" });
   }
   return formatJSON(input) ?? "";
+}
+
+/** 模型连接是否设置默认值不影响声明的必填字段。 */
+export function modelField(
+  item: Pick<OperatorDetailData, "parameters" | "example_model_field">,
+) {
+  return (
+    item.example_model_field ??
+    item.parameters?.find(
+      (field) => field.name === "model_name" && field.required,
+    )?.name
+  );
+}
+
+/** 草稿损坏时暂停模型控件，避免覆盖仍在输入的 JSON。 */
+export function draftModel(draft: string, field: string) {
+  try {
+    const input = jsonObject(JSON.parse(draft));
+    if (!input) {
+      return undefined;
+    }
+    const value = input[field];
+    return typeof value === "string" ? value : "";
+  } catch {
+    return undefined;
+  }
+}
+
+/** 仅编辑模型字段，避免重新序列化标注数字和其他原文。 */
+export function replaceModel(draft: string, field: string, model: string) {
+  return applyEdits(draft, modify(draft, [field], model, {}));
 }
 
 /** 在弹出外发确认前检查公开契约。提交仍使用原始 JSON，以免损失数字精度。 */
@@ -32,38 +64,18 @@ export function validateTestJSON(
   if (!matchesType(data, draft, item.input_type)) {
     return "输入应为 JSON " + item.input_type + " 类型。";
   }
-  for (const field of item.parameters ?? []) {
-    if (field.format !== "tos_directory") {
-      continue;
-    }
-    const output = jsonObject(data)?.[field.name];
-    if (output === undefined && !field.required) {
-      continue;
-    }
+  const field = modelField(item);
+  if (field) {
+    const model = jsonObject(data)?.[field];
     if (
-      typeof output !== "string" ||
-      !/^tos:\/\/[a-z0-9][a-z0-9.-]*[a-z0-9]\/+[^/?#\s\\][^?#\s\\]*$/.test(
-        output,
-      ) ||
-      output.split("/").some((part) => part === "." || part === "..")
+      typeof model !== "string" ||
+      !model.trim() ||
+      model.trim() === "YOUR_VIDEO_MODEL_ID"
     ) {
-      return (
-        field.name +
-        " 须填写可读写的 tos://bucket/path 目录，不能使用七牛云地址、查询参数或片段。"
-      );
-    }
-    if (output.startsWith("tos://your-bucket/")) {
-      return (
-        "请将 " +
-        field.name +
-        " 中的示例桶 your-bucket 换成已授权的火山 TOS 桶。"
-      );
-    }
-  }
-  if (item.example_model_field) {
-    const model = jsonObject(data)?.[item.example_model_field];
-    if (typeof model !== "string" || !model.trim()) {
       return "请填写模型 ID 后再运行。";
+    }
+    if (Array.from(model.trim()).length > 128) {
+      return "模型 ID 不能超过 128 个字符。";
     }
   }
   return "";

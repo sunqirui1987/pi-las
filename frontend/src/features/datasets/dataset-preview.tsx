@@ -1,7 +1,13 @@
 /** 装配录制目录与当前样本，分页和筛选不会改变数据集登记。 */
-import { Film } from "lucide-react";
+import { Film, CloudUpload, Info, Save } from "lucide-react";
 import { useCallback, useState } from "react";
-import { getDatasetPreview } from "../../adapters/datasets/datasets";
+import { PageHeading } from "../../components/page-heading";
+import { Modal } from "../../components/modal";
+import { sourceLabel, statusLabel } from "./dataset-metadata";
+import {
+  getDatasetPreview,
+  type Dataset,
+} from "../../adapters/datasets/datasets";
 import { EmptyState, Feedback } from "../../components/feedback";
 import { useResource } from "../shared/use-resource";
 import { EpisodeLibrary } from "./episode-library";
@@ -11,13 +17,9 @@ import "./dataset-preview.css";
 import "./result-review.css";
 
 /** 在存储信息下展示样本库和录制回放，独立反馈录制索引错误。 */
-export function DatasetBrowser({
-  id,
-  result,
-}: {
-  id: string;
-  result: boolean;
-}) {
+export function DatasetBrowser({ id, item }: { id: string; item: Dataset }) {
+  const result = !!item.is_result;
+  const [dialog, setDialog] = useState<"storage" | "save" | "export">();
   const review = useResultReview(id, result);
   const quality = review.quality.value;
   const [jump, setJump] = useState<number>();
@@ -44,104 +46,190 @@ export function DatasetBrowser({
 
   return (
     <section
-      className="card dataset-browser"
+      className="dataset-browser"
       aria-label="数据集预览"
       aria-busy={loading}
     >
-      <header className="dataset-browser-heading">
-        <h2>
-          <Film aria-hidden size={19} /> 数据集预览
-        </h2>
-        {preview && <span className="pill">{preview.total} 条 Episode</span>}
-      </header>
-      {result && (
-        <section className="review-panel" aria-label="结果复核与交付">
-          <div className="review-row">
-            {quality && (
-              <>
-                <strong>
-                  标注覆盖 {quality.annotated} / {quality.total}
-                </strong>
-                <span>{quality.actions} 段动作</span>
+      <div className="dataset-top">
+        <PageHeading
+          title={item.display_name || item.name}
+          back={{ href: "/datasets", label: "返回数据集" }}
+          action={
+            result &&
+            (review.count > 0 ? (
+              <button
+                className="primary"
+                type="button"
+                onClick={() => setDialog("save")}
+              >
+                <Save size={16} />
+                保存修改 · {review.count}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="primary"
+                onClick={() => setDialog("export")}
+              >
+                <CloudUpload size={16} />
+                导出到七牛云
+              </button>
+            ))
+          }
+        />
+        <div className="dataset-summary">
+          <span className="dataset-ready">{statusLabel(item)}</span>
+          <span>{result ? "工作流结果" : sourceLabel(item.source)}</span>
+          <span>LeRobot V3</span>
+          {quality && (
+            <>
+              <span className="dataset-coverage">
+                标注覆盖 {quality.annotated} / {quality.total}
+              </span>
+              <span>{quality.actions} 段动作</span>
+              {quality.inspect.length > 0 ? (
                 <select
                   aria-label="定位空输出"
                   value={jump ?? ""}
-                  disabled={!quality.inspect.length || !preview}
-                  onChange={(e) => {
-                    if (!preview || !e.target.value) return;
-                    const n = Number(e.target.value);
-                    changePage(Math.floor(n / preview.page_size) + 1);
-                    setJump(n);
+                  disabled={!preview}
+                  onChange={(event) => {
+                    if (!preview || !event.target.value) {
+                      return;
+                    }
+                    const index = Number(event.target.value);
+                    changePage(Math.floor(index / preview.page_size) + 1);
+                    setJump(index);
                   }}
                 >
                   <option value="">空输出 · {quality.inspect.length} 条</option>
-                  {quality.inspect.map((i) => (
-                    <option value={i} key={i}>
-                      Episode {i}
+                  {quality.inspect.map((index) => (
+                    <option key={index} value={index}>
+                      Episode {index}
                     </option>
                   ))}
                 </select>
+              ) : (
+                <span>空输出 0</span>
+              )}
+            </>
+          )}
+          {review.quality.error && (
+            <button type="button" onClick={review.quality.retry}>
+              重试读取覆盖情况
+            </button>
+          )}
+          <button type="button" onClick={() => setDialog("storage")}>
+            存储与读取 <Info size={13} />
+          </button>
+        </div>
+      </div>
+      {dialog === "storage" && (
+        <Modal title="存储与读取" onClose={() => setDialog(undefined)}>
+          <dl className="dataset-storage">
+            <dt>数据集 ID</dt>
+            <dd>
+              <code>{item.dataset_id}</code>
+            </dd>
+            {item.display_name && item.name !== item.dataset_id && (
+              <>
+                <dt>原始名称</dt>
+                <dd>{item.name}</dd>
               </>
             )}
-            {review.quality.error && (
-              <button type="button" onClick={review.quality.retry}>
-                重试读取覆盖情况
-              </button>
-            )}
-          </div>
-          {review.count > 0 ? (
-            <div className="review-row">
-              <span>待保存 {review.count} 项</span>
-              <input
-                aria-label="校对版本名称"
-                maxLength={120}
-                value={review.name}
-                onChange={(e) => review.setName(e.target.value)}
-              />
-              <button
-                type="button"
-                className="primary"
-                disabled={review.draft.busy || !review.name.trim()}
-                onClick={() => void review.save()}
-              >
-                保存为新数据集
-              </button>
-            </div>
-          ) : (
-            <div className="review-row">
-              <select
-                aria-label="七牛结果存储"
-                value={review.chosen}
-                disabled={review.draft.busy || !review.chosen}
-                onChange={(e) => review.choose(e.target.value)}
-              >
-                {!review.chosen && (
-                  <option value="">
-                    {review.targets.loading
-                      ? "正在加载结果存储"
-                      : "请先配置结果存储"}
-                  </option>
-                )}
-                {review.targets.value?.items.map((root) => (
-                  <option value={root.connection_id} key={root.connection_id}>
-                    {root.bucket} / {root.prefix}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                className="primary"
-                disabled={review.draft.busy || !review.chosen}
-                onClick={() => void review.publish()}
-              >
-                {review.draft.busy ? "正在写入并核验…" : "导出到七牛云"}
-              </button>
-              {review.targets.error && (
+            <dt>来源</dt>
+            <dd>{result ? "工作流结果" : sourceLabel(item.source)}</dd>
+            <dt>格式</dt>
+            <dd>LeRobot V3</dd>
+            <dt>存储目录</dt>
+            <dd>
+              {item.location
+                ? item.location.bucket + " / " + item.location.prefix
+                : "尚未绑定存储目录"}
+            </dd>
+          </dl>
+        </Modal>
+      )}
+      {dialog === "save" && review.count > 0 && (
+        <Modal
+          title="保存为新数据集"
+          description={"待保存 " + review.count + " 项修改，原数据集保持不变。"}
+          busy={review.draft.busy}
+          onClose={() => setDialog(undefined)}
+          footer={
+            <button
+              className="primary"
+              type="button"
+              disabled={review.draft.busy || !review.name.trim()}
+              onClick={() => void review.save()}
+            >
+              {review.draft.busy ? "正在保存…" : "保存为新数据集"}
+            </button>
+          }
+        >
+          <label>
+            校对版本名称
+            <input
+              data-initial-focus
+              aria-label="校对版本名称"
+              maxLength={120}
+              value={review.name}
+              disabled={review.draft.busy}
+              onChange={(event) => review.setName(event.target.value)}
+            />
+          </label>
+          {review.error && <Feedback kind="error">{review.error}</Feedback>}
+        </Modal>
+      )}
+      {dialog === "export" && (
+        <Modal
+          title="导出到七牛云"
+          description="选择目标目录，导出当前已保存的版本。"
+          busy={review.draft.busy}
+          onClose={() => setDialog(undefined)}
+          footer={
+            <button
+              className="primary"
+              type="button"
+              disabled={review.draft.busy || !review.chosen}
+              onClick={() => void review.publish()}
+            >
+              {review.draft.busy ? "正在写入并核验…" : "确认导出"}
+            </button>
+          }
+        >
+          <label className="dataset-target">
+            目标目录
+            <select
+              aria-label="七牛结果存储"
+              disabled={review.draft.busy || !review.chosen}
+              value={review.chosen}
+              onChange={(event) => review.choose(event.target.value)}
+            >
+              {!review.chosen && (
+                <option value="">
+                  {review.targets.loading
+                    ? "正在加载结果存储"
+                    : "请先配置结果存储"}
+                </option>
+              )}
+              {review.targets.value?.items.map((root) => (
+                <option key={root.connection_id} value={root.connection_id}>
+                  {root.bucket} / {root.prefix}
+                </option>
+              ))}
+            </select>
+          </label>
+          {review.targets.error && (
+            <Feedback
+              kind="error"
+              action={
                 <button type="button" onClick={review.targets.retry}>
                   重试读取存储
                 </button>
-              )}
-            </div>
+              }
+            >
+              {review.targets.error}
+            </Feedback>
           )}
           {review.error && <Feedback kind="error">{review.error}</Feedback>}
           {review.saved && (
@@ -153,7 +241,7 @@ export function DatasetBrowser({
               </code>
             </p>
           )}
-        </section>
+        </Modal>
       )}
       {loading && <Feedback kind="loading">正在读取样本库…</Feedback>}
       {error && (

@@ -1,4 +1,4 @@
-// 本文件在本地处理批次结果和采样帧，只将汇总发送给 Seed 解读。
+// 本文件在本地处理批次结果和采样帧，只将汇总发送给所选模型解读。
 package annotationquality
 
 import (

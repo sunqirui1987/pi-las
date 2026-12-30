@@ -39,7 +39,8 @@ export function EpisodeLibrary({
     <nav className="dataset-episodes" aria-label="样本库">
       <div className="dataset-library-heading">
         <h3>
-          <ListVideo size={16} aria-hidden /> 样本库
+          <ListVideo size={16} aria-hidden /> 样本库{" "}
+          <span className="pill">{preview.total}</span>
         </h3>
         <SearchField
           label="搜索本页样本"
@@ -47,9 +48,11 @@ export function EpisodeLibrary({
           value={query}
           onChange={onQuery}
         />
-        <span className="muted" aria-live="polite">
-          本页 {samples.length} / {preview.samples.length} 条
-        </span>
+        {keyword && (
+          <span className="muted" aria-live="polite">
+            本页 {samples.length} / {preview.samples.length} 条
+          </span>
+        )}
       </div>
       {samples.length ? (
         <ul>

@@ -1,3 +1,4 @@
+// 本文件定义工作台账号、角色与单会话字段。
 package entity
 
 import "time"
@@ -7,7 +8,7 @@ type User struct {
 	ID            string     `gorm:"column:id;type:text;primaryKey"`
 	Email         string     `gorm:"column:email;type:varchar(254);not null;uniqueIndex"`
 	Name          string     `gorm:"column:name;type:varchar(80);not null"`
-	Role          string     `gorm:"column:role;type:text;not null;uniqueIndex:pilas_platform_admin,where:role = 'platform_admin';check:pilas_account_role,role IN ('platform_admin','user')"`
+	Role          string     `gorm:"column:role;type:text;not null;check:pilas_account_role,role IN ('platform_admin','user')"`
 	Disabled      bool       `gorm:"column:disabled;not null;default:false"`
 	PasswordHash  []byte     `gorm:"column:password_hash;type:bytea;not null"`
 	AuthKey       *string    `gorm:"column:auth_key;type:char(64);uniqueIndex"`

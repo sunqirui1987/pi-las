@@ -59,11 +59,11 @@ Provide a [private administrator configuration](deploy/README.md#首次部署与
 
 ## Operators
 
-Run any of the seven built-in operators on its own or combine them into workflow nodes. The links below open sample results without calling a model.
+Run any of the six built-in operators on its own or combine them into workflow nodes. The links below open sample results without calling a model.
 
-[![Catalog of seven operators with sample media, online tests, and API instructions](docs/images/operators.png)](docs/images/operators.png)
+[![Catalog of six operators with sample media, online tests, and API instructions](docs/images/operators.png)](docs/images/operators.png)
 
-- **Prepare recordings** · [Recording precheck](api/service/operator/las/precheck/examples/output.json) · [Privacy masking](api/service/operator/las/privacy/examples/output.json) · [Depth estimation](api/service/operator/las/depth/examples/output.json)
+- **Prepare recordings** · [Recording precheck](api/service/operator/las/precheck/examples/output.json) · [Depth estimation](api/service/operator/las/depth/examples/output.json)
 - **Label video** · [Object recognition](api/service/operator/embodiedcaption/objectrecognition/examples/output.json) · [Action timeline](api/service/operator/embodiedcaption/actiontimeline/examples/output.json) · [SOP timeline](api/service/operator/embodiedcaption/soptimeline/examples/output.json)
 - **Review labels** · [Annotation quality check](api/service/operator/embodiedcaption/annotationquality/examples/action_timeline/output.json)
 

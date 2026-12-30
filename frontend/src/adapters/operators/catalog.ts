@@ -1,6 +1,9 @@
 /** 读取工作台算子目录和后端声明的示例，不访问模型服务。 */
 import { request } from "../shared/http";
 
+/** 服务端仅在当前工作台缺少运行依赖时返回对应类别。 */
+export type MissingConnection = "model" | "las";
+
 /** 广场卡片使用的公开信息。 */
 export interface OperatorSummary {
   operator_id: string;
@@ -8,6 +11,7 @@ export interface OperatorSummary {
   description: string;
   category: string;
   icon?: string;
+  missing_connection?: MissingConnection;
 }
 
 /** 字段说明用于阅读文档，运行规则由算子自己校验。 */
@@ -15,19 +19,17 @@ export interface OperatorParameter {
   name: string;
   type: string;
   required?: boolean;
-  format?: "tos_directory";
   description: string;
 }
 
 /** 算子可选择控制台已有的报告组件，未指定时保留通用 JSON 视图。 */
-export type ResultView = "privacy" | "precheck" | "annotation_quality";
+export type ResultView = "precheck" | "annotation_quality";
 
 /** 只展示随算子发布的公开样片，播放器不使用用户草稿或回执中的地址。 */
 export interface VideoDemo {
   title: string;
   description: string;
   before: string;
-  after?: string;
 }
 
 /** 请求与成功输出始终来自同一个示例。 */
@@ -94,27 +96,16 @@ export function operatorPath(id: string) {
 }
 
 /** 原片由算子声明，浏览器使用同源的静音预览和封面。 */
-export function operatorComparison(item: OperatorDetailData) {
-  const originals = item.video_demo;
-  if (!originals) {
-    return [];
+export function operatorPreview(item: OperatorDetailData) {
+  if (!item.video_demo) {
+    return undefined;
   }
-  const base = operatorPath(item.operator_id);
-  const clips = [
-    {
-      side: "before",
-      label: originals.after ? "处理前" : "输入视频",
-      original: originals.before,
-    },
-  ];
-  if (originals.after) {
-    clips.push({ side: "after", label: "处理后", original: originals.after });
-  }
-  return clips.map(({ side, ...clip }) => ({
-    ...clip,
-    preview: base + "/" + side + ".mp4",
-    poster: base + "/" + side + ".webp",
-  }));
+  const base = operatorPath(item.operator_id) + "/before";
+  return {
+    original: item.video_demo.before,
+    preview: base + ".mp4",
+    poster: base + ".webp",
+  };
 }
 
 /** 通过当前登录态读取完整定义。 */

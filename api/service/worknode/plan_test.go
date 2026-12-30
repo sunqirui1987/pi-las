@@ -27,7 +27,10 @@ func TestBuiltinEpisodePlan(t *testing.T) {
 	sample := mappingSample(t)
 	state := operatortask.ExecutionBinding{DefaultModel: "fixture"}
 	for _, entry := range builtin.Tasks(nil, nil, nil) {
-		def := entry.Definition
+		def, err := entry.Definition.WithExampleModel(state.DefaultModel)
+		if err != nil {
+			t.Fatal(err)
+		}
 		step := Step{OperatorID: def.ID, Source: "episode", Output: "result"}
 		node := Instance{ID: "fixture"}
 		if def.InputType == "object" && !def.EpisodeVideo {

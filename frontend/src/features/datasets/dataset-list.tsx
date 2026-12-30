@@ -2,9 +2,18 @@
 
 /** 工作台共享录制和结果的目录，数据状态来自当前登记类型。 */
 import Link from "next/link";
-import { Database, Plus, SearchX } from "lucide-react";
+import {
+  Database,
+  Plus,
+  SearchX,
+  FolderOpen,
+  Workflow,
+  FolderClock,
+  Pencil,
+  Trash2,
+} from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { listDatasets } from "../../adapters/datasets/datasets";
+import { listDatasets, type Dataset } from "../../adapters/datasets/datasets";
 import {
   CollectionPanel,
   SearchField,
@@ -15,10 +24,53 @@ import { DatasetImportDialog } from "./dataset-import";
 import { sourceLabel, statusLabel } from "./dataset-metadata";
 import { DatasetSettings, type DatasetAction } from "./dataset-settings";
 import { useResource } from "../shared/use-resource";
+import "./dataset-list.css";
+
+const views = {
+  all: "全部",
+  recording: "录制",
+  result: "工作流结果",
+  unbound: "待绑定",
+} as const;
+
+/** 每个登记只计入一个分组，工作流结果优先于底层录制来源。 */
+function category(item: Dataset) {
+  if (item.is_result) {
+    return "result";
+  }
+  return item.source === "UNBOUND" ? "unbound" : "recording";
+}
+
+/** 名称下优先展示内部名称，其余记录展示存储位置。 */
+function DatasetName({ item }: { item: Dataset }) {
+  const Icon = {
+    result: Workflow,
+    recording: FolderOpen,
+    unbound: FolderClock,
+  }[category(item)];
+  const location =
+    item.location && item.location.bucket + " / " + item.location.prefix;
+  const detail = item.display_name ? item.name : location;
+  return (
+    <div className="dataset-name">
+      <span className="feature-icon">
+        <Icon size={18} aria-hidden />
+      </span>
+      <div>
+        <Link href={"/datasets/" + encodeURIComponent(item.dataset_id)}>
+          {item.display_name ?? item.name}
+        </Link>
+        {detail && <small title={detail}>{detail}</small>}
+      </div>
+    </div>
+  );
+}
 
 /** 按名称筛选数据集登记，不为列表逐个访问云端。 */
 export function DatasetList() {
   const [adding, setAdding] = useState(false);
+  const [view, setView] = useState<keyof typeof views>("all");
+  const [binding, setBinding] = useState<Dataset>();
   const [query, setQuery] = useState("");
   const [action, setAction] = useState<DatasetAction>();
   const [saved, setSaved] = useState(false);
@@ -28,13 +80,27 @@ export function DatasetList() {
     [query],
   );
   const items = useResource(load);
-  const filtered = Boolean(query.trim());
-  const visible = items.value?.items;
+  const filtered = Boolean(query.trim()) || view !== "all";
+  const rows = items.value?.items;
+  const visible = rows?.filter(
+    (item) => view === "all" || category(item) === view,
+  );
+  const counts = {
+    all: rows?.length ?? 0,
+    recording: 0,
+    result: 0,
+    unbound: 0,
+  };
+  rows?.forEach((item) => {
+    counts[category(item)]++;
+  });
   const title = "数据集列表";
 
   // 刷新会移除旧行，保存后将键盘焦点交回稳定入口。
   useEffect(() => {
-    if (!saved || action) return;
+    if (!saved || action) {
+      return;
+    }
     addButton.current?.focus();
     setSaved(false);
   }, [action, saved]);
@@ -42,6 +108,7 @@ export function DatasetList() {
   /** 恢复完整登记列表，清除名称条件。 */
   function clearFilters() {
     setQuery("");
+    setView("all");
   }
 
   return (
@@ -62,6 +129,17 @@ export function DatasetList() {
         }
       />
       {adding && <DatasetImportDialog onClose={() => setAdding(false)} />}
+      {binding && (
+        <DatasetImportDialog
+          binding={binding}
+          onClose={() => setBinding(undefined)}
+          onBound={() => {
+            setBinding(undefined);
+            items.retry();
+            setSaved(true);
+          }}
+        />
+      )}
       {action && (
         <DatasetSettings
           action={action}
@@ -84,6 +162,18 @@ export function DatasetList() {
           />
         }
       >
+        <div className="dataset-views" role="group" aria-label="筛选数据集">
+          {(Object.keys(views) as (keyof typeof views)[]).map((key) => (
+            <button
+              type="button"
+              key={key}
+              aria-pressed={view === key}
+              onClick={() => setView(key)}
+            >
+              {views[key]} <span>{rows ? counts[key] : "–"}</span>
+            </button>
+          ))}
+        </div>
         {items.loading && <Feedback kind="loading">正在读取数据集…</Feedback>}
         {items.error && (
           <Feedback
@@ -117,7 +207,10 @@ export function DatasetList() {
         )}
         {visible && visible.length > 0 && (
           <div className="table-scroll">
-            <table className="collection-table" aria-label={title}>
+            <table
+              className="collection-table dataset-table"
+              aria-label={title}
+            >
               <thead>
                 <tr>
                   <th>名称</th>
@@ -129,15 +222,9 @@ export function DatasetList() {
               </thead>
               <tbody>
                 {visible.map((item) => (
-                  <tr key={item.dataset_id}>
+                  <tr key={item.dataset_id} data-kind={category(item)}>
                     <td>
-                      <Link
-                        href={
-                          "/datasets/" + encodeURIComponent(item.dataset_id)
-                        }
-                      >
-                        {item.display_name ?? item.name}
-                      </Link>
+                      <DatasetName item={item} />
                     </td>
                     <td>
                       {item.is_result ? "工作流结果" : sourceLabel(item.source)}
@@ -155,21 +242,34 @@ export function DatasetList() {
                       </span>
                     </td>
                     <td>
-                      <button
-                        type="button"
-                        aria-haspopup="dialog"
-                        onClick={() => setAction({ kind: "edit", item })}
-                      >
-                        编辑
-                      </button>
-                      <button
-                        type="button"
-                        className="danger"
-                        aria-haspopup="dialog"
-                        onClick={() => setAction({ kind: "delete", item })}
-                      >
-                        删除
-                      </button>
+                      <div className="dataset-actions">
+                        {item.source === "UNBOUND" && (
+                          <button
+                            type="button"
+                            aria-haspopup="dialog"
+                            onClick={() => setBinding(item)}
+                          >
+                            绑定目录
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          aria-haspopup="dialog"
+                          onClick={() => setAction({ kind: "edit", item })}
+                        >
+                          <Pencil size={14} aria-hidden />
+                          编辑
+                        </button>
+                        <button
+                          type="button"
+                          className="danger"
+                          aria-haspopup="dialog"
+                          onClick={() => setAction({ kind: "delete", item })}
+                        >
+                          <Trash2 size={14} aria-hidden />
+                          删除
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}

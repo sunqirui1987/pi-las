@@ -7,6 +7,7 @@ import "time"
 type OperatorTask struct {
 	WorkspaceID        string     `gorm:"column:workspace_id;type:text;primaryKey;not null"`
 	ID                 string     `gorm:"column:id;type:text;primaryKey;not null"`
+	CenterBatch        *string    `gorm:"column:center_batch;type:text"`
 	Subject            string     `gorm:"column:subject;type:text;not null"`
 	Purpose            string     `gorm:"column:purpose;type:text;not null"`
 	OperatorID         string     `gorm:"column:operator_id;type:text;not null"`

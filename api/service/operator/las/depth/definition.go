@@ -42,7 +42,7 @@ func Definition() operator.TaskDefinition {
 					Name:        "video_url",
 					Type:        "string | string[]",
 					Required:    true,
-					Description: "HTTPS 或 TOS 地址。单目或拼接双目传一个地址，分离双目按左、右顺序传两个地址。",
+					Description: "公网 HTTPS 地址。单目或拼接双目传一个地址，分离双目按左、右顺序传两个地址。",
 				},
 				{
 					Name:        "template",
@@ -50,15 +50,10 @@ func Definition() operator.TaskDefinition {
 					Required:    true,
 					Description: "单目 id 为 depth 或 depth_intrinsics，paras 可选 relative / metric 和 standard / high。双目用 stereo_standard，拼接时设 paras.input.video_layout.mode 为 packed，原始镜头提供完整标定。",
 				},
-				{
-					Name:        "output_tos_path",
-					Type:        "string",
-					Description: "可写的 TOS 目录。省略时仅返回临时下载链接。",
-				},
 			},
 		},
 		TaskOutput: operator.TaskOutput{
-			OutputHint: "artifacts 包含结果清单和深度文件。url 有效期 24 小时，请及时下载；指定 TOS 目录时还返回 tos_url。",
+			OutputHint: "artifacts 包含结果清单和深度文件。url 有效期 24 小时，请及时下载。",
 		},
 		ExamplePair: operator.ExamplePair{
 			ExampleInput:  json.RawMessage(inputExample),

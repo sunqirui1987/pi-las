@@ -1,4 +1,4 @@
-/** 质检结果只展示回执中的证据，保留本地规则和 Seed 复核各自的来源。 */
+/** 质检结果只展示回执中的证据，保留本地规则和模型复核各自的来源。 */
 import { jsonObject } from "./operator-json";
 
 /** 使用固定标签，避免把需人工复核的片段当作通过。 */
@@ -44,7 +44,7 @@ function Evidence({ value }: { value: unknown }) {
         )}
         {outcomes.get(row.verdict)}
       </strong>
-      {typeof row.evidence === "string" && <p>Seed 观察 · {row.evidence}</p>}
+      {typeof row.evidence === "string" && <p>模型观察 · {row.evidence}</p>}
       {findings.map((raw, index) => {
         const issue = jsonObject(raw);
         if (typeof issue?.issue_type !== "string") {
@@ -53,7 +53,7 @@ function Evidence({ value }: { value: unknown }) {
         return (
           <p key={index}>
             <strong>
-              {issue.source === "local" ? "本地规则" : "Seed"} ·{" "}
+              {issue.source === "local" ? "本地规则" : "模型"} ·{" "}
               {issues.get(issue.issue_type) ?? issue.issue_type}
             </strong>{" "}
             {typeof issue.suggestion === "string" && issue.suggestion}

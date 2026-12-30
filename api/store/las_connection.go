@@ -40,12 +40,12 @@ func NewLASConnectionRepository(database *Database, key []byte) (*LASConnectionR
 	return &LASConnectionRepository{database: database, cipher: crypt}, nil
 }
 
-// lasScope 将密文绑定至工作台和两项修订，拒绝跨行替换。
+// lasScope 将密文绑定至工作台、执行修订和密文标识，拒绝跨行替换。
 func lasScope(row entity.LASConnection) []byte {
-	return []byte("pi-las/las/v1\n" + row.WorkspaceID + "\n" + row.Revision + "\n" + row.ArkRevision)
+	return []byte("pi-las/las/v1\n" + row.WorkspaceID + "\n" + row.Revision + "\n" + row.SealID)
 }
 
-// read 可在配置写事务中锁定原行，避免保留密钥时覆盖并发修改。
+// read 可在配置写事务中锁定原行，确保比对密钥与更新修订使用同一份当前记录。
 func (r *LASConnectionRepository) read(ctx context.Context, workspace string, lock bool) (entity.LASConnection, las.Credentials, error) {
 	var row entity.LASConnection
 	var keys las.Credentials
@@ -68,38 +68,25 @@ func (r *LASConnectionRepository) read(ctx context.Context, workspace string, lo
 	return row, keys, nil
 }
 
-// Read 只为配置页返回可用状态，损坏的凭证允许重新填写。
+// Read 为管理员配置页回填已解密的密钥，损坏的凭证允许重新填写。
 func (r *LASConnectionRepository) Read(ctx context.Context, workspace string) (las.Settings, error) {
 	_, keys, err := r.read(ctx, workspace, false)
-	return las.Settings{Configured: keys.APIKey != "", ArkConfigured: keys.ArkAPIKey != ""}, err
+	return las.Settings{Configured: keys.APIKey != "", APIKey: keys.APIKey}, err
 }
 
-// Save 保留留空的密钥，同值提交不轮换修订。首次配置竞争只接受先提交的写入。
+// Save 只在提交成功后回填密钥，同值提交不轮换修订。首次配置竞争只接受先提交的写入。
 func (r *LASConnectionRepository) Save(ctx context.Context, workspace string, input las.Credentials) (las.Settings, error) {
-	var settings las.Settings
 	err := r.database.Transaction(ctx, func(tx context.Context) error {
 		row, old, err := r.read(tx, workspace, true)
 		if err != nil {
 			return err
 		}
-		if input.APIKey == "" {
-			input.APIKey = old.APIKey
-		}
-		if input.APIKey == "" {
-			return domain.Problem("INVALID_INPUT", "las_default_api_key", "请填写 LAS_DEFAULT_API_KEY")
-		}
-		if input.ArkAPIKey == "" {
-			input.ArkAPIKey = old.ArkAPIKey
-		}
-		settings = las.Settings{Configured: true, ArkConfigured: input.ArkAPIKey != ""}
 		if input == old {
 			return nil
 		}
 		previous := row.Revision
-		if old.APIKey != input.APIKey {
-			row.Revision = domain.ID(lasRevisionPrefix)
-		}
-		row.ArkRevision = domain.ID(lasRevisionPrefix)
+		row.Revision = domain.ID(lasRevisionPrefix)
+		row.SealID = domain.ID("seal_")
 		row.WorkspaceID = workspace
 		plain, err := json.Marshal(input)
 		if err != nil {
@@ -112,7 +99,7 @@ func (r *LASConnectionRepository) Save(ctx context.Context, workspace string, in
 			result = db.Clauses(clause.OnConflict{DoNothing: true}).Create(&row)
 		} else {
 			result = db.Model(&entity.LASConnection{}).Where("workspace_id = ? AND revision = ?", workspace, previous).
-				Select("credentials", "revision", "ark_revision").Updates(&row)
+				Select("credentials", "revision", "SealID").Updates(&row)
 		}
 		if result.Error != nil {
 			return databaseError("保存火山数据湖连接", result.Error)
@@ -125,20 +112,17 @@ func (r *LASConnectionRepository) Save(ctx context.Context, workspace string, in
 	if err != nil {
 		return las.Settings{}, err
 	}
-	return settings, nil
+	return las.Settings{Configured: true, APIKey: input.APIKey}, nil
 }
 
-// Connection 续查与提交均按原修订读取，基础算子不取得方舟密钥。
+// Connection 续查与提交均按原修订读取。
 func (r *LASConnectionRepository) Connection(ctx context.Context, workspace, revision string) (las.Credentials, error) {
 	row, keys, err := r.read(ctx, workspace, false)
 	if err != nil {
 		return las.Credentials{}, err
 	}
-	if keys.APIKey == "" || revision == "" || (revision != row.Revision && revision != row.ArkRevision) {
+	if keys.APIKey == "" || revision == "" || revision != row.Revision {
 		return las.Credentials{}, las.Changed()
-	}
-	if revision == row.Revision {
-		keys.ArkAPIKey = ""
 	}
 	return keys, nil
 }

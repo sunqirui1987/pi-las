@@ -25,13 +25,10 @@ function intervals(value: unknown) {
   });
 }
 
-/** 预设与自定义组分别统计，告警、待复核及不可评估项不混为执行错误。 */
+/** 按内置预检组分别统计，告警、待复核及不可评估项不混为执行错误。 */
 export function precheckGroups(data: unknown) {
   const report = jsonObject(data);
-  const groups = [
-    ...entries(report?.preset_checks),
-    ...entries(report?.custom_checks),
-  ];
+  const groups = entries(report?.preset_checks);
   return groups.flatMap((value) => {
     const group = jsonObject(value);
     const summary = jsonObject(group?.summary);

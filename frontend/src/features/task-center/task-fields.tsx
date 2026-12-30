@@ -11,7 +11,7 @@ export const taskKindText: Record<TaskSummary["kind"], string> = {
 const statusText: Record<TaskSummary["status"], string> = {
   PENDING: "排队中",
   RUNNING: "运行中",
-  COMPLETED: "成功",
+  COMPLETED: "已完成",
   FAILED: "失败",
   TIMEOUT: "超时",
 };
@@ -26,7 +26,7 @@ export function TaskTime({ value }: { value: string }) {
 /** 状态始终使用文字，颜色只辅助区分。 */
 export function TaskStatus({ status }: { status: TaskSummary["status"] }) {
   return (
-    <span className="pill task-center-status" data-status={status}>
+    <span className="task-center-status" data-status={status}>
       {statusText[status]}
     </span>
   );

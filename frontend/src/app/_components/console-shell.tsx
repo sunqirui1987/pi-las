@@ -8,11 +8,13 @@ import {
   GitBranch,
   KeyRound,
   LogOut,
+  SquarePen,
 } from "lucide-react";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Brand } from "../../components/brand";
 import { Feedback } from "../../components/feedback";
+import { SelfPasswordDialog } from "../../features/accounts/password-dialog";
 import { useAccount } from "../../features/accounts/session-boundary";
 import { useLogout } from "../../features/accounts/use-logout";
 
@@ -32,6 +34,7 @@ export function ConsoleShell({
   children: ReactNode;
 }) {
   const account = useAccount();
+  const [changingPassword, setChangingPassword] = useState(false);
   const { busy, error, leave } = useLogout();
   return (
     <div className="console-shell">
@@ -74,15 +77,25 @@ export function ConsoleShell({
           </div>
         )}
         <div className="sidebar-account">
-          <span className="avatar" aria-hidden>
-            {Array.from(account.name)[0]}
-          </span>
-          <div className="sidebar-identity">
-            <strong>{account.name}</strong>
-            <small>
-              {account.role === "platform_admin" ? "平台管理员" : "成员"}
-            </small>
-          </div>
+          <button
+            className="sidebar-profile"
+            aria-label={account.name + "，修改密码"}
+            title="修改密码"
+            aria-haspopup="dialog"
+            disabled={busy}
+            onClick={() => setChangingPassword(true)}
+          >
+            <span className="avatar" aria-hidden>
+              {Array.from(account.name)[0]}
+            </span>
+            <span className="sidebar-identity">
+              <strong>{account.name}</strong>
+              <small>
+                {account.role === "platform_admin" ? "平台管理员" : "成员"}
+              </small>
+            </span>
+            <SquarePen size={14} aria-hidden />
+          </button>
           <button
             className="logout-button"
             aria-label="退出登录"
@@ -95,6 +108,9 @@ export function ConsoleShell({
           {error && <Feedback kind="error">{error}</Feedback>}
         </div>
       </aside>
+      {changingPassword && (
+        <SelfPasswordDialog onClose={() => setChangingPassword(false)} />
+      )}
       <main className="page-content">{children}</main>
     </div>
   );

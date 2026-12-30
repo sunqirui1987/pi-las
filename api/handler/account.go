@@ -19,17 +19,21 @@ func NewAccountHandler(service *account.AccountService) *AccountHandler {
 	return &AccountHandler{service: service}
 }
 
-// AcceptInvitation 设置受邀成员的密码；成功后仍须单独登录。
-func (h *AccountHandler) AcceptInvitation(w http.ResponseWriter, r *http.Request) {
-	var input account.AcceptInput
+// ChangePassword 校验本人当前密码，只有数据库撤销会话成功后才清除 Cookie。
+func (h *AccountHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		CurrentPassword string `json:"current_password"`
+		Password        string `json:"password"`
+	}
 	if err := readAccountInput(w, r, &input); err != nil {
 		Error(w, err)
 		return
 	}
-	if err := h.service.AcceptInvitation(r.Context(), input); err != nil {
+	if err := h.service.ChangePassword(r.Context(), h.sessionCookie(r), input.CurrentPassword, input.Password); err != nil {
 		Error(w, err)
 		return
 	}
+	h.setCookie(w, r, "", -1)
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusNoContent)
 }

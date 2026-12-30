@@ -2,6 +2,7 @@
 "use client";
 
 import { Cable, CircleCheck, CircleDashed, Info } from "lucide-react";
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { Feedback } from "../../components/feedback";
 import { PageHeading } from "../../components/page-heading";
@@ -185,6 +186,7 @@ export function ModelConnectionSettings() {
                 {saving ? "保存中…" : "保存大模型配置"}
               </button>
               <span role="status">{saved && "配置已保存。"}</span>
+              {saved && <Link href="/operators">返回算子广场 →</Link>}
             </div>
           </fieldset>
           <p className="model-connection-note">

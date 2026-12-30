@@ -1,4 +1,4 @@
-// 本文件负责账号初始化、成员列表与停用时的会话撤销。
+// 本文件负责账号初始化、成员创建、列表与停用时的会话撤销。
 package account
 
 import (
@@ -11,7 +11,6 @@ import (
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
-	"golang.org/x/crypto/bcrypt"
 )
 
 const (
@@ -19,14 +18,14 @@ const (
 	maxPasswordBytes = 72 // bcrypt 的输入上限，绝不截断。
 )
 
-// CreateInput 是首个平台管理员的初始化表单。
+// CreateInput 是管理员与成员共用的创建表单，角色由服务端指定。
 type CreateInput struct {
 	Name     string `json:"name"`
 	Email    string `json:"email"`
 	Password string `json:"password"`
 }
 
-// Bootstrap 创建唯一的平台管理员，不会覆盖已有账号。
+// Bootstrap 创建首位平台管理员，不会覆盖已有账号。
 func (s *AccountService) Bootstrap(ctx context.Context, input CreateInput) error {
 	_, err := s.createAdmin(ctx, input)
 	return err
@@ -37,9 +36,6 @@ func (s *AccountService) createAdmin(ctx context.Context, input CreateInput) (bo
 	exists, err := s.repository.HasPlatformAdmin(ctx)
 	if err != nil || exists {
 		return false, err
-	}
-	if strings.TrimSpace(input.Password) == "" {
-		return false, domain.Problem("INVALID_INPUT", "password", "密码不能全为空白字符")
 	}
 	user, err := s.newUser(ctx, PlatformAdmin, input)
 	if err != nil {
@@ -68,18 +64,9 @@ func (s *AccountService) newUser(ctx context.Context, role string, input CreateI
 	if name == "" || utf8.RuneCountInString(name) > 80 || strings.ContainsRune(name, 0) {
 		return entity.User{}, domain.Problem("INVALID_INPUT", "name", "姓名须为 1 至 80 个字符")
 	}
-	if utf8.RuneCountInString(input.Password) < minPasswordRunes || len(input.Password) > maxPasswordBytes {
-		return entity.User{}, domain.Problem("INVALID_INPUT", "password", "密码至少 12 个字符，且不超过 72 字节")
-	}
-	if err := s.acquirePasswordSlot(ctx); err != nil {
-		return entity.User{}, err
-	}
-	defer func() {
-		<-s.passwordSlots
-	}()
-	hash, err := bcrypt.GenerateFromPassword([]byte(input.Password), bcrypt.DefaultCost)
+	hash, err := s.hashPassword(ctx, input.Password)
 	if err != nil {
-		return entity.User{}, errors.New("无法生成账号密码摘要")
+		return entity.User{}, err
 	}
 	return entity.User{
 		ID:           domain.ID("usr_"),
@@ -88,6 +75,24 @@ func (s *AccountService) newUser(ctx context.Context, role string, input CreateI
 		Name:         name,
 		PasswordHash: hash,
 	}, nil
+}
+
+// CreateUser 仅允许已认证管理员指定新账号角色，不为新账号签发会话。
+func (s *AccountService) CreateUser(ctx context.Context, role string, input CreateInput) (Profile, error) {
+	if _, err := auth.RequireAdmin(ctx); err != nil {
+		return Profile{}, err
+	}
+	if role != Member && role != PlatformAdmin {
+		return Profile{}, domain.Problem("INVALID_INPUT", "role", "请选择成员或平台管理员")
+	}
+	user, err := s.newUser(ctx, role, input)
+	if err != nil {
+		return Profile{}, err
+	}
+	if err := s.repository.InsertUser(ctx, &user); err != nil {
+		return Profile{}, err
+	}
+	return profile(user), nil
 }
 
 // ListUsers 只投影平台用户列表所需信息。

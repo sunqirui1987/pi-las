@@ -1,5 +1,0 @@
-{
-  "media_type": "video",
-  "result_json": "tos://your-bucket/privacy-results/task-xxx/result.json",
-  "output_tos_path": "tos://your-bucket/privacy-results/task-xxx/output.mp4"
-}

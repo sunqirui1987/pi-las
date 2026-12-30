@@ -1,38 +1,33 @@
 "use client";
 
+/** 平台管理员直接添加用户，并从账号列表维护密码与成员状态。 */
 import { Users } from "lucide-react";
-import type { Account } from "../../adapters/accounts/accounts";
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import {
-  issueInvitation,
-  listUsers,
-  setUserDisabled,
-} from "../../adapters/admin/admin";
+  PasswordDialog,
+  SelfPasswordDialog,
+} from "../accounts/password-dialog";
+import { useAccount } from "../accounts/session-boundary";
+import { useUserDirectory } from "./use-user-directory";
 import {
   CollectionPanel,
   SearchField,
 } from "../../components/collection-panel";
 import { ConfirmDialog } from "../../components/confirm-dialog";
-import { Modal } from "../../components/modal";
-import { EmptyState, Feedback } from "../../components/feedback";
+import { EmptyState } from "../../components/feedback";
 import { PageHeading } from "../../components/page-heading";
 import { ResourceFeedback } from "../../components/resource-feedback";
-import { useResource } from "../shared/use-resource";
-import { field, useTask } from "../shared/use-task";
 
 /** 管理全平台账号，默认展示账号列表。 */
 export function UserDirectory() {
-  const users = useResource(listUsers);
-  const task = useTask();
+  const account = useAccount();
+  const { users, action, notice, open, close, add, reset, toggle } =
+    useUserDirectory();
+  const passwordTarget = action?.kind === "password" ? action.user : undefined;
+  const stateTarget = action?.kind === "status" ? action.user : undefined;
   const [query, setQuery] = useState("");
   const [role, setRole] = useState("");
   const [status, setStatus] = useState("");
-  const [creating, setCreating] = useState(false);
-  const [invitation, setInvitation] = useState<{
-    url: string;
-    expiresAt: string;
-  }>();
-  const [stateTarget, setStateTarget] = useState<Account>();
   const term = query.trim().toLowerCase();
   const visible = users.value?.filter(
     (item) =>
@@ -42,92 +37,75 @@ export function UserDirectory() {
       (!status || item.disabled === (status === "disabled")),
   );
 
-  /** 生成可复制的邀请链接；片段不会随导航请求发送给服务端。 */
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const data = new FormData(form);
-    void task.run(async () => {
-      const result = await issueInvitation(field(data, "email"));
-      const link = new URL("/invite", window.location.origin);
-      link.hash = result.token;
-      setInvitation({ url: link.href, expiresAt: result.expires_at });
-    });
-  }
-
   return (
     <div className="admin-workspace">
       <PageHeading
         title="用户管理"
-        description="邀请成员，查看及停用登录账号。"
+        description="添加成员或平台管理员，管理账号密码和登录状态。"
         action={
           <button
             className="primary"
             aria-haspopup="dialog"
-            onClick={() => {
-              task.clearError();
-              setInvitation(undefined);
-              setCreating(true);
-            }}
+            onClick={() => open({ kind: "create" })}
           >
-            邀请成员
+            添加用户
           </button>
         }
       />
-      {creating && (
-        <Modal
-          title="邀请成员"
-          description="成员通过一次性链接自行设置密码。"
-          busy={task.busy}
-          onClose={() => {
-            setInvitation(undefined);
-            setCreating(false);
-            users.retry();
-          }}
+      {notice && (
+        <div role="status" className="user-notice">
+          {notice}
+        </div>
+      )}
+      {action?.kind === "create" && (
+        <PasswordDialog
+          title="添加用户"
+          description="创建后，用户可使用邮箱和初始密码登录。"
+          creating
+          onSave={add}
+          onClose={close}
         >
-          {invitation ? (
-            <div className="modal-form">
-              <label>
-                邀请链接
-                <input
-                  value={invitation.url}
-                  readOnly
-                  onFocus={(event) => event.target.select()}
-                />
-              </label>
-              <p className="muted">
-                仅本次显示，{new Date(invitation.expiresAt).toLocaleString()}{" "}
-                过期。
-              </p>
-            </div>
-          ) : (
-            <form className="modal-form" onSubmit={submit}>
-              <label>
-                邮箱
-                <input
-                  name="email"
-                  required
-                  type="email"
-                  maxLength={254}
-                  data-initial-focus
-                />
-              </label>
-              {task.error && <Feedback kind="error">{task.error}</Feedback>}
-              <div className="modal-actions">
-                <button
-                  type="button"
-                  disabled={task.busy}
-                  onClick={() => setCreating(false)}
-                >
-                  取消
-                </button>
-                <button className="primary" disabled={task.busy}>
-                  生成邀请链接
-                </button>
-              </div>
-            </form>
-          )}
-        </Modal>
+          <label>
+            姓名
+            <input
+              name="name"
+              required
+              maxLength={80}
+              autoComplete="off"
+              data-initial-focus
+            />
+          </label>
+          <label>
+            邮箱
+            <input
+              name="email"
+              type="email"
+              required
+              maxLength={254}
+              autoComplete="off"
+            />
+          </label>
+          <label>
+            平台角色
+            <select name="role" required defaultValue="user">
+              <option value="user">成员</option>
+              <option value="platform_admin">平台管理员</option>
+            </select>
+          </label>
+        </PasswordDialog>
+      )}
+      {passwordTarget?.id === account.id && (
+        <SelfPasswordDialog onClose={close} />
+      )}
+      {passwordTarget?.role === "user" && (
+        <PasswordDialog
+          title="修改成员密码"
+          description={
+            passwordTarget.email + " · 保存后该成员的当前登录会话将立即失效。"
+          }
+          onSave={(_, password) => reset(passwordTarget, password)}
+          onClose={close}
+        />
       )}
       <CollectionPanel
         title="账号列表"
@@ -211,15 +189,31 @@ export function UserDirectory() {
                       </span>
                     </td>
                     <td>
-                      {item.role !== "platform_admin" && (
-                        <button
-                          disabled={task.busy}
-                          aria-haspopup="dialog"
-                          onClick={() => setStateTarget(item)}
-                        >
-                          {item.disabled ? "启用账号" : "停用账号"}
-                        </button>
-                      )}
+                      <div className="user-actions">
+                        {(item.id === account.id || item.role === "user") && (
+                          <button
+                            aria-haspopup="dialog"
+                            aria-label={"修改密码 · " + item.email}
+                            onClick={() =>
+                              open({ kind: "password", user: item })
+                            }
+                          >
+                            修改密码
+                          </button>
+                        )}
+                        {item.role === "user" && (
+                          <button
+                            aria-haspopup="dialog"
+                            onClick={() => open({ kind: "status", user: item })}
+                          >
+                            {item.disabled ? "启用账号" : "停用账号"}
+                          </button>
+                        )}
+                        {item.role === "platform_admin" &&
+                          item.id !== account.id && (
+                            <span className="muted">仅本人可改密</span>
+                          )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -237,11 +231,8 @@ export function UserDirectory() {
               : stateTarget.name + " 的当前登录会话将立即失效。"
           }
           label={stateTarget.disabled ? "确认启用" : "确认停用"}
-          onClose={() => setStateTarget(undefined)}
-          onConfirm={async () => {
-            await setUserDisabled(stateTarget.id, !stateTarget.disabled);
-            users.retry();
-          }}
+          onClose={close}
+          onConfirm={() => toggle(stateTarget)}
         />
       )}
     </div>

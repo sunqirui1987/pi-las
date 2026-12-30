@@ -8,7 +8,6 @@ import (
 const (
 	// ID 标识工作台模型质检，独立于任何上游服务编号。
 	ID               = "embodied_annotation_quality_check"
-	seedModel        = "bytedance/doubao-seed-2-1-pro"
 	videoTemplate    = "video_annotation"
 	segmentTemplate  = "segment_description"
 	timelineTemplate = "action_timeline"
@@ -25,12 +24,18 @@ func Definition() operator.TaskDefinition {
 			Name:        "具身标注质检",
 			Category:    "视频理解",
 			Icon:        "quality",
-			Description: "本地算法检查时间线与标注结构，Seed 2.1 Pro 对照视频复核动作、对象和切分，逐段给出证据与修改建议。",
+			Description: "本地算法检查时间线与标注结构，所选模型对照视频复核动作、对象和切分，逐段给出证据与修改建议。",
 		},
 		TaskInput: operator.TaskInput{
 			InputType: "object",
-			InputHint: "使用平台大模型连接的 " + seedModel + "。视频资产填写可读的公网 HTTPS 直链。标注使用原视频秒数，保留片段原顺序。",
+			InputHint: "视频模板需使用支持视频理解的模型。视频资产填写可读的公网 HTTPS 直链。标注使用原视频秒数，保留片段原顺序。",
 			Parameters: []operator.Parameter{
+				{
+					Name:        "model_name",
+					Type:        "string",
+					Required:    true,
+					Description: "平台大模型连接支持的模型名称或 ID。视频模板需要视频理解能力，批次和手部轨迹模板需要文本生成能力。",
+				},
 				{
 					Name:        "template_name",
 					Type:        "string",
@@ -56,7 +61,7 @@ func Definition() operator.TaskDefinition {
 		},
 		ExamplePair:  examples[0].ExamplePair,
 		TestExamples: examples,
-		SetupHint:    "管理员需在平台管理中配置支持 Seed 2.1 Pro 的大模型连接。",
+		SetupHint:    "管理员需在平台管理中配置大模型连接，调用时请指定该连接支持的模型。",
 		Limits: []operator.UsageLimit{
 			{
 				Label:       "视频质检",
@@ -76,12 +81,13 @@ func Definition() operator.TaskDefinition {
 			Description: "此处仅展示公开样片，实际质检使用输入中的视频地址。",
 			Before:      "https://las-ai-cn-beijing-online.tos-cn-beijing.volces.com/operator_cards_serving/public/online/las_embodied_annotation_quality_check/v1/input.mp4",
 		},
-		ExternalData:   "将视频链接、标注和审核规则发送至平台大模型连接的 Seed 2.1 Pro。批次和手部姿态仅发送本地检查摘要。请确认数据授权和推理费用。",
-		ExternalAction: "发送给 Seed 并质检",
+		ExternalData:   "将视频链接、标注和审核规则发送至所选模型。批次和手部姿态仅发送本地检查摘要。请确认数据授权和推理费用。",
+		ExternalAction: "发送并质检",
 		TaskExecution: operator.TaskExecution{
+			ModelField: "model_name",
 			Dependency: operator.Dependency{
 				Connection:     operator.ModelConnection,
-				ConfigRevision: "annotation-quality-seed-v1-" + seedModel,
+				ConfigRevision: "annotation-quality-model-v2",
 			},
 		},
 	}

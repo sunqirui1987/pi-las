@@ -7,7 +7,12 @@ const config: NextConfig = {
   devIndicators: false,
   agentRules: false,
   // 导出会逐个回读七牛对象，避免代理在 30 秒时提前中断。
-  experimental: { agentUpgrade: false, proxyTimeout: 15 * 60 * 1000 },
+  experimental: {
+    agentUpgrade: false,
+    proxyTimeout: 15 * 60 * 1000,
+    // 同源转发必须容纳完整测试文件，各入口仍由 Go 分别限长。
+    proxyClientMaxBodySize: "256mb",
+  },
   turbopack: { root: fileURLToPath(new URL(".", import.meta.url)) },
   async rewrites() {
     const gateway = process.env.PILAS_GATEWAY_URL || "http://127.0.0.1:8080";

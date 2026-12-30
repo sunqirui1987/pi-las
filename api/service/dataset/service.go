@@ -30,8 +30,10 @@ type Repository interface {
 	Datasets(context.Context, string, string) ([]Dataset, error)
 }
 
-// Storage 读数据不跨入数据库事务；每一次请求都重新核对目录授权。
+// Storage 录制读写不跨入数据库事务；每一次请求都重新核对目录授权。
 type Storage interface {
+	// UploadTestMedia 在授权根的独立子目录新增测试文件，只返回限时读取地址。
+	UploadTestMedia(context.Context, string, storage.Location, storage.TestMedia) (string, error)
 	// ObjectReader 按固定修订和字节上限读取录制对象。
 	lerobot.ObjectReader
 	// Verify 拒绝已替换或删除的对象。

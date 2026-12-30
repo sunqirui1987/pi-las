@@ -5,7 +5,7 @@ import "./login.css";
 
 export const metadata: Metadata = { title: "登录 · PI-LAS" };
 
-/** 首页来访、受保护页面回跳与邀请兑换都使用同一表单。 */
+/** 首页来访与受保护页面回跳都使用同一表单。 */
 export default function LoginPage() {
   return <LoginScreen />;
 }

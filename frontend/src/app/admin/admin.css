@@ -22,6 +22,15 @@
 .admin-workspace button {
   justify-self: start;
 }
+.user-actions {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+.user-notice {
+  color: var(--success);
+  overflow-wrap: anywhere;
+}
 .admin-settings {
   border: 0;
   margin: 0;

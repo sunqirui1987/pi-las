@@ -1,14 +1,29 @@
 /** 统一管理目录和详情的读取生命周期，不触发算子执行。 */
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import { getOperator, listOperators } from "../../adapters/operators/catalog";
 import { ApiError } from "../../adapters/shared/http";
 import { useResource } from "../shared/use-resource";
 
+/** 从另一标签页配置完成返回时刷新，沿用原有草稿与任务轮询。 */
+function useSetupRefresh(missing: boolean, refresh: () => void) {
+  useEffect(() => {
+    if (!missing) {
+      return;
+    }
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [missing, refresh]);
+}
+
 /** 读取广场目录，不触发执行。 */
 export function useCatalog() {
   const result = useResource(listOperators);
+  useSetupRefresh(
+    Boolean(result.value?.some((item) => item.missing_connection)),
+    result.refresh,
+  );
   return { ...result, items: result.value ?? [] };
 }
 
@@ -27,5 +42,7 @@ export function useOperatorDetail(operatorID: string) {
     },
     [operatorID],
   );
-  return useResource(load);
+  const result = useResource(load);
+  useSetupRefresh(Boolean(result.value?.missing_connection), result.refresh);
+  return result;
 }

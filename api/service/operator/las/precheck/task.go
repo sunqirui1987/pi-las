@@ -10,7 +10,6 @@ import (
 func NewTask(client *las.Client) operator.TaskExecutor {
 	return las.NewTask(client, las.Scenario{
 		ID:          ID,
-		AllowHTTP:   true,
 		Parse:       parseInput,
 		ValidResult: validResult,
 	})

@@ -256,7 +256,7 @@ export function OperatorApiGuide({
         >
           <h3 id="comparison-title">效果展示</h3>
           <OperatorDemo item={item}>
-            {!item.video_demo?.after && item.result_view && (
+            {item.result_view && (
               <div className="operator-demo-report">
                 <strong>参考结果</strong>
                 <OperatorReport

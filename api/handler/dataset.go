@@ -12,6 +12,8 @@ import (
 
 // datasetConsole 提供控制台所需的登记、换绑和预览操作；准备阶段不写登记。
 type datasetConsole interface {
+	// UploadTestMedia 将受限的测试素材写入指定录制空间。
+	UploadTestMedia(context.Context, string, storage.TestMedia) (string, error)
 	// Quality 汇总已发布结果的标注覆盖情况。
 	Quality(context.Context, string) (dataset.Quality, error)
 	// PrepareReview 校验标注并准备不可变副本。

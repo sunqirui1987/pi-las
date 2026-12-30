@@ -1,5 +1,6 @@
 "use client";
 
+/** 数据集详情优先呈现样本预览，保留绑定入口和当前存储摘要。 */
 import { useCallback, useState } from "react";
 import {
   getDataset,
@@ -7,7 +8,6 @@ import {
 } from "../../adapters/datasets/datasets";
 import { Feedback } from "../../components/feedback";
 import { PageHeading } from "../../components/page-heading";
-import { sourceLabel, statusLabel } from "./dataset-metadata";
 import { DatasetBrowser } from "./dataset-preview";
 import { useResource } from "../shared/use-resource";
 import { DatasetImportDialog } from "./dataset-import";
@@ -20,6 +20,9 @@ export function DatasetDetail({ id }: { id: string }) {
     [id],
   );
   const { value: item, loading, error, retry } = useResource(load);
+  if (item && isReadableDataset(item)) {
+    return <DatasetBrowser key={id} id={id} item={item} />;
+  }
   return (
     <>
       <PageHeading
@@ -53,40 +56,10 @@ export function DatasetDetail({ id }: { id: string }) {
       )}
       {item && (
         <>
-          <section className="card dataset-summary">
-            <header>
-              <h2>存储与读取</h2>
-              <span className="pill">{statusLabel(item)}</span>
-            </header>
-            <dl>
-              <div>
-                <dt>来源</dt>
-                <dd>
-                  {item.is_result ? "工作流结果" : sourceLabel(item.source)}
-                </dd>
-              </div>
-              <div>
-                <dt>格式</dt>
-                <dd>LeRobot V3</dd>
-              </div>
-              <div>
-                <dt>存储目录</dt>
-                <dd>
-                  {item.location
-                    ? item.location.bucket + " / " + item.location.prefix
-                    : "尚未绑定存储目录"}
-                </dd>
-              </div>
-            </dl>
-            {item.source === "UNBOUND" && (
-              <p className="muted">
-                绑定包含 meta、data 和 videos 的录制根目录后，即可预览。
-              </p>
-            )}
-          </section>
-          {isReadableDataset(item) && (
-            <DatasetBrowser key={id} id={id} result={!!item.is_result} />
-          )}
+          <p className="muted">
+            待绑定 · 绑定包含 meta、data 和 videos 的 LeRobot V3
+            录制根目录后，即可预览。
+          </p>
           {binding && item.source === "UNBOUND" && (
             <DatasetImportDialog
               binding={item}

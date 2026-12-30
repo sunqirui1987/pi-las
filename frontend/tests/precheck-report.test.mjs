@@ -1,4 +1,4 @@
-/** 对照黑屏参考报告及自定义检查，确保检查数量和时间区间来自业务数据。 */
+/** 对照内置检查的参考报告，确保检查数量和时间区间来自业务数据。 */
 import test from "node:test";
 import assert from "node:assert/strict";
 import { precheckGroups } from "../src/features/operators/precheck-report.ts";
@@ -19,14 +19,13 @@ test("预检分组保留汇总、视角与独立异常区间", () => {
           },
         ],
       },
-    ],
-    custom_checks: [
+
       {
-        type: "lens_occlusion",
+        type: "video_corruption",
         summary: { total_count: 3, review_count: 1 },
         items: [
           {
-            name: "遮挡",
+            name: "videoCorruption",
             status: "review",
             interval_seconds: [
               [0, 2],
@@ -40,7 +39,9 @@ test("预检分组保留汇总、视角与独立异常区间", () => {
   });
   assert.deepEqual(groups[0].counts, ["检查 1", "通过 0", "告警 1"]);
   assert.deepEqual(groups[0].alerts, ["video1 · 黑屏 · flagged · 0–10 秒"]);
-  assert.deepEqual(groups[1].alerts, ["遮挡 · review · 0–2 秒 · 4–8 秒"]);
+  assert.deepEqual(groups[1].alerts, [
+    "videoCorruption · review · 0–2 秒 · 4–8 秒",
+  ]);
   assert.deepEqual(groups[1].counts, ["检查 3", "待复核 1"]);
   assert.deepEqual(precheckGroups({ preset_checks: [null, {}] }), []);
 });

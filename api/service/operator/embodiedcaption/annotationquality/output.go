@@ -149,7 +149,7 @@ func (p *plan) reviewAll(raw json.RawMessage, duration *float64, result *auditRe
 				}
 				continue
 			}
-			row.add(problem, "seed")
+			row.add(problem, "model")
 		}
 		rows[i] = row
 		switch row.Verdict {

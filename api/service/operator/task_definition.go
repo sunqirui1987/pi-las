@@ -42,17 +42,13 @@ type TaskInput struct {
 	Parameters []Parameter `json:"parameters,omitempty"`
 }
 
-// Parameter 按文档顺序说明对象字段，Format 选择在线测试的格式检查。
+// Parameter 按文档顺序说明对象字段。
 type Parameter struct {
 	Name        string `json:"name"`
 	Type        string `json:"type"`
 	Required    bool   `json:"required,omitempty"`
-	Format      string `json:"format,omitempty"`
 	Description string `json:"description"`
 }
-
-// TOSDirectory 指定需要替换示例桶的 TOS 目录参数。
-const TOSDirectory = "tos_directory"
 
 // TaskOutput 指定成功回执的展示方式，默认显示完整 JSON。
 type TaskOutput struct {
@@ -66,7 +62,6 @@ type TaskOutput struct {
 type ResultView string
 
 const (
-	PrivacyReport  ResultView = "privacy"
 	PrecheckReport ResultView = "precheck"
 	QualityReport  ResultView = "annotation_quality"
 )
@@ -95,7 +90,6 @@ type VideoDemo struct {
 	Title       string `json:"title"`
 	Description string `json:"description"`
 	Before      string `json:"before"`
-	After       string `json:"after,omitempty"`
 }
 
 // TaskExecution 仅供服务端装配连接、填充示例和编译工作节点。
@@ -126,9 +120,8 @@ type EpisodeMapping struct {
 type ConnectionKind string
 
 const (
-	ModelConnection  ConnectionKind = "model"
-	LASConnection    ConnectionKind = "las"
-	LASArkConnection ConnectionKind = "las_ark"
+	ModelConnection ConnectionKind = "model"
+	LASConnection   ConnectionKind = "las"
 )
 
 // Dependency 固定单次任务可用的外部依赖；修订不是用户可选的算子版本。

@@ -2,6 +2,7 @@
 .env.local
 /configs/config.yaml
 /configs/postgres.yaml
+/configs/acceptance.yaml
 *.yaml.state/
 *.yml.state/
 .pilas/

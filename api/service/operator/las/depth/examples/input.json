@@ -1,6 +1,6 @@
 {
   "camera_type": "monocular",
-  "video_url": "tos://bucket/videos/input.mp4",
+  "video_url": "https://las-ai-cn-beijing-online.tos-cn-beijing.volces.com/operator_cards_serving/public/online/las_video_depth/mono/29c06e48-e178-421a-8c22-44b88884bd4e.mp4",
   "template": {
     "id": "depth",
     "paras": {

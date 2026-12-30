@@ -1,3 +1,4 @@
+/** 平台管理区的账号和存储操作复用同源请求与错误处理。 */
 import type { Account } from "../accounts/accounts";
 import { jsonBody, request, requestWithoutBody } from "../shared/http";
 
@@ -38,11 +39,21 @@ export function listUsers(signal: AbortSignal) {
   return request<Account[]>(usersPath, { signal });
 }
 
-/** 签发一次性链接，仅本次响应含令牌。 */
-export function issueInvitation(email: string) {
-  return request<{ token: string; expires_at: string }>(
-    "/internal/admin/invitations",
-    jsonBody("POST", { email }),
+/** 管理员创建账号时必须明确指定平台角色。 */
+export type CreateUserInput = Pick<Account, "name" | "email" | "role"> & {
+  password: string;
+};
+
+/** 直接创建可登录的账号，服务端仅返回公开资料。 */
+export function createUser(input: CreateUserInput) {
+  return request<Account>(usersPath, jsonBody("POST", input));
+}
+
+/** 重设普通成员密码并撤销该成员的会话。 */
+export function resetMemberPassword(id: string, password: string) {
+  return requestWithoutBody(
+    usersPath + "/" + encodeURIComponent(id) + "/password",
+    jsonBody("PUT", { password }),
   );
 }
 

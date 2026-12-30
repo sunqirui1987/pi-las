@@ -2,7 +2,6 @@
 import {
   Boxes,
   SquarePlay,
-  ShieldCheck,
   ScanLine,
   Layers,
   ClipboardCheck,
@@ -12,7 +11,6 @@ import {
 /** 与目录图标字段对应，未声明图标的算子沿用通用标识。 */
 const marks = new Map<string, LucideIcon>([
   ["video", SquarePlay],
-  ["privacy", ShieldCheck],
   ["precheck", ScanLine],
   ["depth", Layers],
   ["quality", ClipboardCheck],

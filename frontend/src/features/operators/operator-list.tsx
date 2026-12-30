@@ -1,7 +1,7 @@
 /** 展示工作台已登记的算子，不在广场提交任务。 */
 "use client";
 
-import { ArrowUpRight, Boxes, SearchX } from "lucide-react";
+import { ArrowUpRight, Boxes, LockKeyhole, SearchX } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import {
@@ -12,13 +12,15 @@ import { CatalogPanel, SearchField } from "../../components/collection-panel";
 import { EmptyState } from "../../components/feedback";
 import { ResourceFeedback } from "../../components/resource-feedback";
 import { OperatorMark } from "./operator-mark";
+import { connectionName, OperatorSetup } from "./operator-setup";
 import { useCatalog } from "./use-catalog";
 
 /** 卡片的 API 接入与在线测试均指向当前算子。 */
 function OperatorCard({ item }: { item: OperatorSummary }) {
   const href = operatorPath(item.operator_id);
+  const missing = item.missing_connection;
   return (
-    <article className="operator-card">
+    <article className="operator-card" data-blocked={Boolean(missing)}>
       <div className="operator-card-top">
         <OperatorMark icon={item.icon} />
         <span className="operator-tag">{item.category}</span>
@@ -38,13 +40,27 @@ function OperatorCard({ item }: { item: OperatorSummary }) {
         >
           API 接入 <ArrowUpRight size={14} aria-hidden />
         </Link>
-        <Link
-          className="operator-card-api"
-          href={href + "?view=test"}
-          aria-label={item.name + " 在线测试"}
-        >
-          在线测试 <ArrowUpRight size={14} aria-hidden />
-        </Link>
+        {missing ? (
+          <button
+            type="button"
+            disabled
+            className="operator-test-blocked"
+            aria-label={
+              item.name + " 在线测试，" + connectionName(missing) + "未配置"
+            }
+          >
+            <LockKeyhole size={13} aria-hidden /> {connectionName(missing)}
+            未配置
+          </button>
+        ) : (
+          <Link
+            className="operator-card-api"
+            href={href + "?view=test"}
+            aria-label={item.name + " 在线测试"}
+          >
+            在线测试 <ArrowUpRight size={14} aria-hidden />
+          </Link>
+        )}
       </div>
     </article>
   );
@@ -97,6 +113,7 @@ export function OperatorList() {
         <ResourceFeedback {...catalog} />
         {catalogReady && (
           <>
+            <OperatorSetup items={catalog.items} refresh={catalog.refresh} />
             <div className="operator-market-toolbar">
               <div
                 className="operator-market-filters"

@@ -109,6 +109,17 @@ func assembleRoutesWithWorkflows(t *testing.T, db *gorm.DB, objects dataset.Stor
 // assembleRoutesWithNodes 为组合测试注入额外的代码定义，不提供客户端编辑入口。
 func assembleRoutesWithNodes(t *testing.T, db *gorm.DB, objects dataset.Storage, client *http.Client, resolver modelconnection.VideoResolver, concurrency int, definitions []worknode.Definition, extras ...operator.Registration) (http.Handler, *taskqueue.Pool) {
 	t.Helper()
+	// 仅向临时工作台登记本地夹具，生产发布清单不包含测试算子。
+	extras = append(extras, operator.Registration{
+		Definition:     greeting.Definition(),
+		Implementation: greeting.NewTask(),
+	})
+	return assemblePublishedRoutes(t, db, objects, client, resolver, concurrency, definitions, extras...)
+}
+
+// assemblePublishedRoutes 按调用方指定的发布清单装配，可单独验收不含测试算子的生产目录。
+func assemblePublishedRoutes(t *testing.T, db *gorm.DB, objects dataset.Storage, client *http.Client, resolver modelconnection.VideoResolver, concurrency int, definitions []worknode.Definition, extras ...operator.Registration) (http.Handler, *taskqueue.Pool) {
+	t.Helper()
 	database := store.NewDatabase(db)
 	grants, err := store.NewKodoRepository(database, []byte(testKodoKey))
 	if err != nil {
@@ -129,11 +140,6 @@ func assembleRoutesWithNodes(t *testing.T, db *gorm.DB, objects dataset.Storage,
 	}
 	videoModel := chatcompletions.NewVideoModel(provider, client)
 	registry := store.NewOperatorRegistry(database)
-	// 仅向临时工作台登记本地夹具，生产发布清单不包含测试算子。
-	extras = append(extras, operator.Registration{
-		Definition:     greeting.Definition(),
-		Implementation: greeting.NewTask(),
-	})
 	for _, extra := range extras {
 		if _, err := registry.Register(t.Context(), domain.WorkspaceID, extra.Definition.ID); err != nil {
 			t.Fatal(err)
@@ -174,8 +180,8 @@ func assembleRoutesWithNodes(t *testing.T, db *gorm.DB, objects dataset.Storage,
 		Connections:   handler.NewConnectionHandler(connections),
 		Tokens:        handler.NewClientTokenHandler(admin.NewClientTokenService(tokens)),
 		Accounts:      handler.NewAccountHandler(accounts),
-		OperatorTasks: handler.NewOperatorTaskHandler(catalog, tasks, receipts),
-		TaskCenter:    handler.NewTaskCenterHandler(taskcenter.NewService(store.NewTaskCenterRepository(database), catalog)),
+		OperatorTasks: handler.NewOperatorTaskHandler(tasks, receipts),
+		TaskCenter:    handler.NewTaskCenterHandler(taskcenter.NewService(store.NewTaskCenterRepository(database), catalog), receipts),
 		Datasets:      datasetHandler,
 		Workflows:     workflowHandler,
 	}), pool

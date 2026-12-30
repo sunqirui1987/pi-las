@@ -1,63 +1,100 @@
-/* 校对与交付在视频同页完成，窄屏仅在 JSON 区域内部换行。 */
-.review-panel,
+/* 标注弹窗复用工作台暗色表面，原始输出仅在用户请求时展开。 */
+.annotation-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.annotation-dialog > .modal-body {
+  overflow: auto;
+  gap: 1.3rem;
+}
 .annotation-edit,
 .review-segments,
-.review-segment {
+.review-segment,
+.annotation-group,
+.annotation-item {
   display: grid;
-  gap: 12px;
+  gap: 0.7rem;
   min-width: 0;
 }
-.review-panel,
-.review-segment {
-  padding: 14px;
-  background: var(--surface-muted, #f5f8f8);
-  border-radius: 10px;
-}
-.review-panel {
-  margin: 12px 0;
-  grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr));
-  align-items: center;
-}
-.review-panel p,
-.review-panel [role="alert"] {
-  grid-column: 1/-1;
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-.review-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.review-row select,
-.review-row input {
-  flex: 1;
-  min-width: 110px;
-  max-width: 100%;
-  text-overflow: ellipsis;
-}
-.review-row button,
-.review-segments button {
-  min-height: 34px;
-  padding: 6px 12px;
-}
 .annotation-edit {
-  border: 1px solid var(--line, #dbe4e6);
-  padding: 14px;
-  margin: 12px 0 0;
-  border-radius: 10px;
-}
-.annotation-edit legend {
-  padding: 0 6px;
-  font-weight: 600;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  font-size: 0.9rem;
   overflow-wrap: anywhere;
-  max-width: 100%;
+}
+.annotation-edit + .annotation-edit {
+  border-top: 1px solid var(--border-strong);
+  padding-top: 1.25rem;
+}
+.annotation-title {
+  display: grid;
+  gap: 0.18rem;
+  margin-right: auto;
+  min-width: 0;
+}
+.annotation-title strong {
+  font-size: 1rem;
+}
+.annotation-title small,
+.annotation-edit p,
+.annotation-edit summary {
+  color: var(--muted);
+}
+.annotation-edit p {
+  margin: 0;
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+.review-segment,
+.annotation-item {
+  padding: 0.85rem 1rem;
+  border-radius: var(--control-radius);
+  background: var(--ground);
+}
+.review-row,
+.annotation-more,
+.annotation-contact {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.annotation-contact p,
+.annotation-contact label {
+  flex-basis: 100%;
+}
+.annotation-more {
+  justify-content: space-between;
+}
+.annotation-more details {
+  min-width: 0;
+  flex: 1 1 12rem;
+}
+.annotation-edit summary {
+  cursor: pointer;
+  padding-block: 0.4rem;
+}
+.annotation-edit button {
+  min-height: 2rem;
+  padding: 0.35rem 0.7rem;
+  font-size: 0.83rem;
+}
+.annotation-edit .annotation-time {
+  color: var(--active);
+  font-variant-numeric: tabular-nums;
+  background: none;
+  border: none;
+  padding-inline: 0;
+  min-height: 1.6rem;
+}
+.annotation-time:hover {
+  text-decoration: underline;
 }
 .annotation-edit pre,
 .review-json {
   margin: 0;
-  max-height: 260px;
+  max-height: 16rem;
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -67,32 +104,29 @@
 }
 .annotation-edit label {
   display: grid;
-  gap: 5px;
+  gap: 0.35rem;
   min-width: 0;
-  font-size: 13px;
+  font-size: 0.84rem;
 }
 .annotation-edit input,
-.annotation-edit textarea {
+.annotation-edit textarea,
+.dataset-target select {
   width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.dataset-target {
   min-width: 0;
 }
 .annotation-edit textarea {
-  min-height: 75px;
+  min-height: 5rem;
   resize: vertical;
 }
 .annotation-edit .review-json {
-  min-height: 230px;
+  min-height: 14rem;
 }
 .review-time {
   display: grid;
-  gap: 10px;
-  grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
-}
-.annotation-edit summary {
-  cursor: pointer;
-}
-.review-panel :focus-visible,
-.annotation-edit :focus-visible {
-  outline: 2px solid var(--accent, #117761);
-  outline-offset: 3px;
+  gap: 0.65rem;
+  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
 }

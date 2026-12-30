@@ -10,7 +10,6 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/operator"
 	"github.com/sunqirui1987/pi-las/api/service/operator/builtin"
 	"github.com/sunqirui1987/pi-las/api/service/operator/embodiedcaption/annotationquality"
-	"github.com/sunqirui1987/pi-las/api/service/operator/las/privacy"
 	"github.com/sunqirui1987/pi-las/api/testutil/greeting"
 )
 
@@ -94,11 +93,9 @@ func TestPresentationContract(t *testing.T) {
 	mismatched.ExamplePair = mismatched.TestExamples[1].ExamplePair
 	noDemo := annotationquality.Definition()
 	noDemo.VideoDemo = nil
-	badFormat := privacy.Definition()
-	badFormat.Parameters[0].Format = "unknown"
-	badView := privacy.Definition()
+	badView := annotationquality.Definition()
 	badView.ResultView = "missing"
-	for _, def := range []operator.TaskDefinition{missing, duplicate, mismatched, noDemo, badFormat, badView} {
+	for _, def := range []operator.TaskDefinition{missing, duplicate, mismatched, noDemo, badView} {
 		if _, err := operator.PublishedIDs([]operator.TaskDefinition{def}); err == nil {
 			t.Fatalf("%s 的错误展示声明未被拒绝", def.ID)
 		}
@@ -108,7 +105,7 @@ func TestPresentationContract(t *testing.T) {
 // TestPublicDefinitions 核对发布清单、扁平 JSON 与服务端执行配置的隔离。
 func TestPublicDefinitions(t *testing.T) {
 	ids, err := builtin.IDs()
-	if err != nil || len(ids) != 7 || slices.Contains(ids, "hello_world") || slices.Contains(ids, greeting.ID) {
+	if err != nil || len(ids) != 6 || slices.Contains(ids, "hello_world") || slices.Contains(ids, greeting.ID) {
 		t.Fatalf("正式清单包含非业务算子或缺少声明：%v", err)
 	}
 	for _, entry := range builtin.Tasks(nil, nil, nil) {
@@ -124,6 +121,11 @@ func TestPublicDefinitions(t *testing.T) {
 		for _, key := range []string{"operator_id", "name", "category", "description", "parameters", "input_type", "example_input", "example_output", "external_action"} {
 			if fields[key] == nil {
 				t.Fatalf("%s 缺少展示字段 %s", def.ID, key)
+			}
+		}
+		for _, removed := range []string{"tos://", "output_tos_path", "tos_url", "ark_api_key", "custom_checks"} {
+			if bytes.Contains(raw, []byte(removed)) {
+				t.Fatalf("%s 的公开定义仍包含已移除的参数或地址格式 %s", def.ID, removed)
 			}
 		}
 		if fields["TaskExecution"] != nil || fields["Dependency"] != nil || bytes.Contains(raw, []byte(def.Dependency.ConfigRevision)) {

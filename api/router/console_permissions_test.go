@@ -46,42 +46,23 @@ func permissionsFixture(t *testing.T) (http.Handler, *gorm.DB, *http.Cookie, acc
 	return routes, db, manager, reader, writer
 }
 
-// addTestUser 经真实邀请流程创建成员并返回其资料。
+// addTestUser 由管理员直接创建普通成员，检查回执不泄露密码或签发登录会话。
 func addTestUser(t *testing.T, routes http.Handler, manager *http.Cookie, email string) account.Profile {
 	t.Helper()
-	token := issueTestInvitation(t, routes, manager, email)
-	requireStatus(t, acceptTestInvitation(routes, token), http.StatusNoContent)
-	listed := accountCall(routes, "GET", usersPath, manager, "", "")
-	requireStatus(t, listed, http.StatusOK)
-	var members []account.Profile
-	if err := json.Unmarshal(listed.Body.Bytes(), &members); err != nil {
-		t.Fatal("无法读取成员目录")
+	body := `{"name":"测试成员","role":"user","email":"` + email + `","password":"` + testPassword + `"}`
+	created := accountCall(routes, "POST", usersPath, manager, consoleOrigin, body)
+	requireStatus(t, created, http.StatusCreated)
+	var member account.Profile
+	if err := json.Unmarshal(created.Body.Bytes(), &member); err != nil {
+		t.Fatal("无法读取成员资料")
 	}
-	for _, member := range members {
-		if member.Email == email && member.ID != "" {
-			return member
-		}
+	if member.Email != email || member.ID == "" || member.Role != account.Member || member.Disabled {
+		t.Fatal("未收到有效的普通成员资料")
 	}
-	t.Fatal("未收到有效账号标识")
-	return account.Profile{}
-}
-
-// issueTestInvitation 以管理员身份签发一次性邀请。
-func issueTestInvitation(t *testing.T, routes http.Handler, manager *http.Cookie, email string) string {
-	t.Helper()
-	issued := accountCall(routes, "POST", "/internal/admin/invitations", manager, consoleOrigin, `{"email":"`+email+`"}`)
-	requireStatus(t, issued, http.StatusCreated)
-	var invitation account.IssuedInvitation
-	if err := json.Unmarshal(issued.Body.Bytes(), &invitation); err != nil || invitation.Token == "" {
-		t.Fatal("缺少邀请凭证")
+	if strings.Contains(created.Body.String(), "password") || created.Header().Get("Set-Cookie") != "" {
+		t.Fatal("添加成员不能回显密码或签发会话")
 	}
-	return invitation.Token
-}
-
-// acceptTestInvitation 用不带会话的同源请求兑换邀请。
-func acceptTestInvitation(routes http.Handler, token string) *httptest.ResponseRecorder {
-	body := `{"name":"测试成员","token":"` + token + `","password":"` + testPassword + `"}`
-	return accountCall(routes, "POST", "/internal/auth/invitations/accept", nil, consoleOrigin, body)
+	return member
 }
 
 // TestKodoPermissionIsolation 验证管理员编辑凭证及共享录制源的读权限；七牛路由查询为模拟。
@@ -341,7 +322,8 @@ func TestPlatformSettingsBoundary(t *testing.T) {
 		"GET /internal/admin/las-connection",
 		"PUT /internal/admin/las-connection",
 		"GET /internal/admin/users",
-		"POST /internal/admin/invitations",
+		"POST /internal/admin/users",
+		"PUT /internal/admin/users/beta/password",
 		"PATCH /internal/admin/users/beta",
 		"GET /internal/admin/storage",
 		"GET /internal/admin/storage/example",

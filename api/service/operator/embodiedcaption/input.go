@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
@@ -43,6 +44,15 @@ func (a *annotationTask[T, P]) ValidateEpisodeInput(payload json.RawMessage) err
 	return err
 }
 
+// ModelName 统一校验标注和质检请求，默认模型仅用于预填，不在执行时替换用户输入。
+func ModelName(value string) (string, error) {
+	model := strings.TrimSpace(value)
+	if model == "" || model == operator.ExampleModelPlaceholder || strings.ContainsFunc(model, unicode.IsControl) || utf8.RuneCountInString(model) > 128 {
+		return "", domain.Problem("INVALID_INPUT", "model_name", "请填写当前连接可用的模型名称或 ID，最多 128 个字符")
+	}
+	return model, nil
+}
+
 // readInput 按统一媒体规则解析，再检查场景特有的业务约束。
 func (a *annotationTask[T, P]) readInput(payload json.RawMessage, episode bool) (*T, error) {
 	var data T
@@ -52,10 +62,11 @@ func (a *annotationTask[T, P]) readInput(payload json.RawMessage, episode bool) 
 		return nil, domain.Problem("INVALID_INPUT", "data", "视频参数格式无效")
 	}
 	video := P(&data).VideoInput()
-	model := strings.TrimSpace(video.ModelName)
-	if model == "" || model == operator.ExampleModelPlaceholder || utf8.RuneCountInString(model) > 128 {
-		return nil, domain.Problem("INVALID_INPUT", "model_name", "请填写当前连接可用的视频模型名称或 ID")
+	model, err := ModelName(video.ModelName)
+	if err != nil {
+		return nil, err
 	}
+	video.ModelName = model
 	if episode {
 		if video.VideoURL != "" || video.Start != 0 || video.End != nil {
 			return nil, domain.Problem("INVALID_INPUT", "video_url", "工作流视频只能来自当前 Episode")

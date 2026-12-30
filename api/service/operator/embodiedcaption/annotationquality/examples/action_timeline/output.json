@@ -48,7 +48,7 @@
             "issue_type": "missing_split",
             "severity": "high",
             "suggestion": "复核操作目标或工具动作发生变化的帧，按实际动作边界拆段。",
-            "source": "seed",
+            "source": "model",
             "issue_code": "EMBODIED_AUDIT_MISSING_SPLIT"
           }
         ]

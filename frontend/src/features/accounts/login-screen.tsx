@@ -128,7 +128,7 @@ function LoginPanel() {
         </button>
       </form>
       {!setup && (
-        <p className="login-hint">没有账号？请联系平台管理员获取邀请。</p>
+        <p className="login-hint">没有账号？请联系平台管理员添加账号。</p>
       )}
     </>
   );

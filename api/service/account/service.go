@@ -10,9 +10,9 @@ import (
 )
 
 const (
-	// PlatformAdmin 是唯一可维护平台设置的账号。
+	// PlatformAdmin 是可维护平台设置的账号角色。
 	PlatformAdmin = "platform_admin"
-	// Member 是由管理员邀请的工作台成员。
+	// Member 是由管理员创建的工作台成员。
 	Member = "user"
 )
 
@@ -30,8 +30,8 @@ type Repository interface {
 	HasPlatformAdmin(context.Context) (bool, error)
 	// UserByEmail 按邮箱读取登录所需的账号状态和密码摘要。
 	UserByEmail(context.Context, string) (entity.User, error)
-	// IssueSession 为仍启用的账号原子替换旧会话摘要和到期时间。
-	IssueSession(ctx context.Context, userID, digest string, expiresAt time.Time) error
+	// IssueSession 仅在账号仍启用且密码摘要未变时发放会话。
+	IssueSession(ctx context.Context, userID string, verifiedHash []byte, digest string, expiresAt time.Time) error
 	// SessionUser 按摘要读取当前未过期会话的启用账号，不返回密码摘要。
 	SessionUser(context.Context, string, time.Time) (entity.User, error)
 	// RevokeSession 只撤销匹配摘要的会话，旧 Cookie 的退出不影响较新的登录。
@@ -42,12 +42,14 @@ type Repository interface {
 	SetUserDisabled(context.Context, string, bool) error
 	// UserByID 按标识读取公开账号资料及启停状态，供后台重新授权。
 	UserByID(context.Context, string) (entity.User, error)
-	// InsertInvitation 只保存一次性邀请的摘要、归属与期限，不接收明文令牌。
-	InsertInvitation(context.Context, *entity.Invitation) error
-	// PendingInvitation 无锁查询指定摘要对应的有效邀请，不能据此跳过提交时的复核。
-	PendingInvitation(context.Context, string, time.Time) (entity.Invitation, error)
-	// AcceptInvitation 原子消费未过期邀请并创建账号；账号写入失败时回滚消费。
-	AcceptInvitation(context.Context, string, *entity.User, time.Time) error
+	// InsertUser 插入指定角色的账号，邮箱冲突时保留已有账号。
+	InsertUser(context.Context, *entity.User) error
+	// SessionPasswordHash 仅为本人改密读取匹配会话的账号密码摘要。
+	SessionPasswordHash(ctx context.Context, userID, digest string) ([]byte, error)
+	// ChangePassword 要求本人会话仍然有效，更新密码时同步撤销会话。
+	ChangePassword(ctx context.Context, userID, digest string, hash []byte) error
+	// ResetMemberPassword 只修改普通成员的密码并清除该成员的会话。
+	ResetMemberPassword(ctx context.Context, userID string, hash []byte) error
 }
 
 // Profile 是浏览器可见的账号信息，不包含密码或会话摘要。
