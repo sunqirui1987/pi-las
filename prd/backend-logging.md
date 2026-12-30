@@ -7,7 +7,7 @@ Go 网关、迁移和算子任务通过 `api/logging` 的 `slog` 写标准错误
 | 标识           | 排查方法                                                                                   |
 | -------------- | ------------------------------------------------------------------------------------------ |
 | `request_id`   | 从 `X-Request-ID` 或错误正文查 `http.request`；进入路由前的故障查 `http.server_diagnostic` |
-| `migration_id` | 关联迁移开始、失败与完成；`migration.operator_registered` 和 `migration.schema_ready` 在事务提交后记录      |
+| `migration_id` | 关联迁移开始、失败与完成；`migration.step_applied`、`migration.operator_registered` 和 `migration.schema_ready` 在事务提交后记录，`step` 标识本次实际执行的增量步骤      |
 | `task_id`      | 关联受理、重放、查询和后台事件；后台还携带原受理 `request_id` 和 `operator_id`             |
 | `run_id`       | 关联工作流领取、步骤入队和最终结算；步骤事件通过 `task_id` 接到子算子日志                    |
 

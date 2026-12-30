@@ -86,7 +86,7 @@ config:
 pg:
 	docker compose --env-file /dev/null -f deploy/docker/compose.dev.yaml -f configs/postgres.yaml up -d --wait postgres
 
-# 初始化空工作台 schema，或校验当前结构并登记新发布算子。
+# 初始化空工作台或执行已声明的增量迁移，复核结构并登记新发布算子。
 migrate:
 	go run ./api/cmd/migrate
 

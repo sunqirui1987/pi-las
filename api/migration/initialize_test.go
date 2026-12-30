@@ -50,8 +50,8 @@ func TestRejectsPartialSchema(t *testing.T) {
 		t.Fatal("无法保存不匹配结构夹具数据")
 	}
 	for _, err := range []error{migration.Check(ctx, db), migration.Apply(ctx, db)} {
-		if err == nil || !strings.Contains(err.Error(), "空 PostgreSQL schema") {
-			t.Fatalf("非空且不匹配的结构应提示使用空 schema：%v", err)
+		if err == nil || !strings.Contains(err.Error(), "缺少表 pilas_users") {
+			t.Fatalf("非空且不匹配的结构应指出缺失的必需表：%v", err)
 		}
 	}
 	if db.Migrator().HasTable(&entity.User{}) || db.Migrator().HasColumn("pilas_workflows", "workspace_id") {

@@ -27,10 +27,9 @@ func Check(ctx context.Context, db *gorm.DB) error {
 	return checkSchema(db, tables)
 }
 
-// checkSchema 以当前实体为唯一结构来源，拒绝缺失或多余的 PI-LAS 对象。
+// checkSchema 只校验当前实体所需的表，独立的额外表不影响网关启动。
 func checkSchema(db *gorm.DB, tables map[string]*tableShape) error {
-	models := schemaModels()
-	for _, model := range models {
+	for _, model := range schemaModels() {
 		stmt := &gorm.Statement{DB: db}
 		if err := stmt.Parse(model); err != nil {
 			return migrationError("解析工作台实体", err)
@@ -44,15 +43,12 @@ func checkSchema(db *gorm.DB, tables map[string]*tableShape) error {
 			return err
 		}
 	}
-	if len(tables) != len(models) {
-		return incompatible("存在未注册的 PI-LAS 表")
-	}
 	return nil
 }
 
-// incompatible 提示为当前工作台配置空 schema，不返回私有配置。
+// incompatible 引导先检查迁移与备份，不建议丢弃原有数据。
 func incompatible(reason string) error {
-	err := fmt.Errorf("工作台数据库结构不匹配：%s。请配置空 PostgreSQL schema 后运行 make migrate", reason)
+	err := fmt.Errorf("工作台数据库结构不匹配：%s。请核对备份和版本，使用 make migrate 执行已声明的迁移", reason)
 	return logging.Diagnose(err, logging.Failure{
 		Component: "postgres", Operation: "check_schema", Reason: "schema_mismatch", Detail: err.Error(),
 	})

@@ -1,0 +1,213 @@
+// 本文件在独立 PostgreSQL schema 验证已发布结构升级和归档事务。
+package migration_test
+
+import (
+	"bytes"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/sunqirui1987/pi-las/api/domain"
+	"github.com/sunqirui1987/pi-las/api/logging"
+	"github.com/sunqirui1987/pi-las/api/migration"
+	"github.com/sunqirui1987/pi-las/api/model/entity"
+	"github.com/sunqirui1987/pi-las/api/testutil/testdb"
+	"gorm.io/gorm"
+)
+
+const (
+	sourceTable  = "pilas_operator_verifications"
+	archiveTable = "archive_pilas_operator_verifications"
+)
+
+// verificationFixture 仅用于重现上一版已发布的算子验证表及其记录。
+type verificationFixture struct {
+	WorkspaceID        string `gorm:"column:workspace_id;type:text;primaryKey"`
+	OperatorID         string `gorm:"column:operator_id;type:text;primaryKey"`
+	ConnectionRevision string `gorm:"column:connection_revision;type:text;not null"`
+	ConfigRevision     string `gorm:"column:config_revision;type:text;not null"`
+}
+
+// TableName 返回上一版的算子验证表名。
+func (verificationFixture) TableName() string {
+	return sourceTable
+}
+
+// verificationWorkspace 构造同时包含当前表和待归档表的工作台。
+func verificationWorkspace(t *testing.T) (*gorm.DB, verificationFixture) {
+	t.Helper()
+	db := testdb.Open(t).WithContext(t.Context())
+	if err := migration.Apply(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	row := verificationFixture{
+		WorkspaceID:        domain.WorkspaceID,
+		OperatorID:         "example",
+		ConnectionRevision: "private-connection-revision",
+		ConfigRevision:     "private-config-revision",
+	}
+	if err := db.Migrator().CreateTable(&row); err != nil {
+		t.Fatal("创建旧表失败")
+	}
+	if err := db.Create(&row).Error; err != nil {
+		t.Fatal("写入原始验证记录失败")
+	}
+	return db, row
+}
+
+// requireVerification 核对归档前后的完整记录，不输出修订内容。
+func requireVerification(t *testing.T, db *gorm.DB, table string, want verificationFixture) {
+	t.Helper()
+	var got verificationFixture
+	err := db.Table(table).Where("workspace_id = ? AND operator_id = ?", want.WorkspaceID, want.OperatorID).Take(&got).Error
+	if err != nil || got != want {
+		t.Fatal("验证记录丢失或发生变化")
+	}
+}
+
+// TestArchivePreservesWorkspace 验证网关只读放行额外表，显式迁移只归档已知旧表。
+func TestArchivePreservesWorkspace(t *testing.T) {
+	db, row := verificationWorkspace(t)
+	las := entity.LASConnection{
+		WorkspaceID: domain.WorkspaceID,
+		Credentials: []byte("fixture-ciphertext"),
+		Revision:    "base",
+		ArkRevision: "combined",
+	}
+	if err := db.Create(&las).Error; err != nil {
+		t.Fatal("创建 LAS 连接夹具失败")
+	}
+	if err := db.Exec("CREATE TABLE pilas_private_notes AS SELECT 42 AS marker").Error; err != nil {
+		t.Fatal("创建未知表失败")
+	}
+	if err := migration.Check(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	requireVerification(t, db, sourceTable, row)
+	if db.Migrator().HasTable(archiveTable) {
+		t.Fatal("只读检查不得归档")
+	}
+	var output bytes.Buffer
+	ctx := logging.WithLogger(t.Context(), logging.New(&output).With("migration_id", "mig_fixture"))
+	for range 2 {
+		if err := migration.Apply(ctx, db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if db.Migrator().HasTable(sourceTable) {
+		t.Fatal("显式迁移后仍存在原表")
+	}
+	requireVerification(t, db, archiveTable, row)
+	var saved entity.LASConnection
+	if err := db.Where("workspace_id = ?", las.WorkspaceID).Take(&saved).Error; err != nil || !reflect.DeepEqual(saved, las) {
+		t.Fatal("已有 LAS 连接被更改")
+	}
+	var marker int
+	if err := db.Table("pilas_private_notes").Pluck("marker", &marker).Error; err != nil || marker != 42 {
+		t.Fatal("未知表必须原样保留")
+	}
+	logs := output.String()
+	if strings.Count(logs, "migration.step_applied") != 1 ||
+		!strings.Contains(logs, "archive_operator_verifications") ||
+		!strings.Contains(logs, "mig_fixture") ||
+		strings.Contains(logs, "private-") || strings.Contains(logs, "fixture-ciphertext") {
+		t.Fatal("归档应仅记录一次带迁移编号的脱敏成功事件")
+	}
+}
+
+// TestConcurrentIncrementalMigration 验证上一版缺少 LAS 表时，并发升级只建表和归档一次。
+func TestConcurrentIncrementalMigration(t *testing.T) {
+	db, row := verificationWorkspace(t)
+	if err := db.Migrator().DropTable(&entity.LASConnection{}); err != nil {
+		t.Fatal("还原旧版结构失败")
+	}
+	if err := migration.Check(t.Context(), db); err == nil {
+		t.Fatal("缺少 LAS 连接表时网关必须拒绝启动")
+	}
+	var workers sync.WaitGroup
+	for range 3 {
+		workers.Go(func() {
+			if err := migration.Apply(t.Context(), db); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	workers.Wait()
+	if err := migration.Check(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	requireVerification(t, db, archiveTable, row)
+	assertRowCount(t, db, &entity.LASConnection{}, 0)
+}
+
+// TestIncrementalRollback 验证归档重名和归档后复核失败均回滚全部 DDL，不记成功。
+func TestIncrementalRollback(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		conflict string
+		reason   string
+	}{
+		{
+			name:     "归档名已占用",
+			conflict: "CREATE TABLE archive_pilas_operator_verifications AS SELECT 42 AS marker",
+			reason:   "42P07",
+		},
+		{
+			name:     "必需表缺失",
+			conflict: "DROP TABLE pilas_operators",
+			reason:   "缺少表 pilas_operators",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, row := verificationWorkspace(t)
+			if err := db.Migrator().DropTable(&entity.LASConnection{}); err != nil {
+				t.Fatal("还原旧版结构失败")
+			}
+			if err := db.Exec(tc.conflict).Error; err != nil {
+				t.Fatal("建立冲突夹具失败")
+			}
+			var output bytes.Buffer
+			ctx := logging.WithLogger(t.Context(), logging.New(&output))
+			err := migration.Apply(ctx, db)
+			if err == nil || !strings.Contains(err.Error(), tc.reason) {
+				t.Fatalf("未定位升级冲突：%v", err)
+			}
+			if output.Len() != 0 || db.Migrator().HasTable(&entity.LASConnection{}) {
+				t.Fatal("失败迁移不得提交建表或记录成功")
+			}
+			requireVerification(t, db, sourceTable, row)
+			if tc.reason == "42P07" {
+				var marker int
+				if err := db.Table(archiveTable).Pluck("marker", &marker).Error; err != nil || marker != 42 {
+					t.Fatal("禁止覆盖已有归档")
+				}
+			}
+		})
+	}
+}
+
+// TestUnknownMigrationSource 验证同名异构表不被归档，当前工作台丢表时不凭空补建。
+func TestUnknownMigrationSource(t *testing.T) {
+	db, row := verificationWorkspace(t)
+	if err := db.Exec("ALTER TABLE pilas_operator_verifications ADD COLUMN unrelated text").Error; err != nil {
+		t.Fatal("构造同名异构表失败")
+	}
+	if err := migration.Check(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	if err := migration.Apply(t.Context(), db); err == nil || !strings.Contains(err.Error(), "待归档表") {
+		t.Fatal("同名异构表应中止迁移")
+	}
+	requireVerification(t, db, sourceTable, row)
+	if err := db.Migrator().RenameTable(sourceTable, "pilas_custom"); err != nil {
+		t.Fatal("创建自定义表失败")
+	}
+	if err := db.Migrator().DropTable(&entity.LASConnection{}); err != nil {
+		t.Fatal("创建丢表夹具失败")
+	}
+	if err := migration.Apply(t.Context(), db); err == nil || !strings.Contains(err.Error(), "缺少表 pilas_las_connections") {
+		t.Fatal("没有明确来源时不得自动恢复丢失的表")
+	}
+	requireVerification(t, db, "pilas_custom", row)
+}

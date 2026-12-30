@@ -80,7 +80,7 @@ docker compose run --rm --no-deps -T --entrypoint tar prepare -C /keys -cf - . >
 tar -tf "$backup/keys.tar"
 ```
 
-**更新代码或镜像**时，源码版切换到目标版本后运行 `docker compose build api web`。预构建版修改标签并执行 `docker compose pull api web`。通常只需执行 `docker compose up -d --wait`。只有发布新算子需要登记时，才先显式运行以下初始化工具。结构不匹配时停止升级，保留原库并恢复原版本。
+**更新代码或镜像**时，源码版切换到目标版本后运行 `docker compose build api web`。预构建版修改标签并执行 `docker compose pull api web`。通常只需执行 `docker compose up -d --wait`。发布包含增量结构迁移或新算子登记时，先备份并显式运行以下迁移工具。迁移保留业务数据并在原 schema 内改名归档已知废弃表。迁移失败时停止升级，保留原库并核对日志。
 
 ```sh
 docker compose run --rm migrate migrate -config /config/config.yaml
