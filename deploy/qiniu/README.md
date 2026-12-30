@@ -1,8 +1,8 @@
 # 部署到七牛 LAS
 
-[![Deploy on Qiniu](https://raw.githubusercontent.com/qiniu/deployment/main/assets/button.svg)](https://portal.qiniu.com/las/deployments/new?repo=sunqirui1987%2Fpi-las&source=branch&ref=main)
+<a href="https://portal.qiniu.com/las/deployments/new?repo=sunqirui1987%2Fpi-las&amp;source=branch&amp;ref=main" target="_blank" rel="noopener noreferrer" title="在新标签页打开七牛部署 · GitHub 上请按住 ⌘ 或 Ctrl 点击"><img src="https://raw.githubusercontent.com/qiniu/deployment/main/assets/button.svg" width="172" alt="部署到七牛云"></a>
 
-按钮打开七牛控制台。确认后平台从公开的 `main` 分支固定一次提交，读取 [`.qiniu/deploy.yaml`](../../.qiniu/deploy.yaml)，直接构建并运行 PI-LAS。无需配置 Docker、GitHub Secrets 或模型密钥。
+在 GitHub 上按住 ⌘（Mac）或 Ctrl（Windows / Linux）点击按钮，可在新标签页打开七牛控制台。确认后平台从公开的 `main` 分支固定一次提交，读取 [`.qiniu/deploy.yaml`](../../.qiniu/deploy.yaml)，直接构建并运行 PI-LAS。无需配置 Docker、GitHub Secrets 或模型密钥。
 
 **适合短期试用。** [七牛官方入口](https://developer.qiniu.com/las/13567/deployment-overview)使用按量计费的 LAS Sandbox，创建请求当前固定为 3600 秒，实际到期时间以控制台为准。实例销毁或重新部署可能丢失本机数据库、密钥和工作流。重要结果请在到期前导出。长期运行和备份恢复请用 [Docker Compose](../README.md)。
 

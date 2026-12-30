@@ -1,0 +1,59 @@
+# PI-LAS 开发指南
+
+[返回首页](../README.md) · [English](development.en.md) · [使用指南](guide.md)
+
+## 本地开发
+
+准备 [Go 1.25](../go.mod)、Node.js 24（与 CI 一致）、npm、Make 和 Docker Compose。录制预览及相关测试还需要带 `libx264` 的 FFmpeg。
+
+在仓库根目录复制本地配置。
+
+```sh
+cp -n configs/config.example.yaml configs/config.yaml
+cp -n configs/postgres.example.yaml configs/postgres.yaml
+chmod 600 configs/config.yaml configs/postgres.yaml
+```
+
+为 `postgres.yaml` 的 `POSTGRES_PASSWORD` 和 `config.yaml` 的 `database_url` 设置相同的数据库密码。在 `config.yaml` 填写 `admin.email`、`admin.name` 和 `admin.password`，供迁移命令初始化首位管理员。请勿提交实际配置和状态目录。
+
+```sh
+make pg
+make migrate
+make ui-install
+make run
+```
+
+打开 [开发控制台](http://127.0.0.1:3000/login)。`make migrate` 初始化空工作台并登记随代码发布的算子。`make run` 启动网关和控制台，只读核对数据库结构和算子登记。已有结构不匹配时，请保留原库，另选空 PostgreSQL schema，详见[工作台初始化](../prd/technical-prd.md#工作台初始化)。
+
+算子、工作流和子算子共用 PostgreSQL 队列。开发配置默认每个网关启动 8 个 worker，可将 `task_queue.concurrency` 设为 1 至 64，重启网关后生效。
+
+### 添加算子和组合工作节点
+
+在 [operator/builtin/tasks.go](../api/service/operator/builtin/tasks.go) 登记算子，执行 `make migrate` 后即可在画布选择对应的单步节点。要将固定顺序的多个步骤组合为一张卡片，在 [worknode/builtin](../api/service/worknode/builtin) 用 Go 定义组合节点。详见[从算子到工作流](../api/service/worknode/README.md)。
+
+## 测试与覆盖率
+
+从仓库根目录运行。除 `make check` 外，下表命令要求 `PILAS_TEST_DATABASE_URL` 指向本地 PostgreSQL，可复用开发库。测试自行创建并清理临时 schema。缺少连接时覆盖率任务会报错。
+
+| 命令            | 检查范围                                                    |
+| --------------- | ----------------------------------------------------------- |
+| `make check`    | Go 格式、静态分析和测试，前端格式、测试、生产构建与类型检查 |
+| `make test-db`  | 网关、路由、迁移和恢复的 PostgreSQL 集成测试                |
+| `make coverage` | Go 跨包语句覆盖率与竞态检测，前端 TypeScript / TSX 行覆盖率 |
+| `make verify`   | CI 工程验收，包含静态检查、生产构建和上述两端覆盖率         |
+
+```sh
+# 将示例密码换成本地开发库密码
+export PILAS_TEST_DATABASE_URL='postgres://pilas:REPLACE_WITH_LOCAL_PASSWORD@127.0.0.1:54110/pilas?sslmode=disable'
+make coverage
+```
+
+在浏览器打开 `coverage/go.html` 和 `coverage/frontend/lcov-report/index.html` 可逐行查看。Go 统计路由测试跨包调用到的业务代码，前端统计包含测试未加载的源码。**CI 要求 Go 语句覆盖率超过 85%，前端行覆盖率超过 80%。** 任一项未达标，`make verify` 失败并阻止发布。
+
+[GitHub Actions](../.github/workflows/docker.yml) 将 Go profile 和 LCOV 归档 14 天，通过 [OIDC](https://github.com/codecov/codecov-action#using-oidc) 上传至 [Codecov](https://app.codecov.io/gh/sunqirui1987/pi-las)。[覆盖率配置](../codecov.yml) 分别展示整体、后端和前端的变化，另对新增及修改行给出 80% 的参考目标。工程验收和容器测试通过后，推送到 `main` 或版本标签会触发 [GHCR 镜像发布](../deploy/README.md)。
+
+## 文档
+
+- **产品与交互** · [产品 PRD](../prd/product-prd.md) · [交互 PRD](../prd/ued-prd.md)
+- **算子与接入** · [算子设计](../prd/operator-design.md) · [客户 API](../prd/developer.md) · [工作节点](../api/service/worknode/README.md)
+- **工程与运维** · [源码导航](../api/README.md) · [技术 PRD](../prd/technical-prd.md) · [部署手册](../deploy/README.md) · [日志规范](../prd/backend-logging.md) · [工程规范](../AGENTS.md)
