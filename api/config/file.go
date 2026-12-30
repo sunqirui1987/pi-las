@@ -19,11 +19,12 @@ const maxConfigBytes = 1 << 20
 
 // fileConfig 定义共享文件结构；各命令只返回自己使用的字段。
 type fileConfig struct {
-	DatabaseURL   string            `yaml:"database_url"`
-	ListenAddress string            `yaml:"listen_address"`
-	ConsoleOrigin *string           `yaml:"console_origin"`
-	TaskQueue     taskQueueSettings `yaml:"task_queue"`
-	Admin         adminSettings     `yaml:"admin"`
+	DatabaseURL      string            `yaml:"database_url"`
+	ListenAddress    string            `yaml:"listen_address"`
+	AdminSetupDigest string            `yaml:"admin_setup_digest"`
+	ConsoleOrigin    *string           `yaml:"console_origin"`
+	TaskQueue        taskQueueSettings `yaml:"task_queue"`
+	Admin            adminSettings     `yaml:"admin"`
 }
 
 // loadFile 严格读取一份 YAML，拒绝未知键、额外文档和空连接串。
@@ -40,7 +41,12 @@ func loadFile(path string) (fileConfig, error) {
 		return fileConfig{}, errors.New("无法打开配置文件")
 	}
 	defer file.Close()
-	content, err := io.ReadAll(io.LimitReader(file, maxConfigBytes+1))
+	return decodeFile(file)
+}
+
+// decodeFile 对文件和显式迁移管道应用相同的大小、字段与单文档限制。
+func decodeFile(reader io.Reader) (fileConfig, error) {
+	content, err := io.ReadAll(io.LimitReader(reader, maxConfigBytes+1))
 	if err != nil || len(content) > maxConfigBytes {
 		return fileConfig{}, errors.New("无法读取配置文件或配置超过 1 MiB")
 	}

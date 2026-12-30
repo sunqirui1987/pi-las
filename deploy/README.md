@@ -43,9 +43,9 @@ docker compose run --rm admin
 
 ## 自定义端口与 HTTPS
 
-在执行 Compose 的目录中创建或编辑 `.env`。例如设置 `PILAS_PORT=13001`，浏览器地址随之变为 `http://127.0.0.1:13001/login`。如使用 HTTPS 反向代理，另设 `PILAS_ORIGIN=https://las.example.com`，必须与浏览器原点一致，不含路径或尾斜线。修改后执行 `docker compose down` 和 `docker compose up -d` 使新配置生效。
+在执行 Compose 的目录中创建或编辑 `.env`。例如设置 `PILAS_PORT=13001`，浏览器地址随之变为 `http://127.0.0.1:13001/login`。默认也可使用同端口的 `localhost` 和反向代理提供的 HTTPS 域名，无需手动绑定。若只允许一个固定的 HTTPS 入口，可设 `PILAS_ORIGIN=https://las.example.com`，不含路径或尾斜线。修改后执行 `docker compose down` 和 `docker compose up -d` 使新配置生效。
 
-将下列位置块放入宿主 Nginx 已配置证书的 HTTPS 虚拟主机。替换端口并保留浏览器的原始 Origin。内层导出代理等待上限为 15 分钟。云端响应中断时可向相同目标重提导出，系统会逐个核验已有文件。
+将下列位置块放入宿主 Nginx 已配置证书的 HTTPS 虚拟主机。替换端口并保留浏览器的 Host、Origin 和 Sec-Fetch-Site。内层导出代理等待上限为 15 分钟。云端响应中断时可向相同目标重提导出，系统会逐个核验已有文件。
 
 ```nginx
 location / {
@@ -91,7 +91,7 @@ docker compose -p pilas-restored up -d --wait
 
 | 现象                        | 检查方法                                                                            |
 | --------------------------- | ----------------------------------------------------------------------------------- |
-| 登录返回 403 或无法保持登录 | 核对浏览器原点、HTTPS、端口和 Cookie。`localhost` 与 `127.0.0.1` 是不同原点。       |
+| 登录返回 403 或无法保持登录 | 使用现代浏览器，确认代理保留原始主机名和同源请求头。切换域名后需重新登录。       |
 | 无法读取配置或密钥          | 核对 UID、GID、挂载目录、权限及对应备份。不要删除密钥让系统重新生成。               |
 | 网关启动失败                | 用日志区分数据库连接、结构检查、算子登记与密钥读取失败。先检查迁移退出码。          |
 | 工作流中止                  | 按请求、运行、任务编号关联日志。`MODEL_RESULT_UNKNOWN` 需要核实原请求，不自动重发。 |

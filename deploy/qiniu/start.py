@@ -1,14 +1,20 @@
 """在同一个 Linux 实例内管理 PostgreSQL、网关和 Next.js，任一进程退出即收束其余服务。"""
 
 import fcntl
+import hashlib
+import json
 import os
+import secrets
 import signal
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
-from activate import ROOT, RUNTIME, STATE, configuration, write_config
-
+STATE = Path.home() / ".pi-las"
+ROOT = Path(__file__).resolve().parents[2]
+RUNTIME = ROOT / ".pilas/las"
+SETUP_FILE = Path.home() / "PI-LAS-setup.txt"
 TOOLS = ROOT / ".pilas/tools"
 PG = RUNTIME / "postgres/native/bin"
 DATA = STATE / "data"
@@ -35,13 +41,38 @@ def stop(process):
         print("子进程未在期限内退出，已回收", flush=True)
 
 
+def prepare_setup():
+    """原子发布部署者私有设置码，服务配置只保存其摘要。"""
+    code = secrets.token_hex(16)
+    with tempfile.NamedTemporaryFile("w", dir=STATE) as secret:
+        secret.write(code + "\n")
+        secret.flush()
+        # 不跟随或覆盖用户主目录已有的同名文件。
+        os.link(secret.name, SETUP_FILE)
+    config = {
+        "database_url": f"host={STATE} user=pilas dbname=postgres sslmode=disable",
+        "listen_address": "127.0.0.1:8080",
+        "console_origin": "same-origin",
+        "admin_setup_digest": hashlib.sha256(code.encode()).hexdigest(),
+        "task_queue": {"concurrency": 2},
+    }
+    with tempfile.NamedTemporaryFile("w", dir=STATE, delete=False) as target:
+        json.dump(config, target)
+    os.replace(target.name, CONFIG)
+
+
 def initialize():
     """新建独立数据库集群，拒绝重置异常目录，不给应用角色超级用户权限。"""
     if DATA.exists():
         if not (DATA / "PG_VERSION").is_file() or not CONFIG.is_file():
             raise SystemExit("实例数据库或配置不完整，请先检查备份")
         return
-    if CONFIG.exists() or (STATE / "initialized").exists() or (STATE / "active").exists():
+    if (
+        CONFIG.exists()
+        or (STATE / "initialized").exists()
+        or SETUP_FILE.exists()
+        or SETUP_FILE.is_symlink()
+    ):
         raise SystemExit("数据库目录缺失，拒绝重新初始化")
     subprocess.run(
         [
@@ -65,8 +96,7 @@ def initialize():
         input=b"CREATE ROLE pilas LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;\n"
         b"GRANT CREATE ON SCHEMA public TO pilas;\n",
     )
-    # 未绑定前没有账号；公网请求不能通过控制台原点校验。
-    write_config(configuration("https://unconfigured.invalid"))
+    prepare_setup()
 
 
 def start_gateway():
@@ -75,13 +105,8 @@ def start_gateway():
 
 
 def serve():
-    """仅把 Next.js 暴露到 3000，私有激活成功后重启网关以应用精确原点。"""
+    """仅把 Next.js 暴露到 3000，首次设置和后续登录共用同一网关。"""
     initialize()
-    launcher = STATE / "activate.py"
-    if launcher.is_symlink():
-        launcher.unlink()
-    if not launcher.exists():
-        launcher.symlink_to(Path(__file__).resolve().with_name("activate.py"))
     database = subprocess.Popen(
         [
             PG / "postgres",
@@ -115,7 +140,6 @@ def serve():
         if not initialized.exists():
             subprocess.run([RUNTIME / "bin/migrate", "-config", CONFIG], check=True)
             initialized.touch(mode=0o600)
-        active = (STATE / "active").exists()
         gateway = start_gateway()
         web = subprocess.Popen(
             [TOOLS / "node/bin/node", "server.js"],
@@ -129,13 +153,13 @@ def serve():
             },
         )
         while not stopping:
-            for name, process in (("数据库", database), ("网关", gateway), ("控制台", web)):
+            for name, process in (
+                ("数据库", database),
+                ("网关", gateway),
+                ("控制台", web),
+            ):
                 if process.poll() is not None:
                     raise SystemExit(f"{name}异常退出")
-            if not active and (STATE / "active").exists():
-                stop(gateway)
-                gateway = start_gateway()
-                active = True
             time.sleep(0.5)
     finally:
         stop(web)
@@ -149,7 +173,11 @@ def main():
         raise SystemExit("请使用非 root 账号")
     os.umask(0o077)
     STATE.mkdir(mode=0o700, exist_ok=True)
-    if STATE.is_symlink() or STATE.stat().st_uid != os.getuid() or STATE.stat().st_mode & 0o077:
+    if (
+        STATE.is_symlink()
+        or STATE.stat().st_uid != os.getuid()
+        or STATE.stat().st_mode & 0o077
+    ):
         raise SystemExit("请检查实例私有目录权限")
     os.environ["PATH"] = str(TOOLS / "bin") + ":" + os.environ["PATH"]
     signal.signal(signal.SIGTERM, request_stop)

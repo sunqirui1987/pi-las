@@ -33,7 +33,7 @@
 
 <a href="https://portal.qiniu.com/las/deployments/new?repo=sunqirui1987%2Fpi-las&amp;source=branch&amp;ref=main" target="_blank" rel="noopener noreferrer" title="在新标签页打开七牛部署 · GitHub 上请按住 ⌘ 或 Ctrl 点击"><img src="https://raw.githubusercontent.com/qiniu/deployment/main/assets/button.svg" width="172" alt="Deploy on Qiniu"></a>
 
-在七牛云上一键部署 PI-LAS，包含控制台、Go 网关、后台任务和 PostgreSQL。部署完成后，按[首次登录指南](deploy/qiniu/README.md#首次登录)创建管理员账号。
+在七牛云上一键部署 PI-LAS，包含控制台、Go 网关、后台任务和 PostgreSQL。在沙箱文件系统复制一次性设置码，按[首次登录指南](deploy/qiniu/README.md#首次登录)在网页创建管理员并登录，无需终端。
 
 ### Docker Compose 自托管
 

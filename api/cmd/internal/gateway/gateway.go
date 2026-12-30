@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/sunqirui1987/pi-las/api/auth"
@@ -76,8 +75,9 @@ func Run(ctx context.Context, configPath string, force, dev bool) (err error) {
 	database := store.NewDatabase(db)
 	tokens := store.NewClientTokenRepository(database)
 	authenticator := auth.NewClientAuthenticator(tokens)
-	accounts := account.NewAccountService(store.NewAccountRepository(database))
-	accountHandler := handler.NewAccountHandler(accounts, strings.HasPrefix(cfg.ConsoleOrigin, "https://"))
+	accountRepository := store.NewAccountRepository(database)
+	accounts := account.NewAccountService(accountRepository)
+	accountHandler := handler.NewAccountHandler(accounts)
 	modelKey, err := credentialKey(configPath, modelConnectionKeyFile)
 	if err != nil {
 		return gatewayFailure(err, "load_model_key", "credential_key_unavailable", err.Error())
@@ -137,6 +137,10 @@ func Run(ctx context.Context, configPath string, force, dev bool) (err error) {
 		TaskCenter:    handler.NewTaskCenterHandler(taskcenter.NewService(store.NewTaskCenterRepository(database), taskCatalog)),
 		Datasets:      datasetHandler,
 		Workflows:     handler.NewWorkflowHandler(flows, nodes, runs, receipts),
+	}
+	if cfg.AdminSetupDigest != "" {
+		setup := account.NewSetupService(accountRepository, cfg.AdminSetupDigest, adminMigration(cfg.DatabaseURL))
+		routes.Setup = handler.NewSetupHandler(setup)
 	}
 	server := &http.Server{
 		Addr:              cfg.ListenAddress,

@@ -56,7 +56,9 @@ def verify(directory: Path, port: int) -> None:
         urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
     )
 
-    def request(path: str, status: int, data=None, source=origin) -> bytes:
+    def request(
+        path: str, status: int, data=None, source=origin, *, host=None
+    ) -> bytes:
         """检查同源代理与认证状态，不在错误中回显账号、Cookie 或载荷。"""
         body = None if data is None else json.dumps(data).encode()
         req = urllib.request.Request(
@@ -67,6 +69,9 @@ def verify(directory: Path, port: int) -> None:
                 "Content-Type": "application/json",
             },
         )
+        if host:
+            req.add_header("Host", host)
+            req.add_header("Sec-Fetch-Site", "same-origin")
         try:
             response = opener.open(req, timeout=15)
         except urllib.error.HTTPError as error:
@@ -136,7 +141,22 @@ def verify(directory: Path, port: int) -> None:
         request("/login", 200)
         request("/internal/datasets", 401)
         request("/v1/operators/poll", 401, {})
+        setup = "/internal/auth/setup"
+        if json.loads(request(setup, 200)) != {"required": False}:
+            raise RuntimeError("Compose 不应开放管理员设置")
+        request(setup, 405, {})
         request("/internal/auth/login", 403, {}, "https://wrong.invalid")
+        # Next.js 以入口 Host 覆写转发主机；只改变 Origin 或端口仍须拒绝。
+        local = f"localhost:{port}"
+        request("/internal/auth/login", 401, {}, f"http://{local}", host=local)
+        request("/internal/auth/login", 403, {}, origin, host=local)
+        request(
+            "/internal/auth/login",
+            401,
+            {},
+            "https://las.example.test",
+            host="las.example.test",
+        )
         request(
             "/internal/auth/login",
             200,

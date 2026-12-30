@@ -30,7 +30,7 @@ make ui-install
 make run
 ```
 
-Open the [development console](http://127.0.0.1:3000/login). `make migrate` initializes an empty workspace and registers the bundled operators. `make run` checks the schema and operator IDs without modifying them, then starts the gateway and console. For an incompatible schema, preserve the existing database and use a new empty PostgreSQL schema. See [workspace initialization](../prd/technical-prd.md#工作台初始化).
+Open the [development console](http://127.0.0.1:3000/login) or [localhost](http://localhost:3000/login) on the same port. Sign in again when switching hosts. `make migrate` initializes an empty workspace and registers the bundled operators. `make run` checks the schema and operator IDs without modifying them, then starts the gateway and console. For an incompatible schema, preserve the existing database and use a new empty PostgreSQL schema. See [workspace initialization](../prd/technical-prd.md#工作台初始化).
 
 Operators, workflows, and subtasks share a PostgreSQL queue. The development configuration starts eight workers per gateway by default. Set `task_queue.concurrency` to a value from 1 to 64 and restart the gateway to change it.
 

@@ -2,6 +2,8 @@
 package config
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"net"
 	"net/url"
@@ -10,10 +12,11 @@ import (
 
 // Config 是网关启动所需的连接、监听与并发配置。
 type Config struct {
-	DatabaseURL     string
-	ListenAddress   string
-	ConsoleOrigin   string
-	TaskConcurrency int
+	DatabaseURL      string
+	ListenAddress    string
+	ConsoleOrigin    string
+	AdminSetupDigest string
+	TaskConcurrency  int
 }
 
 // Load 校验 HTTP 监听地址、控制台原点和授权配置，缺失时启动失败。
@@ -36,22 +39,29 @@ func Load(path string) (Config, error) {
 	} else if net.ParseIP(host).IsLoopback() {
 		origin = "http://127.0.0.1:3000"
 	}
-	if !validOrigin(origin) {
-		return Config{}, errors.New("console_origin 必须是 HTTPS 原点，或本地回环 HTTP 原点，不含路径或参数")
+	if origin != "same-origin" && !validOrigin(origin) {
+		return Config{}, errors.New("console_origin 必须是 same-origin、HTTPS 原点，或本地回环 HTTP 原点，不含路径或参数")
+	}
+	if file.AdminSetupDigest != "" {
+		digest, err := hex.DecodeString(file.AdminSetupDigest)
+		if err != nil || len(digest) != sha256.Size || origin != "same-origin" || file.Admin != (adminSettings{}) {
+			return Config{}, errors.New("管理员设置码摘要必须是 32 字节十六进制值，仅限 HTTPS 同源模式且不能预设账号")
+		}
 	}
 	concurrency, err := file.TaskQueue.concurrency()
 	if err != nil {
 		return Config{}, err
 	}
 	return Config{
-		TaskConcurrency: concurrency,
-		DatabaseURL:     file.DatabaseURL,
-		ListenAddress:   address,
-		ConsoleOrigin:   origin,
+		TaskConcurrency:  concurrency,
+		DatabaseURL:      file.DatabaseURL,
+		ListenAddress:    address,
+		ConsoleOrigin:    origin,
+		AdminSetupDigest: strings.ToLower(file.AdminSetupDigest),
 	}, nil
 }
 
-// validOrigin 拒绝账号、路径、查询和片段，浏览器写操作使用精确原点匹配。
+// validOrigin 拒绝账号、路径、查询和片段，只允许配置 HTTPS 或回环 HTTP 地址。
 func validOrigin(value string) bool {
 	parsed, err := url.Parse(value)
 	if err != nil || parsed.Hostname() == "" || parsed.User != nil {

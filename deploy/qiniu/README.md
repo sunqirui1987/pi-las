@@ -7,24 +7,21 @@
 ## 首次登录
 
 1. 保留仓库 `sunqirui1987/pi-las`、分支 `main` 和默认配置路径。选择可联网的 Linux x86_64 或 ARM64 模板，使用普通用户，需要 Python 3.9+、curl 7.71+、tar、gzip 和 glibc 2.28+。建议至少 2 核、4 GiB 内存。在控制台核对资源和费用后确认。
-2. 等待健康检查通过，复制应用的 **HTTPS 地址**。首次启动仅建立空工作台，公网不能注册管理员。
-3. 连接部署实例的私有终端，使用运行 PI-LAS 的同一账号执行以下命令。
+2. 在「部署详情」点击「访问服务」，打开应用的登录页。新实例会显示「设置管理员」，无需绑定域名或打开终端。
+3. 在「部署详情 → 沙箱资源」点击沙箱 ID，选择「文件系统」。打开运行用户主目录下的 `PI-LAS-setup.txt`（默认模板为 `/home/user/PI-LAS-setup.txt`），复制其中的 32 位一次性设置码。请勿将设置码发给他人。
+4. 回到应用登录页，粘贴设置码，填写管理员邮箱并两次输入密码（至少 12 个字符，最多 72 字节）。点击「创建管理员并登录」。创建成功后设置码失效，可以删除该文件。若浏览器没能自动进入工作台，刷新后用新账号登录。
 
-```sh
-python3 ~/.pi-las/activate.py
-```
-
-4. 按提示填写应用地址（仅 `https://域名`）、管理员邮箱和初始密码。只在私有终端输入密码。网关重载后，访问该地址的 `/login`。在「平台管理」配置七牛存储和模型连接后即可使用自己的录制。实际模型调用和存储会产生相应费用。
+在「平台管理」配置七牛存储和模型连接后即可使用自己的录制。实际模型调用和存储会产生相应费用。
 
 ## 运行与排查
 
 - 构建使用[国内镜像](../../prd/technical-prd.md#部署目录与构建依赖)。Go 和 Node.js 从阿里云下载，备用源分别为南京大学和清华大学。PostgreSQL 使用 npmmirror 和腾讯云，FFmpeg 使用阿里云和清华大学的 PyPI 镜像。网络失败时查看日志中的来源和 curl 错误码。摘要不符时停止安装。
 - 只对外开放 Next.js 的 `3000`。`/healthz` 经同源代理到回环地址上的 Go 网关，成功返回 `204`。网关运行任务队列并调用 FFmpeg。PostgreSQL 16 只监听私有 Unix 套接字。任一进程退出，启动脚本都会关闭其余进程。
-- `~/.pi-las/` 保存当前实例的数据库、私有配置与密钥。普通重启复用这些文件。重复初始化不会改写管理员。登录遇到 `403` 时，核对浏览器地址和初始化时输入的原点，避免使用控制台管理页地址。
+- `~/.pi-las/` 保存当前实例的数据库、私有配置与密钥。普通重启复用这些文件。已有管理员时只显示普通登录，重启也不会重置账号。设置码无效时核对文件所属的沙箱。原点校验失败时直接打开应用 HTTPS 地址，使用支持 `Sec-Fetch-Site` 的浏览器。自定义反向代理须保留应用的 Host、Origin 和浏览器同源标记。
 - Fork 后将按钮里的 `repo` 改成自己的 `所有者%2F仓库名`。部署只执行安装和启动命令，不创建测试账号或示例工作流。[CI](../../.github/workflows/qiniu.yml) 使用仓库内的 [Schema](../../.qiniu/deploy.schema.json)（[上游版本](https://github.com/qiniu/deployment/blob/5653ef7e4cf5081451a46646fc1bba58200f73b3/schemas/v1/deploy.schema.json)）校验配置，在独立目录运行[服务验收](../../scripts/verify_qiniu.py)。
 
 ## First login
 
 Confirm the repository and branch in Qiniu LAS. Choose a network-enabled Linux template with a non-root user, Python 3.9+, curl, tar and gzip.
 
-Once healthy, copy the public HTTPS origin. In the private terminal of the deployed instance, run `python3 ~/.pi-las/activate.py` as the deployment user. Enter the origin without a path, administrator email and password. Open `/login` after the gateway reloads. Configure storage and models in the workspace before running operators.
+Open the application's HTTPS login page. In the deployment details, click the sandbox ID, select **File system**, and open `PI-LAS-setup.txt` in the runtime user's home directory (normally `/home/user`). Paste the private one-time code into the setup form, enter the administrator email and confirm the password (at least 12 characters, at most 72 bytes). Creating the administrator signs you in and invalidates the code. No terminal or domain binding is required. Configure storage and models in the workspace before running operators.

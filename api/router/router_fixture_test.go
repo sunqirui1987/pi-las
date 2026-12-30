@@ -173,7 +173,7 @@ func assembleRoutesWithNodes(t *testing.T, db *gorm.DB, objects dataset.Storage,
 	return router.New(authenticator, consoleOrigin, router.Handlers{
 		Connections:   handler.NewConnectionHandler(connections),
 		Tokens:        handler.NewClientTokenHandler(admin.NewClientTokenService(tokens)),
-		Accounts:      handler.NewAccountHandler(accounts, strings.HasPrefix(consoleOrigin, "https://")),
+		Accounts:      handler.NewAccountHandler(accounts),
 		OperatorTasks: handler.NewOperatorTaskHandler(catalog, tasks, receipts),
 		TaskCenter:    handler.NewTaskCenterHandler(taskcenter.NewService(store.NewTaskCenterRepository(database), catalog)),
 		Datasets:      datasetHandler,

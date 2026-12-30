@@ -12,6 +12,7 @@ import (
 type Handlers struct {
 	Connections   *handler.ConnectionHandler
 	Accounts      *handler.AccountHandler
+	Setup         *handler.SetupHandler
 	OperatorTasks *handler.OperatorTaskHandler
 	TaskCenter    *handler.TaskCenterHandler
 	Datasets      *handler.DatasetHandler

@@ -49,18 +49,27 @@ func normalizeEmail(raw string) (string, error) {
 	return email, nil
 }
 
-// newUser 先校验再散列密码，不持有数据库事务或传递原始密码。
-func (s *AccountService) newUser(ctx context.Context, role string, input CreateInput) (entity.User, error) {
+// validateUser 统一校验迁移、首次设置和邀请兑换使用的账号字段。
+func validateUser(input CreateInput) (string, string, error) {
 	name := strings.TrimSpace(input.Name)
 	email, err := normalizeEmail(input.Email)
 	if err != nil {
-		return entity.User{}, err
+		return "", "", err
 	}
 	if name == "" || utf8.RuneCountInString(name) > 80 || strings.ContainsRune(name, 0) {
-		return entity.User{}, domain.Problem("INVALID_INPUT", "name", "姓名须为 1 至 80 个字符")
+		return "", "", domain.Problem("INVALID_INPUT", "name", "姓名须为 1 至 80 个字符")
 	}
 	if utf8.RuneCountInString(input.Password) < minPasswordRunes || len(input.Password) > maxPasswordBytes {
-		return entity.User{}, domain.Problem("INVALID_INPUT", "password", "密码至少 12 个字符，且不超过 72 字节")
+		return "", "", domain.Problem("INVALID_INPUT", "password", "密码至少 12 个字符，且不超过 72 字节")
+	}
+	return name, email, nil
+}
+
+// newUser 先校验再散列密码，不持有数据库事务或传递原始密码。
+func (s *AccountService) newUser(ctx context.Context, role string, input CreateInput) (entity.User, error) {
+	name, email, err := validateUser(input)
+	if err != nil {
+		return entity.User{}, err
 	}
 	if err := s.acquirePasswordSlot(ctx); err != nil {
 		return entity.User{}, err

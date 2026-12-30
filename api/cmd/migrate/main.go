@@ -25,7 +25,7 @@ const migrationTimeout = 2 * time.Minute
 
 // main 处理信号，迁移或清理失败时返回非零状态。
 func main() {
-	configPath := flag.String("config", config.DefaultPath, "YAML 配置文件")
+	configPath := flag.String("config", config.DefaultPath, "YAML 配置文件，- 表示从标准输入读取")
 	flag.Parse()
 	if flag.NArg() != 0 {
 		flag.Usage()
@@ -33,7 +33,7 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	logger := logging.New(os.Stderr).With("process", "migrate", "migration_id", domain.ID("mig_"))
+	logger := logging.New(os.Stderr).With("process", "migrate", "migration_id", domain.ID("mig_"), "migration_pid", os.Getpid())
 	ctx = logging.WithLogger(ctx, logger)
 	started := time.Now()
 	logger.InfoContext(ctx, "migration.started")

@@ -30,7 +30,7 @@ make ui-install
 make run
 ```
 
-打开 [开发控制台](http://127.0.0.1:3000/login)。`make migrate` 初始化空工作台并登记随代码发布的算子。`make run` 启动网关和控制台，只读核对数据库结构和算子登记。已有结构不匹配时，请保留原库，另选空 PostgreSQL schema，详见[工作台初始化](../prd/technical-prd.md#工作台初始化)。
+打开 [开发控制台](http://127.0.0.1:3000/login)，也可以使用同端口的 [localhost](http://localhost:3000/login)。两个地址的 Cookie 独立，切换地址需重新登录。`make migrate` 初始化空工作台并登记随代码发布的算子。`make run` 启动网关和控制台，只读核对数据库结构和算子登记。已有结构不匹配时，请保留原库，另选空 PostgreSQL schema，详见[工作台初始化](../prd/technical-prd.md#工作台初始化)。
 
 算子、工作流和子算子共用 PostgreSQL 队列。开发配置默认每个网关启动 8 个 worker，可将 `task_queue.concurrency` 设为 1 至 64，重启网关后生效。
 

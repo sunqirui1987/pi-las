@@ -1,7 +1,9 @@
+// 本文件管理控制台会话请求与已校验原点对应的主机 Cookie。
 package handler
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/service/account"
@@ -10,12 +12,11 @@ import (
 // AccountHandler 处理会话 Cookie，不直接读写数据库。
 type AccountHandler struct {
 	service *account.AccountService
-	secure  bool
 }
 
-// NewAccountHandler 根据控制台外部原点配置 Cookie，而非信任请求头。
-func NewAccountHandler(service *account.AccountService, secure bool) *AccountHandler {
-	return &AccountHandler{service: service, secure: secure}
+// NewAccountHandler 装配账号服务，登录和退出只在路由已校验原点后设置 Cookie。
+func NewAccountHandler(service *account.AccountService) *AccountHandler {
+	return &AccountHandler{service: service}
 }
 
 // AcceptInvitation 设置受邀成员的密码；成功后仍须单独登录。
@@ -48,7 +49,7 @@ func (h *AccountHandler) Login(w http.ResponseWriter, r *http.Request) {
 		Error(w, err)
 		return
 	}
-	h.setCookie(w, key, int(account.SessionLifetime.Seconds()))
+	h.setCookie(w, r, key, int(account.SessionLifetime.Seconds()))
 	RecordActor(w, account.WorkspaceIdentity(profile))
 	Respond(w, http.StatusOK, profile)
 }
@@ -75,7 +76,7 @@ func (h *AccountHandler) Logout(w http.ResponseWriter, r *http.Request) {
 		Error(w, err)
 		return
 	}
-	h.setCookie(w, "", -1)
+	h.setCookie(w, r, "", -1)
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -91,10 +92,15 @@ func readAccountInput(w http.ResponseWriter, r *http.Request, value any) error {
 }
 
 // setCookie 使用仅对控制台 API 生效的主机 Cookie，退出沿用相同路径。
-func (h *AccountHandler) setCookie(w http.ResponseWriter, key string, maxAge int) {
+func (h *AccountHandler) setCookie(w http.ResponseWriter, r *http.Request, key string, maxAge int) {
 	http.SetCookie(w, &http.Cookie{
-		Name: auth.SessionCookie, Value: key, Path: "/internal", MaxAge: maxAge,
-		HttpOnly: true, Secure: h.secure, SameSite: http.SameSiteLaxMode,
+		Name:     auth.SessionCookie,
+		Value:    key,
+		Path:     "/internal",
+		MaxAge:   maxAge,
+		HttpOnly: true,
+		Secure:   strings.HasPrefix(r.Header.Get("Origin"), "https://"),
+		SameSite: http.SameSiteLaxMode,
 	})
 }
 

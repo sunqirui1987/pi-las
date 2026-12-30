@@ -1,6 +1,8 @@
 # 复制为 configs/config.yaml。实际文件仅保存在本机，建议权限设为 0600。
 database_url: "postgres://pilas:REPLACE_WITH_LOCAL_PASSWORD@127.0.0.1:54110/pilas?sslmode=disable"
 listen_address: "127.0.0.1:8080"
+
+# 开发监听地址。同端口 localhost 与回环 IP 均可登录，HTTPS 反代须保留原始 Host。
 console_origin: "http://127.0.0.1:3000"
 
 # 算子、工作流和子算子共用，默认 8，允许 1 到 64。

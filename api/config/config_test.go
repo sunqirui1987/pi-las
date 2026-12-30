@@ -23,6 +23,9 @@ func TestGatewayConfig(t *testing.T) {
 	}{
 		{"loopback", base, "http://127.0.0.1:3000"},
 		{"public", base + "listen_address: ':8181'\nconsole_origin: https://console.example.org", "https://console.example.org"},
+		{"dynamic", base + "console_origin: same-origin\nadmin_setup_digest: " + strings.Repeat("ab", 32), "same-origin"},
+		{"invalid_digest", base + "console_origin: same-origin\nadmin_setup_digest: private-fixture", ""},
+		{"http_setup", base + "admin_setup_digest: " + strings.Repeat("ab", 32), ""},
 		{"missing_database", "database_url: '  '", ""},
 		{"too_large", base + strings.Repeat(" ", maxConfigBytes), ""},
 		{"second_document", base + "---\n" + base, ""},

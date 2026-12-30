@@ -43,11 +43,13 @@ test("登录失败保留邮箱，成功后恢复数据集路径", async (t) => {
     t,
     h(Login.default),
     {
+      "GET /internal/auth/setup": { required: false },
       "POST /internal/auth/login": () =>
         failed ? failure(401, "账号信息错误") : member,
     },
     "/login?next=/datasets",
   );
+  await screen.findByText("登录工作台");
   fill("[name=email]", member.email);
   fill("[name=password]", "sample-password");
   await click("显示密码");
@@ -263,4 +265,75 @@ test("存储配置分开维护录制和交付目录", async (t) => {
   await click("停用");
   await click("确认修改");
   await until(() => calls.some((c) => c.body?.disabled));
+});
+
+/** 首次设置先校验确认密码，成功后只向普通登录传递邮箱和密码。 */
+test("七牛首次设置可重试并自动登录", async (t) => {
+  const { calls, navigation, handlers } = mount(
+    t,
+    h(Login.default),
+    {
+      "GET /internal/auth/setup": () => failure(500, "暂时不可用"),
+      "POST /internal/auth/setup": () => failure(403, "设置码无效"),
+      "POST /internal/auth/login": admin,
+    },
+    "/login",
+  );
+  await screen.findByText("无法读取工作台状态，请检查连接后重试。");
+  handlers["GET /internal/auth/setup"] = { required: true };
+  await click("重试");
+  await screen.findByText("设置管理员");
+  const password = "test-only-password";
+  fill("[name=email]", admin.email);
+  fill("[name=code]", "bad");
+  fill("[name=password]", password);
+  fill("[name=confirmation]", "different");
+  await click("创建管理员并登录");
+  await screen.findByText("两次输入的密码不一致。");
+  assert.equal(calls.length, 2);
+  fill("[name=confirmation]", password);
+  await click("创建管理员并登录");
+  await screen.findByText("设置码无效");
+  handlers["POST /internal/auth/setup"] = undefined;
+  fill("[name=code]", " sample-code ");
+  await click("创建管理员并登录");
+  await until(() => navigation[0] === "/operators");
+  assert.deepEqual(calls[3].body, {
+    code: "sample-code",
+    email: admin.email,
+    password,
+  });
+  assert.deepEqual(calls[4].body, { email: admin.email, password });
+  assert.equal(document.querySelector("[name=code]"), null);
+});
+
+/** 管理员已落库后，即使自动登录失败，再次点击也只能重试普通登录。 */
+test("设置后登录中断不会重放管理员创建", async (t) => {
+  const { calls, handlers, navigation } = mount(
+    t,
+    h(Login.default),
+    {
+      "GET /internal/auth/setup": { required: true },
+      "POST /internal/auth/setup": undefined,
+      "POST /internal/auth/login": () => failure(503, "连接中断"),
+    },
+    "/login",
+  );
+  await screen.findByText("设置管理员");
+  fill("[name=email]", admin.email);
+  fill("[name=code]", "sample-code");
+  fill("[name=password]", "test-only-password");
+  fill("[name=confirmation]", "test-only-password");
+  await click("创建管理员并登录");
+  await screen.findByText(
+    "管理员已创建，自动登录失败，请使用刚设置的账号登录。",
+  );
+  assert.equal(document.querySelector("[name=code]"), null);
+  handlers["POST /internal/auth/login"] = admin;
+  await click("登录");
+  await until(() => navigation[0] === "/operators");
+  assert.equal(
+    calls.filter((call) => call.key === "POST /internal/auth/setup").length,
+    1,
+  );
 });

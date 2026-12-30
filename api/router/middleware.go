@@ -3,7 +3,9 @@ package router
 
 import (
 	"errors"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/sunqirui1987/pi-las/api/auth"
@@ -50,13 +52,12 @@ func consoleIdentity(accounts *handler.AccountHandler, platform bool, next http.
 	}
 }
 
-// consoleOrigin 为所有非只读控制台请求要求唯一且精确匹配的 Origin。
+// consoleOrigin 在所有写操作读取凭证或业务数据之前拒绝跨原点请求。
 func consoleOrigin(origin string, next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			origins := r.Header.Values("Origin")
-			if origin == "" || len(origins) != 1 || origins[0] != origin {
-				handler.Error(w, domain.Problem("FORBIDDEN", "", "请求不来自授权的控制台原点"))
+			if !allowedConsoleOrigin(r, origin) {
+				handler.Error(w, domain.Problem("FORBIDDEN", "", "无法确认请求来自当前控制台，请从应用地址重新打开页面并重试。"))
 				return
 			}
 		}
@@ -75,4 +76,44 @@ func bearerToken(r *http.Request) string {
 		return ""
 	}
 	return parts[1]
+}
+
+// allowedConsoleOrigin 检查浏览器的同源信号和 Next.js 以原始 Host 覆写的转发主机。
+// 缺少浏览器信号时只允许已配置的精确原点，不能仅靠客户端转发头扩展授权。
+func allowedConsoleOrigin(r *http.Request, configured string) bool {
+	origins := r.Header.Values("Origin")
+	sites := r.Header.Values("Sec-Fetch-Site")
+	hosts := r.Header.Values("X-Forwarded-Host")
+	if configured == "" || len(origins) != 1 || len(hosts) > 1 || len(sites) > 1 {
+		return false
+	}
+	if len(sites) == 1 && sites[0] != "same-origin" {
+		return false
+	}
+	origin, err := url.Parse(origins[0])
+	if err != nil || origin.Hostname() == "" || origin.User != nil || strings.Contains(origin.Host, ",") {
+		return false
+	}
+	if origins[0] != origin.Scheme+"://"+origin.Host {
+		return false
+	}
+	if len(hosts) == 1 && !strings.EqualFold(origin.Host, hosts[0]) {
+		return false
+	}
+	if origins[0] == configured {
+		return true
+	}
+	dynamic := configured == "same-origin" || strings.HasPrefix(configured, "http://")
+	if !dynamic || len(sites) != 1 || len(hosts) != 1 {
+		return false
+	}
+	if origin.Scheme == "https" {
+		return true
+	}
+	// 本地 HTTP 只能使用同一监听端口，不能把其他本地应用当作控制台。
+	local, err := url.Parse(configured)
+	if err != nil || local.Scheme != "http" || origin.Scheme != "http" || local.Port() != origin.Port() {
+		return false
+	}
+	return origin.Hostname() == "localhost" || net.ParseIP(origin.Hostname()).IsLoopback()
 }
