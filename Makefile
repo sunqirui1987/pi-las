@@ -93,7 +93,11 @@ migrate:
 ui-install:
 	npm --prefix frontend ci --no-audit --no-fund
 
-.PHONY: verify-operators verify-operators-mock
+.PHONY: verify-operators verify-operators-mock verify-workflows-mock
+
+# 验证文件往返、事务回滚及 JSON 画布执行，只使用临时库、合成视频和模拟云服务。
+verify-workflows-mock: require-test-db
+	go test -count=1 -v ./api/router -run '^TestWorkflow(JSON|Transfer|TransferRejection|TransferPrimary|ImportRollback)$$'
 
 # 真实验收只使用指定工作台与七牛存储，首次生成不含凭证的私有配置。
 verify-operators:

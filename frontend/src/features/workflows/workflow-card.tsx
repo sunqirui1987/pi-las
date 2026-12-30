@@ -1,5 +1,5 @@
 /** 目录卡片只展示共享布局和本人运行摘要，画布与历史各有独立入口。 */
-import { Ellipsis, History, Pencil, Trash2 } from "lucide-react";
+import { Download, Ellipsis, History, Pencil, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useId, useRef } from "react";
 import type {
@@ -55,8 +55,16 @@ export function WorkflowCard({
   item,
   onDelete,
   onHistory,
+  onExport,
+  selected,
+  onToggle,
 }: {
   item: WorkflowListItem;
+  selected?: boolean;
+  /** 从卡片菜单导出当前项。 */
+  onExport: (ids: string[]) => void;
+  /** 多选时整张卡片切换选中状态。 */
+  onToggle: (id: string) => void;
   /** 就地查看本人发起的运行。 */
   onHistory: (id: string) => void;
   /** 交由目录打开所选工作流的删除确认。 */
@@ -74,6 +82,45 @@ export function WorkflowCard({
     menu.current?.hidePopover();
   }
 
+  const contents = (
+    <>
+      {" "}
+      <span className="workflow-cover">
+        {item.preview && <WorkflowPreview preview={item.preview} />}
+      </span>
+      <span className="workflow-caption">
+        <strong>{item.name}</strong>
+        <span>
+          {item.last_run_at && (
+            <>
+              <RunTime value={item.last_run_at} compact /> ·{" "}
+            </>
+          )}
+          {item.preview &&
+            (item.preview.nodes?.length ?? 0) +
+              2 +
+              (item.preview.preview ? 1 : 0) +
+              " 个节点"}
+        </span>
+      </span>
+    </>
+  );
+  if (selected !== undefined) {
+    return (
+      <button
+        type="button"
+        className="workflow-card workflow-open workflow-select"
+        aria-pressed={selected}
+        aria-label={"选择" + item.name}
+        onClick={() => onToggle(item.workflow_id)}
+      >
+        {contents}
+        <span aria-hidden className="workflow-check">
+          {selected && "✓"}
+        </span>
+      </button>
+    );
+  }
   return (
     <div className="workflow-card">
       <Link
@@ -83,24 +130,7 @@ export function WorkflowCard({
         rel="noopener"
         title={item.name + " · 在新标签页打开"}
       >
-        <span className="workflow-cover">
-          {item.preview && <WorkflowPreview preview={item.preview} />}
-        </span>
-        <span className="workflow-caption">
-          <strong>{item.name}</strong>
-          <span>
-            {item.last_run_at && (
-              <>
-                <RunTime value={item.last_run_at} compact /> ·{" "}
-              </>
-            )}
-            {item.preview &&
-              (item.preview.nodes?.length ?? 0) +
-                2 +
-                (item.preview.preview ? 1 : 0) +
-                " 个节点"}
-          </span>
-        </span>
+        {contents}
       </Link>
       <button
         type="button"
@@ -135,6 +165,17 @@ export function WorkflowCard({
         >
           <History size={15} aria-hidden />
           运行结果
+        </button>
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          onClick={() => {
+            closeMenu();
+            onExport([item.workflow_id]);
+          }}
+        >
+          <Download size={15} aria-hidden />
+          导出工作流
         </button>
         <button
           type="button"

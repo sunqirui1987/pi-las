@@ -61,6 +61,13 @@
   background: var(--ground);
   border: 1px solid var(--border);
 }
+/* 混合列表保持状态列对齐，所有记录都没有摘要时收起该列。 */
+.run-records:not(:has(.run-outcome)) button {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.run-records button > svg {
+  grid-column: -2;
+}
 .run-records button:hover:not(:disabled) {
   background: var(--soft);
   border-color: var(--border-strong);

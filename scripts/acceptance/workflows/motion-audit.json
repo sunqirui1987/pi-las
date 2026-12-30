@@ -1,0 +1,47 @@
+{
+  "name": "动作分段标注与质检",
+  "graph": {
+    "nodes": [
+      {
+        "id": "motion",
+        "ref": { "node_id": "system:embodied_action_timeline", "version": 2 },
+        "x": 310,
+        "y": 0
+      },
+      {
+        "id": "inspect",
+        "ref": {
+          "node_id": "system:embodied_annotation_quality_check",
+          "version": 2
+        },
+        "x": 620,
+        "y": 0,
+        "steps": [
+          {
+            "key": "run",
+            "template": "action_timeline",
+            "bindings": [
+              {
+                "target": "/inputs/annotation",
+                "source": "upstream",
+                "node_id": "motion",
+                "output": "embodied_action_timeline",
+                "path": "/segments"
+              },
+              {
+                "target": "/inputs/audit_rule",
+                "source": "literal",
+                "value": "核对每段动作的起止时间与可见操作。"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "edges": [
+      { "from": "input", "to": "motion" },
+      { "from": "motion", "to": "inspect" },
+      { "from": "inspect", "to": "output" }
+    ]
+  }
+}

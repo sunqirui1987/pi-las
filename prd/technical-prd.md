@@ -159,6 +159,8 @@
 
 沿用[架构对照](#reference)的按职责分包、具名构造与显式装配。工作流根包维护定义、修订和目录，`graph/` 校验画布并按执行范围生成依赖，`run/` 管理受理、查询、调度、续跑和发布，`artifact/` 计算可复用产物指纹并校验字段。由网关注入同一个运行仓储，定义服务只消费本人最近运行摘要，运行服务读取固定版本。子包不反向依赖调用方，不另建队列、注册中心、转发层或数据库。目录入口见[工作流服务](../api/service/workflow/README.md)，连线示例见[多输入合并](workflow-merge-review.md)。固定输入保留 `dataset_id`，额外输入用 `inputs` 按实例编号提交，编译为统一的样本计划。工作流运行输入和结果录制来源由 `api/model/entity`、`api/store` 与显式增量迁移维护。原录制编号和工作流输出序号分开，样本身份与修订决定能否汇合。验收覆盖直连、多分支、局部复用、权限、修订、失败接管、多目录取片、分来源导出与原子发布。
 
+[工作流文件协议](workflow-transfer.md)仅用于控制台。路由与认证沿用现有成员同源校验，`api/handler/workflow_transfer.go` 校验上传表单，工作流定义服务的 `transfer.go` 按工作台范围投影当前定义，`import.go` 在预览和提交时分别解析文件。提交复用草稿校验，在同一 GORM 事务内分配新编号和首修订，提交成功后才记录新编号。预览不写入，不连接执行器，不增加数据库结构。前端 `adapters/workflows/transfer.ts` 传递原文，列表 Hook 管理勾选和失败恢复，工作流文件不经 JavaScript 浮点数解析。验收覆盖原文往返、跨工作台拒绝、明确回滚后重试和响应不明时禁止静默重发。
+
 按[产品边界](product-prd.md#workflow-design)和[交互流程](ued-prd.md#workflow-design)实现。编辑布局参照 qiniu-aicanvas 的 `Editor.tsx`、`Toolbar.tsx` 和 `GraphCanvas.tsx`；沿用工具和浮层的摆放、缩放与平移方式，用现有 React Flow 实现，不引入参考项目的媒体节点或执行协议。`app/workflows` 装配列表，由列表弹窗调用既有接口保存空工作流；`app/workflows/[id]` 装配全屏画布。目录与画布使用共享 Modal 分层展示本人运行与详情。目录使用 `/workflows?history=工作流编号&run=运行编号` 恢复弹窗，任务中心复用此地址，允许查询已删除流程的本人回执。`features/workflows` 管理画布、本地历史、独立节点面板、输入选择、自动保存和运行记录弹窗，`adapters/workflows` 维护内部协议。用真实浏览器验证弹窗保存、新标签页、菜单、拖线、撤销、在节点面板选择数据集、按确认的修订提交、刷新恢复回执、打开输出与窄屏布局。Go 在既有网关内受理和执行，不增加部署进程。
 
 [合并规则](../api/service/workflow/graph/merge.go)按 `sample_id` 与 `input_revision` 配对，同一标注 ID 内容不同则拒绝。输出和 `join` 共用汇合校验。主轨冲突通过汇合处的 `primary` 选定，按录制保存写入实例。追加节点 `append` 按保存的入边依次分配连续序号，重复身份直接拒绝。运行快照将每条原始录制、取片数据集与执行序号关联，并保存跨过合并节点后的算子依赖。预检按节点返回 `counts`。全流程限制 12 个可添加节点、1000 条录制、4096 个展开步骤和 32 MiB 计划，每条最多 64 份标注。

@@ -60,14 +60,7 @@ func (s *Service) Save(ctx context.Context, id string, change Change) (Detail, e
 	if err != nil {
 		return Detail{}, err
 	}
-	change.Name = strings.TrimSpace(change.Name)
-	if change.Name == "" || len([]rune(change.Name)) > 80 || change.Revision < 0 {
-		return Detail{}, domain.Problem("INVALID_INPUT", "name", "请输入不超过 80 字的名称与有效修订")
-	}
-	if err := graph.ValidateDraft(ctx, &change.Graph, s.nodes); err != nil {
-		return Detail{}, err
-	}
-	payload, err := json.Marshal(change.Graph)
+	payload, err := s.prepareDefinition(ctx, &change)
 	if err != nil {
 		return Detail{}, err
 	}
@@ -83,6 +76,18 @@ func (s *Service) Save(ctx context.Context, id string, change Change) (Detail, e
 	logging.FromContext(ctx).InfoContext(ctx, "workflow.saved", "workspace_id", actor.WorkspaceID, "actor_id", actor.Subject,
 		"workflow_id", row.ID, "revision", row.Revision)
 	return Detail{Summary: summary(row), Revision: row.Revision, Graph: change.Graph}, nil
+}
+
+// prepareDefinition 统一校验手工保存和文件导入的名称、节点版本及参数。
+func (s *Service) prepareDefinition(ctx context.Context, change *Change) ([]byte, error) {
+	change.Name = strings.TrimSpace(change.Name)
+	if change.Name == "" || len([]rune(change.Name)) > 80 || change.Revision < 0 || strings.ContainsRune(change.Name, 0) {
+		return nil, domain.Problem("INVALID_INPUT", "name", "请输入不超过 80 字的名称与有效修订")
+	}
+	if err := graph.ValidateDraft(ctx, &change.Graph, s.nodes); err != nil {
+		return nil, err
+	}
+	return json.Marshal(change.Graph)
 }
 
 // saveDefinition 只更新定义字段，不覆盖受理事务维护的快照指针。

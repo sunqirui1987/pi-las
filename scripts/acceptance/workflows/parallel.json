@@ -1,0 +1,28 @@
+{
+  "name": "并行标注物品与动作",
+  "graph": {
+    "nodes": [
+      {
+        "id": "objects",
+        "ref": {
+          "node_id": "system:embodied_object_recognition",
+          "version": 2
+        },
+        "x": 310,
+        "y": 0
+      },
+      {
+        "id": "motion",
+        "ref": { "node_id": "system:embodied_action_timeline", "version": 2 },
+        "x": 310,
+        "y": 160
+      }
+    ],
+    "edges": [
+      { "from": "input", "to": "objects" },
+      { "from": "input", "to": "motion" },
+      { "from": "objects", "to": "output" },
+      { "from": "motion", "to": "output" }
+    ]
+  }
+}

@@ -9,11 +9,8 @@ import { RunStatusLabel, RunTime } from "./run-fields";
 import { runModeText } from "./run-status";
 import { useRunHistory } from "./use-workflow-run";
 
-/** 仅概括结果类型，具体错误原因和输出在第二层展示。 */
+/** 仅概括可查看的结果，数据集删除提示留在详情中。 */
 function outcome(run: Run) {
-  if (run.result_dataset_deleted) {
-    return "结果数据集已删除";
-  }
   if (run.result_dataset_id) {
     return "已生成结果数据集";
   }
@@ -98,7 +95,9 @@ export function RunHistory({
                   <RunTime value={item.started_at} />
                 </span>
                 <RunStatusLabel status={item.status} />
-                <span className="run-outcome">{outcome(item)}</span>
+                {!item.result_dataset_deleted && (
+                  <span className="run-outcome">{outcome(item)}</span>
+                )}
                 <ChevronRight size={16} aria-hidden />
               </button>
             ))}

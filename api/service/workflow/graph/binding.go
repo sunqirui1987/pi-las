@@ -3,6 +3,9 @@ package graph
 
 import (
 	"context"
+	"errors"
+
+	"github.com/sunqirui1987/pi-las/api/domain"
 
 	"github.com/sunqirui1987/pi-las/api/service/worknode"
 	"github.com/sunqirui1987/pi-las/api/service/worknode/binding"
@@ -33,6 +36,13 @@ func ValidateDraft(ctx context.Context, canvas *Canvas, catalog Catalog) error {
 		}
 		item, err := catalog.Get(ctx, node.Ref)
 		if err != nil {
+			// 固定版本缺失时标注画布实例，不修改目录返回的共享错误。
+			var problem *domain.Error
+			if errors.As(err, &problem) && problem.Code == "NOT_FOUND" {
+				missing := *problem
+				missing.NodeID = node.ID
+				return &missing
+			}
 			return err
 		}
 		if err := validateBindings(node, item); err != nil {

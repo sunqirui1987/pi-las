@@ -1,0 +1,36 @@
+{
+  "name": "跨批次追加后并行标注与合并",
+  "graph": {
+    "nodes": [
+      { "id": "second", "kind": "input", "x": 0, "y": 160 },
+      { "id": "combined", "kind": "append", "x": 310, "y": 0 },
+      {
+        "id": "objects",
+        "ref": {
+          "node_id": "system:embodied_object_recognition",
+          "version": 2
+        },
+        "x": 620,
+        "y": 0
+      },
+      {
+        "id": "motion",
+        "ref": { "node_id": "system:embodied_action_timeline", "version": 2 },
+        "x": 620,
+        "y": 160
+      },
+      { "id": "join", "kind": "join", "x": 930, "y": 0 }
+    ],
+    "preview": { "x": 1550, "y": 0 },
+    "edges": [
+      { "from": "input", "to": "combined" },
+      { "from": "second", "to": "combined" },
+      { "from": "combined", "to": "objects" },
+      { "from": "combined", "to": "motion" },
+      { "from": "objects", "to": "join" },
+      { "from": "motion", "to": "join" },
+      { "from": "join", "to": "output" },
+      { "from": "output", "to": "preview" }
+    ]
+  }
+}

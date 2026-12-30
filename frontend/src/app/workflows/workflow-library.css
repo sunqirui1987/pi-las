@@ -213,3 +213,89 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* 导入与导出沿用目录工具栏。选择模式只切换现有卡片的操作。 */
+.workflow-tools,
+.workflow-tools button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.workflow-tools {
+  flex-wrap: wrap;
+}
+.workflow-tools .search-field {
+  min-width: 0;
+  flex: 1 1 8rem;
+}
+.workflow-select {
+  padding: 0;
+  text-align: left;
+  align-items: stretch;
+}
+.workflow-select[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--text);
+}
+.workflow-check {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  border: 1px solid var(--muted);
+  background: var(--ground);
+}
+.workflow-select[aria-pressed="true"] .workflow-check {
+  color: var(--ground);
+  background: var(--text);
+}
+.workflow-select .workflow-caption > span {
+  padding-right: 0;
+}
+
+/* 只滚动文件明细，长提示词换行，保留弹窗底部的确认操作。 */
+.workflow-file-rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  max-height: 48dvh;
+  overflow: auto;
+  padding: 4px;
+}
+.workflow-file-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+.workflow-file-row input[type="checkbox"] {
+  margin-top: 10px;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--text);
+}
+.workflow-file-row input[type="text"] {
+  width: 100%;
+  min-width: 0;
+}
+.workflow-file-rows small {
+  display: block;
+  margin-top: 5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.workflow-file-rows small.danger {
+  color: var(--danger);
+}
+.workflow-file-rows pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 10px;
+  margin: 4px 0 0;
+  background: var(--ground);
+  border-radius: 6px;
+}

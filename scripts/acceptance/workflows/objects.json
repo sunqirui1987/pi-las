@@ -1,0 +1,20 @@
+{
+  "name": "交互物品清单",
+  "graph": {
+    "nodes": [
+      {
+        "id": "objects",
+        "ref": {
+          "node_id": "system:embodied_object_recognition",
+          "version": 2
+        },
+        "x": 310,
+        "y": 0
+      }
+    ],
+    "edges": [
+      { "from": "input", "to": "objects" },
+      { "from": "objects", "to": "output" }
+    ]
+  }
+}

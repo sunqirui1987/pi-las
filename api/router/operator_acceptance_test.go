@@ -134,7 +134,7 @@ func TestOperatorAcceptance(t *testing.T) {
 	if len(cloud.media) != 4 {
 		t.Fatal("两个 LAS 算子均须分别收到两条不同的媒体来源")
 	}
-	if !cloud.chained {
+	if cloud.sopHints != 2 {
 		t.Fatal("SOP 未收到上游动作结果")
 	}
 	verifyStorageOnly(t, cfg, server.Client().Transport)
@@ -142,8 +142,9 @@ func TestOperatorAcceptance(t *testing.T) {
 
 // acceptanceCloud 只接受模拟连接，单个 worker 顺序检查真实派发正文。
 type acceptanceCloud struct {
-	chained bool
-	media   map[string]bool
+	sopHints    int
+	motionHints int
+	media       map[string]bool
 }
 
 // RoundTrip 以供应商协议返回模拟响应，未知请求一律失败。
@@ -165,10 +166,14 @@ func (m *acceptanceCloud) RoundTrip(r *http.Request) (*http.Response, error) {
 	case strings.Contains(prompt, "你负责标注视频中的交互物品"):
 		text = `{"objects":[]}`
 	case strings.Contains(prompt, "你负责标注视频中的操作时序"):
+		// 串联画布逐条传递物品结果，并行画布的动作请求应保持独立。
+		if strings.Contains(prompt, "物品信息或动作词表：") {
+			m.motionHints++
+		}
 		text = `{"task_description":"自动化动作样例","segments":[{"start":0,"end":1,"skill":"Pick","description":"拿起物品"}]}`
 	case strings.Contains(prompt, "你负责从视频定位候选"):
 		if strings.Contains(prompt, "自动化动作样例") {
-			m.chained = true
+			m.sopHints++
 		}
 		text = `{"segments":[]}`
 	case strings.Contains(prompt, "仅基于本地统计"):

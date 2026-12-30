@@ -1,0 +1,41 @@
+{
+  "name": "根据物品识别结果标注动作",
+  "graph": {
+    "nodes": [
+      {
+        "id": "objects",
+        "ref": {
+          "node_id": "system:embodied_object_recognition",
+          "version": 2
+        },
+        "x": 310,
+        "y": 0
+      },
+      {
+        "id": "motion",
+        "ref": { "node_id": "system:embodied_action_timeline", "version": 2 },
+        "x": 620,
+        "y": 0,
+        "steps": [
+          {
+            "key": "run",
+            "template": "run",
+            "bindings": [
+              {
+                "target": "/prompt_context",
+                "source": "upstream",
+                "node_id": "objects",
+                "output": "embodied_object_recognition"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "edges": [
+      { "from": "input", "to": "objects" },
+      { "from": "objects", "to": "motion" },
+      { "from": "motion", "to": "output" }
+    ]
+  }
+}

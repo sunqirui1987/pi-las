@@ -1,0 +1,16 @@
+{
+  "name": "两批录制追加与预览",
+  "graph": {
+    "nodes": [
+      { "id": "second", "kind": "input", "x": 0, "y": 160 },
+      { "id": "combined", "kind": "append", "x": 310, "y": 0 }
+    ],
+    "preview": { "x": 930, "y": 0 },
+    "edges": [
+      { "from": "input", "to": "combined" },
+      { "from": "second", "to": "combined" },
+      { "from": "combined", "to": "output" },
+      { "from": "output", "to": "preview" }
+    ]
+  }
+}

@@ -16,6 +16,9 @@ const (
 func registerWorkflows(mux *http.ServeMux, h *handler.WorkflowHandler, protected func(http.HandlerFunc) http.Handler) {
 	mux.Handle(consoleWorkflowList, protected(h.ListWorkflow))
 	mux.Handle("POST /internal/workflows", protected(h.SaveWorkflow))
+	mux.Handle("POST /internal/workflows/export", protected(h.ExportWorkflows))
+	mux.Handle("POST /internal/workflows/import/preview", protected(h.PreviewWorkflowImport))
+	mux.Handle("POST /internal/workflows/import", protected(h.ImportWorkflows))
 	mux.Handle("GET /internal/workflows/{workflow_id}", protected(h.GetWorkflow))
 	mux.Handle("PUT /internal/workflows/{workflow_id}", protected(h.SaveWorkflow))
 	mux.Handle("DELETE /internal/workflows/{workflow_id}", protected(h.DeleteWorkflow))

@@ -17,16 +17,21 @@ import (
 // RequestIDHeader 是网关生成的排查编号响应头，不采用客户端传入值。
 const RequestIDHeader = "X-Request-ID"
 
-// maxBodyBytes 限制工作流写请求体为 1 MiB。
+// maxBodyBytes 限制普通 JSON 表单为 1 MiB，文件导入单独限长。
 const maxBodyBytes = 1 << 20
 
 // readJSON 只接收有大小限制的单个 JSON 对象。
 func readJSON(w http.ResponseWriter, r *http.Request) ([]byte, error) {
+	return readJSONLimit(w, r, maxBodyBytes)
+}
+
+// readJSONLimit 对请求体只施加一次当前接口的字节限制。
+func readJSONLimit(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, error) {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/json" {
 		return nil, domain.Problem("INVALID_INPUT", "Content-Type", "请求必须使用 application/json")
 	}
-	body, err := io.ReadAll(limitBody(w, r.Body, maxBodyBytes))
+	body, err := io.ReadAll(limitBody(w, r.Body, limit))
 	if err != nil {
 		return nil, domain.Problem("INVALID_INPUT", "body", "无法读取请求体或请求体过大")
 	}
@@ -44,8 +49,7 @@ func ReadForm(w http.ResponseWriter, r *http.Request, target any) error {
 
 // ReadFormLimit 用指定字节上限解码严格的 JSON 表单。
 func ReadFormLimit(w http.ResponseWriter, r *http.Request, target any, limit int64) error {
-	r.Body = limitBody(w, r.Body, limit)
-	body, err := readJSON(w, r)
+	body, err := readJSONLimit(w, r, min(limit, maxBodyBytes))
 	if err != nil {
 		return err
 	}

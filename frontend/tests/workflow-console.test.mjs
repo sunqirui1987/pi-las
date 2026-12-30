@@ -216,6 +216,25 @@ test("从运行详情定位结果数据集", async (t) => {
   assert.match(element(".run-details").textContent, /caption/);
 });
 
+/** 删除数据集不改变运行状态，详情仍解释结果链接缺失的原因。 */
+test("结果数据集删除后列表保留成功记录，详情显示删除提示", async (t) => {
+  const deleted = {
+    ...run,
+    result_dataset_id: undefined,
+    result_dataset_deleted: true,
+  };
+  editor(t, {
+    ["GET " + runs]: { items: [deleted] },
+    ["GET " + runs + "/" + runID]: deleted,
+  });
+  await click("运行记录");
+  const record = await screen.findByRole("button", { name: /运行全部.*成功$/ });
+  assert.equal(record.querySelector(".run-outcome"), null);
+  fireEvent.click(record);
+  await screen.findByText("结果数据集已删除");
+  assert.equal(screen.queryByText("查看结果数据集"), null);
+});
+
 /** 在无默认输入时，整链提交先打开输入端，过滤未绑定目录。 */
 test("选择输入及并发度，重试未确认的整链提交", async (t) => {
   const post = "POST " + runs;
@@ -403,4 +422,151 @@ test("预览输入和已发布结果时不提交运行", async (t) => {
   ]);
   assert.equal(saved.nodes.length, 1);
   assert.ok(!calls.some((c) => c.key === "POST " + runs));
+});
+
+/** 导入保留文件原文，自动建议副本名称，禁用无效项，提交时只选有效条目。 */
+test("工作流导入按预览序号创建独立副本", async (t) => {
+  const preview = "POST " + flows + "/import/preview";
+  const submit = "POST " + flows + "/import";
+  const { calls, handlers } = mount(
+    t,
+    h(List.default),
+    {
+      ...routes,
+      [preview]: {
+        items: [
+          { number: 1, name: flow.name, inputs: 1, operators: 1 },
+          {
+            number: 2,
+            name: "未连接",
+            draft: "还没连线",
+            inputs: 1,
+            operators: 0,
+          },
+          {
+            number: 3,
+            name: "失效版本",
+            problem: "节点不存在",
+            inputs: 1,
+            operators: 1,
+          },
+        ],
+      },
+      [submit]: () => failure(400, "请核对文件"),
+    },
+    "/workflows",
+  );
+  await screen.findByText(flow.name);
+  const source = '{"value":9007199254740993}';
+  fireEvent.change(element('input[type="file"]'), {
+    target: { files: [new File([source], "工作流.json")] },
+  });
+  const input = await screen.findByLabelText("第 1 条工作流名称");
+  assert.equal(input.value, flow.name + "（副本）");
+  assert.ok(screen.getByLabelText("选择第 3 条工作流").disabled);
+  fireEvent.click(screen.getByLabelText("选择第 2 条工作流"));
+  fireEvent.change(input, { target: { value: "新标注" } });
+  await click("创建 1 条工作流");
+  await screen.findByText("请核对文件");
+  assert.equal(input.value, "新标注");
+  assert.deepEqual(calls.find((c) => c.key === submit).body, {
+    files: [source],
+    selection: [{ number: 1, name: "新标注" }],
+  });
+  handlers[submit] = { items: [{ workflow_id: "new", name: "新标注" }] };
+  handlers["GET " + flows] = {
+    items: [flow, { ...flow, workflow_id: "new", name: "新标注" }],
+  };
+  await click("创建 1 条工作流");
+  await screen.findByText("新标注");
+  assert.equal(element(".workflow-caption strong").textContent, "新标注");
+});
+
+/** 批量选择跨搜索保留，取消确认不下载，确认只保存服务端返回的原文。 */
+test("工作流导出先核对明文参数再下载", async (t) => {
+  const path = "POST " + flows + "/export";
+  const data = {
+    content: '{"value":9007199254740993}',
+    names: ["甲", "乙"],
+    values: [
+      { workflow: "甲", node: "动作", target: "/query", value: "可核对的提示" },
+    ],
+  };
+  const { calls } = mount(
+    t,
+    h(List.default),
+    {
+      ["GET " + flows]: {
+        items: [
+          { ...flow, name: "甲" },
+          { ...flow, workflow_id: "other", name: "乙" },
+        ],
+      },
+      [path]: data,
+    },
+    "/workflows",
+  );
+  const anchors = t.mock.method(
+    window.HTMLAnchorElement.prototype,
+    "click",
+    () => {},
+  );
+  const blobs = t.mock.method(URL, "createObjectURL", () => "blob:local");
+  await screen.findByText("甲");
+  await click("导出");
+  await click("选择乙");
+  fill('[placeholder="搜索工作流"]', "甲");
+  await click("选择甲");
+  await click("导出 2 条");
+  await screen.findByText("可核对的提示");
+  assert.deepEqual(calls.find((c) => c.key === path).body.ids, ["other", id]);
+  assert.equal(anchors.mock.callCount(), 0);
+  await click("下载 JSON");
+  assert.equal(anchors.mock.callCount(), 1);
+  assert.equal(await blobs.mock.calls[0].arguments[0].text(), data.content);
+  await click("甲 的更多操作");
+  await click("导出工作流");
+  await screen.findByText("可核对的提示");
+  await click("取消");
+  assert.equal(anchors.mock.callCount(), 1);
+});
+
+/** 明确回滚保留名称供重试，提交响应不明时只允许返回列表核对。 */
+test("导入失败区分事务回滚和未确认的创建结果", async (t) => {
+  const submit = "POST " + flows + "/import";
+  const { calls, handlers } = mount(
+    t,
+    h(List.default),
+    {
+      ...routes,
+      ["POST " + flows + "/import/preview"]: {
+        items: [{ number: 1, name: "新画布", inputs: 1, operators: 0 }],
+      },
+      [submit]: () =>
+        Response.json(
+          { code: "IMPORT_ROLLED_BACK", message: "第 1 项写入失败" },
+          { status: 500 },
+        ),
+    },
+    "/workflows",
+  );
+  await screen.findByText(flow.name);
+  const picker = element('input[type="file"]');
+  fireEvent.change(picker, {
+    target: { files: [new File([new Uint8Array([255])], "编码错误.json")] },
+  });
+  await screen.findByText(/请检查文件权限和 UTF-8 编码/);
+  fireEvent.change(picker, {
+    target: { files: [new File(["{}"], "流程.json")] },
+  });
+  await screen.findByLabelText("第 1 条工作流名称");
+  await click("创建 1 条工作流");
+  await screen.findByText("第 1 项写入失败");
+  assert.equal(screen.getByLabelText("第 1 条工作流名称").value, "新画布");
+  handlers[submit] = () => failure(502, "网络中断");
+  await click("创建 1 条工作流");
+  await screen.findByText(/未能确认创建结果/);
+  assert.equal(screen.queryByRole("button", { name: "创建 1 条工作流" }), null);
+  await click("返回列表");
+  assert.equal(calls.filter((c) => c.key === submit).length, 2);
 });

@@ -1,0 +1,17 @@
+{
+  "name": "动作时间线标注",
+  "graph": {
+    "nodes": [
+      {
+        "id": "motion",
+        "ref": { "node_id": "system:embodied_action_timeline", "version": 2 },
+        "x": 310,
+        "y": 0
+      }
+    ],
+    "edges": [
+      { "from": "input", "to": "motion" },
+      { "from": "motion", "to": "output" }
+    ]
+  }
+}

@@ -39,7 +39,7 @@ func (h *WorkflowHandler) GetWorkflow(w http.ResponseWriter, r *http.Request) {
 // SaveWorkflow 创建或保存工作流。
 func (h *WorkflowHandler) SaveWorkflow(w http.ResponseWriter, r *http.Request) {
 	var change workflow.Change
-	if err := ReadFormLimit(w, r, &change, 128<<10); err != nil {
+	if err := ReadFormLimit(w, r, &change, workflow.MaxDefinitionBytes); err != nil {
 		Error(w, err)
 		return
 	}

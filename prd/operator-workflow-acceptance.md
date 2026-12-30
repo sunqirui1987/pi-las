@@ -2,6 +2,10 @@
 
 对应[算子契约、字段绑定与工作节点适配器设计](operator-workflow-design.md)。下表定义验收目标，实际验证范围单独记录。
 
+### 从 JSON 自动创建并执行工作流
+
+[8 份创建请求](../scripts/acceptance/workflows/README.md)按场景独立保存，由[路由验收](../api/router/workflow_json_test.go)直接提交文件原文。提供本地 `PILAS_TEST_DATABASE_URL` 后，`make verify-workflows-mock` 运行这组用例和文件传输校验，`make test-db` 和 CI 使用的 `make verify` 也会自动执行。每次只绑定临时工作台新登记的合成录制。这里验证结果数据集交付，工作流文件导入导出另见[使用说明](workflow-transfer.md)。
+
 ### 本地验证范围
 
 - 从[开发文档示例](../frontend/src/features/operators/operator-development-examples.ts)提取 `normalize_text` 的六份 Go 文件和两份 JSON 示例，临时组包通过 `gofmt`、`TestNormalizeText` 和算子目录及工作节点构造测试。
@@ -11,7 +15,8 @@
 - Chrome 使用模拟控制台接口，在 1440 和 390 像素视口打开工作节点，通过键盘聚焦和编辑固定值，保存并刷新后核对回显、预检计数和页面宽度。
 - [分支测试](../api/router/workflow_branches_test.go)将同一输入连接到两个工作节点。另一执行器接管后，两条录制各写入两份标注，共创建四个任务。数据集预览不增加任务，另一成员无法读取发起人的回执。
 - Chrome 使用模拟控制台接口验证分支连线、刷新后保留预览来源、删除与撤销预览，以及将「动作时序标注」的「物品或技能提示」绑定到上游「交互物品识别」的结果。
-- 本地 `make check`、`make test-db`、`make verify-operators-mock` 和 `make verify` 均通过。Go 竞态检查通过，语句覆盖率 85.4%。前端 70 项测试通过，行覆盖率 92.85%，Prettier、类型检查和构建通过。
+- 本地 `make verify-workflows-mock` 通过 8 份独立 JSON，共 32 步，发布 22 条结果录制。排队与完成日志逐步匹配，同键重放没有新增运行。未配置测试数据库时命令按预期失败。
+- 本地 `make check`、`make test-db`、`make verify-operators-mock` 和 `make verify` 均通过。PostgreSQL 集成测试 99 项，跳过 0 项。Go 竞态检查通过，语句覆盖率 85.6%。前端 75 项测试通过，行覆盖率 92.10%，Prettier、类型检查和构建通过。
 - 日志抽查通过运行号和任务号关联投影超限，确认先登记派发、再结算算子成功，随后记录工作流失败，只有一次执行。检查拒绝、上游故障、未知结果和迁移回滚用例，日志中未检出测试标注原文、示例媒体文件名、视频正文前缀或签名参数。
 - 上述记录只覆盖对应断言。并发反序、逐个中断点、真实云服务与完整人工交互矩阵需按下表分别留证，不能以模拟通过代替。
 

@@ -61,22 +61,25 @@ func resultPreview(t *testing.T, routes http.Handler, id string) dataset.Preview
 	return workflowResponse[dataset.Preview](t, response, http.StatusOK)
 }
 
-// TestWorkflowMultiInput 两份输入从零编号，追加后逐条验证原始身份、视频、导出和再次使用。
-func TestWorkflowMultiInput(t *testing.T) {
-	db := newMemberTestDatabase(t)
+// twoBatchStorage 使用不同目录和分段索引生成两批录制，共享一份合成视频。
+func twoBatchStorage(t *testing.T) *deliveryBucket {
+	t.Helper()
 	objects := newVideoStorage(t)
 	video := objects.bodies["raw/episodes/videos/cam/chunk-000/file-000.mp4"]
 	second := singleCameraStorage(t, []int{10, 10, 20}, video)
 	for key, body := range second.bodies {
 		objects.bodies[strings.Replace(key, "raw/episodes/", "raw/second/", 1)] = body
 	}
-	bucket := &deliveryBucket{
+	return &deliveryBucket{
 		datasetStorage: storageFromBodies(objects.bodies),
 		root:           storage.Location{ConnectionID: "delivery", Bucket: "outputs", Prefix: "reviewed/"},
 		files:          map[string][]byte{},
 	}
-	routes, pool := workflowFixture(t, db, bucket)
-	first := workflowRecording(t, db, routes)
+}
+
+// registerSecondBatch 登记第二批三条录制，沿用第一批授权的存储根。
+func registerSecondBatch(t *testing.T, routes http.Handler) string {
+	t.Helper()
 	location := datasetRoot
 	location.Prefix += "second/"
 	registration := directoryCheckForm{Location: location}
@@ -88,7 +91,16 @@ func TestWorkflowMultiInput(t *testing.T) {
 		Revision: revision,
 	}
 	response := call(routes, http.MethodPost, consoleDatasets, consoleToken, consoleOrigin, "second", testDatasetJSON(t, input))
-	extra := workflowResponse[dataset.Dataset](t, response, http.StatusCreated).ID
+	return workflowResponse[dataset.Dataset](t, response, http.StatusCreated).ID
+}
+
+// TestWorkflowMultiInput 两份输入从零编号，追加后逐条验证原始身份、视频、导出和再次使用。
+func TestWorkflowMultiInput(t *testing.T) {
+	db := newMemberTestDatabase(t)
+	bucket := twoBatchStorage(t)
+	routes, pool := workflowFixture(t, db, bucket)
+	first := workflowRecording(t, db, routes)
+	extra := registerSecondBatch(t, routes)
 	flow := saveFixtureWorkflow(t, routes)
 	flow.Graph.Nodes = append(flow.Graph.Nodes, graph.Node{ID: "extra", Kind: graph.InputNode}, graph.Node{ID: "both", Kind: graph.Append})
 	flow.Graph.Edges = []graph.Edge{

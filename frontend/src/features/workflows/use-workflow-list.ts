@@ -10,6 +10,7 @@ import {
   type WorkflowListItem,
 } from "../../adapters/workflows/workflows";
 import { useResource } from "../shared/use-resource";
+import { useWorkflowTransfer } from "./use-workflow-transfer";
 import { useTask } from "../shared/use-task";
 import { useTaskRefresh } from "../shared/use-task-refresh";
 
@@ -19,7 +20,7 @@ export function useWorkflowList() {
   const task = useTask();
   const { historyID, runID } = workflowHistorySelection(useSearchParams());
   const [query, setQuery] = useState("");
-  const [createdID, setCreatedID] = useState("");
+  const [createdIDs, setCreatedIDs] = useState<string[]>([]);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [deleting, setDeleting] = useState<WorkflowListItem>();
@@ -29,13 +30,18 @@ export function useWorkflowList() {
       last_run_status === "PENDING" || last_run_status === "RUNNING",
   );
   const search = query.trim().toLowerCase();
+  const transfer = useWorkflowTransfer(
+    value?.items.map((item) => item.name) ?? [],
+    revealCreated,
+  );
+  const order = new Map(createdIDs.map((id, index) => [id, index]));
   // 目录编号不代表创建顺序，本次新建的卡片紧邻新建入口。
   const items = value?.items
     .filter((item) => item.name.toLowerCase().includes(search))
     .sort(
       (a, b) =>
-        Number(b.workflow_id === createdID) -
-        Number(a.workflow_id === createdID),
+        (order.get(a.workflow_id) ?? createdIDs.length) -
+        (order.get(b.workflow_id) ?? createdIDs.length),
     );
 
   useEffect(() => {
@@ -65,6 +71,13 @@ export function useWorkflowList() {
     }
   }
 
+  /** 新建项集中排到目录前方，清除可能遮挡它们的旧筛选。 */
+  function revealCreated(ids: string[]) {
+    setCreatedIDs(ids);
+    setQuery("");
+    refresh();
+  }
+
   /** 等服务端确认保存后再关闭弹窗并刷新目录。 */
   function submit() {
     const trimmedName = name.trim();
@@ -73,10 +86,8 @@ export function useWorkflowList() {
     }
     void task.run(async () => {
       const created = await createFlow(trimmedName);
-      setCreatedID(created.workflow_id);
+      revealCreated([created.workflow_id]);
       setCreating(false);
-      setQuery("");
-      resource.refresh();
     });
   }
 
@@ -101,6 +112,7 @@ export function useWorkflowList() {
 
   return {
     resource,
+    transfer,
     historyID,
     runID,
     openHistory,
