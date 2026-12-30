@@ -33,7 +33,7 @@
 
 <a href="https://portal.qiniu.com/las/deployments/new?repo=sunqirui1987%2Fpi-las&amp;source=branch&amp;ref=main" target="_blank" rel="noopener noreferrer" title="Open Qiniu in a new tab · On GitHub, hold ⌘ or Ctrl while clicking"><img src="https://raw.githubusercontent.com/qiniu/deployment/main/assets/button.svg" width="172" alt="Deploy on Qiniu"></a>
 
-Qiniu LAS runs the console, Go gateway, background workers, and PostgreSQL together. Use it for short trials billed by runtime. Follow the [first login guide](deploy/qiniu/README.md#first-login) to create an administrator account. Export important data before the instance expires.
+Deploy the PI-LAS console, Go gateway, background workers, and PostgreSQL together on Qiniu. Follow the [first login guide](deploy/qiniu/README.md#first-login) to create an administrator account.
 
 ### Self-host with Docker Compose
 

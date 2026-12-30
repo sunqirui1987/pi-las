@@ -4,8 +4,6 @@
 
 在 GitHub 上按住 ⌘（Mac）或 Ctrl（Windows / Linux）点击按钮，可在新标签页打开七牛控制台。确认后平台从公开的 `main` 分支固定一次提交，读取 [`.qiniu/deploy.yaml`](../../.qiniu/deploy.yaml)，直接构建并运行 PI-LAS。无需配置 Docker、GitHub Secrets 或模型密钥。
 
-**适合短期试用。** [七牛官方入口](https://developer.qiniu.com/las/13567/deployment-overview)使用按量计费的 LAS Sandbox，创建请求当前固定为 3600 秒，实际到期时间以控制台为准。实例销毁或重新部署可能丢失本机数据库、密钥和工作流。重要结果请在到期前导出。长期运行和备份恢复请用 [Docker Compose](../README.md)。
-
 ## 首次登录
 
 1. 保留仓库 `sunqirui1987/pi-las`、分支 `main` 和默认配置路径。选择可联网的 Linux x86_64 或 ARM64 模板，使用普通用户，需要 Python 3.9+、curl 7.71+、tar、gzip 和 glibc 2.28+。建议至少 2 核、4 GiB 内存。在控制台核对资源和费用后确认。
@@ -28,6 +26,6 @@ python3 ~/.pi-las/activate.py
 
 ## First login
 
-Confirm the repository and branch in Qiniu LAS. Choose a network-enabled Linux template with a non-root user, Python 3.9+, curl, tar and gzip. LAS bills for the instance and currently requests a one-hour lifetime. Use [Docker Compose](../README.md) for durable deployments.
+Confirm the repository and branch in Qiniu LAS. Choose a network-enabled Linux template with a non-root user, Python 3.9+, curl, tar and gzip.
 
-Once healthy, copy the public HTTPS origin and instance ID. Connect with `qshell sandbox connect <instance-id>`, then run `python3 ~/.pi-las/activate.py` as the deployment user. Enter the origin without a path, administrator email and password. Open `/login` after the gateway reloads. Configure storage and models in the workspace before running operators. Export results before the instance expires.
+Once healthy, copy the public HTTPS origin and instance ID. Connect with `qshell sandbox connect <instance-id>`, then run `python3 ~/.pi-las/activate.py` as the deployment user. Enter the origin without a path, administrator email and password. Open `/login` after the gateway reloads. Configure storage and models in the workspace before running operators.
