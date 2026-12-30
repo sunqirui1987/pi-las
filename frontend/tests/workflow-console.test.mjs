@@ -28,16 +28,50 @@ const node = {
   step_count: 1,
   spec: {
     parameters: ["提示词"],
-    steps: [{ operator_id: "caption", source: "episode", output: "labels" }],
+    steps: [
+      {
+        key: "run",
+        operator_id: "caption",
+        source: "episode",
+        output: "labels",
+      },
+    ],
   },
   fields: [
     {
       output: "labels",
       operator_name: "动作",
-      input_type: "video",
-      view: true,
-      candidates: true,
-      prompt: true,
+      templates: [
+        {
+          id: "run",
+          name: "视频",
+          inputs: [
+            { path: "/video", label: "机位", type: "video", source: "camera" },
+            {
+              path: "/model_name",
+              label: "模型",
+              type: "string",
+              source: "default_model",
+            },
+            { path: "/query", label: "提示", type: "string" },
+            {
+              path: "/candidates",
+              label: "候选",
+              type: "array",
+              item: "string",
+              source: "episode",
+              select: "/tasks",
+            },
+            {
+              path: "/view",
+              label: "视角",
+              type: "string",
+              enum: ["head_mounted", "fixed_camera"],
+            },
+          ],
+          outputs: [{ path: "", type: "object", label: "结果" }],
+        },
+      ],
       action_segments: true,
     },
   ],
@@ -101,6 +135,15 @@ const routes = {
     ],
   },
   ["GET " + flowPath]: flow,
+  ["POST " + flowPath + "/preflight"]: {
+    runnable: true,
+    basis: "frozen",
+    issues: [],
+    episodes: 2,
+    expanded_steps: 2,
+    reused_steps: 0,
+    max_submissions: 2,
+  },
   ["GET " + runs]: { items: [run] },
   ["GET " + runs + "/" + runID]: run,
   "GET /internal/work-nodes": { items: [node] },
@@ -204,6 +247,7 @@ test("选择输入及并发度，重试未确认的整链提交", async (t) => {
     mode: "all",
     dataset_id: "d",
     parallelism: 3,
+    basis: "frozen",
   });
   await click("运行记录");
   await click(/已生成结果数据集/);
@@ -250,33 +294,48 @@ test("节点面板编辑视频绑定并保留历史回执", async (t) => {
   fill(".workflow-episode-choice select", "1");
   await screen.findByText("无匹配项");
   await click("节点配置");
-  await screen.findByPlaceholderText("使用平台默认模型");
+  await screen.findByLabelText("模型来源");
+  await screen.findByText(/最多外发 2 次/);
   fireEvent.change(screen.getByLabelText("提示词"), {
     target: { value: "夹取" },
   });
-  fill('[placeholder="使用平台默认模型"]', "demo");
-  fill('[placeholder="使用 Episode 的任务描述"]', "拿起\n放下");
+  for (const name of ["模型", "提示", "视角", "候选"]) {
+    fireEvent.change(screen.getByLabelText(name + "来源"), {
+      target: { value: "0" },
+    });
+  }
+  fireEvent.change(screen.getByLabelText("模型取值"), {
+    target: { value: "demo" },
+  });
+  fireEvent.change(screen.getByLabelText("提示取值"), {
+    target: { value: "固定输入" },
+  });
+  fireEvent.change(screen.getByLabelText("每行一项"), {
+    target: { value: "拿起\n放下" },
+  });
   const camera = await screen.findByText("front");
   fireEvent.change(camera.closest("select"), { target: { value: "front" } });
-  fireEvent.change(screen.getByText("头戴机位").closest("select"), {
-    target: { value: "head_mounted" },
+  fireEvent.change(screen.getByLabelText("视角取值"), {
+    target: { value: "fixed_camera" },
   });
-  const option = screen.getByRole("option", { name: "固定提示" });
-  fireEvent.change(option.closest("select"), {
-    target: { value: option.value },
-  });
-  fill(".studio-dataset-form textarea", "固定输入");
   await click("保存工作流");
   await until(() =>
-    calls.some(
-      (c) => c.body?.graph?.nodes[0]?.bindings?.labels?.text === "固定输入",
+    calls.some((c) =>
+      c.body?.graph?.nodes[0]?.steps?.[0].bindings.some(
+        (b) => b.value === "固定输入",
+      ),
     ),
   );
   const saved = calls.filter((c) => c.key === "PUT " + flowPath).at(-1).body
     .graph.nodes[0];
   assert.equal(saved.parameters["提示词"], "夹取");
-  assert.deepEqual(saved.bindings.labels.candidates, ["拿起", "放下"]);
-  assert.equal(saved.bindings.labels.camera, "front");
+  const bindings = saved.steps[0].bindings;
+  assert.deepEqual(bindings.find((b) => b.target === "/candidates").value, [
+    "拿起",
+    "放下",
+  ]);
+  assert.equal(bindings.find((b) => b.target === "/video").camera, "front");
+  assert.equal(bindings.find((b) => b.target === "/model_name").value, "demo");
   await click("移除节点");
   await click("撤销");
   await until(() =>

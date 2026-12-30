@@ -6,6 +6,7 @@ export type MissingConnection = "model" | "las";
 
 /** 广场卡片使用的公开信息。 */
 export interface OperatorSummary {
+  supports_workflow?: boolean;
   operator_id: string;
   name: string;
   description: string;

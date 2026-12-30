@@ -19,6 +19,7 @@ const (
 func Definition() operator.TaskDefinition {
 	examples := testExamples()
 	return operator.TaskDefinition{
+		Workflow: workflowSchema(),
 		TaskSummary: operator.TaskSummary{
 			ID:          ID,
 			Name:        "具身标注质检",
@@ -84,7 +85,8 @@ func Definition() operator.TaskDefinition {
 		ExternalData:   "将视频链接、标注和审核规则发送至所选模型。批次和手部姿态仅发送本地检查摘要。请确认数据授权和推理费用。",
 		ExternalAction: "发送并质检",
 		TaskExecution: operator.TaskExecution{
-			ModelField: "model_name",
+			EpisodeMapping: operator.EpisodeMapping{Output: "quality"},
+			ModelField:     "model_name",
 			Dependency: operator.Dependency{
 				Connection:     operator.ModelConnection,
 				ConfigRevision: "annotation-quality-model-v2",

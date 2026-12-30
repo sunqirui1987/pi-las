@@ -48,3 +48,19 @@ func (h *WorkflowHandler) GetRun(w http.ResponseWriter, r *http.Request) {
 	item, err := h.runs.Get(r.Context(), r.PathValue("workflow_id"), r.PathValue("run_id"))
 	respondResult(w, http.StatusOK, item, err)
 }
+
+// Preflight 仅返回当前成员的安全估算，不进入幂等写入路径。
+func (h *WorkflowHandler) Preflight(w http.ResponseWriter, r *http.Request) {
+	var input workflow.RunRequest
+	if err := ReadFormLimit(w, r, &input, 4096); err != nil {
+		Error(w, err)
+		return
+	}
+	id := r.PathValue("workflow_id")
+	result, err := h.runs.Preflight(r.Context(), id, input)
+	if err == nil {
+		logging.FromContext(r.Context()).InfoContext(r.Context(), "workflow.preflight", "workflow_id", id, "runnable", result.Runnable, "issue_count", len(result.Issues))
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	respondResult(w, http.StatusOK, result, err)
+}

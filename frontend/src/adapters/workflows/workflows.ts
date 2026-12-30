@@ -32,19 +32,53 @@ export type FlowNode = {
   x: number;
   y: number;
   parameters?: Record<string, string>;
-  bindings?: Record<string, InputBinding>;
+  steps?: StepBinding[];
   name?: string;
 };
-/** 画布上的步骤输入来源，按节点的输出键定位步骤。 */
+/** 工作节点公开的有序字段，路径为 JSON Pointer。 */
+export type SchemaField = {
+  path: string;
+  label: string;
+  type: string;
+  item?: string;
+  required?: boolean;
+  semantic?: string;
+  accepts?: string;
+  source?: string;
+  select?: string;
+  default?: unknown;
+  enum?: string[];
+  min?: number;
+  max?: number;
+  per_episode?: boolean;
+};
+/** 同一算子可按场景选择不同的可绑定输入及下游结果。 */
+export type WorkflowTemplate = {
+  id: string;
+  name: string;
+  inputs: SchemaField[];
+  outputs: SchemaField[];
+};
+/** 每个稳定步骤键只保存当前模板的字段选择。 */
+export type StepBinding = {
+  key: string;
+  template?: string;
+  bindings: InputBinding[];
+};
+/** 一项绑定只携带目标及所选来源的公开标识。 */
 export type InputBinding = {
-  source: NodeStep["source"] | "upstream" | "annotation";
+  target: string;
+  source:
+    NodeStep["source"] | "upstream" | "annotation" | "default_model" | "camera";
   node_id?: string;
-  field?: string;
-  text?: string;
+  step_key?: string;
+  output?: string;
+  parameter?: string;
+  annotation_id?: string;
+  path?: string;
+  value?: unknown;
   camera?: string;
-  model?: string;
-  view?: string;
-  candidates?: string[];
+  first_available?: boolean;
 };
 /** 有向连线从输出端口到输入端口。 */
 export type FlowEdge = { from: string; to: string };
@@ -64,6 +98,8 @@ export type WorkNodeSummary = NodeRef & {
 };
 /** 单个算子步骤的输入映射和标注字段。 */
 export type NodeStep = {
+  key: string;
+  target?: string;
   operator_id: string;
   source: "episode" | "literal" | "parameter" | "previous";
   field?: string;
@@ -74,17 +110,10 @@ export type NodeStep = {
 export type NodeSpec = { parameters: string[]; steps: NodeStep[] };
 /** 服务端按算子契约提供逐条映射与结果字段。 */
 export type FieldContract = {
+  templates: WorkflowTemplate[];
   operator_name: string;
   output: string;
-  input_type: "" | "text" | "json" | "video";
-  json_type?: "object" | "array" | "number" | "integer" | "boolean" | "null";
   action_segments?: boolean;
-  view?: boolean;
-  prompt?: boolean;
-  candidates?: boolean;
-  output_type: "text";
-  input_required: boolean;
-  output_may_be_empty: boolean;
 };
 /** 节点详情包含所选代码版本的执行定义。 */
 export type WorkNode = WorkNodeSummary & {
@@ -128,13 +157,14 @@ export type RunStep = {
   node_name: string;
   node_id: string;
   operator_id: string;
-  output?: { field: string; type: "text"; text: string };
+  output?: { field: string; type: string; text: string };
   reused?: boolean;
   status: RunStatus;
   code?: string;
 };
 /** 创建运行时明确选择的输入与确认的工作流修订。 */
 export type RunInput = {
+  basis?: string;
   parallelism?: number;
   resume_run_id?: string;
   revision: number;
@@ -240,4 +270,31 @@ export function workflowHistorySelection(params: Pick<URLSearchParams, "get">) {
   const historyID = /^flow_[0-9a-f]{32}$/.test(workflow) ? workflow : "";
   const runID = historyID && /^run_[0-9a-f]{32}$/.test(run) ? run : "";
   return { historyID, runID };
+}
+
+/** 只读预检的阻塞原因与运行时检查项，无法估算时省略计数。 */
+export type Preflight = {
+  runnable: boolean;
+  basis?: string;
+  episodes?: number;
+  expanded_steps?: number;
+  reused_steps?: number;
+  max_submissions?: number;
+  issues: {
+    severity: "blocking" | "runtime";
+    code: string;
+    node_id?: string;
+    step_key?: string;
+    target?: string;
+    message: string;
+    affected_count?: number;
+  }[];
+};
+
+/** 仅编译已保存修订，不创建任务或幂等回执。 */
+export function preflight(id: string, input: RunInput, signal?: AbortSignal) {
+  return request<Preflight>(flowPath(id) + "/preflight", {
+    ...jsonBody("POST", input),
+    signal,
+  });
 }

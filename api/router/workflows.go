@@ -21,6 +21,7 @@ func registerWorkflows(mux *http.ServeMux, h *handler.WorkflowHandler, protected
 	mux.Handle("DELETE /internal/workflows/{workflow_id}", protected(h.DeleteWorkflow))
 	mux.Handle("GET /internal/workflows/{workflow_id}/runs", protected(h.ListRuns))
 	mux.Handle(consoleWorkflowRun, protected(h.GetRun))
+	mux.Handle("POST /internal/workflows/{workflow_id}/preflight", protected(h.Preflight))
 	mux.Handle("POST /internal/workflows/{workflow_id}/runs", protected(h.SubmitRun))
 	mux.Handle("GET /internal/work-nodes", protected(h.ListNode))
 	mux.Handle("GET /internal/work-nodes/{node_id}", protected(h.GetNode))

@@ -34,6 +34,14 @@ func applyIncremental(tx *gorm.DB, tables map[string]*tableShape) ([]string, err
 		}
 		steps = append(steps, "archive_invitations")
 	}
+	if run := tables["pilas_workflow_runs"]; run != nil {
+		if _, found := run.columns["resume_id"]; !found {
+			if err := addResumeOrigin(tx, run); err != nil {
+				return nil, err
+			}
+			steps = append(steps, "workflow_resume_origin")
+		}
+	}
 	// 两类回执必须同时来自未支持隐藏的版本。部分缺列交由最终结构检查拒绝。
 	task := &entity.OperatorTask{}
 	run := &entity.WorkflowRun{}
@@ -167,5 +175,59 @@ func removeSingleAdminIndex(tx *gorm.DB, users *tableShape) error {
 	if err := tx.Migrator().DropIndex(model, singleAdminIndex); err != nil {
 		return migrationError("移除单管理员索引", err)
 	}
+	return nil
+}
+
+// addResumeOrigin 只升级已知的运行结构。终态回执保留原样，切换前须停止旧网关受理。
+func addResumeOrigin(tx *gorm.DB, table *tableShape) error {
+	model := &entity.WorkflowRun{}
+	stmt := &gorm.Statement{DB: tx}
+	if err := stmt.Parse(model); err != nil {
+		return migrationError("解析续跑来源结构", err)
+	}
+	const index = "pilas_workflow_successor"
+	fk := stmt.Schema.Relationships.Relations["Origin"].ParseConstraint()
+	if fk == nil || table.constraints[fk.Name] != "" || table.indexes[index] {
+		return incompatible("续跑来源约束冲突")
+	}
+	source := *table
+	source.columns = maps.Clone(table.columns)
+	source.columns["resume_id"] = columnShape{dataType: "text"}
+	if _, ok := source.columns["center_batch"]; !ok {
+		source.columns["center_batch"] = columnShape{dataType: "text"}
+	}
+	source.indexes = maps.Clone(table.indexes)
+	source.indexes[index] = true
+	source.constraints = maps.Clone(table.constraints)
+	source.constraints[fk.Name] = "f"
+	source.foreignKeys = maps.Clone(table.foreignKeys)
+	source.foreignKeys[fk.Name] = foreignKeyShape{target: model.TableName(), columns: "workspace_id,resume_id", targetColumns: "workspace_id,id", onDelete: "RESTRICT"}
+	if err := source.check(tx, stmt.Schema); err != nil {
+		return err
+	}
+	for _, item := range []any{model, &entity.OperatorTask{}} {
+		var active int64
+		if err := tx.Model(item).Where("status IN ?", []string{"PENDING", "RUNNING"}).Count(&active).Error; err != nil {
+			return migrationError("检查切换前在途任务", err)
+		}
+		if active > 0 {
+			return incompatible("请等待在途任务收束后再升级工作流")
+		}
+	}
+	m := tx.Migrator()
+	if err := m.AddColumn(model, "ResumeID"); err != nil {
+		return migrationError("新增续跑来源", err)
+	}
+	if err := m.CreateIndex(model, index); err != nil {
+		return migrationError("新增续跑唯一约束", err)
+	}
+	if err := m.CreateConstraint(model, "Origin"); err != nil {
+		return migrationError("新增续跑工作空间约束", err)
+	}
+	// 供后续任务中心增量检查复用，最终仍重新读取实际目录。
+	if _, exists := table.columns["center_batch"]; !exists {
+		delete(source.columns, "center_batch")
+	}
+	*table = source
 	return nil
 }

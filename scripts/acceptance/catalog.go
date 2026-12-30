@@ -27,14 +27,13 @@ const (
 
 // catalog 保存待执行的全部模板和当前发布版本的节点。
 type catalog struct {
-	tasks  []operatortask.TaskSubmit
-	nodes  []worknode.Detail
-	inputs map[string]string
+	tasks []operatortask.TaskSubmit
+	nodes []worknode.Detail
 }
 
 // catalog 按游标遍历，拒绝缺项、重复项或与本地发布不匹配的网关。
 func (s *suite) catalog(ctx context.Context) (catalog, error) {
-	result := catalog{inputs: make(map[string]string)}
+	var result catalog
 	ids, err := builtin.IDs()
 	if err != nil {
 		return result, errors.New("发布清单无效")
@@ -76,13 +75,10 @@ func (s *suite) catalog(ctx context.Context) (catalog, error) {
 			if len(examples) == 0 {
 				examples = []operator.TestExample{{ExamplePair: def.ExamplePair}}
 			}
-			for i, example := range examples {
+			for _, example := range examples {
 				data, err := s.input(def.ID, example.ExampleInput)
 				if err != nil {
 					return result, fmt.Errorf("%s %w", def.ID, err)
-				}
-				if i == 0 {
-					result.inputs[def.ID] = string(data)
 				}
 				result.tasks = append(result.tasks, operatortask.TaskSubmit{
 					TaskRef:         operatortask.TaskRef{OperatorID: def.ID},
@@ -109,8 +105,10 @@ func (s *suite) catalog(ctx context.Context) (catalog, error) {
 		return result, err
 	}
 	expected := make(map[string]int)
-	for _, id := range ids {
-		expected["system:"+id] = 1
+	for _, entry := range builtin.Tasks(nil, nil, nil) {
+		if schema := entry.Definition.Workflow; schema != nil {
+			expected["system:"+entry.Definition.ID] = schema.Version
+		}
 	}
 	for _, def := range nodebuiltin.Definitions() {
 		expected[def.ID] = max(expected[def.ID], def.Version)

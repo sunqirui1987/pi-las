@@ -32,6 +32,27 @@ func (r *WorkflowRunRepository) Create(ctx context.Context, row *entity.Workflow
 	if err := pinWorkflowDefinition(session, row, revision); err != nil {
 		return err
 	}
+	if row.ResumeID != nil {
+		// 工作流定义锁串行化不同幂等键，唯一索引再保护同一原运行只能出现一个后继。
+		var origin entity.WorkflowRun
+		err := session.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("workspace_id = ? AND workflow_id = ? AND subject = ?", row.WorkspaceID, row.WorkflowID, row.Subject).
+			Where("id = ? AND status = ?", *row.ResumeID, "FAILED").
+			Take(&origin).Error
+		if err != nil {
+			return databaseError("锁定续跑来源", err)
+		}
+		var count int64
+		err = session.Model(&entity.WorkflowRun{}).
+			Where("workspace_id = ? AND resume_id = ?", row.WorkspaceID, origin.ID).
+			Count(&count).Error
+		if err != nil {
+			return databaseError("检查已有续跑", err)
+		}
+		if count != 0 {
+			return domain.Problem("CONFLICT", "resume_run_id", "已有续跑记录，请查看最新运行")
+		}
+	}
 	if err := session.Create(row).Error; err != nil {
 		return databaseError("登记工作流运行", err)
 	}

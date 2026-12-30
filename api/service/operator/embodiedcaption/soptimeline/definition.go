@@ -18,6 +18,7 @@ var outputExample string
 // Definition 声明候选 SOP 时序标注的场景参数、标注结果和工作节点映射。
 func Definition() operator.TaskDefinition {
 	return operator.TaskDefinition{
+		Workflow: workflowSchema(),
 		TaskSummary: operator.TaskSummary{
 			ID:          "embodied_sop_timeline",
 			Name:        "候选 SOP 时序标注",

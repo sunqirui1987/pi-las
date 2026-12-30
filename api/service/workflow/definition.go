@@ -117,7 +117,7 @@ func (s *Service) Save(ctx context.Context, id string, change Change) (Detail, e
 		if err != nil {
 			return Detail{}, err
 		}
-		if err := validateBindings(node, item.Spec); err != nil {
+		if err := validateBindings(node, item); err != nil {
 			return Detail{}, err
 		}
 		change.Graph.Nodes[i].Name = item.Name

@@ -9,6 +9,8 @@ confirm_external: false
 video_url: ""
 quality_video_url: ""
 # 已登记录制填写 dataset_id，或者填写 recording 的空间和完整 LeRobot V3 目录。
+# LAS 工作流要求每条 Episode 都有 ID 为 las_media 的 object 标注。
+# 标注的 video_url 为本条单目公网 HTTPS 地址，inputs 为符合预检契约的媒体数组。
 dataset_id: ""
 camera: ""
 # 已有连接只复用。仅缺少对应配置时需要填写连接凭证。

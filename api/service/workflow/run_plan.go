@@ -37,10 +37,10 @@ func (s *RunService) compileSteps(ctx context.Context, workspace string, plan []
 				return nil, err
 			}
 			// 输入映射错误定位到画布，依赖故障保留原错误码和安全诊断。
-			if problem.Code == "INVALID_INPUT" {
-				return nil, graphError(node.ID, problem.Message)
-			}
 			located := *problem
+			if problem.Code == "INVALID_INPUT" {
+				located.Code = "INVALID_GRAPH"
+			}
 			located.NodeID = node.ID
 			return nil, errors.Join(&located, err)
 		}

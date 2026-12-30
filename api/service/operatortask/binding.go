@@ -11,6 +11,7 @@ import (
 
 // CatalogCard 只提供缺失的连接类型，不将管理端配置交给浏览器。
 type CatalogCard struct {
+	SupportsWorkflow bool `json:"supports_workflow"`
 	operator.TaskSummary
 	MissingConnection operator.ConnectionKind `json:"missing_connection,omitempty"`
 }
@@ -80,6 +81,7 @@ func (s *TaskService) ListCards(ctx context.Context, workspace, query, category 
 		}
 		cards = append(cards, CatalogCard{
 			TaskSummary:       item.TaskSummary,
+			SupportsWorkflow:  item.SupportsWorkflow,
 			MissingConnection: missing[kind],
 		})
 	}

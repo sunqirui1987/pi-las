@@ -5,7 +5,7 @@ import "time"
 
 // WorkflowRun 固定画布快照、发起人、输入与运行状态。
 type WorkflowRun struct {
-	WorkspaceID    string          `gorm:"column:workspace_id;type:text;primaryKey;not null;index:pilas_workflow_claim,priority:1;index:pilas_workflow_history,priority:1;uniqueIndex:pilas_workflow_active,priority:1,where:ended_at IS NULL"`
+	WorkspaceID    string          `gorm:"column:workspace_id;type:text;primaryKey;not null;uniqueIndex:pilas_workflow_successor,priority:1;index:pilas_workflow_claim,priority:1;index:pilas_workflow_history,priority:1;uniqueIndex:pilas_workflow_active,priority:1,where:ended_at IS NULL"`
 	ID             string          `gorm:"column:id;type:text;primaryKey;not null"`
 	WorkflowID     string          `gorm:"column:workflow_id;type:text;not null;index:pilas_workflow_history,priority:2;uniqueIndex:pilas_workflow_active,priority:2"`
 	ReleaseVersion int             `gorm:"column:version;type:int;not null"`
@@ -25,6 +25,8 @@ type WorkflowRun struct {
 	NextAt         time.Time       `gorm:"column:next_at;type:timestamptz;not null;index:pilas_workflow_claim,priority:3"`
 	DeadlineAt     time.Time       `gorm:"column:deadline_at;type:timestamptz;not null"`
 	Lease          string          `gorm:"column:lease;type:text;not null"`
+	ResumeID       *string         `gorm:"column:resume_id;type:text;uniqueIndex:pilas_workflow_successor,priority:2"`
+	Origin         *WorkflowRun    `gorm:"foreignKey:WorkspaceID,ResumeID;references:WorkspaceID,ID;constraint:OnDelete:RESTRICT"`
 	Release        WorkflowRelease `gorm:"foreignKey:WorkspaceID,WorkflowID,ReleaseVersion;references:WorkspaceID,WorkflowID,Version;constraint:OnDelete:RESTRICT"`
 }
 

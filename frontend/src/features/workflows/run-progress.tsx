@@ -110,10 +110,16 @@ export function RunOverview({
         run.mode === "all" &&
         run.status === "FAILED" &&
         run.code !== "MODEL_RESULT_UNKNOWN" &&
-        run.steps?.some((step) => step.status === "FAILED") &&
+        run.code !== "PROJECTION_INVALID" &&
+        run.steps?.length &&
         !run.steps.some(
           (step) =>
-            step.status === "RUNNING" || step.code === "MODEL_RESULT_UNKNOWN",
+            step.status === "RUNNING" ||
+            [
+              "MODEL_RESULT_UNKNOWN",
+              "PROJECTION_INVALID",
+              "OPERATOR_OUTPUT_INVALID",
+            ].includes(step.code ?? ""),
         ) && (
           <button
             type="button"
@@ -121,7 +127,9 @@ export function RunOverview({
             onClick={onResume}
             title="沿用本次成功步骤，只处理失败和未执行的部分"
           >
-            继续未完成步骤
+            {run.steps.every((step) => step.status === "COMPLETED")
+              ? "仅重试发布"
+              : "继续未完成步骤"}
           </button>
         )}
       {run.result_dataset_id && (

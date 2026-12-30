@@ -61,7 +61,7 @@ func TestWorkflowVideoRun(t *testing.T) {
 	change := workflow.Change{
 		Name: "逐条动作标注",
 		Graph: workflow.Graph{
-			Nodes: []workflow.Node{{ID: "annotate", Ref: worknode.Ref{ID: "system:" + actionTask, Version: 1}}},
+			Nodes: []workflow.Node{{ID: "annotate", Ref: worknode.Ref{ID: "system:" + actionTask, Version: 2}}},
 			Edges: []workflow.Edge{{From: "input", To: "annotate"}, {From: "annotate", To: "output"}},
 		},
 	}
@@ -244,6 +244,7 @@ func TestWorkflowVideoRun(t *testing.T) {
 type workflowVideoModel struct {
 	t            *testing.T
 	clips        int
+	timeline     bool
 	combined     bool
 	sopCandidate string
 }
@@ -270,6 +271,13 @@ func (m *workflowVideoModel) respond(request *http.Request) (*http.Response, err
 	url := body.Messages[0].Content[0].Video.URL
 	encoded, ok := strings.CutPrefix(url, "data:video/mp4;base64,")
 	clip, err := base64.StdEncoding.DecodeString(encoded)
+	if m.timeline && ok && err == nil {
+		var prompt strings.Builder
+		for _, part := range body.Messages[0].Content {
+			prompt.WriteString(part.Text)
+		}
+		return m.timelineResponse(clip, prompt.String())
+	}
 	episode := m.clips
 	if m.combined {
 		episode = m.clips / 2
@@ -309,7 +317,11 @@ func mockVideoWorkflow(t *testing.T, model *workflowVideoModel) (http.Handler, *
 	t.Helper()
 	db := newMemberTestDatabase(t)
 	promoteFixtureActor(t, db)
-	objects := newVideoStorage(t)
+	seconds := episodeSeconds
+	if model.timeline {
+		seconds = 16
+	}
+	objects := videoRecording(t, seconds)
 	client := &http.Client{Transport: annotationTransport(model.respond)}
 	routes, pool := assembleRoutesWithWorkflows(t, db, objects, client, annotationResolver{}, 1)
 	connections, err := store.NewModelConnectionRepository(store.NewDatabase(db), []byte(testKodoKey))
@@ -334,7 +346,7 @@ func TestWorkflowObjectActions(t *testing.T) {
 	change := workflow.Change{
 		Name: "物品与动作",
 		Graph: workflow.Graph{
-			Nodes: []workflow.Node{{ID: "both", Ref: worknode.Ref{ID: "object_actions", Version: 1}}},
+			Nodes: []workflow.Node{{ID: "both", Ref: worknode.Ref{ID: "object_actions", Version: 2}}},
 			Edges: []workflow.Edge{{From: "input", To: "both"}, {From: "both", To: "output"}},
 		},
 	}
@@ -371,11 +383,9 @@ func TestWorkflowSOP(t *testing.T) {
 	model := &workflowVideoModel{t: t, sopCandidate: "放下盒子"}
 	routes, pool, datasetID := mockVideoWorkflow(t, model)
 	node := workflow.Node{
-		ID:  "sop",
-		Ref: worknode.Ref{ID: "system:" + sopTask, Version: 1},
-		Bindings: map[string]worknode.InputBinding{
-			sopTask: {Source: worknode.SourceEpisode, Candidates: []string{"重复", "重复"}},
-		},
+		ID:    "sop",
+		Ref:   worknode.Ref{ID: "system:" + sopTask, Version: 2},
+		Steps: fixtureBindings("run", worknode.InputBinding{Source: "literal", Target: "/candidates", Value: []byte(`["重复","重复"]`)}),
 	}
 	change := workflow.Change{
 		Name: "SOP 标注",
@@ -394,10 +404,7 @@ func TestWorkflowSOP(t *testing.T) {
 		t.Fatal("候选错误应定位到工作节点并阻止派发")
 	}
 	requireIdleQueue(t, t.Context(), pool)
-	flow.Graph.Nodes[0].Bindings[sopTask] = worknode.InputBinding{
-		Source:     worknode.SourceEpisode,
-		Candidates: []string{model.sopCandidate},
-	}
+	flow.Graph.Nodes[0].Steps[0].Bindings[0].Value = []byte(`["放下盒子"]`)
 	input.Revision = updateCacheGraph(t, routes, flow).Revision
 	response := call(routes, http.MethodPost, path, consoleToken, consoleOrigin, "fixed-sop", testDatasetJSON(t, input))
 	accepted := workflowResponse[workflow.RunView](t, response, http.StatusAccepted)

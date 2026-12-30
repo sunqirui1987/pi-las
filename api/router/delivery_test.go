@@ -17,7 +17,7 @@ func TestReviewDelivery(t *testing.T) {
 	change := workflow.Change{
 		Name: "结果复核",
 		Graph: workflow.Graph{
-			Nodes: []workflow.Node{{ID: "actions", Ref: worknode.Ref{ID: "system:" + actionTask, Version: 1}}},
+			Nodes: []workflow.Node{{ID: "actions", Ref: worknode.Ref{ID: "system:" + actionTask, Version: 2}}},
 			Edges: []workflow.Edge{{From: "input", To: "actions"}, {From: "actions", To: "output"}},
 		},
 	}

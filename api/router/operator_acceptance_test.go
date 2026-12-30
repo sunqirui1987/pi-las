@@ -15,10 +15,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/parquet-go/parquet-go"
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/logging"
 	"github.com/sunqirui1987/pi-las/api/migration"
 	"github.com/sunqirui1987/pi-las/api/service/account"
+	"github.com/sunqirui1987/pi-las/api/service/dataset"
 	"github.com/sunqirui1987/pi-las/api/service/operator/las/depth"
 	"github.com/sunqirui1987/pi-las/api/service/operator/las/precheck"
 	"github.com/sunqirui1987/pi-las/api/storage"
@@ -63,13 +65,13 @@ func TestOperatorAcceptance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := newVideoStorage(t)
+	source := acceptanceRecording(t)
 	source.grants = grants
 	bucket := &acceptanceBucket{deliveryBucket: &deliveryBucket{
 		datasetStorage: source,
 		files:          make(map[string][]byte),
 	}}
-	cloud := &acceptanceCloud{}
+	cloud := &acceptanceCloud{media: make(map[string]bool)}
 	routes, pool := assemblePublishedRoutes(t, db, bucket, &http.Client{Transport: cloud}, lasResolver{}, 1, nil)
 	logger := logging.New(io.Discard)
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -129,6 +131,9 @@ func TestOperatorAcceptance(t *testing.T) {
 	if !strings.Contains(logs.String(), "通过 18，失败 0") || strings.Count(logs.String(), "导出 ") != 8 {
 		t.Fatal("验收未覆盖全部模板与工作流")
 	}
+	if len(cloud.media) != 4 {
+		t.Fatal("两个 LAS 算子均须分别收到两条不同的媒体来源")
+	}
 	if !cloud.chained {
 		t.Fatal("SOP 未收到上游动作结果")
 	}
@@ -138,13 +143,14 @@ func TestOperatorAcceptance(t *testing.T) {
 // acceptanceCloud 只接受模拟连接，单个 worker 顺序检查真实派发正文。
 type acceptanceCloud struct {
 	chained bool
+	media   map[string]bool
 }
 
 // RoundTrip 以供应商协议返回模拟响应，未知请求一律失败。
 func (m *acceptanceCloud) RoundTrip(r *http.Request) (*http.Response, error) {
 	defer r.Body.Close()
 	if r.URL.Host == "operator.las.cn-beijing.volces.com" && r.Header.Get("Authorization") == "Bearer "+lasSecret {
-		return mockLakeCall(r)
+		return m.mockLakeCall(r)
 	}
 	if r.URL.String() != "https://model.example.test/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer "+fixtureModelKey {
 		return nil, errors.New("非预期外发")
@@ -188,15 +194,24 @@ func (m *acceptanceCloud) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 // mockLakeCall 每次派发生成独立上游编号，只有查询才返回对应示例产物。
-func mockLakeCall(r *http.Request) (*http.Response, error) {
+func (m *acceptanceCloud) mockLakeCall(r *http.Request) (*http.Response, error) {
 	var req struct {
 		Operator string `json:"operator_id"`
 		Task     string `json:"task_id"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(body, &req); err != nil {
 		return nil, err
 	}
 	if r.URL.Path == "/api/v1/submit" {
+		for _, name := range []string{"sample-0.mp4", "sample-1.mp4"} {
+			if bytes.Contains(body, []byte(name)) {
+				m.media[req.Operator+"/"+name] = true
+			}
+		}
 		return lasResponse(200, fmt.Sprintf(`{"metadata":{"task_id":"%s","task_status":"PENDING","business_code":"0"}}`, domain.ID("mock_"))), nil
 	}
 	if r.URL.Path != "/api/v1/poll" || !strings.HasPrefix(req.Task, "mock_") {
@@ -250,4 +265,34 @@ func verifyStorageOnly(t *testing.T, cfg acceptance.Config, transport http.Round
 	if err == nil || rejects != 18 || !strings.Contains(logs.String(), "通过 0，失败 18") || strings.Contains(logs.String(), "private-rejection") {
 		t.Fatal("仅七牛模式未正确复用配置、汇总全部失败或过滤上游正文")
 	}
+}
+
+// acceptanceEpisode 在独立索引中声明每条可供 LAS 使用的模拟业务输入。
+type acceptanceEpisode struct {
+	episodeRow
+	Annotations string `parquet:"pi_las/annotations"`
+}
+
+// acceptanceRecording 在双色视频索引中写入两个独立媒体标识，避免用固定样本掩盖串条。
+func acceptanceRecording(t *testing.T) *datasetStorage {
+	t.Helper()
+	source := newVideoStorage(t)
+	const key = "raw/episodes/meta/episodes/chunk-000/file-000.parquet"
+	body := source.bodies[key]
+	rows, err := parquet.Read[episodeRow](bytes.NewReader(body), int64(len(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var indexed []acceptanceEpisode
+	for _, row := range rows {
+		url := fmt.Sprintf("https://video.example.test/sample-%d.mp4", row.Index)
+		value := fmt.Sprintf(`{"video_url":%q,"inputs":[{"id":"video1","type":"input_video","video_uri":%q}]}`, url, url)
+		annotations, err := json.Marshal([]dataset.Annotation{{ID: "las_media", Field: "media", ValueType: "object", Text: value}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		indexed = append(indexed, acceptanceEpisode{episodeRow: row, Annotations: string(annotations)})
+	}
+	source.bodies[key] = parquetBytes(t, indexed)
+	return storageFromBodies(source.bodies)
 }

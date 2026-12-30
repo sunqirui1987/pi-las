@@ -17,7 +17,8 @@ import { useResource } from "../shared/use-resource";
 import { Canvas } from "./canvas";
 import { CanvasButton, StudioHeader } from "./canvas-chrome";
 import { InputDatasetSettings, OutputDatasetSettings } from "./canvas-datasets";
-import { NodeBindings, useBindingChoices } from "./node-bindings";
+import { NodeBindings } from "./node-bindings";
+import { useBindingChoices } from "./use-binding-choices";
 import { NodeInspector } from "./node-inspector";
 import { RunOverview } from "./run-progress";
 import { RunHistory } from "./run-panel";
@@ -25,6 +26,7 @@ import { runModeText, summarizeRun, isHistoricalRun } from "./run-status";
 import { useWorkflowEditor } from "./use-workflow-editor";
 import {
   useRunReceipt,
+  usePreflight,
   useWorkflowInputs,
   useWorkflowSubmit,
 } from "./use-workflow-run";
@@ -94,6 +96,19 @@ function WorkflowEditor({
   const active =
     currentRun?.status === "PENDING" || currentRun?.status === "RUNNING";
   const runUnavailable = runBusy || active;
+  const preview = usePreflight(
+    item.workflow_id,
+    dataset && !editor.unsaved && !active
+      ? {
+          revision: editor.revision,
+          dataset_id: datasetID,
+          mode: "all",
+          parallelism,
+        }
+      : undefined,
+  );
+  const estimate = preview.value;
+  const issue = estimate?.issues[0];
   const editable = !runBusy;
   const conflict = editor.status === "conflict";
   const error =
@@ -191,14 +206,22 @@ function WorkflowEditor({
       const revision = await editor.flush();
       if (revision === undefined || window.location.href !== url.href) return;
       setSubmittedWithoutReceipt(true);
-      const result = await execution.submit({
-        revision,
-        dataset_id: dataset.dataset_id,
-        mode,
-        target_node_id: target,
-        parallelism,
-        resume_run_id: resume,
-      });
+      const result = await execution.submit(
+        {
+          revision,
+          dataset_id: dataset.dataset_id,
+          mode,
+          target_node_id: target,
+          parallelism,
+          resume_run_id: resume,
+        },
+        mode === "all" && !resume && revision === editor.revision
+          ? estimate?.basis
+          : undefined,
+      );
+      if (!result) {
+        preview.refresh();
+      }
       if (!result || window.location.href !== url.href) return;
       setAccepted(result);
       showReceipt(result.run_id);
@@ -250,7 +273,7 @@ function WorkflowEditor({
               ...node,
               ref: { node_id: version.node_id, version: version.version },
               parameters: {},
-              bindings: {},
+              steps: node.steps,
             }
           : node,
       ),
@@ -302,6 +325,48 @@ function WorkflowEditor({
                 onNavigate={protectEdits}
               />
             )
+          )}
+          {!active && dataset && !editor.unsaved && (
+            <section
+              className="studio-estimate"
+              aria-label="整链预检"
+              role="status"
+            >
+              {preview.error ? (
+                <>
+                  <span>{preview.error}</span>
+                  <button type="button" onClick={preview.retry}>
+                    重新预检
+                  </button>
+                </>
+              ) : estimate?.runnable ? (
+                <>
+                  <span>
+                    全部运行 · {estimate.episodes} 条 Episode ·{" "}
+                    {estimate.expanded_steps} 步 · 最多外发{" "}
+                    {estimate.max_submissions} 次 · 复用 {estimate.reused_steps}{" "}
+                    步
+                  </span>
+                  {issue && (
+                    <small title={issue.message}>
+                      有 {estimate.issues.length} 项待上游返回后校验
+                    </small>
+                  )}
+                </>
+              ) : (
+                <>
+                  <span>{issue?.message ?? "正在预检…"}</span>
+                  {issue?.node_id && (
+                    <button
+                      type="button"
+                      onClick={() => locateNode(issue.node_id!)}
+                    >
+                      定位节点
+                    </button>
+                  )}
+                </>
+              )}
+            </section>
           )}
           <div className="studio-workspace" data-inspecting={inspecting}>
             <Canvas
@@ -383,7 +448,14 @@ function WorkflowEditor({
                 )}
                 {selected && (
                   <>
-                    <ResourceFeedback {...nodeDetail} />
+                    {swappable && nodeDetail.error ? (
+                      <p role="alert">
+                        当前节点版本无法读取。升级到 v{swappable.version}{" "}
+                        后，请重新核对每项输入来源再运行。
+                      </p>
+                    ) : (
+                      <ResourceFeedback {...nodeDetail} />
+                    )}
                     {details?.spec.parameters.map((field) => (
                       <label key={field}>
                         {field}
@@ -418,8 +490,8 @@ function WorkflowEditor({
                           choices={bindings.choices}
                           cameras={bindings.cameras}
                           editable={editable}
-                          onBinding={(field, binding) =>
-                            editor.binding(selected, field, binding)
+                          onBinding={(step, target) =>
+                            editor.binding(selected, step, target)
                           }
                           onFinish={editor.finishParameter}
                         />

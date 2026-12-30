@@ -95,7 +95,7 @@ func (s *RunService) advanceStep(ctx context.Context, row entity.WorkflowRun, in
 	}
 	if group[0].Position == step.Position && row.Mode != ModeNode {
 		scope := RunScope{Workspace: row.WorkspaceID, Workflow: row.WorkflowID, Subject: row.Subject}
-		result, err := s.findArtifact(ctx, scope, row.InputID, snapshot, group, steps)
+		result, err := s.findArtifact(ctx, scope, row.InputID, snapshot, plan.Calls, group, steps)
 		if err != nil {
 			return err
 		}
@@ -131,7 +131,7 @@ func (s *RunService) advanceStep(ctx context.Context, row entity.WorkflowRun, in
 }
 
 // completeStep 在租约内提交已确认的结果，只有完整的本地节点才生成缓存。
-func (s *RunService) completeStep(ctx context.Context, row entity.WorkflowRun, step entity.WorkflowRunStep, group, steps []entity.WorkflowRunStep, snapshot dataset.ResultSnapshot, output string) error {
+func (s *RunService) completeStep(ctx context.Context, row entity.WorkflowRun, step entity.WorkflowRunStep, group, steps []entity.WorkflowRunStep, calls map[int]operatortask.EpisodeCall, snapshot dataset.ResultSnapshot, output string) error {
 	err := s.repo.Advance(ctx, row, func(tx context.Context, current *entity.WorkflowRun) error {
 		current.NextAt = time.Now().UTC()
 		step.Status = runCompleted
@@ -139,7 +139,7 @@ func (s *RunService) completeStep(ctx context.Context, row entity.WorkflowRun, s
 		if group[len(group)-1].Position == step.Position && !slices.ContainsFunc(group, func(item entity.WorkflowRunStep) bool {
 			return item.Execution == ""
 		}) {
-			result, err := newArtifact(row, snapshot, group, steps, step)
+			result, err := newArtifact(row, snapshot, calls, group, steps, step)
 			if err != nil {
 				return err
 			}

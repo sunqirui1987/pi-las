@@ -8,6 +8,8 @@ import (
 
 // Error 只包含可以暴露给调用方的诊断，不得放入响应原文、地址或凭证。
 type Error struct {
+	StepKey   string `json:"step_key,omitempty"`
+	Episode   *int64 `json:"first_episode,omitempty"`
 	Code      string `json:"code"`
 	Message   string `json:"message"`
 	RequestID string `json:"request_id"`

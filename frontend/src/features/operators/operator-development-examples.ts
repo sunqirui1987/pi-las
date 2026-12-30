@@ -23,6 +23,7 @@ var outputExample string
 // Definition 提供广场卡片、输入限制和同一次调用的示例。
 func Definition() operator.TaskDefinition {
 	return operator.TaskDefinition{
+		Workflow: workflowSchema(),
 		TaskSummary: operator.TaskSummary{
 			ID:          "normalize_text",
 			Name:        "文本规范化",
@@ -183,3 +184,31 @@ export const releaseCode = `{
 		return normalizetext.NewTask()
 	},
 },`;
+
+/** 由文本算子在自己的包内声明工作流能力和版本。 */
+export const schemaCode = `// 本文件定义文本规范化在工作流中的可选来源与结果类型。
+package normalizetext
+
+import "github.com/sunqirui1987/pi-las/api/service/operator"
+
+// workflowSchema 要求成员为每个实例选择一条文本来源。
+func workflowSchema() *operator.WorkflowSchema {
+	return &operator.WorkflowSchema{
+		Version: 1,
+		Templates: []operator.WorkflowTemplate{{
+			ID:   "run",
+			Name: "规范化文本",
+			Inputs: []operator.Field{{
+				Label:    "原文",
+				Type:     "string",
+				Required: true,
+				Min:      1,
+				Max:      256,
+			}},
+			Outputs: []operator.Field{{
+				Label: "规范化结果",
+				Type:  "string",
+			}},
+		}},
+	}
+}`;

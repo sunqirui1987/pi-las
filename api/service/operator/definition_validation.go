@@ -80,7 +80,7 @@ func (d TaskDefinition) validatePair(pair ExamplePair) error {
 	if len(pair.ExampleInput) > MaxTaskData || len(pair.ExampleOutput) > MaxTaskData {
 		return errors.New("输入或输出示例超过限制")
 	}
-	if !json.Valid(pair.ExampleInput) || !json.Valid(pair.ExampleOutput) {
+	if !UniqueJSON(pair.ExampleInput) || !UniqueJSON(pair.ExampleOutput) {
 		return errors.New("输入与输出须成对提供合法 JSON")
 	}
 	if !d.MatchesInputType(pair.ExampleInput) {

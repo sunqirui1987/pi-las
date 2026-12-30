@@ -195,6 +195,20 @@ type resumableOperator struct {
 // resumableDefinition 用 null 输入和字符串输出覆盖其他 JSON 类型。
 func resumableDefinition() operator.TaskDefinition {
 	return operator.TaskDefinition{
+		Workflow: &operator.WorkflowSchema{
+			Version: 1,
+			Templates: []operator.WorkflowTemplate{{
+				ID:   "run",
+				Name: "逐条执行",
+				Inputs: []operator.Field{{
+					Type:     "null",
+					Label:    "输入",
+					Source:   "episode",
+					Required: true,
+				}},
+				Outputs: []operator.Field{{Type: "string", Label: "结果"}},
+			}},
+		},
 		TaskSummary:  operator.TaskSummary{ID: remoteTask, Name: "远端替身", Category: "测试"},
 		ExternalData: "模拟外发",
 		TaskInput: operator.TaskInput{

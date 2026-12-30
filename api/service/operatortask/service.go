@@ -224,7 +224,7 @@ func validateTaskInput(def operator.TaskDefinition, data json.RawMessage, field 
 
 // validateTaskData 允许任意 JSON 值，保留数字和显式 null，不返回样本内容。
 func validateTaskData(payload json.RawMessage) error {
-	if len(payload) > operator.MaxTaskData || !json.Valid(payload) {
+	if len(payload) > operator.MaxTaskData || !operator.UniqueJSON(payload) {
 		return domain.Problem("INVALID_INPUT", "data", "必须提供有效 JSON，大小不能超过 512 KiB")
 	}
 	return nil

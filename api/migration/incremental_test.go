@@ -245,3 +245,39 @@ func TestTaskCenterUpgrade(t *testing.T) {
 		t.Fatal("升级后历史回执应原样保留并默认可见")
 	}
 }
+
+// TestResumeOriginUpgrade 复现旧工作台结构，验证有在途任务时回滚，收束后可以重复升级。
+func TestResumeOriginUpgrade(t *testing.T) {
+	db := testdb.Open(t).WithContext(t.Context())
+	if err := migration.Apply(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	run := &entity.WorkflowRun{}
+	if err := db.Migrator().DropColumn(run, "ResumeID"); err != nil {
+		t.Fatal(err)
+	}
+	task := entity.OperatorTask{
+		WorkspaceID: domain.WorkspaceID,
+		ID:          domain.ID("task_"),
+		Status:      "PENDING",
+		Input:       []byte("fixture"),
+	}
+	if err := db.Create(&task).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := migration.Apply(t.Context(), db); err == nil || db.Migrator().HasColumn(run, "ResumeID") {
+		t.Fatal("未收束时不能切换")
+	}
+	updated := db.Model(&entity.OperatorTask{}).Where("workspace_id = ? AND id = ? AND status = ?", task.WorkspaceID, task.ID, "PENDING").Update("status", "COMPLETED")
+	if updated.Error != nil || updated.RowsAffected != 1 {
+		t.Fatal("无法收束夹具任务")
+	}
+	for range 2 {
+		if err := migration.Apply(t.Context(), db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !db.Migrator().HasColumn(run, "ResumeID") || !db.Migrator().HasIndex(run, "pilas_workflow_successor") {
+		t.Fatal("缺少续跑来源或唯一约束")
+	}
+}

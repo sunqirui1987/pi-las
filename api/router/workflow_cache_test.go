@@ -29,7 +29,7 @@ func TestWorkflowNodeCache(t *testing.T) {
 	flow := saveFixtureWorkflow(t, routes)
 	dataID := workflowRecording(t, db, routes)
 	second := workflow.Node{ID: "second", Ref: flow.Graph.Nodes[0].Ref, X: 250,
-		Bindings: map[string]worknode.InputBinding{"greeting": {Source: "upstream", NodeID: "greet", Field: "greeting"}},
+		Steps: fixtureBindings("run", worknode.InputBinding{Source: "upstream", NodeID: "greet", Output: "greeting"}),
 	}
 	flow.Graph.Nodes = append(flow.Graph.Nodes, second)
 	flow.Graph.Edges[1].To = second.ID
@@ -102,25 +102,25 @@ func TestWorkflowNodeCache(t *testing.T) {
 	if len(annotations) != 2 || annotations[0].ID == annotations[1].ID {
 		t.Fatal("两个实例的同名输出必须保留各自的数据集标注")
 	}
-	flow.Graph.Nodes[0].Bindings = map[string]worknode.InputBinding{"greeting": {Source: "literal", Text: "updated"}}
+	flow.Graph.Nodes[0].Steps = fixtureBindings("run", worknode.InputBinding{Source: "literal", Value: []byte(`"updated"`)})
 	flow = updateCacheGraph(t, routes, flow)
 	input.Revision = flow.Revision
 	assertCacheRun(t, complete("changed"), []bool{false, false, false, false}, "Hello, Hello, updated!!", true)
 	assertWorkflowTaskCount(t, db, 10)
-	flow.Graph.Nodes[1].Bindings["greeting"] = worknode.InputBinding{Source: "literal", Text: "only downstream"}
+	flow.Graph.Nodes[1].Steps[0].Bindings[0] = worknode.InputBinding{Source: "literal", Value: []byte(`"only downstream"`)}
 	flow = updateCacheGraph(t, routes, flow)
 	input.Revision = flow.Revision
 	assertCacheRun(t, complete("downstream"), []bool{true, true, false, false}, "Hello, only downstream!", true)
 	assertWorkflowTaskCount(t, db, 12)
 
-	flow.Graph.Nodes[0].Bindings["greeting"] = worknode.InputBinding{Source: "annotation", Field: annotations[1].ID}
+	flow.Graph.Nodes[0].Steps[0].Bindings[0] = worknode.InputBinding{Source: "annotation", AnnotationID: annotations[1].ID}
 	flow = updateCacheGraph(t, routes, flow)
 	input = workflow.RunRequest{Revision: flow.Revision, DatasetID: full.ResultID, Mode: workflow.ModeNode, TargetNodeID: "greet"}
 	assertCacheRun(t, complete("annotation"), []bool{false, false}, "Hello, Hello, Hello, 1!!!", false)
 	assertWorkflowTaskCount(t, db, 14)
 
-	flow.Graph.Nodes[0].Bindings["greeting"] = worknode.InputBinding{Source: "literal", Text: strings.Repeat("a", 80)}
-	flow.Graph.Nodes[1].Bindings["greeting"] = worknode.InputBinding{Source: "upstream", NodeID: "greet", Field: "greeting"}
+	flow.Graph.Nodes[0].Steps[0].Bindings[0] = worknode.InputBinding{Source: "literal", Value: []byte(`"` + strings.Repeat("a", 80) + `"`)}
+	flow.Graph.Nodes[1].Steps[0].Bindings[0] = worknode.InputBinding{Source: "upstream", NodeID: "greet", Output: "greeting"}
 	flow = updateCacheGraph(t, routes, flow)
 	input = workflow.RunRequest{Revision: flow.Revision, DatasetID: dataID, Mode: workflow.ModeAll}
 	failed := complete("bad-chain")
@@ -188,7 +188,11 @@ func assertCacheRun(t *testing.T, run workflow.RunView, reused []bool, lastText 
 		t.Fatalf("终态、步骤数或发布范围不符：%s %s，步骤 %d", run.Status, run.Code, len(run.Steps))
 	}
 	for index, step := range run.Steps {
-		if step.Reused != reused[index] || step.Output == nil || step.Output.Type != "text" {
+		expectedType := "string"
+		if step.OperatorID == "test.Projection" {
+			expectedType = "object"
+		}
+		if step.Reused != reused[index] || step.Output == nil || step.Output.Type != expectedType {
 			t.Fatalf("第 %d 步复用状态或已提交的文本不符", index+1)
 		}
 	}
@@ -205,4 +209,9 @@ func assertWorkflowTaskCount(t *testing.T, db *gorm.DB, expected int64) {
 	if err != nil || count != expected {
 		t.Fatalf("内部算子任务数应为 %d，实际 %d：%v", expected, count, err)
 	}
+}
+
+// fixtureBindings 构造只有一个已选择步骤的测试节点。
+func fixtureBindings(key string, b ...worknode.InputBinding) []worknode.StepBinding {
+	return []worknode.StepBinding{{Key: key, Bindings: b}}
 }

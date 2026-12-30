@@ -27,9 +27,7 @@ func TestWorkflowPreview(t *testing.T) {
 	node := &flow.Graph.Nodes[0]
 	node.X = -80
 	node.Y = 215.5
-	node.Bindings = map[string]worknode.InputBinding{
-		"greeting": {Source: "literal", Text: "private-example-input"},
-	}
+	node.Steps = fixtureBindings("run", worknode.InputBinding{Source: "literal", Value: []byte(`"private-example-input"`)})
 	updateCacheGraph(t, routes, flow)
 	response := accountCall(routes, http.MethodGet, consoleWorkflows, other, "", "")
 	items := workflowResponse[struct{ Items []workflow.DirectoryItem }](t, response, http.StatusOK).Items

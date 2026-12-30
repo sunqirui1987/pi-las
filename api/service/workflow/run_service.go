@@ -82,6 +82,7 @@ func NewRunService(flows *Service, datasets *dataset.DatasetService, accounts Ru
 
 // RunRequest 使用最后保存的工作流修订和一个已登记数据集。
 type RunRequest struct {
+	Basis        string `json:"basis,omitempty"`
 	Parallelism  int    `json:"parallelism,omitempty"`
 	ResumeID     string `json:"resume_run_id,omitempty"`
 	Mode         string `json:"mode,omitempty"`
@@ -126,6 +127,9 @@ type RunStepView struct {
 
 // PreparedRun 传递已固定的录制清单与有界步骤，只由服务端生成。
 type PreparedRun struct {
+	basis    string
+	payload  []byte
+	plan     operatortask.WorkflowSnapshot
 	calls    map[int]operatortask.EpisodeCall
 	scope    RunScope
 	request  RunRequest
@@ -195,6 +199,9 @@ func (s *RunService) Prepare(ctx context.Context, id string, input RunRequest) (
 			return PreparedRun{}, err
 		}
 	}
+	if err := prepared.freeze(); err != nil {
+		return PreparedRun{}, err
+	}
 	return prepared, nil
 }
 
@@ -211,27 +218,17 @@ func (s *RunService) Submit(ctx context.Context, input PreparedRun, requestID st
 	if err := s.datasets.CheckWorkflowBinding(ctx, input.request.DatasetID, input.snapshot); err != nil {
 		return RunView{}, err
 	}
-	plan := operatortask.WorkflowSnapshot{
-		ResultSnapshot: input.snapshot,
-		Calls:          input.calls,
-		Parallelism:    max(1, input.request.Parallelism),
-		ResumeID:       input.request.ResumeID,
-	}
-	if err := s.nodes.CheckDependencies(ctx, scope.Workspace, plan); err != nil {
+	if err := s.nodes.CheckDependencies(ctx, scope.Workspace, input.plan); err != nil {
 		return RunView{}, err
-	}
-	payload, err := json.Marshal(plan)
-	if err != nil {
-		return RunView{}, err
-	}
-	if len(payload) > 32<<20 {
-		return RunView{}, domain.Problem("DATASET_LIMIT", "dataset_id", "运行计划过大，请分批处理")
 	}
 	now := time.Now().UTC()
 	row := entity.WorkflowRun{WorkspaceID: scope.Workspace, ID: domain.ID("run_"), WorkflowID: scope.Workflow,
-		Subject: scope.Subject, InputID: input.request.DatasetID, Snapshot: payload, Revision: input.request.Revision,
+		Subject: scope.Subject, InputID: input.request.DatasetID, Snapshot: input.payload, Revision: input.request.Revision,
 		Mode: input.request.Mode, TargetNodeID: input.request.TargetNodeID,
 		RequestID: requestID, Status: runPending, StartedAt: now, NextAt: now, DeadlineAt: now.Add(runLifetime)}
+	if input.request.ResumeID != "" {
+		row.ResumeID = &input.request.ResumeID
+	}
 	if input.request.Mode == ModeNode {
 		if err := s.checkReuseQualification(ctx, row, pinnedSteps(input.steps, row.TargetNodeID)); err != nil {
 			return RunView{}, err
@@ -313,7 +310,7 @@ func runView(row entity.WorkflowRun, steps []entity.WorkflowRunStep, calls map[i
 		item.WindowEnd = call.WindowEnd
 		item.Partial = call.Partial
 		if step.Status == runCompleted {
-			item.Output = &OutputValue{Field: step.OutputField, Type: worknode.TextType, Text: step.OutputText}
+			item.Output = &OutputValue{Field: step.OutputField, Type: call.Output.Type, Text: step.OutputText}
 			item.Reused = step.TaskID == nil
 		}
 		view.Steps = append(view.Steps, item)

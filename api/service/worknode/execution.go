@@ -3,6 +3,7 @@ package worknode
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
@@ -20,25 +21,11 @@ const (
 // SubmitStep 在父运行事务中绑定当前 Episode 的实际输入，不允许跨条或读取未提交值。
 func (s *Service) SubmitStep(ctx context.Context, step entity.WorkflowRunStep, steps []entity.WorkflowRunStep, calls map[int]operatortask.EpisodeCall, requestID string) (string, error) {
 	call := calls[step.Position]
-	text := step.InputText
-	if step.Previous != 0 {
-		if step.Previous < 1 || step.Previous >= step.Position || step.Previous > len(steps) {
-			return "", domain.Problem("INVALID_INPUT", "source", "步骤引用的位置无效")
-		}
-		previous := steps[step.Previous-1]
-		if previous.Episode != step.Episode || previous.RunID != step.RunID || previous.Status != stepCompleted {
-			return "", domain.Problem("INVALID_INPUT", "source", "本条 Episode 缺少前序结果")
-		}
-		text = previous.OutputText
-		if call.WindowEnd > 0 && calls[previous.Position].Mapping.WindowKind != "" {
-			selected, err := windowContext(text, call)
-			if err != nil {
-				return "", err
-			}
-			text = selected
-		}
+	template, ok := s.contracts[step.OperatorID].Template(call.Template)
+	if !ok {
+		return "", domain.Problem("INVALID_INPUT", "template", "工作节点模板已失效")
 	}
-	payload, err := stepPayload(call, text)
+	payload, err := assemble(template, call, step, steps, calls)
 	if err != nil {
 		return "", err
 	}
@@ -66,29 +53,7 @@ func (s *Service) PollStep(ctx context.Context, step entity.WorkflowRunStep, ste
 	case stepPending, stepRunning:
 		return nil, nil
 	case stepCompleted:
-		output, err := stepOutput(call, task.Data)
-		if err != nil {
-			return nil, err
-		}
-		if call.WindowEnd > 0 && !call.Partial {
-			output, err = mergeWindows(steps, step, snapshot.Calls, output)
-			if err != nil {
-				return nil, err
-			}
-		}
-		if !call.Mapping.ActionSegments {
-			return &output, nil
-		}
-		// 先在副本上验证动作区间，下游只能看到能写回该条录制的值。
-		for _, sample := range snapshot.Samples {
-			if sample.Episode.Index == step.Episode {
-				if err := sample.ApplyActionSummary(output); err != nil {
-					return nil, err
-				}
-				return &output, nil
-			}
-		}
-		return nil, domain.Problem("INPUT_REVISION_CHANGED", "episode", "找不到工作节点对应的 Episode")
+		return s.projectStep(step, steps, snapshot, call, task.Data)
 	default:
 		return nil, domain.Problem(task.Metadata.Code, "", task.Metadata.Message)
 	}
@@ -106,9 +71,18 @@ func ApplyResult(sample *dataset.PreviewSample, step entity.WorkflowRunStep, cal
 		Node:       step.NodeName,
 		Field:      step.OutputField,
 		Kind:       call.Mapping.WindowKind,
+		ValueType:  call.Output.Type,
+		Semantic:   call.Output.Semantic,
 		OperatorID: step.OperatorID,
 		Text:       step.OutputText,
 	})
+	encoded, err := json.Marshal(sample.Annotations)
+	if err != nil {
+		return err
+	}
+	if len(sample.Annotations) > 64 || len(encoded) > 8<<20 {
+		return domain.Problem("DATASET_LIMIT", "annotations", "标注数量或编码体积超出导出上限")
+	}
 	return nil
 }
 
@@ -155,4 +129,57 @@ func (s *Service) CheckReuse(ctx context.Context, workspace string, steps []enti
 		}
 	}
 	return nil
+}
+
+// RecoverStep 仅对本人原运行的已确认失败允许再次执行，已成功的子任务只重做本地投影。
+func (s *Service) RecoverStep(ctx context.Context, step entity.WorkflowRunStep, steps []entity.WorkflowRunStep, snapshot operatortask.WorkflowSnapshot) (*string, error) {
+	task, err := s.tasks.PollWorkflow(ctx, operatortask.TaskPoll{
+		TaskRef: operatortask.TaskRef{OperatorID: step.OperatorID},
+		ID:      *step.TaskID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if task.Metadata.Status == stepCompleted {
+		value, err := s.projectStep(step, steps, snapshot, snapshot.Calls[step.Position], task.Data)
+		if err != nil {
+			return nil, domain.Problem("CONFLICT", "resume_run_id", "算子已成功，原结果不符合标注契约，禁止重新派发")
+		}
+		return value, nil
+	}
+	if task.Metadata.Status != "FAILED" || task.Metadata.Code == "MODEL_RESULT_UNKNOWN" || task.Metadata.Code == "OPERATOR_OUTPUT_INVALID" {
+		return nil, domain.Problem("CONFLICT", "resume_run_id", "原任务未收束或结果不可重试")
+	}
+	return nil, nil
+}
+
+// projectStep 从成功回执转换标注，失败保留原任务号供定位。
+func (s *Service) projectStep(step entity.WorkflowRunStep, steps []entity.WorkflowRunStep, snapshot operatortask.WorkflowSnapshot, call operatortask.EpisodeCall, data []byte) (*string, error) {
+	template, ok := s.contracts[step.OperatorID].Template(call.Template)
+	if !ok {
+		return nil, domain.Problem("CONFLICT", "template", "任务模板已变化")
+	}
+	output, err := projectOutput(template, call, data)
+	if err != nil {
+		return nil, domain.Problem("PROJECTION_INVALID", "output", "算子已完成，结果类型、时间或大小不符合标注限制")
+	}
+	if call.WindowEnd > 0 && !call.Partial {
+		output, err = mergeWindows(steps, step, snapshot.Calls, output)
+		if err != nil {
+			return nil, domain.Problem("PROJECTION_INVALID", "output", "算子已完成，结果类型、时间或大小不符合标注限制")
+		}
+	}
+	if !call.Mapping.ActionSegments {
+		return &output, nil
+	}
+	// 先在副本上验证动作区间，下游只能看到能写回该条录制的值。
+	for _, sample := range snapshot.Samples {
+		if sample.Episode.Index == step.Episode {
+			if err := sample.ApplyActionSummary(output); err != nil {
+				return nil, domain.Problem("PROJECTION_INVALID", "output", "算子已完成，结果类型、时间或大小不符合标注限制")
+			}
+			return &output, nil
+		}
+	}
+	return nil, domain.Problem("INPUT_REVISION_CHANGED", "episode", "找不到工作节点对应的 Episode")
 }

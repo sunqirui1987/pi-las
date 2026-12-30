@@ -69,20 +69,15 @@ func TestEpisodeProjection(t *testing.T) {
 	if _, err := EpisodeInput(sample, def); err == nil {
 		t.Error("没有校验必填字段")
 	}
-	call := operatortask.EpisodeCall{Select: "/tasks/0", Kind: TextType}
-	if text, err := stepPayload(call, `{"tasks":["抓取"]}`); err != nil || string(text) != `"抓取"` {
-		t.Error("无法选取任务")
+	if raw, err := selectedValue(`{"tasks":["抓取"]}`, "object", "/tasks/0"); err != nil || string(raw) != `"抓取"` {
+		t.Fatal("无法选取任务")
 	}
 	for _, bad := range []string{"", "{", "{}", `{"tasks":42}`, `{"tasks":[]}`} {
-		if _, err := stepPayload(call, bad); err == nil {
+		if _, err := selectedValue(bad, "object", "/tasks/0"); err == nil {
 			t.Error("接受无效来源", bad)
 		}
 	}
-	call.Select = ""
-	call.Kind = "unknown"
-	if _, err := stepPayload(call, ""); err == nil {
-		t.Error("未知输入类型")
-	}
+	var call operatortask.EpisodeCall
 	call.Mapping.SingleText = true
 	for _, bad := range []string{"?", "[null]", "[]", `["a","b"]`} {
 		if _, err := stepOutput(call, []byte(bad)); err == nil {
@@ -97,8 +92,8 @@ func TestEpisodeProjection(t *testing.T) {
 
 // TestRejectInvalidPredecessor 拒绝跨条、未完成、无效位置和损坏的上游结果，派发前即停止。
 func TestRejectInvalidPredecessor(t *testing.T) {
-	service := new(Service)
-	step := entity.WorkflowRunStep{Position: 2, Previous: 1, Episode: 7}
+	binding := operatortask.BoundField{Position: 1, Identity: "a/result"}
+	step := entity.WorkflowRunStep{Position: 2, Episode: 7}
 	calls := map[int]operatortask.EpisodeCall{
 		1: {Mapping: operator.EpisodeMapping{WindowKind: "actions"}},
 		2: {WindowEnd: 8, Kind: "video"},
@@ -108,12 +103,12 @@ func TestRejectInvalidPredecessor(t *testing.T) {
 		{Episode: 7, Status: stepPending},
 		{Position: 1, Episode: 7, Status: stepCompleted, OutputText: "invalid"},
 	} {
-		if _, err := service.SubmitStep(t.Context(), step, []entity.WorkflowRunStep{prior}, calls, "request"); err == nil {
+		if _, err := DependencyValue(binding, calls[2], step, []entity.WorkflowRunStep{prior}, calls); err == nil {
 			t.Error("上游状态未拦截")
 		}
 	}
-	step.Previous = 2
-	if _, err := service.SubmitStep(t.Context(), step, nil, calls, "request"); err == nil {
+	binding.Position = 2
+	if _, err := DependencyValue(binding, calls[2], step, nil, calls); err == nil {
 		t.Error("允许引用自身")
 	}
 	sample := mappingSample(t)

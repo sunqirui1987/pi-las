@@ -11,13 +11,15 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/worknode"
 )
 
-// TestPublishedNodes 确保新增算子自动生成单步节点，所有组合均能按版本解析和映射输出。
+// TestPublishedNodes 确保显式声明工作流能力的算子生成单步节点，所有组合均能按版本解析和映射输出。
 func TestPublishedNodes(t *testing.T) {
 	var operators []operator.TaskDefinition
 	expected := make(map[worknode.Ref]int)
 	for _, task := range operatorbuiltin.Tasks(nil, nil, nil) {
 		operators = append(operators, task.Definition)
-		expected[worknode.Ref{ID: "system:" + task.Definition.ID, Version: 1}] = 1
+		if schema := task.Definition.Workflow; schema != nil {
+			expected[worknode.Ref{ID: "system:" + task.Definition.ID, Version: schema.Version}] = 1
+		}
 	}
 	definitions := Definitions()
 	for _, node := range definitions {

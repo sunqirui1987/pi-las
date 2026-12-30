@@ -31,55 +31,68 @@ func TestBuiltinEpisodePlan(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		step := Step{OperatorID: def.ID, Source: "episode", Output: "result"}
-		node := Instance{ID: "fixture"}
-		if def.InputType == "object" && !def.EpisodeVideo {
-			// 结构化输入使用完整示例，不从当前片段猜测资产地址和标注。
-			node.Bindings = map[string]InputBinding{"result": {Source: SourceLiteral, Text: string(def.ExampleInput)}}
+		if def.Workflow == nil {
+			continue
 		}
+		step := systemNode(def).Spec.Steps[0]
+		selected := StepBinding{Key: "run"}
 		if def.EpisodeVideo {
-			node.Bindings = map[string]InputBinding{"result": {Source: "episode", Camera: "side"}}
+			selected.Bindings = []InputBinding{
+				{Target: "/video", Source: "camera", Camera: "side"},
+				{Target: "/query", Source: "literal", Value: []byte(`"补充提示"`)},
+			}
+		} else {
+			// 共用独立实例中的字段值，逐项经过真实的目标校验，不绑定整份示例。
+			template := def.Workflow.Templates[0]
+			for _, candidate := range def.Workflow.Templates {
+				if candidate.ID == "video_annotation" {
+					template = candidate
+				}
+			}
+			selected.Template = template.ID
+			for _, field := range template.Inputs {
+				if field.Source != "" {
+					continue
+				}
+				value, err := selectJSON(string(def.ExampleInput), field.Path, "json")
+				if err == nil {
+					selected.Bindings = append(selected.Bindings, InputBinding{Target: field.Path, Source: "literal", Value: []byte(value)})
+				}
+			}
+			if template.ID == "video_annotation" {
+				selected.Bindings = []InputBinding{{Target: "/inputs/audit_rule", Source: "literal", Value: []byte(`"按规则审核"`)}}
+			}
 		}
-		compiled, call, err := compileStep(node, sample, step, nil, entry, state)
+		node := Instance{ID: "fixture", Steps: []StepBinding{selected}}
+		compiled, call, err := compileStep(node, sample, step, nil, entry, state, nil, false)
 		if err != nil || compiled.Episode != 7 || !call.Matches(def, state.Revision) {
-			t.Fatalf("%s 未能按契约生成步骤：%v", def.ID, err)
+			t.Fatalf("%s 生成步骤失败 %v", def.ID, err)
 		}
 		if !def.EpisodeVideo {
 			continue
 		}
-		if call.Camera != "side" || call.Model != "fixture" || compiled.Execution != "" {
-			t.Fatal("视频映射必须固定选中机位和默认模型，禁止复用")
+		if call.Camera != "side" || compiled.Execution != "" {
+			t.Fatal("未固定机位或错误复用")
 		}
-		switch def.ID {
-		case "embodied_action_timeline":
-			if !call.Context || !call.Mapping.ActionSegments {
-				t.Fatal("动作算子应支持上下文和轨道写回")
-			}
-		case "embodied_object_recognition":
-			if call.View != "fixed_camera" {
-				t.Fatal("物品识别缺少默认视角")
-			}
-		case "embodied_sop_timeline":
-			if len(call.Candidates) != 1 || call.Candidates[0] != "移动" {
-				t.Fatal("候选步骤未读取当前 Episode 的任务")
-			}
+		raw, err := assemble(def.Workflow.Templates[0], call, compiled, nil, nil)
+		var params struct {
+			Model      string   `json:"model_name"`
+			Query      string   `json:"query"`
+			Candidates []string `json:"candidates"`
+			View       string   `json:"view"`
 		}
-		node.Bindings["result"] = InputBinding{Source: SourceLiteral, Text: "补充提示"}
-		compiled, call, err = compileStep(node, sample, step, nil, entry, state)
-		if err != nil {
-			t.Fatalf("%s 应接收声明的补充提示：%v", def.ID, err)
+		if err != nil || json.Unmarshal(raw, &params) != nil || params.Model != "fixture" || params.Query != "补充提示" {
+			t.Fatal("提示或模型错误")
 		}
-		payload, err := stepPayload(call, compiled.InputText)
-		var params videoParameters
-		if err != nil || json.Unmarshal(payload, &params) != nil {
-			t.Fatal("视频参数必须是有效 JSON")
+		if call.Mapping.WindowKind == "objects" && params.View != "fixed_camera" {
+			t.Fatal("缺少视角")
 		}
-		if call.Context && params.Context != "补充提示" || !call.Context && params.Query != "补充提示" {
-			t.Fatal("视频提示没有绑定到声明的输入字段")
+		if call.Mapping.WindowKind == "sop" && (len(params.Candidates) != 1 || params.Candidates[0] != "移动") {
+			t.Fatal("候选错误")
 		}
-		node.Bindings["result"] = InputBinding{Source: "episode", Camera: "missing"}
-		if _, _, err := compileStep(node, sample, step, nil, entry, state); err == nil {
-			t.Fatal("缺少指定机位时不得改用其他机位")
+		node.Steps[0].Bindings[0].Camera = "missing"
+		if _, _, err := compileStep(node, sample, step, nil, entry, state, nil, false); err == nil {
+			t.Fatal("不能回退到其他机位")
 		}
 	}
 }

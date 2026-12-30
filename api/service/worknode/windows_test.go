@@ -16,12 +16,13 @@ func TestWindowDependencies(t *testing.T) {
 	sample := mappingSample(t)
 	sample.Episode.Cameras[0].To = 19
 	plan := NewPlan(2)
-	plan.Steps = []entity.WorkflowRunStep{{Position: 1, Episode: 7, NodeID: "n", OutputField: "actions"}, {Position: 2, Episode: 7, NodeID: "m", Previous: 1}}
+	plan.Steps = []entity.WorkflowRunStep{{Position: 1, Episode: 7, NodeID: "n", OutputField: "actions"}, {Position: 2, Episode: 7, NodeID: "m"}}
 	plan.Calls[1] = operatortask.EpisodeCall{Kind: "video", Camera: "front", Mapping: operator.EpisodeMapping{WindowKind: "actions"}}
+	plan.Calls[2] = operatortask.EpisodeCall{Bindings: []operatortask.BoundField{{Position: 1}}}
 	if err := plan.SplitVideo([]dataset.PreviewSample{sample}, 4); err != nil {
 		t.Fatal(err)
 	}
-	if len(plan.Steps) != 4 || plan.Steps[3].Previous != 3 || plan.Calls[3].WindowEnd != 17 || plan.Calls[3].Partial {
+	if len(plan.Steps) != 4 || plan.Calls[4].Bindings[0].Position != 3 || plan.Calls[3].WindowEnd != 17 || plan.Calls[3].Partial {
 		t.Fatal("分窗依赖位置错误")
 	}
 	const value = `{"task_description":"取物","segments":[{"skill":"Pick","description":"拿起","start":0,"end":1}]}`
@@ -121,8 +122,8 @@ func TestBatchWindowBudget(t *testing.T) {
 			Position: total + i + 1,
 			NodeID:   "downstream",
 			Episode:  int64(i),
-			Previous: i + 1,
 		})
+		plan.Calls[total+i+1] = operatortask.EpisodeCall{Bindings: []operatortask.BoundField{{Position: i + 1}}}
 	}
 	limited := *plan
 	if limited.SplitVideo(samples, 4095) == nil {
@@ -132,7 +133,7 @@ func TestBatchWindowBudget(t *testing.T) {
 		t.Fatalf("合法批次未接纳 %v", err)
 	}
 	for _, step := range plan.Steps[3096:] {
-		source := plan.Steps[step.Previous-1]
+		source := plan.Steps[plan.Calls[step.Position].Bindings[0].Position-1]
 		if source.Episode != step.Episode || plan.Calls[source.Position].Partial || source.NodeID != "video" {
 			t.Fatal("上游检查点串条或指向中间窗口")
 		}

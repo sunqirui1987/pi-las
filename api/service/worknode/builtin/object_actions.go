@@ -7,10 +7,10 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/worknode"
 )
 
-// objectActionsV1 将物品识别结果作为当前 Episode 的动作提示，保留两步结果。
-func objectActionsV1() worknode.Definition {
+// objectActionsV2 将物品识别结果作为当前 Episode 的动作提示，保留两步结果。
+func objectActionsV2() worknode.Definition {
 	return worknode.Definition{
-		Ref:  worknode.Ref{ID: "object_actions", Version: 1},
+		Ref:  worknode.Ref{ID: "object_actions", Version: 2},
 		Name: "物品识别与动作时序标注",
 		Spec: worknode.Spec{
 			Steps: []worknode.Step{
@@ -23,6 +23,7 @@ func objectActionsV1() worknode.Definition {
 					OperatorID: actiontimeline.Definition().ID,
 					Source:     worknode.SourcePrevious,
 					Field:      "objects",
+					Target:     "/prompt_context",
 					Output:     "actions",
 				},
 			},

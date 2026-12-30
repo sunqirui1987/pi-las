@@ -24,8 +24,16 @@ type WorkflowSnapshot struct {
 
 // EpisodeCall 以步骤位置固定单条输入和外发边界；动态文本只从同条前序检查点获取。
 type EpisodeCall struct {
-	// Select 固定当前工作节点声明的 JSON 子字段。
-	Select string
+	SchemaVersion int
+	Outputs       []operator.Field
+	Key           string
+	Template      string
+
+	Output     operator.Field
+	Bindings   []BoundField
+	PerEpisode bool
+	Seconds    float64
+
 	// WindowStart 和 WindowEnd 是相对 Episode 的秒数，结束值为零表示整段。
 	WindowStart float64
 	WindowEnd   float64
@@ -39,10 +47,17 @@ type EpisodeCall struct {
 	ResultField string
 	Kind        string
 	Camera      string
-	Model       string
-	View        string
-	Candidates  []string
-	Context     bool
+}
+
+// BoundField 固定一个输入的同条前序位置或经过校验的静态值，禁止客户端写入位置。
+type BoundField struct {
+	Field     operator.Field
+	Source    string
+	Path      string
+	Position  int
+	Value     string
+	Transform string
+	Identity  string
 }
 
 // WorkflowOperator 一次读取预检需要的实现和实际依赖。
@@ -58,7 +73,9 @@ func (s *TaskService) WorkflowOperator(ctx context.Context, workspace, id string
 // Matches 核对已受理运行固定的策略和连接修订。
 func (c EpisodeCall) Matches(def operator.TaskDefinition, revision string) bool {
 	sameDependency := c.Config == def.Dependency.ConfigRevision && c.Connection == revision && c.External == def.ExternalData
-	sameInput := c.InputType == def.InputType && (c.Kind == "video") == def.EpisodeVideo
+	template, ok := def.Workflow.Template(c.Template)
+	_, video := operator.LookupField(template.Inputs, "/video")
+	sameInput := ok && c.SchemaVersion == def.Workflow.Version && c.InputType == def.InputType && (c.Kind == "video") == video
 	return c.Operator == def.ID && sameDependency && sameInput && c.Mapping == def.EpisodeMapping && c.ResultField == def.JSONResultField
 }
 
@@ -76,7 +93,7 @@ func (c EpisodeCall) validateBusinessInput(entry operator.Registration, data jso
 		return entry.Implementation.ValidateInput(data)
 	}
 	validator, ok := entry.Implementation.(operator.EpisodeValidator)
-	if !ok || !entry.Definition.EpisodeVideo || c.External == "" || c.Camera == "" {
+	if !ok || c.External == "" || c.Camera == "" {
 		return forbiddenEpisode()
 	}
 	return validator.ValidateEpisodeInput(data)
@@ -117,7 +134,7 @@ func (s *TaskService) workflowInput(ctx context.Context, task entity.OperatorTas
 			// 本地步骤也必须有当前运行的一条确切关联，不能借工作流用途独立调用。
 			return nil, 0, nil
 		}
-		if !def.EpisodeVideo {
+		if call.Kind != "video" {
 			// 普通 JSON 已由步骤固定；外发前仍检查输入修订，禁止换绑后继续发送。
 			return nil, 0, s.datasets.VerifyWorkflowInput(ctx, row.InputID, snapshot.ResultSnapshot)
 		}
@@ -140,6 +157,9 @@ func (s *TaskService) workflowInput(ctx context.Context, task entity.OperatorTas
 			WindowStart: call.WindowStart,
 			WindowEnd:   call.WindowEnd,
 		})
+		if err == nil && len(clip) == 0 {
+			return nil, 0, forbiddenEpisode()
+		}
 		return clip, duration, err
 	}
 	return nil, 0, forbiddenEpisode()

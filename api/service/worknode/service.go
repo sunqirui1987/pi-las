@@ -24,21 +24,32 @@ type OperatorTasks interface {
 
 // Service 只保存启动时校验过的节点版本，实际执行仍逐次检查任务权限和依赖。
 type Service struct {
-	tasks    OperatorTasks
-	versions map[Ref]Detail
-	latest   map[string]int
-	choices  []Summary
+	contracts map[string]*operator.WorkflowSchema
+	tasks     OperatorTasks
+	versions  map[Ref]Detail
+	latest    map[string]int
+	choices   []Summary
 }
 
 // NewService 从共享工作台登记的算子派生单步节点，再校验组合声明，不启动执行器。
 func NewService(tasks OperatorTasks, registered []operator.TaskDefinition, definitions ...Definition) (*Service, error) {
 	s := &Service{
-		tasks:    tasks,
-		versions: make(map[Ref]Detail),
-		latest:   make(map[string]int),
+		tasks:     tasks,
+		contracts: make(map[string]*operator.WorkflowSchema),
+		versions:  make(map[Ref]Detail),
+		latest:    make(map[string]int),
 	}
 	operators := make(map[string]operator.TaskDefinition, len(registered))
 	for _, def := range registered {
+		if def.Workflow == nil {
+			continue
+		}
+		if _, err := operator.PublishedIDs([]operator.TaskDefinition{def}); err != nil {
+			return nil, err
+		}
+		if _, exists := operators[def.ID]; exists {
+			return nil, fmt.Errorf("重复的算子 %s", def.ID)
+		}
 		switch def.EpisodeMapping.WindowKind {
 		case "":
 		case "actions", "objects", "sop":
@@ -55,9 +66,27 @@ func NewService(tasks OperatorTasks, registered []operator.TaskDefinition, defin
 			Mapping:     def.EpisodeMapping,
 			ResultField: def.JSONResultField,
 		}
-		if _, err := stepOutput(mapping, def.ExampleOutput); err != nil {
-			return nil, fmt.Errorf("算子 %s 的输出示例无法写入 Episode：%w", def.ID, err)
+		pairs := []operator.ExamplePair{def.ExamplePair}
+		for _, example := range def.TestExamples {
+			pairs = append(pairs, example.ExamplePair)
 		}
+		for _, pair := range pairs {
+			var name string
+			if def.Workflow.ExampleTemplate != nil {
+				name = def.Workflow.ExampleTemplate(pair.ExampleInput)
+			}
+			template, ok := def.Workflow.Template(name)
+			if !ok || len(template.Outputs) == 0 {
+				return nil, fmt.Errorf("算子 %s 缺少对应的输出声明", def.ID)
+			}
+			mapping.Output = template.Outputs[0]
+			mapping.Template = template.ID
+			_, err := projectOutput(template, mapping, pair.ExampleOutput)
+			if err != nil {
+				return nil, fmt.Errorf("算子 %s 的输出示例无法写入 Episode：%w", def.ID, err)
+			}
+		}
+		s.contracts[def.ID] = def.Workflow
 		operators[def.ID] = def
 		item := systemNode(def)
 		s.versions[item.Ref] = item

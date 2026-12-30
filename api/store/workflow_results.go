@@ -9,7 +9,7 @@ import (
 
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
-	"github.com/sunqirui1987/pi-las/api/service/worknode"
+
 	"gorm.io/gorm"
 )
 
@@ -76,7 +76,7 @@ func (r *WorkflowRunRepository) readSteps(tx *gorm.DB, run entity.WorkflowRun, s
 		}
 		value, found := values[*step.ArtifactID][step.OutputField]
 		result := artifacts[*step.ArtifactID]
-		if !found || value.Type != worknode.TextType || result.NodeID != step.NodeID || result.Episode != step.Episode {
+		if !found || value.Type == "" || result.NodeID != step.NodeID || result.Episode != step.Episode {
 			return fmt.Errorf("固定产物与该节点 Episode 的已提交字段不一致")
 		}
 		(*steps)[index].OutputText = value.Text

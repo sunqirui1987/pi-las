@@ -7,6 +7,7 @@ import { PageHeading } from "../../components/page-heading";
 import { OperatorCode } from "./operator-code";
 import {
   definitionCode,
+  schemaCode,
   inputCode,
   inputExample,
   outputCode,
@@ -19,6 +20,7 @@ import {
 const chapters = {
   examples: "准备输入和输出",
   definition: "声明算子",
+  workflow: "接入工作节点",
   executor: "实现执行器",
   release: "加入发布清单",
   verification: "测试与登记",
@@ -135,6 +137,30 @@ export function OperatorDevelopmentGuide() {
             </ul>
           </Chapter>
 
+          <Chapter id="workflow">
+            <p>
+              在同一个算子目录添加 <code>schema.go</code>。通过{" "}
+              <code>Definition().Workflow</code>{" "}
+              声明节点版本、模板和输入输出。只提供独立调用时省略该字段。公共层负责类型检查、逐条取值和执行，不添加按算子
+              ID 分派的分支。
+            </p>
+            <SourceFile
+              name="schema.go"
+              description="声明工作流输入和结果"
+              code={schemaCode}
+            />
+            <p>
+              空路径表示整个值。对象输入可以按字段声明路径，例如{" "}
+              <code>/inputs/annotation</code>。动作时序标注的下游可以选取{" "}
+              <code>/segments</code>
+              。特殊转换与结果提取在各自算子包里编写纯函数，不读取账号、凭证或数据库。
+            </p>
+            <p>
+              用至少两条内容不同的 Episode 验证映射。每条标注最多 64
+              KiB，独立正文上限为 512
+              KiB。语义或默认来源变化时升级节点版本。已有运行继续使用受理时的快照。
+            </p>
+          </Chapter>
           <Chapter id="executor">
             <p>
               按 <code>api/service/operator/task_executor.go</code> 的{" "}
@@ -186,7 +212,7 @@ export function OperatorDevelopmentGuide() {
                 "github.com/sunqirui1987/pi-las/api/service/operator/normalizetext"
               </code>
               。 把下面一项追加到 <code>releases()</code>{" "}
-              返回的切片里。迁移读取声明，网关启动时才构造执行器。
+              返回的切片里。迁移和网关都会离线校验契约与示例，构造函数不得访问外部服务。
             </p>
             <OperatorCode
               language="builtin/tasks.go · releases()"
@@ -194,9 +220,9 @@ export function OperatorDevelopmentGuide() {
               code={releaseCode}
             />
             <p>
-              平台已负责鉴权、幂等、任务租约和回执。通常无需添加路由、前端卡片或数据库表。已登记的算子还会生成单步工作节点{" "}
-              <code>system:normalize_text</code> v1。字符串输入默认取 Episode
-              编号，处理标注文本时请在画布绑定同条标注或上游输出。
+              平台已负责鉴权、幂等、任务租约和回执。通常无需添加路由、前端卡片或数据库表。本例声明了工作流能力，将生成单步工作节点{" "}
+              <code>system:normalize_text</code>{" "}
+              v1。在画布为原文选择本条标注或上游文本输出。
             </p>
           </Chapter>
 

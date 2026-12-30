@@ -3,13 +3,14 @@ package workflow
 
 import (
 	"context"
+	"encoding/json"
 	"math"
 	"regexp"
 	"slices"
-	"strings"
 	"unicode/utf8"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
+	"github.com/sunqirui1987/pi-las/api/service/operator"
 	"github.com/sunqirui1987/pi-las/api/service/worknode"
 )
 
@@ -30,13 +31,13 @@ type Graph struct {
 
 // Node 是工作节点版本在画布上的一次引用，可单独设置参数。
 type Node struct {
-	ID         string                           `json:"id"`
-	Ref        worknode.Ref                     `json:"ref"`
-	Name       string                           `json:"name,omitempty"`
-	Bindings   map[string]worknode.InputBinding `json:"bindings,omitempty"`
-	Parameters map[string]string                `json:"parameters,omitempty"`
-	X          float64                          `json:"x"`
-	Y          float64                          `json:"y"`
+	ID         string                     `json:"id"`
+	Ref        worknode.Ref               `json:"ref"`
+	Name       string                     `json:"name,omitempty"`
+	Steps      []worknode.StepBinding     `json:"steps,omitempty"`
+	Parameters map[string]json.RawMessage `json:"parameters,omitempty"`
+	X          float64                    `json:"x"`
+	Y          float64                    `json:"y"`
 }
 
 // Edge 连接相邻节点的唯一数据集端口。
@@ -122,7 +123,7 @@ func (s *Service) plan(ctx context.Context, graph Graph, input RunRequest) ([]wo
 		if !item.Ready {
 			return nil, graphError(node.ID, "工作节点目前不可运行："+item.BlockedBy)
 		}
-		if err := validateBindings(node, item.Spec); err != nil {
+		if err := validateBindings(node, item); err != nil {
 			return nil, err
 		}
 		instance := worknode.Instance{
@@ -130,22 +131,23 @@ func (s *Service) plan(ctx context.Context, graph Graph, input RunRequest) ([]wo
 			Ref:        node.Ref,
 			Name:       item.Name,
 			Spec:       item.Spec,
-			Bindings:   node.Bindings,
+			Steps:      node.Steps,
 			Parameters: node.Parameters,
 		}
 		for _, step := range item.Spec.Steps {
-			binding := instance.Binding(step)
-			if binding.Source == "parameter" && strings.TrimSpace(node.Parameters[binding.Field]) == "" {
-				return nil, graphError(node.ID, "请填写步骤使用的参数："+binding.Field)
+			for _, binding := range instance.Selection(step).Bindings {
+				if binding.Source == "parameter" && len(node.Parameters[binding.Parameter]) == 0 {
+					return nil, graphError(node.ID, "请填写步骤使用的参数："+binding.Parameter)
+				}
+				if binding.Source != "upstream" {
+					continue
+				}
+				position, exists := positions[binding.NodeID]
+				if !exists || position >= i {
+					return nil, graphError(node.ID, "输入只能引用已连通的上游节点")
+				}
+				needed[binding.NodeID] = true
 			}
-			if binding.Source != "upstream" {
-				continue
-			}
-			position, exists := positions[binding.NodeID]
-			if !exists || position >= i {
-				return nil, graphError(node.ID, "输入只能引用已连通的上游节点")
-			}
-			needed[binding.NodeID] = true
 		}
 		resolved = append(resolved, instance)
 	}
@@ -162,9 +164,10 @@ func checkUpstreamFields(nodes []worknode.Instance) error {
 	for _, node := range nodes {
 		fields := make(map[string]bool, len(node.Spec.Steps))
 		for _, step := range node.Spec.Steps {
-			binding := node.Binding(step)
-			if binding.Source == "upstream" && !outputs[binding.NodeID][binding.Field] {
-				return graphError(node.ID, "步骤 "+step.Output+" 引用的上游字段 "+binding.Field+" 不存在，请重新选择输入来源")
+			for _, binding := range node.Selection(step).Bindings {
+				if binding.Source == "upstream" && !outputs[binding.NodeID][binding.Output] {
+					return graphError(node.ID, "步骤 "+step.Output+" 引用的上游字段 "+binding.Output+" 不存在，请重新选择输入来源")
+				}
 			}
 			fields[step.Output] = true
 		}
@@ -174,55 +177,41 @@ func checkUpstreamFields(nodes []worknode.Instance) error {
 }
 
 // validateBindings 校验槽位与来源形状；上游可达性和样本值在受理时检查。
-func validateBindings(node Node, spec worknode.Spec) error {
+func validateBindings(node Node, item worknode.Detail) error {
+	spec := item.Spec
 	for name, value := range node.Parameters {
-		if !slices.Contains(spec.Parameters, name) || utf8.RuneCountInString(value) > worknode.MaxBindingCharacters {
-			return graphError(node.ID, "节点参数未声明或超过长度限制")
+		if !slices.Contains(spec.Parameters, name) || utf8.RuneCount(value) > worknode.MaxBindingCharacters || !operator.UniqueJSON(value) {
+			return graphError(node.ID, "参数未声明或超长")
 		}
 	}
-	outputs := make(map[string]bool)
+	previous := make(map[string]string)
 	checked := 0
-	for _, step := range spec.Steps {
-		if item, exists := node.Bindings[step.Output]; exists {
-			if !validBinding(item, spec.Parameters, outputs) {
-				return graphError(node.ID, "步骤绑定无效："+step.Output)
+	for i, step := range spec.Steps {
+		found := false
+		for _, selection := range node.Steps {
+			if step.Key != selection.Key {
+				continue
 			}
+			if found {
+				return graphError(node.ID, "步骤键重复")
+			}
+			found = true
 			checked++
+			if err := worknode.CheckSelection(selection, item.Fields[i].Templates); err != nil {
+				return graphError(node.ID, step.Key+" · "+err.Error())
+			}
+			for _, binding := range selection.Bindings {
+				if !binding.Valid(spec.Parameters, previous) || binding.Source == "upstream" && !nodeID.MatchString(binding.NodeID) {
+					return graphError(node.ID, "步骤绑定无效："+step.Key)
+				}
+			}
 		}
-		outputs[step.Output] = true
+		previous[step.Key] = step.Output
 	}
-	if checked != len(node.Bindings) {
-		return graphError(node.ID, "包含节点定义未声明的绑定")
+	if checked != len(node.Steps) {
+		return graphError(node.ID, "包含节点未声明的步骤")
 	}
 	return nil
-}
-
-// validBinding 拒绝来源之外的字段以及未声明的参数或前序输出。
-func validBinding(item worknode.InputBinding, parameters []string, outputs map[string]bool) bool {
-	invalidView := item.View != "" && item.View != "fixed_camera" && item.View != "head_mounted"
-	if invalidView || len(item.Camera) > 256 || utf8.RuneCountInString(item.Model) > 128 || len(item.Candidates) > 128 {
-		return false
-	}
-	if item.Source == "literal" {
-		return item.NodeID == "" && item.Field == "" && utf8.RuneCountInString(item.Text) <= worknode.MaxBindingCharacters
-	}
-	if item.Text != "" || (item.Source != "upstream" && item.NodeID != "") {
-		return false
-	}
-	switch item.Source {
-	case "episode":
-		return item.Field == ""
-	case "parameter":
-		return slices.Contains(parameters, item.Field)
-	case "previous":
-		return outputs[item.Field]
-	case "annotation":
-		return len(item.Field) > 0 && len(item.Field) <= 180
-	case "upstream":
-		return nodeID.MatchString(item.NodeID) && worknode.ValidField(item.Field)
-	default:
-		return false
-	}
 }
 
 // graphError 为前端提供可定位的安全错误。

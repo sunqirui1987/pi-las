@@ -101,6 +101,11 @@ func validFields(d *json.Decoder) bool {
 
 // prepare 生成实际执行计划，内联统计模板不允许夹带视频或清单地址。
 func prepare(raw json.RawMessage) (*plan, error) {
+	return prepareMedia(raw, false)
+}
+
+// prepareMedia 受控片段由父任务提供，仅独立调用允许传入视频资产。
+func prepareMedia(raw json.RawMessage, clip bool) (*plan, error) {
 	if len(raw) > operator.MaxTaskData || !json.Valid(raw) || !validFields(json.NewDecoder(bytes.NewReader(raw))) {
 		return nil, invalid("请检查 JSON，移除重复字段和凭证")
 	}
@@ -114,7 +119,7 @@ func prepare(raw json.RawMessage) (*plan, error) {
 	}
 	p := &plan{Template: req.Template, ModelName: model}
 	if req.Template == batchTemplate || req.Template == poseTemplate {
-		if len(req.Assets) != 0 {
+		if clip || len(req.Assets) != 0 {
 			return nil, invalid("数据检查使用内联 batch.results 或 frames，请先将清单转换为结构化数据")
 		}
 		if req.Template == batchTemplate {
@@ -127,12 +132,18 @@ func prepare(raw json.RawMessage) (*plan, error) {
 	if err := decode(req.Inputs, &video); err != nil {
 		return nil, err
 	}
-	if len(req.Assets) != 1 || req.Assets[0].Kind != "video" || strings.TrimSpace(video.Video) == "" || req.Assets[0].ID != video.Video {
-		return nil, invalid("视频模板须且只能引用一项 kind=video 的资产")
-	}
-	p.URL = req.Assets[0].URI
-	if _, err := modelconnection.MediaHost(p.URL, false); err != nil {
-		return nil, err
+	if clip {
+		if len(req.Assets) != 0 || video.Video != "video" {
+			return nil, invalid("工作流只允许本条机位")
+		}
+	} else {
+		if len(req.Assets) != 1 || req.Assets[0].Kind != "video" || strings.TrimSpace(video.Video) == "" || req.Assets[0].ID != video.Video {
+			return nil, invalid("视频模板须且只能引用一项 kind=video 的资产")
+		}
+		p.URL = req.Assets[0].URI
+		if _, err := modelconnection.MediaHost(p.URL, false); err != nil {
+			return nil, err
+		}
 	}
 	p.Rule = strings.TrimSpace(video.Rule)
 	if utf8.RuneCountInString(video.Rule) > 5000 {

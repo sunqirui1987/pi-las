@@ -4,7 +4,7 @@ import {
   getNode,
   type FlowNode,
   type Graph,
-  type InputBinding,
+  type StepBinding,
   type Workflow,
   type WorkNodeSummary,
 } from "../../adapters/workflows/workflows";
@@ -74,19 +74,21 @@ export function useWorkflowEditor(initial: Workflow) {
     );
   }
 
-  /** 修改实例上的步骤输入，删除覆盖时恢复该版本的定义。 */
-  function binding(node: FlowNode, field: string, value?: InputBinding) {
-    const bindings = { ...node.bindings };
-    if (value) bindings[field] = value;
-    else delete bindings[field];
-    const key = node.id + ":binding:" + field;
-    const merge = value?.source === "literal" && parameterField.current === key;
-    parameterField.current = value?.source === "literal" ? key : "";
+  /** 更新指定步骤，连续编辑同一个目标字段只占一个撤销记录。 */
+  function binding(node: FlowNode, selection: StepBinding, target?: string) {
+    const steps = [
+      ...(node.steps ?? []).filter((item) => item.key !== selection.key),
+      selection,
+    ];
+    const key =
+      target === undefined ? "" : [node.id, selection.key, target].join(":");
+    const merge = !!key && parameterField.current === key;
+    parameterField.current = key;
     setGraph(
       {
         ...graph,
         nodes: graph.nodes.map((entry) =>
-          entry.id === node.id ? { ...entry, bindings } : entry,
+          entry.id === node.id ? { ...entry, steps } : entry,
         ),
       },
       merge,

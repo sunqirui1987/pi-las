@@ -11,6 +11,8 @@ import (
 
 // Annotation 保存算子输出及其在工作流中的稳定标识。
 type Annotation struct {
+	ValueType  string `json:"value_type,omitempty"`
+	Semantic   string `json:"semantic,omitempty"`
 	ID         string `json:"id"`
 	Node       string `json:"node"`
 	Field      string `json:"field"`

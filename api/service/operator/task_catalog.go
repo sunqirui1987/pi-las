@@ -44,7 +44,7 @@ func NewTaskCatalog(registry Registry, tasks ...Registration) (*TaskCatalog, err
 		if task.Implementation == nil {
 			return nil, fmt.Errorf("算子缺少执行实现：%s", task.Definition.ID)
 		}
-		if task.Definition.EpisodeVideo {
+		if task.Definition.UsesClip() {
 			if _, ok := task.Implementation.(EpisodeValidator); !ok {
 				return nil, fmt.Errorf("视频算子缺少片段输入校验：%s", task.Definition.ID)
 			}
@@ -89,6 +89,9 @@ func PublishedIDs(definitions []TaskDefinition) ([]string, error) {
 		}
 		if _, exists := seen[definition.ID]; exists {
 			return nil, fmt.Errorf("算子 ID 重复：%s", definition.ID)
+		}
+		if err := definition.validateSchema(); err != nil {
+			return nil, fmt.Errorf("算子 %s 的工作流契约无效：%w", definition.ID, err)
 		}
 		if err := definition.validatePresentation(); err != nil {
 			return nil, fmt.Errorf("算子 %s 的展示契约无效：%w", definition.ID, err)
@@ -148,6 +151,7 @@ func (c *TaskCatalog) Lookup(ctx context.Context, workspace, id string) (Registr
 
 // CatalogItem 携带卡片摘要与内部连接声明，任务中心仅使用摘要。
 type CatalogItem struct {
+	SupportsWorkflow bool `json:"-"`
 	TaskSummary
 	Dependency Dependency `json:"-"`
 }
@@ -168,7 +172,11 @@ func (c *TaskCatalog) ListTasks(ctx context.Context, workspace, query, category 
 			continue
 		}
 		if strings.Contains(strings.ToLower(item.ID+" "+item.Name+" "+item.Description), term) {
-			items = append(items, CatalogItem{TaskSummary: item, Dependency: task.Definition.Dependency})
+			items = append(items, CatalogItem{
+				TaskSummary:      item,
+				Dependency:       task.Definition.Dependency,
+				SupportsWorkflow: task.Definition.Workflow != nil,
+			})
 		}
 	}
 	return items, nil

@@ -43,7 +43,16 @@ func (p *Plan) SplitVideo(samples []dataset.PreviewSample, limit int) error {
 		if count+len(p.Steps) > limit {
 			return domain.Problem("DATASET_LIMIT", "dataset_id", "分窗后超出步骤上限，请缩小输入批次")
 		}
-		step.Previous = final[step.Previous]
+		call.Bindings = append([]operatortask.BoundField(nil), call.Bindings...)
+		for i, binding := range call.Bindings {
+			if binding.Position != 0 {
+				pos := final[binding.Position]
+				if pos == 0 {
+					return domain.Problem("INVALID_INPUT", "source", "缺少已合并的上游窗口")
+				}
+				call.Bindings[i].Position = pos
+			}
+		}
 		for part := 0; part < count; part++ {
 			if count > 1 {
 				call.WindowStart = duration * float64(part) / float64(count)

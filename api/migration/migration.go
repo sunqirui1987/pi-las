@@ -8,6 +8,7 @@ import (
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/logging"
 	"github.com/sunqirui1987/pi-las/api/service/operator/builtin"
+	nodebuiltin "github.com/sunqirui1987/pi-las/api/service/worknode/builtin"
 	"github.com/sunqirui1987/pi-las/api/store"
 	"gorm.io/gorm"
 )
@@ -17,7 +18,7 @@ const migrationLockID int64 = 189721441
 
 // Apply 在同一事务初始化或升级结构并登记发布 ID，失败时回滚结构与登记。
 func Apply(ctx context.Context, db *gorm.DB) error {
-	ids, err := builtin.IDs()
+	ids, err := nodebuiltin.CheckRelease(builtin.Tasks(nil, nil, nil))
 	if err != nil {
 		return err
 	}

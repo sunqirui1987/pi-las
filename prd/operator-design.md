@@ -2,6 +2,8 @@
 
 开发流程见[新增算子与组合工作节点](../api/service/worknode/README.md)。
 
+> 工作流接入见[算子契约、字段绑定与工作节点适配器](operator-workflow-design.md)及[验收方案](operator-workflow-acceptance.md)。每个算子在自己的业务包声明工作流能力。独立调用沿用本文协议。
+
 算子是一项可独立调用的业务能力。算子目录列出工作台已登记且有代码实现的算子，并按 ID 提供详情。算子广场、API 接入和在线测试都使用同一份定义。
 
 ## 定义与执行

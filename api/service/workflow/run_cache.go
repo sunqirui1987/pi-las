@@ -12,6 +12,7 @@ import (
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
+	"github.com/sunqirui1987/pi-las/api/service/operatortask"
 	"github.com/sunqirui1987/pi-las/api/service/worknode"
 	"github.com/sunqirui1987/pi-las/api/storage"
 )
@@ -33,6 +34,11 @@ type CacheKey struct {
 
 // fingerprintInput 描述使用到的来源、已知值及内部执行修订。
 type fingerprintInput struct {
+	Template  string
+	Version   int
+	Target    string
+	Path      string
+	Transform string
 	Operator  string
 	Execution string
 	Source    string
@@ -55,10 +61,15 @@ type fingerprintPayload struct {
 }
 
 // fingerprint 对有序、类型明确的实际来源做内容标识；同节点内部值由节点定义决定。
-func fingerprint(datasetID string, snapshot dataset.ResultSnapshot, group, steps []entity.WorkflowRunStep) (string, error) {
+func fingerprint(datasetID string, snapshot dataset.ResultSnapshot, calls map[int]operatortask.EpisodeCall, group, steps []entity.WorkflowRunStep) (string, error) {
 	first := group[0]
-	payload := fingerprintPayload{Format: 1, DataSet: datasetID, Location: snapshot.Location,
-		RecipeID: first.RecipeID, RecipeVersion: first.RecipeVersion}
+	payload := fingerprintPayload{
+		Format:        3,
+		DataSet:       datasetID,
+		Location:      snapshot.Location,
+		RecipeID:      first.RecipeID,
+		RecipeVersion: first.RecipeVersion,
+	}
 	for _, sample := range snapshot.Samples {
 		if sample.Episode.Index == first.Episode {
 			payload.SampleID = sample.ID
@@ -73,18 +84,34 @@ func fingerprint(datasetID string, snapshot dataset.ResultSnapshot, group, steps
 		if step.Execution == "" {
 			return "", nil
 		}
-		input := fingerprintInput{
-			Operator: step.OperatorID, Execution: step.Execution, Source: step.InputSource,
-			Field: step.InputField, Output: step.OutputField, Type: worknode.TextType, Value: step.InputText,
-		}
-		if step.InputSource == "upstream" {
-			prior := steps[step.Previous-1]
-			if prior.Status != runCompleted {
-				return "", fmt.Errorf("上游字段尚未提交")
+		call := calls[step.Position]
+		// 没有显式绑定的可选输入同样依赖算子、模板和执行修订。
+		payload.Inputs = append(payload.Inputs, fingerprintInput{
+			Operator:  step.OperatorID,
+			Execution: step.Execution,
+			Output:    step.OutputField,
+			Template:  call.Template,
+			Version:   call.SchemaVersion,
+		})
+		for _, binding := range call.Bindings {
+			input := fingerprintInput{
+				Source:    binding.Source,
+				Field:     binding.Identity,
+				Path:      binding.Path,
+				Target:    binding.Field.Path,
+				Type:      binding.Field.Type,
+				Transform: binding.Transform,
+				Value:     binding.Value,
 			}
-			input.Value = prior.OutputText
+			if binding.Source == "upstream" {
+				value, err := worknode.DependencyValue(binding, call, step, steps, calls)
+				if err != nil {
+					return "", err
+				}
+				input.Value = string(value)
+			}
+			payload.Inputs = append(payload.Inputs, input)
 		}
-		payload.Inputs = append(payload.Inputs, input)
 	}
 	encoded, err := json.Marshal(payload)
 	if err != nil {
@@ -113,8 +140,8 @@ func sameGroup(a, b entity.WorkflowRunStep) bool {
 }
 
 // findArtifact 只访问同一账号的成功产物，空指纹不可复用。
-func (s *RunService) findArtifact(ctx context.Context, scope RunScope, datasetID string, snapshot dataset.ResultSnapshot, group, steps []entity.WorkflowRunStep) (*entity.WorkflowNodeResult, error) {
-	key, err := fingerprint(datasetID, snapshot, group, steps)
+func (s *RunService) findArtifact(ctx context.Context, scope RunScope, datasetID string, snapshot dataset.ResultSnapshot, calls map[int]operatortask.EpisodeCall, group, steps []entity.WorkflowRunStep) (*entity.WorkflowNodeResult, error) {
+	key, err := fingerprint(datasetID, snapshot, calls, group, steps)
 	if err != nil || key == "" {
 		return nil, err
 	}
@@ -122,7 +149,7 @@ func (s *RunService) findArtifact(ctx context.Context, scope RunScope, datasetID
 }
 
 // applyArtifact 将完整产物引用映射到当前步骤的字段，供预检及事务写入使用。
-func applyArtifact(group []entity.WorkflowRunStep, result *entity.WorkflowNodeResult) error {
+func applyArtifact(group []entity.WorkflowRunStep, calls map[int]operatortask.EpisodeCall, result *entity.WorkflowNodeResult) error {
 	var fields []OutputValue
 	if err := json.Unmarshal(result.Outputs, &fields); err != nil {
 		return err
@@ -132,7 +159,7 @@ func applyArtifact(group []entity.WorkflowRunStep, result *entity.WorkflowNodeRe
 	}
 	for index, step := range group {
 		field := fields[index]
-		if field.Field != step.OutputField || field.Type != worknode.TextType {
+		if field.Field != step.OutputField || field.Type != calls[step.Position].Output.Type {
 			return fmt.Errorf("节点产物字段与执行计划不一致")
 		}
 		group[index].ArtifactID = &result.ID
@@ -153,13 +180,13 @@ func (s *RunService) pinDependencies(ctx context.Context, run PreparedRun) error
 		missing := 0
 		for i < len(steps) && steps[i].NodeID == node {
 			group := nodeGroup(steps, i)
-			result, err := s.findArtifact(ctx, run.scope, run.request.DatasetID, run.snapshot, group, steps)
+			result, err := s.findArtifact(ctx, run.scope, run.request.DatasetID, run.snapshot, run.calls, group, steps)
 			if err != nil {
 				return err
 			}
 			if result == nil {
 				missing++
-			} else if err := applyArtifact(group, result); err != nil {
+			} else if err := applyArtifact(group, run.calls, result); err != nil {
 				return err
 			}
 			i += len(group)
@@ -176,8 +203,8 @@ func (s *RunService) pinDependencies(ctx context.Context, run PreparedRun) error
 }
 
 // newArtifact 在最后一步完成时生成该 Episode 的完整产物。
-func newArtifact(row entity.WorkflowRun, snapshot dataset.ResultSnapshot, group, steps []entity.WorkflowRunStep, last entity.WorkflowRunStep) (entity.WorkflowNodeResult, error) {
-	key, err := fingerprint(row.InputID, snapshot, group, steps)
+func newArtifact(row entity.WorkflowRun, snapshot dataset.ResultSnapshot, calls map[int]operatortask.EpisodeCall, group, steps []entity.WorkflowRunStep, last entity.WorkflowRunStep) (entity.WorkflowNodeResult, error) {
+	key, err := fingerprint(row.InputID, snapshot, calls, group, steps)
 	if err != nil {
 		return entity.WorkflowNodeResult{}, err
 	}
@@ -186,7 +213,7 @@ func newArtifact(row entity.WorkflowRun, snapshot dataset.ResultSnapshot, group,
 		if step.Position == last.Position {
 			step = last
 		}
-		fields = append(fields, OutputValue{Field: step.OutputField, Type: worknode.TextType, Text: step.OutputText})
+		fields = append(fields, OutputValue{Field: step.OutputField, Type: calls[step.Position].Output.Type, Text: step.OutputText})
 	}
 	outputs, err := json.Marshal(fields)
 	return entity.WorkflowNodeResult{

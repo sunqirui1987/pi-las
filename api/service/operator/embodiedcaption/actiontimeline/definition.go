@@ -18,6 +18,7 @@ var outputExample string
 // Definition 声明动作时序标注的场景参数、标注结果和工作节点映射。
 func Definition() operator.TaskDefinition {
 	return operator.TaskDefinition{
+		Workflow: workflowSchema(),
 		TaskSummary: operator.TaskSummary{
 			ID:          "embodied_action_timeline",
 			Name:        "动作时序标注",

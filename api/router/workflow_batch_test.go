@@ -49,6 +49,20 @@ func TestBatchResume(t *testing.T) {
 	example := json.RawMessage(`{"episode_index":0}`)
 	task := operator.Registration{
 		Definition: operator.TaskDefinition{
+			Workflow: &operator.WorkflowSchema{
+				Version: 1,
+				Templates: []operator.WorkflowTemplate{{
+					ID:   "run",
+					Name: "逐条执行",
+					Inputs: []operator.Field{{
+						Type:     "object",
+						Label:    "输入",
+						Source:   "episode",
+						Required: true,
+					}},
+					Outputs: []operator.Field{{Type: "object", Label: "结果"}},
+				}},
+			},
 			TaskSummary: operator.TaskSummary{ID: "batch_projection", Name: "批次投影"},
 			TaskInput: operator.TaskInput{
 				InputType: "object",
@@ -103,6 +117,8 @@ func TestBatchResume(t *testing.T) {
 	if second.Status != "COMPLETED" || second.ResultID == "" || !second.Steps[0].Reused || impl.calls[0].Load() != 1 || impl.calls[1].Load() != 2 {
 		t.Fatal("续跑未按原检查点执行")
 	}
+	// 后继即使已经完成，旧失败回执也不允许使用另一个幂等键重复计算。
+	requireStatus(t, call(routes, http.MethodPost, path, consoleToken, consoleOrigin, "duplicate-successor", testDatasetJSON(t, input)), http.StatusConflict)
 	input.ResumeID = second.ID
 	requireStatus(t, call(routes, http.MethodPost, path, consoleToken, consoleOrigin, "batch-3", testDatasetJSON(t, input)), http.StatusConflict)
 	input.ResumeID = first.ID

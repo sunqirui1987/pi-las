@@ -54,6 +54,20 @@ func TestWorkflowEpisodeMapping(t *testing.T) {
 	const example = `{"episode_index":0}`
 	registration := operator.Registration{
 		Definition: operator.TaskDefinition{
+			Workflow: &operator.WorkflowSchema{
+				Version: 1,
+				Templates: []operator.WorkflowTemplate{{
+					ID:   "run",
+					Name: "逐条执行",
+					Inputs: []operator.Field{{
+						Type:     "object",
+						Label:    "输入",
+						Source:   "episode",
+						Required: true,
+					}},
+					Outputs: []operator.Field{{Type: "object", Label: "结果"}},
+				}},
+			},
 			TaskSummary: operator.TaskSummary{ID: id, Name: "投影样本"},
 			TaskInput: operator.TaskInput{
 				InputType: "object",
@@ -89,7 +103,7 @@ func TestWorkflowEpisodeMapping(t *testing.T) {
 		return workflowResponse[worknode.Detail](t, response, http.StatusOK)
 	}
 	node := readNode()
-	if !node.Ready || len(node.Fields) != 1 || node.Fields[0].JSONType != "object" || !worknode.ValidField(node.Fields[0].Output) {
+	if !node.Ready || len(node.Fields) != 1 || node.Fields[0].Templates[0].Inputs[0].Type != "object" || !worknode.ValidField(node.Fields[0].Output) {
 		t.Fatal("默认节点应按契约生成可绑定的字段")
 	}
 	response := call(routes, http.MethodGet, "/internal/work-nodes/projection", consoleToken, "", "", "")
@@ -129,7 +143,7 @@ func TestWorkflowEpisodeMapping(t *testing.T) {
 			t.Fatal("前序输出必须只在对应的 Episode 中传递")
 		}
 	}
-	flow.Graph.Nodes[0].Bindings = map[string]worknode.InputBinding{"project": {Source: "literal", Text: "[]"}}
+	flow.Graph.Nodes[0].Steps = fixtureBindings("project", worknode.InputBinding{Source: "literal", Value: []byte("[]")})
 	input.Revision = updateCacheGraph(t, routes, flow).Revision
 	rejected := call(routes, http.MethodPost, path, consoleToken, consoleOrigin, "bad", testDatasetJSON(t, input))
 	problem := workflowResponse[domain.Error](t, rejected, http.StatusUnprocessableEntity)
@@ -203,11 +217,9 @@ func TestWorkflowFieldPreflight(t *testing.T) {
 	routes, pool := workflowFixture(t, db, newEpisodeStorage(t))
 	flow := saveFixtureWorkflow(t, routes)
 	flow.Graph.Nodes = append(flow.Graph.Nodes, workflow.Node{
-		ID:  "consumer",
-		Ref: flow.Graph.Nodes[0].Ref,
-		Bindings: map[string]worknode.InputBinding{
-			"greeting": {Source: "upstream", NodeID: "greet", Field: "removed_field"},
-		},
+		ID:    "consumer",
+		Ref:   flow.Graph.Nodes[0].Ref,
+		Steps: fixtureBindings("run", worknode.InputBinding{Source: "upstream", NodeID: "greet", Output: "removed_field"}),
 	})
 	flow.Graph.Edges = []workflow.Edge{
 		{From: "input", To: "greet"},

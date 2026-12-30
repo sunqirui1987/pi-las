@@ -9,6 +9,7 @@ import (
 // TaskDefinition 是目录、API 文档和在线测试共用的声明。嵌入字段保持详情 JSON 扁平。
 type TaskDefinition struct {
 	TaskSummary
+	Workflow *WorkflowSchema `json:"workflow,omitempty"`
 	TaskInput
 	TaskOutput
 	ExamplePair

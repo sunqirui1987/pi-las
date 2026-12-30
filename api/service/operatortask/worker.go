@@ -210,9 +210,6 @@ func (s *TaskService) submitTask(ctx context.Context, task *entity.OperatorTask,
 		if err != nil {
 			return operator.Submission{}, err
 		}
-		if entry.Definition.EpisodeVideo && len(clip) == 0 {
-			return operator.Submission{}, forbiddenEpisode()
-		}
 		check = func(tx context.Context) error {
 			_, _, err := s.workflowInput(tx, *task, entry.Definition, true)
 			return err

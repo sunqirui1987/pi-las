@@ -21,6 +21,7 @@ var outputExample string
 // Definition 提供具身数据预检的接入说明、测试输入和回执示例。
 func Definition() operator.TaskDefinition {
 	return operator.TaskDefinition{
+		Workflow: workflowSchema(),
 		TaskSummary: operator.TaskSummary{
 			ID:          ID,
 			Name:        "具身数据预检",

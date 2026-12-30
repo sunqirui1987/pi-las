@@ -29,6 +29,8 @@ const (
 
 // Step 固定算子 ID 并描述如何读取输入、保存结果。
 type Step struct {
+	Target string `json:"target,omitempty"`
+	Key    string `json:"key"`
 	// Select 是默认来源上的 JSON Pointer，读取公开 Episode 或前一步的结构化子字段。
 	Select     string `json:"select,omitempty"`
 	OperatorID string `json:"operator_id"`
@@ -47,60 +49,22 @@ const MaxBindingCharacters = 16000
 // TextType 是标注字段的存储类型。
 const TextType = "text"
 
-// FieldContract 声明已接入数据集的算子步骤在画布上的输入与输出类型。
+// FieldContract 只展示算子自己声明的模板和输出，不通过展示参数推断业务能力。
 type FieldContract struct {
-	OperatorName   string `json:"operator_name"`
-	JSONType       string `json:"json_type,omitempty"`
-	ActionSegments bool   `json:"action_segments,omitempty"`
-	View           bool   `json:"view,omitempty"`
-	Candidates     bool   `json:"candidates,omitempty"`
-	Prompt         bool   `json:"prompt,omitempty"`
-	Context        bool   `json:"-"`
-	Output         string `json:"output"`
-	InputType      string `json:"input_type"`
-	OutputType     string `json:"output_type"`
-	InputRequired  bool   `json:"input_required"`
-	OutputMayEmpty bool   `json:"output_may_be_empty"`
+	Templates      []operator.WorkflowTemplate `json:"templates"`
+	OperatorName   string                      `json:"operator_name"`
+	Output         string                      `json:"output"`
+	ActionSegments bool                        `json:"action_segments,omitempty"`
 }
 
-// Contract 从注册契约推导映射，视频外发必须显式声明片段通道。
+// Contract 将已发布模板分配给当前步骤，输出键由工作节点定义。
 func Contract(def operator.TaskDefinition, output string) FieldContract {
-	field := FieldContract{
+	return FieldContract{
 		OperatorName:   def.Name,
 		Output:         output,
-		OutputType:     TextType,
-		InputRequired:  def.InputType != "null",
-		OutputMayEmpty: true,
+		Templates:      def.Workflow.Templates,
 		ActionSegments: def.EpisodeMapping.ActionSegments,
 	}
-	switch {
-	case def.EpisodeVideo && def.ExternalData != "" && def.Dependency.Connection == operator.ModelConnection:
-		field.InputType = "video"
-		for _, param := range def.Parameters {
-			switch param.Name {
-			case "view":
-				field.View = true
-			case "candidates":
-				field.Candidates = true
-			case "query":
-				field.Prompt = true
-			case "prompt_context":
-				field.Prompt = true
-				field.Context = true
-			}
-		}
-	case def.EpisodeVideo:
-		return field
-	case def.InputType == "string":
-		field.InputType = TextType
-	default:
-		switch def.InputType {
-		case "object", "array", "number", "integer", "boolean", "null":
-			field.InputType = "json"
-			field.JSONType = def.InputType
-		}
-	}
-	return field
 }
 
 // ExecutionRevision 返回允许复用的本地执行修订；修改算子或适配时同步升级。
@@ -121,7 +85,7 @@ var fieldName = regexp.MustCompile("^[a-z][a-z0-9_]{0,47}$")
 
 // systemNode 用已登记算子ID衍生唯一的默认工作节点。
 func systemNode(task operator.TaskDefinition) Detail {
-	step := Step{OperatorID: task.ID, Source: SourceEpisode, Output: task.ID}
+	step := Step{Key: "run", OperatorID: task.ID, Source: SourceEpisode, Output: task.ID}
 	if ValidField(task.EpisodeMapping.Output) {
 		step.Output = task.EpisodeMapping.Output
 	} else if !ValidField(task.ID) {
@@ -129,14 +93,14 @@ func systemNode(task operator.TaskDefinition) Detail {
 	}
 	item := Detail{
 		Summary: Summary{
-			Ref:   Ref{ID: "system:" + task.ID, Version: 1},
+			Ref:   Ref{ID: "system:" + task.ID, Version: task.Workflow.Version},
 			Name:  task.Name,
 			Steps: 1,
 		},
 		Spec:   Spec{Parameters: []string{}, Steps: []Step{step}},
 		Fields: []FieldContract{Contract(task, step.Output)},
 	}
-	if item.Fields[0].InputType == "" {
+	if len(item.Fields[0].Templates) == 0 {
 		item.BlockedBy = "算子未声明可用的输入契约"
 	} else {
 		item.Ready = true
@@ -150,6 +114,7 @@ func compileDefinition(def Definition, operators map[string]operator.TaskDefinit
 		return Detail{}, domain.Problem("INVALID_INPUT", "node_id", "检查节点标识、版本与名称")
 	}
 	spec := def.Spec
+	spec.Steps = slices.Clone(spec.Steps)
 	if len(spec.Steps) == 0 || len(spec.Steps) > MaxSteps || len(spec.Parameters) > MaxSteps {
 		return Detail{}, domain.Problem("INVALID_INPUT", "steps", "每个节点需要一至八个步骤，最多八个参数")
 	}
@@ -162,11 +127,21 @@ func compileDefinition(def Definition, operators map[string]operator.TaskDefinit
 		parameters[name] = true
 	}
 	outputs := make(map[string]bool)
-	for _, step := range spec.Steps {
+	results := make(map[string][]operator.Field)
+	keys := make(map[string]bool)
+	for i, step := range spec.Steps {
+		if step.Key == "" {
+			step.Key = step.Output
+			spec.Steps[i].Key = step.Key
+		}
+		if !ValidField(step.Key) || keys[step.Key] {
+			return Detail{}, domain.Problem("INVALID_INPUT", "key", "步骤键无效或重复")
+		}
+		keys[step.Key] = true
 		if !fieldName.MatchString(step.Output) || outputs[step.Output] {
 			return Detail{}, domain.Problem("INVALID_INPUT", "output", "结果必须是唯一的小写英文字段名")
 		}
-		if step.Select != "" && (!validPointer(step.Select) || (step.Source != SourceEpisode && step.Source != SourcePrevious)) {
+		if step.Select != "" && (!operator.ValidPath(step.Select) || (step.Source != SourceEpisode && step.Source != SourcePrevious)) {
 			return Detail{}, domain.Problem("INVALID_INPUT", "select", "字段路径必须指向当前 Episode 或前一步的 JSON 子字段")
 		}
 		if !validSource(step, parameters, outputs) {
@@ -177,9 +152,24 @@ func compileDefinition(def Definition, operators map[string]operator.TaskDefinit
 			return Detail{}, domain.Problem("INVALID_INPUT", "operator_id", "算子未登记："+step.OperatorID)
 		}
 		field := Contract(op, step.Output)
-		if field.InputType == "" || (field.InputType == "video" && !field.Prompt && step.Source != SourceEpisode) {
-			return Detail{}, domain.Problem("INVALID_INPUT", "steps", "算子不支持此输入来源："+step.Output)
+		if len(field.Templates) != 1 {
+			return Detail{}, domain.Problem("INVALID_INPUT", "steps", "组合步骤需要固定唯一模板："+step.Output)
 		}
+		template := field.Templates[0]
+		if step.Source != SourceEpisode || step.Select != "" {
+			target, ok := operator.LookupField(template.Inputs, step.Target)
+			if !ok || target.Source == "constant" || target.Type == "video" {
+				return Detail{}, domain.Problem("INVALID_INPUT", "target", "未声明可绑定的目标："+step.Output)
+			}
+			if step.Source == SourcePrevious {
+				source, ok := operator.LookupField(results[step.Field], step.Select)
+				converts := target.Accepts != "" && target.Accepts == source.Semantic
+				if !ok || !converts && !compatible(source, target) {
+					return Detail{}, domain.Problem("INVALID_INPUT", "source", "组合步骤的结果类型不匹配："+step.Output)
+				}
+			}
+		}
+		results[step.Output] = template.Outputs
 		fields = append(fields, field)
 		outputs[step.Output] = true
 	}

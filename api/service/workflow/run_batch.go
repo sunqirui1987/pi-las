@@ -21,7 +21,10 @@ func (s *RunService) resume(ctx context.Context, next PreparedRun) error {
 		return err
 	}
 	invalid := domain.Problem("CONFLICT", "resume_run_id", "仅可继续相同输入、版本和依赖的已确认失败运行")
-	if prior.Mode != ModeAll || next.request.Mode != ModeAll || prior.Status != runFailed || prior.Revision != next.request.Revision || prior.InputID != next.request.DatasetID || prior.Code == "MODEL_RESULT_UNKNOWN" || len(steps) != len(next.steps) {
+	sameInput := prior.Revision == next.request.Revision && prior.InputID == next.request.DatasetID
+	fullRun := prior.Mode == ModeAll && next.request.Mode == ModeAll
+	recoverable := prior.Status == runFailed && prior.Code != "MODEL_RESULT_UNKNOWN"
+	if !sameInput || !fullRun || !recoverable || len(steps) != len(next.steps) {
 		return invalid
 	}
 	var plan operatortask.WorkflowSnapshot
@@ -29,7 +32,10 @@ func (s *RunService) resume(ctx context.Context, next PreparedRun) error {
 		return err
 	}
 	// 与存储相同的 JSON 投影剔除不可持久化的内部对象引用。
-	encoded, err := json.Marshal(next.snapshot)
+	encoded, err := json.Marshal(operatortask.WorkflowSnapshot{
+		ResultSnapshot: next.snapshot,
+		Calls:          next.calls,
+	})
 	if err != nil {
 		return err
 	}
@@ -37,18 +43,34 @@ func (s *RunService) resume(ctx context.Context, next PreparedRun) error {
 	if err := json.Unmarshal(encoded, &current); err != nil {
 		return err
 	}
-	if !reflect.DeepEqual(plan.ResultSnapshot, current.ResultSnapshot) || !reflect.DeepEqual(plan.Calls, next.calls) {
+	if !reflect.DeepEqual(plan.ResultSnapshot, current.ResultSnapshot) || !reflect.DeepEqual(plan.Calls, current.Calls) {
 		return invalid
 	}
 	for i, old := range steps {
 		step := &next.steps[i]
-		if old.Status == runRunning || old.Code == "MODEL_RESULT_UNKNOWN" || old.Position != step.Position || old.OperatorID != step.OperatorID || old.NodeID != step.NodeID || old.Episode != step.Episode || old.OutputField != step.OutputField || old.InputSource != step.InputSource || old.InputField != step.InputField || old.Execution != step.Execution || old.InputText != step.InputText || old.Previous != step.Previous {
+		sameNode := old.RecipeID == step.RecipeID && old.RecipeVersion == step.RecipeVersion && old.NodeID == step.NodeID
+		sameStep := old.Position == step.Position && old.OperatorID == step.OperatorID && old.Episode == step.Episode
+		sameBinding := old.InputSource == step.InputSource && old.InputField == step.InputField && old.InputText == step.InputText
+		sameOutput := old.OutputField == step.OutputField && old.Execution == step.Execution
+		if old.Status == runRunning || old.Code == "MODEL_RESULT_UNKNOWN" || !sameNode || !sameStep || !sameBinding || !sameOutput {
 			return invalid
 		}
 		if old.Status == runCompleted {
 			step.Status = runCompleted
 			step.OutputText = old.OutputText
 			step.ArtifactID = old.ArtifactID
+			continue
+		}
+		if old.TaskID != nil {
+			// 子任务成功先于标注写入。恢复只读取原回执，投影失败绝不转换为一次新提交。
+			output, err := s.nodes.RecoverStep(ctx, old, steps, plan)
+			if err != nil {
+				return err
+			}
+			if output != nil {
+				step.Status = runCompleted
+				step.OutputText = *output
+			}
 		}
 	}
 	return nil
@@ -85,7 +107,7 @@ func (s *RunService) advanceBatch(ctx context.Context, row entity.WorkflowRun, s
 			return s.stopIfRejected(ctx, row, &step, err)
 		}
 		if output != nil {
-			return s.completeStep(ctx, row, step, nodeGroup(steps, index), steps, plan.ResultSnapshot, *output)
+			return s.completeStep(ctx, row, step, nodeGroup(steps, index), steps, plan.Calls, plan.ResultSnapshot, *output)
 		}
 	}
 	if failed < 0 && pending >= 0 && len(running) < max(1, plan.Parallelism) {

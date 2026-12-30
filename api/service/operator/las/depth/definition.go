@@ -21,6 +21,7 @@ var outputExample string
 // Definition 提供视觉深度估计的接入说明、测试输入和回执示例。
 func Definition() operator.TaskDefinition {
 	return operator.TaskDefinition{
+		Workflow: workflowSchema(),
 		TaskSummary: operator.TaskSummary{
 			ID:          ID,
 			Name:        "视觉深度估计",

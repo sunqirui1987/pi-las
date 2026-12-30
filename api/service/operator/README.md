@@ -34,6 +34,6 @@
 - **新的标注业务**：参考[动作时序](embodiedcaption/actiontimeline/README.md)，定义自己的参数、提示词和结果校验，复用共享视频任务。
 - **其他输入、本地计算或异步上游**：独立实现 `TaskExecutor`。同步操作返回输出；异步操作返回上游任务号，`Poll` 只续查原编号。外发前调用 `BeforeDispatch`；结果未知时不重试提交。
 
-工作节点按 `InputType` 和 `Parameters` 自动读取单条 Episode。对象参数与公开索引同名时自动填充，其他输入可在画布绑定固定值、参数或同条上游输出。注册时校验示例与输入类型一致。需要视频时按共享视频实现声明 `EpisodeVideo`、对象输入和模型依赖，并实现 `EpisodeValidator`。返回值默认保留文本或完整 JSON，`JSONResultField` 指定需要展开的摘要。`EpisodeMapping` 可声明单元素文本、动作分段或确定性本地结果复用。更改计算或映射语义时更新 `Dependency.ConfigRevision`。工作节点随工作流提交直接入队。派发前仍须核对原发起人、输入授权和固定的连接修订。
+需要进入画布时，在本算子的 `schema.go` 中定义 `workflowSchema()`，由 `Definition()` 返回的 `Workflow` 引用。未声明的算子仅供独立调用。共享[契约类型](schema.go)负责通用校验。字段路径、类型、模板、逐条要求、专用转换和结果提取都由本算子维护。可参考[动作时序标注](embodiedcaption/actiontimeline/schema.go)、[多模板质检](embodiedcaption/annotationquality/schema.go)和[深度估计](las/depth/schema.go)。机位模板需要实现 `EpisodeValidator`。字段意义、来源或投影规则变化时升级工作节点版本和相应执行修订。
 
 新增算子加入[发布清单](builtin/README.md)，验证后运行 `make migrate`。工作节点使用契约校验通过的已登记实现。所有成员和有效 API Key 均可直接调用。参见[算子设计](../../../prd/operator-design.md)和[日志规范](../../../prd/backend-logging.md)。

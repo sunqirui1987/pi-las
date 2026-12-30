@@ -8,6 +8,7 @@ import {
   getRun,
   listRuns,
   submitRun,
+  preflight,
   type Run,
   type RunInput,
 } from "../../adapters/workflows/workflows";
@@ -72,7 +73,9 @@ export function useRunHistory(workflowID: string, runID: string) {
 export function useWorkflowSubmit(workflowID: string) {
   const [problem, setProblem] = useState<ApiProblem>();
   const inFlight = useRef(false);
-  const attempt = useRef<{ payload: string; key: string }>(null);
+  const attempt = useRef<{ payload: string; key: string; request: RunInput }>(
+    null,
+  );
 
   /** 开始新一轮运行准备时清除上次错误，保留未确认的提交键。 */
   function clearError() {
@@ -80,18 +83,38 @@ export function useWorkflowSubmit(workflowID: string) {
   }
 
   /** 只有收到已保存的回执才清除这次提交的幂等键。 */
-  async function submit(input: RunInput) {
+  async function submit(input: RunInput, basis?: string) {
     if (inFlight.current) return;
     inFlight.current = true;
     const payload = JSON.stringify(input);
-    if (attempt.current?.payload !== payload) {
-      attempt.current = { payload, key: crypto.randomUUID() };
-    }
     try {
-      const run = await submitRun(workflowID, input, attempt.current.key);
+      // 网络失败时沿用首次提交的预检依据和幂等键，避免已受理运行被二次预检阻挡。
+      if (attempt.current?.payload !== payload) {
+        if (!basis) {
+          const preview = await preflight(workflowID, input);
+          if (!preview.runnable) {
+            setProblem(preview.issues[0] ?? { message: "预检未通过" });
+            return;
+          }
+          basis = preview.basis;
+        }
+        attempt.current = {
+          payload,
+          key: crypto.randomUUID(),
+          request: { ...input, basis },
+        };
+      }
+      const run = await submitRun(
+        workflowID,
+        attempt.current.request,
+        attempt.current.key,
+      );
       attempt.current = null;
       return run;
     } catch (failure) {
+      if (failure instanceof ApiError && failure.problem.field === "basis") {
+        attempt.current = null;
+      }
       setProblem(
         failure instanceof ApiError
           ? { ...failure.problem, message: failure.message }
@@ -103,4 +126,19 @@ export function useWorkflowSubmit(workflowID: string) {
   }
 
   return { submit, clearError, problem };
+}
+
+/** 仅在画布已保存且数据集可用时预检，取消过时请求。 */
+export function usePreflight(id: string, input?: RunInput) {
+  const payload = input ? JSON.stringify(input) : "";
+  const load = useCallback(
+    (signal: AbortSignal) => {
+      if (!payload) {
+        return Promise.resolve(undefined);
+      }
+      return preflight(id, JSON.parse(payload) as RunInput, signal);
+    },
+    [id, payload],
+  );
+  return useResource(load);
 }

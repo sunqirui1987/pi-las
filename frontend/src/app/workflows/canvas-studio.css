@@ -1110,3 +1110,31 @@ body:has(.studio) .task-center-launcher span {
     width: 26px;
   }
 }
+
+/* 预检与已提交的运行进度分开，窄屏允许计数和定位操作折行。 */
+.studio-estimate {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 8px 18px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.studio-estimate button {
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  padding: 3px 8px;
+}
+.studio-binding-field {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.studio-binding-field small,
+.studio-estimate small {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}

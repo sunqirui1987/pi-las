@@ -25,6 +25,20 @@ func NewTask() *Task {
 // Definition 声明字符串输入和单元素数组输出。
 func Definition() operator.TaskDefinition {
 	return operator.TaskDefinition{
+		Workflow: &operator.WorkflowSchema{
+			Version: 1,
+			Templates: []operator.WorkflowTemplate{{
+				ID:   "run",
+				Name: "逐条执行",
+				Inputs: []operator.Field{{
+					Type:     "string",
+					Label:    "输入",
+					Source:   "episode",
+					Required: true,
+				}},
+				Outputs: []operator.Field{{Type: "string", Label: "结果"}},
+			}},
+		},
 		TaskSummary: operator.TaskSummary{
 			ID:       ID,
 			Name:     "本地问候夹具",

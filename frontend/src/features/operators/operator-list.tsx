@@ -29,7 +29,10 @@ function OperatorCard({ item }: { item: OperatorSummary }) {
     <article className="operator-card" data-blocked={Boolean(missing)}>
       <div className="operator-card-top">
         <OperatorMark icon={item.icon} />
-        <span className="operator-tag">{item.category}</span>
+        <span className="operator-tag">
+          {item.category} ·{" "}
+          {item.supports_workflow ? "支持工作流" : "仅独立调用"}
+        </span>
       </div>
       <h3>
         <Link href={href}>

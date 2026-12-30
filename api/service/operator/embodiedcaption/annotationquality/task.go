@@ -3,6 +3,7 @@ package annotationquality
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 
@@ -30,9 +31,15 @@ func (*Task) ValidateInput(raw json.RawMessage) error {
 	return err
 }
 
+// ValidateEpisodeInput 只校验内部无链接输入，整条视频来自持久化授权。
+func (*Task) ValidateEpisodeInput(raw json.RawMessage) error {
+	_, err := prepareMedia(raw, true)
+	return err
+}
+
 // Submit 外发前复核域名并由模型适配器提交派发标记，明确的坏回复不允许重试。
 func (t *Task) Submit(ctx context.Context, call operator.TaskCall) (operator.Submission, error) {
-	p, err := prepare(call.Input)
+	p, err := prepareMedia(call.Input, len(call.EpisodeClip) > 0)
 	if err != nil {
 		return operator.Submission{}, err
 	}
@@ -40,6 +47,14 @@ func (t *Task) Submit(ctx context.Context, call operator.TaskCall) (operator.Sub
 		if err := modelconnection.CheckMedia(ctx, t.resolver, p.URL, false); err != nil {
 			return operator.Submission{}, err
 		}
+	}
+	if len(call.EpisodeClip) > 0 {
+		for _, segment := range p.Segments {
+			if segment.Start < 0 || segment.End > call.ClipSeconds {
+				return operator.Submission{}, invalid("标注时间超出本条视频")
+			}
+		}
+		p.URL = "data:video/mp4;base64," + base64.StdEncoding.EncodeToString(call.EpisodeClip)
 	}
 	prompt, err := p.prompt()
 	if err != nil {

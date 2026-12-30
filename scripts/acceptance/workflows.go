@@ -3,6 +3,7 @@ package acceptance
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -26,14 +27,14 @@ func (s *suite) flows(plan catalog) ([]flowCase, error) {
 	var cases []flowCase
 	single := make(map[string]worknode.Detail)
 	for _, node := range plan.nodes {
-		item, err := s.chain(node.ID, plan, node)
+		item, err := s.chain(node.ID, node)
 		if err != nil {
 			return nil, err
 		}
 		cases = append(cases, item)
 		single[node.ID] = node
 	}
-	multi, err := s.chain("物品 → 动作 → SOP", plan, single["system:"+objects], single["system:"+actions], single["system:"+sop])
+	multi, err := s.chain("物品 → 动作 → SOP", single["system:"+objects], single["system:"+actions], single["system:"+sop])
 	if err != nil {
 		return nil, err
 	}
@@ -41,7 +42,7 @@ func (s *suite) flows(plan catalog) ([]flowCase, error) {
 }
 
 // chain 保留组合节点内部的 previous 绑定，跨卡片使用同条上游输出作为提示。
-func (s *suite) chain(name string, plan catalog, nodes ...worknode.Detail) (flowCase, error) {
+func (s *suite) chain(name string, nodes ...worknode.Detail) (flowCase, error) {
 	item := flowCase{expected: make(map[string]string)}
 	item.change.Name = "自动验收 " + name
 	graph := &item.change.Graph
@@ -52,37 +53,48 @@ func (s *suite) chain(name string, plan catalog, nodes ...worknode.Detail) (flow
 			return item, errors.New("缺少串联所需的工作节点")
 		}
 		node := workflow.Node{
-			ID:       fmt.Sprintf("step%d", i+1),
-			Ref:      detail.Ref,
-			Bindings: make(map[string]worknode.InputBinding),
-			X:        float64((i + 1) * 310),
-			Y:        180,
+			ID:  fmt.Sprintf("step%d", i+1),
+			Ref: detail.Ref,
+			X:   float64((i + 1) * 310),
+			Y:   180,
 		}
 		for j, step := range detail.Spec.Steps {
-			contract := detail.Fields[j]
-			binding := worknode.InputBinding{Source: step.Source, Field: step.Field, Text: step.Text}
-			switch contract.InputType {
-			case "video":
-				binding.Camera = s.cfg.Camera
-				binding.Model = s.cfg.Model.Default
-				if contract.Candidates {
-					binding.Candidates = []string{"抓取物品", "移动物品", "放下物品"}
+			selected := worknode.StepBinding{Key: step.Key}
+			switch step.OperatorID {
+			case "las_video_depth", "las_embodied_precheck":
+				// 录制索引给每条样本单独提供已授权的业务来源。不得用同一个独立示例代替整批媒体。
+				target := "/inputs"
+				if step.OperatorID == "las_video_depth" {
+					target = "/video_url"
+					selected.Template = "monocular"
+					selected.Bindings = append(selected.Bindings, worknode.InputBinding{Target: "/template", Source: "literal", Value: []byte(`{"id":"depth"}`)})
+				}
+				selected.Bindings = append(selected.Bindings, worknode.InputBinding{Target: target, Source: "annotation", AnnotationID: "las_media", Path: target})
+			default:
+				if step.OperatorID == "embodied_annotation_quality_check" {
+					selected.Template = "video_annotation"
+					selected.Bindings = append(selected.Bindings, worknode.InputBinding{Target: "/inputs/audit_rule", Source: "literal", Value: []byte(`"核对本条操作"`)})
+				}
+				if s.cfg.Camera != "" {
+					selected.Bindings = append(selected.Bindings, worknode.InputBinding{Target: "/video", Source: "camera", Camera: s.cfg.Camera})
+				}
+				model, err := json.Marshal(s.cfg.Model.Default)
+				if err != nil {
+					return item, err
+				}
+				selected.Bindings = append(selected.Bindings, worknode.InputBinding{Target: "/model_name", Source: "literal", Value: model})
+				if step.OperatorID == sop {
+					selected.Bindings = append(selected.Bindings, worknode.InputBinding{Target: "/candidates", Source: "literal", Value: []byte(`["抓取物品","移动物品","放下物品"]`)})
 				}
 				if i > 0 && j == 0 {
-					binding.Source = "upstream"
-					binding.NodeID = before
-					binding.Field = field
+					target := "/query"
+					if step.OperatorID == actions {
+						target = "/prompt_context"
+					}
+					selected.Bindings = append(selected.Bindings, worknode.InputBinding{Target: target, Source: "upstream", NodeID: before, Output: field})
 				}
-			case "json":
-				binding.Source = "literal"
-				binding.Text = plan.inputs[step.OperatorID]
-				if binding.Text == "" {
-					return item, errors.New("缺少 JSON 工作节点输入")
-				}
-			default:
-				return item, errors.New("未识别的工作节点输入类型")
 			}
-			node.Bindings[step.Output] = binding
+			node.Steps = append(node.Steps, selected)
 			item.expected[node.ID+"/"+step.Output] = step.OperatorID
 			field = step.Output
 		}
