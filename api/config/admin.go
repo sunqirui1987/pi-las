@@ -3,10 +3,7 @@ package config
 
 import (
 	"errors"
-	"os"
 	"strings"
-
-	"gopkg.in/yaml.v3"
 )
 
 // AdminConfig 提供创建首个平台管理员所需的数据库连接和账号信息。
@@ -26,13 +23,7 @@ type adminSettings struct {
 
 // LoadMigration 读取连接信息与可选的初始化账号，不验证 HTTP 配置。
 func LoadMigration(path string) (AdminConfig, error) {
-	var file fileConfig
-	var err error
-	if path == "-" {
-		file, err = decodeFile(os.Stdin)
-	} else {
-		file, err = loadFile(path)
-	}
+	file, err := loadFile(path)
 	if err != nil {
 		return AdminConfig{}, err
 	}
@@ -48,12 +39,4 @@ func LoadMigration(path string) (AdminConfig, error) {
 	cfg.Name = admin.Name
 	cfg.Password = admin.Password
 	return cfg, nil
-}
-
-// MigrationInput 只将数据库连接与初始账号编码为一份管道配置，避免凭证进入命令行或磁盘。
-func (c AdminConfig) MigrationInput() ([]byte, error) {
-	return yaml.Marshal(fileConfig{
-		DatabaseURL: c.DatabaseURL,
-		Admin:       adminSettings{Email: c.Email, Name: c.Name, Password: c.Password},
-	})
 }

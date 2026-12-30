@@ -35,7 +35,7 @@ fi
         "$(printf '%s' "$password" | sed "s/'/''/g")"
 } > /tmp/admin.yaml
 # 成功时只显示登录提示，失败时保留迁移编号和诊断信息。
-if ! migrate -config /tmp/admin.yaml 2>/tmp/migrate.log; then
+if ! migrate -admin-only -config /tmp/admin.yaml 2>/tmp/migrate.log; then
     cat /tmp/migrate.log >&2
     echo '请检查邮箱、密码要求及上方错误信息。 / Check the error, email and password requirements.' >&2
     exit 1

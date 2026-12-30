@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
-	"github.com/sunqirui1987/pi-las/api/logging"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/account"
 	"gorm.io/gorm"
@@ -31,32 +30,21 @@ func (r *AccountRepository) HasPlatformAdmin(ctx context.Context) (bool, error) 
 	return count != 0, accountLookupError("确认平台管理员", err)
 }
 
-// InsertUser 保存账号并回填创建时间；唯一约束处理并发创建冲突。
-func (r *AccountRepository) InsertUser(ctx context.Context, user *entity.User) error {
-	db := r.database.Session(ctx)
-	if user.Role == account.PlatformAdmin {
-		// 并发初始化可能先命中邮箱或角色唯一索引。仅在确认已有管理员时视为重放。
-		result := db.Clauses(clause.OnConflict{DoNothing: true}).Create(user)
-		if result.Error != nil {
-			return databaseError("初始化平台管理员", result.Error)
-		}
-		if result.RowsAffected == 1 {
-			return nil
-		}
-		exists, err := r.HasPlatformAdmin(ctx)
-		if err != nil || exists {
-			return err
-		}
-		return domain.Problem("CONFLICT", "email", "该邮箱已使用")
+// InsertPlatformAdmin 只允许一次插入成功，重放不更新密码或会话。
+func (r *AccountRepository) InsertPlatformAdmin(ctx context.Context, user *entity.User) (bool, error) {
+	result := r.database.Session(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(user)
+	if result.Error != nil {
+		return false, databaseError("初始化平台管理员", result.Error)
 	}
-	err := db.Create(user).Error
-	if err == nil {
-		return nil
+	if result.RowsAffected == 1 {
+		return true, nil
 	}
-	if logging.SQLState(err) == "23505" {
-		return domain.Problem("CONFLICT", "email", "该邮箱已使用，或平台管理员已存在")
+	// 邮箱和管理员角色均有唯一约束，只有管理员确实存在时才属于重复初始化。
+	exists, err := r.HasPlatformAdmin(ctx)
+	if err != nil || exists {
+		return false, err
 	}
-	return databaseError("创建账号", err)
+	return false, domain.Problem("CONFLICT", "email", "该邮箱已使用")
 }
 
 // UserByEmail 查找登录所需的密码摘要及账号状态。

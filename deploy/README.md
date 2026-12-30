@@ -9,7 +9,14 @@ docker compose up -d
 docker compose run --rm admin
 ```
 
-第二条命令只在首次部署时执行。输入管理员邮箱和密码，密码至少 12 个字符、最多 72 字节，输入时不回显。打开 [PI-LAS 控制台](http://127.0.0.1:13000/login) 登录，在「平台管理」配置七牛存储和模型连接。重复设置不会覆盖已有管理员。
+第二条命令只在首次部署且没有预配管理员时执行。输入管理员邮箱和密码，密码至少 12 个字符、最多 72 字节，输入时不回显。打开 [PI-LAS 控制台](http://127.0.0.1:13000/login) 登录，在「平台管理」配置七牛存储和模型连接。重复设置不会覆盖已有管理员。
+
+## 首次部署与再次启动
+
+- **首次部署**会从[网关模板](docker/config.example.yaml)生成卷内的 `/config/config.yaml`，并写入实例专用的数据库连接和控制台原点。独立的初始化容器负责建表和登记算子。
+- **预配管理员**时，先将 [initial/config.example.yaml](docker/initial/config.example.yaml) 复制为 `deploy/docker/initial/config.yaml`，填好 `admin.email`、`admin.name` 和 `admin.password`。只保留这个段，确保初始化容器的 UID 10001 可以读取，限制其他用户访问。首次执行 `docker compose up -d` 后即可登录，跳过交互命令。该文件只挂载到初始化容器，首次登录后可移除。若凭证不完整，修正后重新执行启动命令。
+- **再次启动或重新部署**只执行 `docker compose up -d`。保留原项目名和卷。已有工作台跳过初始化，不再读取初始管理员资料。切换域名后使用原账号重新登录。
+- **初始化中断**可在原卷上重新启动。已完成初始化的工作台缺失配置、数据库、凭证卷或密钥时会停止，请从同一份备份恢复。
 
 | 常用操作       | 命令                                                              |
 | -------------- | ----------------------------------------------------------------- |
@@ -20,8 +27,8 @@ docker compose run --rm admin
 
 常驻服务是 PostgreSQL、Go 网关（含后台任务和 FFmpeg）及 Next.js 控制台。只有控制台监听宿主机回环端口，页面、`/internal/*`、`/v1/*` 和 `/healthz` 共用一个原点。访问 [健康检查](http://127.0.0.1:13000/healthz) 应返回 HTTP 204。
 
-- `prepare` 离线生成数据库口令和网关配置。PostgreSQL 只在空卷上创建数据库和普通应用角色。数据库健康后，`migrate` 初始化工作台、登记算子，成功后才启动网关。两个一次性容器显示 `Exited (0)` 属于正常情况。失败时查看日志，修复后重跑启动命令。
-- 数据库、数据库凭证、网关配置和加密密钥分别保存在 Docker 命名卷中。管理员密码只进入一次性容器的内存文件系统，数据库只保存密码摘要。**不要使用 `docker compose down -v`**，它会删除数据卷。
+- `prepare` 和 `migrate` 是一次性容器，显示 `Exited (0)` 属于正常情况。交互命令只校验已有数据库结构并创建缺失的管理员。
+- 数据库、数据库凭证、网关配置和加密密钥分别保存在 Docker 命名卷中。初始管理员资料只在一次性容器的内存文件系统中与网关配置合并，数据库只保存密码摘要。**不要使用 `docker compose down -v`**，它会删除数据卷。
 - 首次启动在本机架构上构建 `pi-las-api:local` 和 `pi-las-web:local`。基础镜像和 PostgreSQL 从 DaoCloud 按摘要拉取，Debian 系统包使用阿里云和清华大学镜像。Go 模块通过七牛和阿里云代理下载，前端使用 npmmirror。
 
 ## 使用预构建镜像
@@ -73,7 +80,7 @@ docker compose run --rm --no-deps -T --entrypoint tar prepare -C /keys -cf - . >
 tar -tf "$backup/keys.tar"
 ```
 
-**升级**时，源码版切换到目标版本后运行 `docker compose build api web`。预构建版修改标签并执行 `docker compose pull api web`。普通启动会跳过已完成的迁移，升级时显式运行以下命令检查结构和登记新算子。结构不匹配时停止升级，保留原库并恢复原版本。
+**更新代码或镜像**时，源码版切换到目标版本后运行 `docker compose build api web`。预构建版修改标签并执行 `docker compose pull api web`。通常只需执行 `docker compose up -d --wait`。只有发布新算子需要登记时，才先显式运行以下初始化工具。结构不匹配时停止升级，保留原库并恢复原版本。
 
 ```sh
 docker compose run --rm migrate migrate -config /config/config.yaml

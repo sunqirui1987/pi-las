@@ -47,6 +47,10 @@ func credentialKey(configPath, keyFile string) ([]byte, error) {
 		return nil, errors.New("网关私有状态目录已变化")
 	}
 	if _, err := root.Lstat(keyFile); errors.Is(err, os.ErrNotExist) {
+		// 首次生成全套材料后，任何一把丢失都必须由备份恢复。
+		if _, readyErr := root.Lstat("keys.ready"); !errors.Is(readyErr, os.ErrNotExist) {
+			return nil, fmt.Errorf("网关密钥 %s 缺失，请恢复备份", keyFile)
+		}
 		if err := installCredentialKey(root, keyFile); err != nil {
 			return nil, err
 		}
@@ -110,4 +114,33 @@ func readCredentialKey(root *os.Root, keyFile string) ([]byte, error) {
 		return nil, fmt.Errorf("无法读取密钥文件 %s", keyFile)
 	}
 	return key, nil
+}
+
+// sealCredentialKeys 在三把密钥均已加载且服务尚未接入请求时，持久化首次生成完成标记。
+func sealCredentialKeys(configPath string) error {
+	path, err := filepath.EvalSymlinks(configPath)
+	if err != nil {
+		return errors.New("无法定位网关私有状态目录")
+	}
+	root, err := os.OpenRoot(path + ".state")
+	if err != nil {
+		return errors.New("无法打开网关私有状态目录")
+	}
+	defer root.Close()
+	marker, err := root.OpenFile("keys.ready", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if errors.Is(err, os.ErrExist) {
+		return nil
+	}
+	if err != nil || marker.Close() != nil {
+		return errors.New("无法标记网关密钥就绪")
+	}
+	dir, err := root.Open(".")
+	if err != nil {
+		return errors.New("无法打开网关密钥目录")
+	}
+	defer dir.Close()
+	if err := dir.Sync(); err != nil {
+		return errors.New("无法持久化网关密钥标记")
+	}
+	return nil
 }

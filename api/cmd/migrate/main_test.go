@@ -13,10 +13,23 @@ import (
 // TestMigrationCommand 缺失配置、管理员信息不全时必须失败，合法初始化可重复执行。
 func TestMigrationCommand(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "migration.yaml")
-	if run(t.Context(), p) == nil {
+	if run(t.Context(), p, false, false) == nil {
 		t.Fatal("接受了不存在的配置")
 	}
 	base := fmt.Sprintf("database_url: %q\n", testdb.IsolatedURL(t))
+	if err := os.WriteFile(p, []byte(base), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if run(t.Context(), p, false, true) == nil {
+		t.Fatal("未拒绝空的管理员配置")
+	}
+	const admin = "admin:\n  name: demo\n  email: demo@example.com\n  password: demo-test-only-123\n"
+	if err := os.WriteFile(p, []byte(base+admin), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if run(t.Context(), p, true, false) == nil {
+		t.Fatal("只设置管理员不能在空库建表")
+	}
 	for _, tc := range []struct {
 		extra string
 		valid bool
@@ -29,7 +42,7 @@ func TestMigrationCommand(t *testing.T) {
 		if err := os.WriteFile(p, []byte(base+tc.extra), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if err := run(t.Context(), p); (err == nil) != tc.valid {
+		if err := run(t.Context(), p, false, false); (err == nil) != tc.valid {
 			t.Fatalf("迁移结果错误: %v", err)
 		}
 	}

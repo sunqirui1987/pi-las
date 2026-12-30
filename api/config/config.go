@@ -2,8 +2,6 @@
 package config
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"net"
 	"net/url"
@@ -41,12 +39,6 @@ func Load(path string) (Config, error) {
 	}
 	if origin != "same-origin" && !validOrigin(origin) {
 		return Config{}, errors.New("console_origin 必须是 same-origin、HTTPS 原点，或本地回环 HTTP 原点，不含路径或参数")
-	}
-	if file.AdminSetupDigest != "" {
-		digest, err := hex.DecodeString(file.AdminSetupDigest)
-		if err != nil || len(digest) != sha256.Size || origin != "same-origin" || file.Admin != (adminSettings{}) {
-			return Config{}, errors.New("管理员设置码摘要必须是 32 字节十六进制值，仅限 HTTPS 同源模式且不能预设账号")
-		}
 	}
 	concurrency, err := file.TaskQueue.concurrency()
 	if err != nil {

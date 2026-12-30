@@ -142,3 +142,22 @@ func TestKodoCredentialsAfterRestart(t *testing.T) {
 		t.Fatalf("重新读取凭证失败: %v", err)
 	}
 }
+
+// TestMissingCredentialAfterStartup 验证已对外提供服务的实例不能自动补发丢失的密钥。
+func TestMissingCredentialAfterStartup(t *testing.T) {
+	path := keyTestConfig(t)
+	for _, name := range []string{kodoKeyFile, modelConnectionKeyFile, lasConnectionKeyFile} {
+		if _, err := credentialKey(path, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := sealCredentialKeys(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(path+".state", kodoKeyFile)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := credentialKey(path, kodoKeyFile); err == nil {
+		t.Fatal("已在使用的密钥丢失后不应生成新密钥")
+	}
+}

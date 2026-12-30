@@ -3,7 +3,7 @@
 export GOPROXY := https://goproxy.cn|https://mirrors.aliyun.com/goproxy
 export GOSUMDB := sum.golang.org https://goproxy.cn/sumdb/sum.golang.org
 
-.PHONY: test check verify check-go check-go-static check-ui require-test-db test-db run pg migrate ui-install ui
+.PHONY: test check verify check-go check-go-static check-ui require-test-db test-db run config pg migrate ui-install ui
 
 test:
 	go test ./...
@@ -73,6 +73,14 @@ ifneq ($(filter run ui,$(MAKECMDGOALS)),)
 --force:
 	@:
 endif
+
+# 首次开发只复制缺少的样例，不覆盖本机账号、数据库连接和口令。
+config:
+	@umask 077 && for name in config postgres; do \
+		if [ ! -e "configs/$$name.yaml" ]; then \
+			cp -n "configs/$$name.example.yaml" "configs/$$name.yaml" || exit 1; \
+		fi; \
+	done
 
 # 开发库只监听回环地址，迁移另外执行。
 pg:

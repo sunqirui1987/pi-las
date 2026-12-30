@@ -33,7 +33,7 @@ func (h *SetupHandler) Status(w http.ResponseWriter, r *http.Request) {
 	Respond(w, http.StatusOK, status)
 }
 
-// Initialize 仅在迁移提交后返回成功，不发放会话，客户端继续走普通登录。
+// Initialize 仅在账号保存后返回成功，不发放会话，客户端继续走普通登录。
 func (h *SetupHandler) Initialize(w http.ResponseWriter, r *http.Request) {
 	var input account.SetupInput
 	if err := readAccountInput(w, r, &input); err != nil {

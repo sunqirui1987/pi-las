@@ -19,6 +19,11 @@ TOOLS = ROOT / ".pilas/tools"
 PG = RUNTIME / "postgres/native/bin"
 DATA = STATE / "data"
 CONFIG = STATE / "config.yaml"
+TEMPLATE = Path(__file__).with_name("config.example.yaml")
+ADMIN_CONFIG = Path.home() / "PI-LAS-config.yaml"
+KEYS = STATE / "config.yaml.state"
+PENDING = STATE / "initializing"
+INITIALIZED = STATE / "initialized"
 stopping = False
 
 
@@ -41,62 +46,115 @@ def stop(process):
         print("子进程未在期限内退出，已回收", flush=True)
 
 
-def prepare_setup():
-    """原子发布部署者私有设置码，服务配置只保存其摘要。"""
-    code = secrets.token_hex(16)
-    with tempfile.NamedTemporaryFile("w", dir=STATE) as secret:
-        secret.write(code + "\n")
-        secret.flush()
-        # 不跟随或覆盖用户主目录已有的同名文件。
-        os.link(secret.name, SETUP_FILE)
-    config = {
-        "database_url": f"host={STATE} user=pilas dbname=postgres sslmode=disable",
-        "listen_address": "127.0.0.1:8080",
-        "console_origin": "same-origin",
-        "admin_setup_digest": hashlib.sha256(code.encode()).hexdigest(),
-        "task_queue": {"concurrency": 2},
-    }
+def private_file(path):
+    """只接受运行用户拥有的私有文件，拒绝符号链接。"""
+    return (
+        not path.is_symlink()
+        and path.is_file()
+        and path.stat().st_uid == os.getuid()
+        and not path.stat().st_mode & 0o077
+    )
+
+
+def prepare_config(web_setup):
+    """仅首次复制模板。中断后复用已发布的设置码，不把管理员密码写入网关配置。"""
+    if CONFIG.exists():
+        if not private_file(CONFIG) or (web_setup and not private_file(SETUP_FILE)):
+            raise SystemExit("首次部署配置或设置码不完整，请检查文件和权限")
+        return
+    dsn = f"host={STATE} user=pilas dbname=postgres sslmode=disable"
+    content = TEMPLATE.read_text() + f"database_url: {json.dumps(dsn)}\n"
+    if web_setup:
+        if not SETUP_FILE.exists():
+            with tempfile.NamedTemporaryFile("w", dir=STATE) as secret:
+                secret.write(secrets.token_hex(16) + "\n")
+                secret.flush()
+                os.link(secret.name, SETUP_FILE)
+        if not private_file(SETUP_FILE):
+            raise SystemExit("请检查设置码文件权限")
+        code = SETUP_FILE.read_text().strip()
+        if len(code) != 32 or any(c not in "0123456789abcdef" for c in code):
+            raise SystemExit("设置码不完整，请检查备份")
+        digest = hashlib.sha256(code.encode()).hexdigest()
+        content += f'admin_setup_digest: "{digest}"\n'
     with tempfile.NamedTemporaryFile("w", dir=STATE, delete=False) as target:
-        json.dump(config, target)
+        target.write(content)
     os.replace(target.name, CONFIG)
 
 
+def initialize_database():
+    """在临时目录完成建库和角色授权，失败不暴露半成品。"""
+    with tempfile.TemporaryDirectory(dir=STATE) as staging:
+        cluster = Path(staging) / "data"
+        subprocess.run(
+            [
+                PG / "initdb",
+                "-D",
+                cluster,
+                "-U",
+                "postgres",
+                "--locale=C",
+                "-E",
+                "UTF8",
+                "--auth-local=trust",
+                "--auth-host=reject",
+            ],
+            check=True,
+        )
+        subprocess.run(
+            [PG / "postgres", "--single", "-D", cluster, "postgres"],
+            check=True,
+            input=b"CREATE ROLE pilas LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;\n"
+            b"GRANT CREATE ON SCHEMA public TO pilas;\n",
+        )
+        cluster.rename(DATA)
+
+
 def initialize():
-    """新建独立数据库集群，拒绝重置异常目录，不给应用角色超级用户权限。"""
-    if DATA.exists():
-        if not (DATA / "PG_VERSION").is_file() or not CONFIG.is_file():
-            raise SystemExit("实例数据库或配置不完整，请先检查备份")
+    """仅空目录进入首次部署。明确中断的初始化可续跑，已有工作台只核对持久化资料。"""
+    if INITIALIZED.is_file():
+        if (
+            PENDING.exists()
+            or not (DATA / "PG_VERSION").is_file()
+            or not private_file(CONFIG)
+            or not KEYS.is_dir()
+        ):
+            raise SystemExit("已有工作台的数据库、配置或密钥不完整，请先恢复备份")
         return
-    if (
-        CONFIG.exists()
-        or (STATE / "initialized").exists()
-        or SETUP_FILE.exists()
-        or SETUP_FILE.is_symlink()
-    ):
-        raise SystemExit("数据库目录缺失，拒绝重新初始化")
-    subprocess.run(
-        [
-            PG / "initdb",
-            "-D",
-            DATA,
-            "-U",
-            "postgres",
-            "--locale=C",
-            "-E",
-            "UTF8",
-            "--auth-local=trust",
-            "--auth-host=reject",
-        ],
-        check=True,
-    )
-    # 与 Compose 首次建库职责一致。业务表只由 migrate 经 GORM 创建。
-    subprocess.run(
-        [PG / "postgres", "--single", "-D", DATA, "postgres"],
-        check=True,
-        input=b"CREATE ROLE pilas LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;\n"
-        b"GRANT CREATE ON SCHEMA public TO pilas;\n",
-    )
-    prepare_setup()
+    if not PENDING.is_file():
+        files = (DATA, CONFIG, KEYS, SETUP_FILE, INITIALIZED)
+        if any(path.exists() or path.is_symlink() for path in files):
+            raise SystemExit("已有持久化数据缺少初始化标记，请先检查备份")
+        mode = "admin" if ADMIN_CONFIG.exists() or ADMIN_CONFIG.is_symlink() else "web"
+        PENDING.write_text(mode)
+    mode = PENDING.read_text()
+    if mode not in ("admin", "web"):
+        raise SystemExit("初始化状态无效，请检查实例目录")
+    if mode == "admin" and not private_file(ADMIN_CONFIG):
+        raise SystemExit("请提供运行用户私有的 PI-LAS-config.yaml，权限设为 0600")
+    if DATA.exists() and (not (DATA / "PG_VERSION").is_file() or not CONFIG.is_file()):
+        raise SystemExit("首次部署资料不完整，请先检查备份")
+    prepare_config(mode == "web")
+    KEYS.mkdir(mode=0o700, exist_ok=True)
+    if not DATA.exists():
+        initialize_database()
+
+
+def initialize_workspace():
+    """首次建表和账号创建均成功后才提交标记，网关无需迁移程序。"""
+    if INITIALIZED.is_file():
+        return
+    command = [RUNTIME / "bin/migrate", "-config"]
+    if PENDING.read_text() == "admin":
+        # 严格解析一份 YAML，禁止重复字段覆盖部署管理的数据库连接与原点。
+        with tempfile.NamedTemporaryFile(dir=STATE) as first:
+            first.write(CONFIG.read_bytes())
+            first.write(ADMIN_CONFIG.read_bytes())
+            first.flush()
+            subprocess.run([*command, first.name, "-require-admin"], check=True)
+    else:
+        subprocess.run([*command, CONFIG], check=True)
+    PENDING.rename(INITIALIZED)
 
 
 def start_gateway():
@@ -135,11 +193,7 @@ def serve():
             time.sleep(0.1)
         else:
             raise SystemExit("数据库未就绪")
-        # 首次部署单独执行迁移。普通重启仅由网关检查，不能重建丢失的业务表。
-        initialized = STATE / "initialized"
-        if not initialized.exists():
-            subprocess.run([RUNTIME / "bin/migrate", "-config", CONFIG], check=True)
-            initialized.touch(mode=0o600)
+        initialize_workspace()
         gateway = start_gateway()
         web = subprocess.Popen(
             [TOOLS / "node/bin/node", "server.js"],

@@ -1,0 +1,5 @@
+# 首次部署复制到实例私有目录，部署脚本另写入本机套接字与可选设置码摘要。
+listen_address: "127.0.0.1:8080"
+console_origin: "same-origin"
+task_queue:
+  concurrency: 2

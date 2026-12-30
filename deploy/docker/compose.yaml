@@ -28,6 +28,7 @@ services:
       PILAS_ORIGIN: ${PILAS_ORIGIN:-}
     volumes:
       - ./prepare.sh:/prepare.sh:ro
+      - ./config.example.yaml:/config.example.yaml:ro
       - postgres-data:/var/lib/postgresql/data:ro
       - database-secrets:/credentials
       - gateway-config:/config
@@ -58,11 +59,25 @@ services:
       - sh
       - -ec
       - |
-        if [ ! -f /config/initialized ]; then
-          migrate -config /config/config.yaml
-          touch /config/initialized
+        if [ -f /config/initialized ]; then
+          exit 0
         fi
+        test -f /config/initializing
+        test -x /initial
+        if [ -e /initial/config.yaml ]; then
+          if [ ! -f /initial/config.yaml ] || [ ! -r /initial/config.yaml ] || [ -L /initial/config.yaml ]; then
+            echo "请确认初始配置是 UID 10001 可读的普通文件" >&2
+            exit 1
+          fi
+          umask 077
+          cat /config/config.yaml /initial/config.yaml > /tmp/first.yaml
+          migrate -require-admin -config /tmp/first.yaml
+        else
+          migrate -config /config/config.yaml
+        fi
+        mv /config/initializing /config/initialized
     volumes:
+      - ./initial:/initial:ro
       - gateway-config:/config
 
   admin:

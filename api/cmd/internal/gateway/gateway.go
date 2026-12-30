@@ -113,6 +113,9 @@ func Run(ctx context.Context, configPath string, force, dev bool) (err error) {
 	if err != nil {
 		return gatewayFailure(err, "load_storage_key", "credential_key_unavailable", err.Error())
 	}
+	if err := sealCredentialKeys(configPath); err != nil {
+		return gatewayFailure(err, "seal_keys", "credential_key_unavailable", err.Error())
+	}
 	grants, err := store.NewKodoRepository(database, kodoKey)
 	if err != nil {
 		return gatewayFailure(err, "configure_storage_repository", "assembly_failed", "")
@@ -139,7 +142,7 @@ func Run(ctx context.Context, configPath string, force, dev bool) (err error) {
 		Workflows:     handler.NewWorkflowHandler(flows, nodes, runs, receipts),
 	}
 	if cfg.AdminSetupDigest != "" {
-		setup := account.NewSetupService(accountRepository, cfg.AdminSetupDigest, adminMigration(cfg.DatabaseURL))
+		setup := account.NewSetupService(accounts, cfg.AdminSetupDigest)
 		routes.Setup = handler.NewSetupHandler(setup)
 	}
 	server := &http.Server{

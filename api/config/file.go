@@ -3,6 +3,8 @@ package config
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"os"
@@ -41,12 +43,7 @@ func loadFile(path string) (fileConfig, error) {
 		return fileConfig{}, errors.New("无法打开配置文件")
 	}
 	defer file.Close()
-	return decodeFile(file)
-}
-
-// decodeFile 对文件和显式迁移管道应用相同的大小、字段与单文档限制。
-func decodeFile(reader io.Reader) (fileConfig, error) {
-	content, err := io.ReadAll(io.LimitReader(reader, maxConfigBytes+1))
+	content, err := io.ReadAll(io.LimitReader(file, maxConfigBytes+1))
 	if err != nil || len(content) > maxConfigBytes {
 		return fileConfig{}, errors.New("无法读取配置文件或配置超过 1 MiB")
 	}
@@ -62,6 +59,13 @@ func decodeFile(reader io.Reader) (fileConfig, error) {
 	cfg.DatabaseURL = strings.TrimSpace(cfg.DatabaseURL)
 	if cfg.DatabaseURL == "" {
 		return fileConfig{}, errors.New("配置缺少 database_url")
+	}
+	if cfg.AdminSetupDigest != "" {
+		digest, err := hex.DecodeString(cfg.AdminSetupDigest)
+		sameOrigin := cfg.ConsoleOrigin != nil && strings.TrimSpace(*cfg.ConsoleOrigin) == "same-origin"
+		if err != nil || len(digest) != sha256.Size || !sameOrigin || cfg.Admin != (adminSettings{}) {
+			return fileConfig{}, errors.New("管理员设置码摘要必须是 32 字节十六进制值，仅限 HTTPS 同源模式且不能预设账号")
+		}
 	}
 	return cfg, nil
 }

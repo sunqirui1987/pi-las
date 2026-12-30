@@ -13,15 +13,13 @@ export GOPROXY='https://goproxy.cn|https://mirrors.aliyun.com/goproxy'
 export GOSUMDB='sum.golang.org https://goproxy.cn/sumdb/sum.golang.org'
 ```
 
-在仓库根目录复制本地配置。
+首次开发时在仓库根目录执行以下命令。它只复制缺少的配置样例，已有的 `configs/config.yaml` 和 `configs/postgres.yaml` 原样保留。
 
 ```sh
-cp -n configs/config.example.yaml configs/config.yaml
-cp -n configs/postgres.example.yaml configs/postgres.yaml
-chmod 600 configs/config.yaml configs/postgres.yaml
+make config
 ```
 
-为 `postgres.yaml` 的 `POSTGRES_PASSWORD` 和 `config.yaml` 的 `database_url` 设置相同的数据库密码。在 `config.yaml` 填写 `admin.email`、`admin.name` 和 `admin.password`，供迁移命令初始化首位管理员。请勿提交实际配置和状态目录。
+为 `postgres.yaml` 的 `POSTGRES_PASSWORD` 和 `config.yaml` 的 `database_url` 设置相同的数据库密码。在 `config.yaml` 填写 `admin.email`、`admin.name` 和 `admin.password`，供首次部署创建管理员。请勿提交实际配置和状态目录。
 
 ```sh
 make pg
@@ -29,6 +27,8 @@ make migrate
 make ui-install
 make run
 ```
+
+后续启动只需确保数据库运行，再执行 `make run` 或 `make ui`。登录使用数据库保存的账号。完成首次登录后可以从本地配置删除整个 `admin` 段。
 
 打开 [开发控制台](http://127.0.0.1:3000/login)，也可以使用同端口的 [localhost](http://localhost:3000/login)。两个地址的 Cookie 独立，切换地址需重新登录。`make migrate` 初始化空工作台并登记随代码发布的算子。`make run` 启动网关和控制台，只读核对数据库结构和算子登记。已有结构不匹配时，请保留原库，另选空 PostgreSQL schema，详见[工作台初始化](../prd/technical-prd.md#工作台初始化)。
 

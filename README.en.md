@@ -33,7 +33,7 @@
 
 <a href="https://portal.qiniu.com/las/deployments/new?repo=sunqirui1987%2Fpi-las&amp;source=branch&amp;ref=main" target="_blank" rel="noopener noreferrer" title="Open Qiniu in a new tab · On GitHub, hold ⌘ or Ctrl while clicking"><img src="https://raw.githubusercontent.com/qiniu/deployment/main/assets/button.svg" width="172" alt="Deploy on Qiniu"></a>
 
-Deploy the PI-LAS console, Go gateway, background workers, and PostgreSQL together on Qiniu. Copy the one-time code from the sandbox file manager and [create an administrator in the browser](deploy/qiniu/README.md#first-login). No terminal is required.
+Deploy the PI-LAS console, Go gateway, background workers, and PostgreSQL together on Qiniu. Sign in directly if the administrator is already configured. Otherwise, copy the one-time code from the sandbox file manager and [create an administrator in the browser](deploy/qiniu/README.md#first-login). No terminal is required.
 
 ### Self-host with Docker Compose
 
@@ -41,10 +41,10 @@ Run these commands from the repository root. Docker builds the images, initializ
 
 ```sh
 docker compose up -d
-docker compose run --rm admin  # First setup only
+docker compose run --rm admin  # Only when the first deployment has no configured administrator
 ```
 
-Choose an administrator email and password, then sign in to the [console](http://127.0.0.1:13000/login). For subsequent starts, run just `docker compose up -d`.
+Provide a [private administrator configuration](deploy/README.md#首次部署与再次启动) before the first deployment or enter the credentials at the prompt. Sign in to the [console](http://127.0.0.1:13000/login). For subsequent starts, run just `docker compose up -d`.
 
 [Custom ports, prebuilt images, and deployment guide](deploy/README.md)
 

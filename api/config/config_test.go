@@ -52,3 +52,19 @@ func TestGatewayConfig(t *testing.T) {
 		})
 	}
 }
+
+// TestSetupConfiguration 验证部署命令和网关共同拒绝两种管理员初始化方式同时启用。
+func TestSetupConfiguration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	data := "database_url: postgres://private-fixture/db\nconsole_origin: same-origin\n" +
+		"admin_setup_digest: " + strings.Repeat("ab", 32) + "\nadmin:\n  name: Admin\n"
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); err == nil {
+		t.Fatal("网关接受了冲突配置")
+	}
+	if _, err := LoadMigration(path); err == nil {
+		t.Fatal("部署接受了冲突配置")
+	}
+}

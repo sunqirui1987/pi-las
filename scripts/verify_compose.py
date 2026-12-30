@@ -188,11 +188,25 @@ def verify(directory: Path, port: int) -> None:
             "+faststart",
             "/tmp/test.mp4",
         )
+        # 自定义并发度必须在后续部署时原样保留。
+        compose(
+            "run",
+            "--rm",
+            "--no-deps",
+            "--entrypoint",
+            "sh",
+            "prepare",
+            "-ec",
+            "sed -i 's/concurrency: 4/concurrency: 3/' /config/config.yaml && chown 10001:10001 /config/config.yaml",
+        )
         before = keys()
         if len(before.splitlines()) != 3:
             raise RuntimeError("网关密钥数量错误")
         compose("down")
         launch()
+        compose(
+            "exec", "-T", "api", "grep", "-q", "concurrency: 3", "/config/config.yaml"
+        )
         if b"migration.started" in compose("logs", "migrate", capture=True):
             raise RuntimeError("已初始化的工作台重复迁移")
         request("/internal/auth/me", 200)
@@ -272,8 +286,55 @@ def verify(directory: Path, port: int) -> None:
         request("/internal/auth/me", 200)
         if keys() != before:
             raise RuntimeError("恢复备份后密钥发生变化")
+        # 使用独立空卷验证预配管理员，无需再运行交互命令。
+        compose("down", "--volumes")
+        seed = directory / "initial/config.yaml"
+        seed.write_text(
+            "admin:\n  name: Admin\n  email: smoke@example.test\n  password: "
+            + json.dumps(password)
+            + "\n",
+            encoding="utf-8",
+        )
+        # 临时项目父目录仅测试用户可进入，容器中的非特权用户需有只读权限。
+        seed.chmod(0o644)
+        launch()
+        seed.unlink()
+        request(
+            "/internal/auth/login",
+            200,
+            {"email": "smoke@example.test", "password": password},
+        )
+        if password.encode() in compose("logs", "migrate", "api", capture=True):
+            raise RuntimeError("预配管理员密码出现在服务日志")
+        # 配置卷受损不能触发重新生成，更不能在原数据库上再次初始化。
+        compose("down")
+        compose(
+            "run",
+            "--rm",
+            "--no-deps",
+            "--entrypoint",
+            "rm",
+            "prepare",
+            "/config/config.yaml",
+        )
+        try:
+            compose("run", "--rm", "--no-deps", "prepare")
+        except subprocess.CalledProcessError:
+            compose(
+                "run",
+                "--rm",
+                "--no-deps",
+                "--entrypoint",
+                "test",
+                "prepare",
+                "!",
+                "-e",
+                "/config/config.yaml",
+            )
+        else:
+            raise RuntimeError("已有数据库缺配置未停止")
         print(
-            "已验证 Compose 启动、失败重试、普通启动、代理、同源认证、算子清单、FFmpeg、网关重建和空卷恢复。"
+            "已验证 Compose 预配管理员、配置复用、失败重试、普通启动、代理、同源认证、算子清单、FFmpeg、网关重建和空卷恢复。"
         )
     finally:
         compose("down", "--volumes", "--remove-orphans")
@@ -284,8 +345,15 @@ def main() -> None:
     source = Path(__file__).resolve().parents[1] / "deploy/docker"
     with tempfile.TemporaryDirectory(prefix="pilas-check-") as temp:
         directory = Path(temp)
-        for name in ("compose.yaml", "prepare.sh", "admin.sh", "init-db.sql"):
+        for name in (
+            "compose.yaml",
+            "config.example.yaml",
+            "prepare.sh",
+            "admin.sh",
+            "init-db.sql",
+        ):
             shutil.copyfile(source / name, directory / name)
+        (directory / "initial").mkdir(mode=0o755)
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]

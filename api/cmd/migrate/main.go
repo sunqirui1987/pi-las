@@ -25,7 +25,9 @@ const migrationTimeout = 2 * time.Minute
 
 // main 处理信号，迁移或清理失败时返回非零状态。
 func main() {
-	configPath := flag.String("config", config.DefaultPath, "YAML 配置文件，- 表示从标准输入读取")
+	configPath := flag.String("config", config.DefaultPath, "YAML 配置文件")
+	adminOnly := flag.Bool("admin-only", false, "只校验已有结构并创建首位管理员")
+	requireAdmin := flag.Bool("require-admin", false, "部署已提供管理员配置，缺少凭证时停止")
 	flag.Parse()
 	if flag.NArg() != 0 {
 		flag.Usage()
@@ -33,11 +35,11 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	logger := logging.New(os.Stderr).With("process", "migrate", "migration_id", domain.ID("mig_"), "migration_pid", os.Getpid())
+	logger := logging.New(os.Stderr).With("process", "migrate", "migration_id", domain.ID("mig_"))
 	ctx = logging.WithLogger(ctx, logger)
 	started := time.Now()
 	logger.InfoContext(ctx, "migration.started")
-	if err := run(ctx, *configPath); err != nil {
+	if err := run(ctx, *configPath, *adminOnly, *requireAdmin); err != nil {
 		attrs := append(logging.ErrorAttrs(err), slog.Float64("duration_ms", logging.DurationMS(started)))
 		logger.LogAttrs(ctx, slog.LevelError, "migration.failed", attrs...)
 		os.Exit(1)
@@ -46,10 +48,14 @@ func main() {
 }
 
 // run 迁移数据库，并按配置创建首位平台管理员。
-func run(ctx context.Context, configPath string) (err error) {
+func run(ctx context.Context, configPath string, adminOnly, requireAdmin bool) (err error) {
 	cfg, err := config.LoadMigration(configPath)
 	if err != nil {
 		return migrationFailure(err, "load_configuration", "invalid_configuration", err.Error())
+	}
+	if (adminOnly || requireAdmin) && cfg.Email == "" {
+		err := errors.New("请填写初始管理员的邮箱、姓名和密码")
+		return migrationFailure(err, "load_configuration", "missing_admin", err.Error())
 	}
 	ctx, cancel := context.WithTimeout(ctx, migrationTimeout)
 	defer cancel()
@@ -67,7 +73,12 @@ func run(ctx context.Context, configPath string) (err error) {
 			err = errors.Join(err, failure)
 		}
 	}()
-	if err := migration.Apply(ctx, db); err != nil {
+	// 终端补设管理员不能建表、修复或登记算子。
+	if adminOnly {
+		if err := migration.Check(ctx, db); err != nil {
+			return migrationFailure(err, "check_schema", "schema_check_failed", "")
+		}
+	} else if err := migration.Apply(ctx, db); err != nil {
 		return migrationFailure(err, "apply_schema", "schema_migration_failed", "")
 	}
 	logger.InfoContext(ctx, "migration.schema_ready")

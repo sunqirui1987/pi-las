@@ -1,0 +1,4 @@
+# 仅在首次创建网关配置时复制。数据库连接和控制台原点由部署脚本写入。
+listen_address: "0.0.0.0:8080"
+task_queue:
+  concurrency: 4

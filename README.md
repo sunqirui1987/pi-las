@@ -33,7 +33,7 @@
 
 <a href="https://portal.qiniu.com/las/deployments/new?repo=sunqirui1987%2Fpi-las&amp;source=branch&amp;ref=main" target="_blank" rel="noopener noreferrer" title="在新标签页打开七牛部署 · GitHub 上请按住 ⌘ 或 Ctrl 点击"><img src="https://raw.githubusercontent.com/qiniu/deployment/main/assets/button.svg" width="172" alt="Deploy on Qiniu"></a>
 
-在七牛云上一键部署 PI-LAS，包含控制台、Go 网关、后台任务和 PostgreSQL。在沙箱文件系统复制一次性设置码，按[首次登录指南](deploy/qiniu/README.md#首次登录)在网页创建管理员并登录，无需终端。
+在七牛云上一键部署 PI-LAS，包含控制台、Go 网关、后台任务和 PostgreSQL。已预配管理员时直接登录。否则在沙箱文件系统复制一次性设置码，按[首次登录指南](deploy/qiniu/README.md#首次登录)在网页创建管理员并登录，无需终端。
 
 ### Docker Compose 自托管
 
@@ -41,10 +41,10 @@
 
 ```sh
 docker compose up -d
-docker compose run --rm admin  # 仅首次设置管理员
+docker compose run --rm admin  # 仅首次部署且未预配管理员时执行
 ```
 
-按提示设置邮箱和密码，然后登录[控制台](http://127.0.0.1:13000/login)。以后启动只需 `docker compose up -d`。
+可在首次部署前[填写私有管理员配置](deploy/README.md#首次部署与再次启动)，也可按第二条命令的提示设置邮箱和密码。然后登录[控制台](http://127.0.0.1:13000/login)。以后启动只需 `docker compose up -d`。
 
 [自定义端口、预构建镜像与部署手册](deploy/README.md)
 

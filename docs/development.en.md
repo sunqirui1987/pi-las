@@ -13,15 +13,13 @@ export GOPROXY='https://goproxy.cn|https://mirrors.aliyun.com/goproxy'
 export GOSUMDB='sum.golang.org https://goproxy.cn/sumdb/sum.golang.org'
 ```
 
-From the repository root, copy the sample configuration files.
+For the first setup, run the following command from the repository root. It copies only missing configuration files and preserves existing credentials.
 
 ```sh
-cp -n configs/config.example.yaml configs/config.yaml
-cp -n configs/postgres.example.yaml configs/postgres.yaml
-chmod 600 configs/config.yaml configs/postgres.yaml
+make config
 ```
 
-Set the same password in `POSTGRES_PASSWORD` in `postgres.yaml` and in `database_url` in `config.yaml`. Fill in `admin.email`, `admin.name`, and `admin.password` in `config.yaml` to create the first administrator during migration. Keep local configuration and state out of version control.
+Set the same password in `POSTGRES_PASSWORD` in `postgres.yaml` and in `database_url` in `config.yaml`. Fill in `admin.email`, `admin.name`, and `admin.password` in `config.yaml` to create the first administrator during first deployment. Keep local configuration and state out of version control.
 
 ```sh
 make pg
@@ -29,6 +27,8 @@ make migrate
 make ui-install
 make run
 ```
+
+On subsequent starts, ensure PostgreSQL is running and use `make run` or `make ui`. After the first sign-in you can remove the entire `admin` section from the local configuration.
 
 Open the [development console](http://127.0.0.1:3000/login) or [localhost](http://localhost:3000/login) on the same port. Sign in again when switching hosts. `make migrate` initializes an empty workspace and registers the bundled operators. `make run` checks the schema and operator IDs without modifying them, then starts the gateway and console. For an incompatible schema, preserve the existing database and use a new empty PostgreSQL schema. See [workspace initialization](../prd/technical-prd.md#工作台初始化).
 
