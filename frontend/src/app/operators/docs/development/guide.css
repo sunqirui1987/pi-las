@@ -1,0 +1,166 @@
+/* 教程正文限制阅读宽度，目录在窄屏回到正文上方。 */
+.operator-guide {
+  min-width: 0;
+  max-width: 68rem;
+  width: 100%;
+  justify-self: center;
+  overflow-wrap: anywhere;
+}
+.guide-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 12rem;
+  grid-template-areas: "body index";
+  gap: clamp(2rem, 4vw, 4rem);
+  align-items: start;
+  margin-top: 2rem;
+}
+.guide-layout nav {
+  grid-area: index;
+  position: sticky;
+  top: 2rem;
+  border-left: 1px solid var(--border-strong);
+  padding-left: 1.25rem;
+  font-size: 0.875rem;
+}
+.guide-layout nav h2 {
+  margin: 0 0 0.5rem;
+  font-size: inherit;
+}
+.guide-layout nav ol {
+  margin: 0;
+  padding-left: 1.5rem;
+  list-style-type: decimal-leading-zero;
+  color: var(--muted);
+}
+.guide-layout nav li::marker {
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.guide-layout nav a {
+  display: block;
+  padding: 0.5rem 0.25rem;
+  color: var(--muted);
+}
+.guide-layout nav a:hover,
+.guide-layout nav a:focus-visible {
+  color: var(--text);
+  text-decoration: underline;
+}
+.guide-layout article {
+  grid-area: body;
+  min-width: 0;
+  line-height: 1.8;
+}
+.guide-layout section + section {
+  margin-top: 1.85rem;
+  padding-top: 1.85rem;
+  border-top: 1px solid var(--border);
+}
+.guide-layout article h2 {
+  margin: 0;
+  font-size: 1.2rem;
+  scroll-margin-top: 1.5rem;
+}
+.guide-layout article h2:target {
+  color: var(--active);
+}
+.guide-layout article :is(p, ul, ol) {
+  margin: 0.85rem 0;
+  color: #c5c5c5;
+}
+.guide-layout article :is(ul, ol) {
+  padding-left: 1.3rem;
+}
+.guide-layout article li + li {
+  margin-top: 0.65rem;
+}
+.guide-layout strong {
+  margin-right: 0.35rem;
+  color: var(--text);
+}
+.guide-layout :is(p, li) code {
+  background: var(--soft);
+  color: var(--text);
+  padding: 0.12rem 0.3rem;
+  border-radius: 0.3rem;
+  font-size: 0.88em;
+  white-space: break-spaces;
+}
+.guide-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 0.85rem;
+}
+.guide-pair pre {
+  color: var(--success);
+  font-size: 0.95rem;
+}
+.guide-files,
+.guide-source {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--control-radius);
+  background: var(--ground);
+}
+.guide-files .guide-source {
+  border: none;
+  border-radius: inherit;
+}
+.guide-files .guide-source + .guide-source {
+  border-top: 1px solid var(--border-strong);
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+.guide-source summary {
+  display: grid;
+  grid-template-columns: 1rem 8.5rem 1fr;
+  align-items: center;
+  gap: 0.6rem;
+  cursor: pointer;
+  padding: 0.8rem 1rem;
+  font-size: 0.875rem;
+  border-radius: inherit;
+}
+.guide-source summary::-webkit-details-marker {
+  display: none;
+}
+.guide-source summary:hover {
+  background: var(--soft);
+}
+.guide-source summary span {
+  color: var(--muted);
+}
+.guide-source[open] summary svg {
+  transform: rotate(90deg);
+}
+.guide-source .operator-code {
+  border-width: 1px 0 0;
+  border-radius: 0;
+  background: var(--surface);
+  tab-size: 4;
+}
+@media (max-width: 65rem) {
+  .guide-layout {
+    grid-template-areas: "index" "body";
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.5rem;
+  }
+  .guide-layout nav {
+    position: static;
+    border: none;
+    padding: 0;
+  }
+  .guide-layout nav ol {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+    column-gap: 2rem;
+  }
+}
+@media (max-width: 32rem) {
+  .guide-source summary {
+    grid-template-columns: 1rem 1fr;
+    row-gap: 0;
+  }
+  .guide-source summary span {
+    grid-column: 2;
+  }
+}

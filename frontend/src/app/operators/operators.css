@@ -7,6 +7,37 @@
   --operator-inset: clamp(1rem, 2vw, 1.65rem);
   min-width: 0;
 }
+.operator-market-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.operator-market-actions a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 36px;
+  padding: 0.45rem 0.8rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--control-radius);
+  font-size: 0.875rem;
+}
+.operator-market-actions a:hover {
+  background: var(--soft);
+}
+@media (max-width: 38rem) {
+  .operator-market-actions {
+    width: 100%;
+  }
+  .operator-market-actions .search-field {
+    flex: 1 1 10rem;
+    min-width: 0;
+  }
+  .operator-market-actions .search-field input {
+    width: 100%;
+  }
+}
 .operator-market-toolbar {
   display: flex;
   justify-content: space-between;

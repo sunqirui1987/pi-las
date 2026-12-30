@@ -81,6 +81,8 @@
 
 ## 算子目录与执行
 
+算子开发文档由 `frontend/src/app/operators/docs/development/page.tsx` 装配，沿用工作台会话和算子导航。使用两级子路径，避免占用 `/operators/[id]` 的合法算子 ID。`frontend/src/features/operators` 维护静态教程并复用代码复制组件，不请求算子详情，不新增发布或执行接口。验收覆盖广场入口、成员访问、章节定位、示例复制与返回路径，示例按现有 Go 契约离线验证。
+
 沿用按业务拆包与显式装配。每个发布算子在自己的目录用 `definition.go` 声明 `Definition()`，用 `task.go` 装配 `NewTask`，输入与输出规则分别放在 `input.go` 和 `output.go`。每对 `examples/input.json` 与 `examples/output.json` 在编译期嵌入。多模板使用 `examples/<模板名>/`，每项都提供完整的 `ExamplePair`，首项同时用作默认示例。视频场景与 LAS 场景分别共享父包的协议和执行流程，输入解析与结果校验由场景提供。共享执行器不按算子 ID 选择规则。发布入口仍为 `api/service/operator/builtin/tasks.go`。
 
 `api/service/operator/task_definition.go` 将 `TaskDefinition` 分为卡片、输入、输出、演示与外发说明、仅服务端可见的执行配置，独立的 `task_executor.go` 维护调用契约。详情保持扁平 JSON。`frontend/src/adapters/operators/catalog.ts` 声明对应类型，`features/operators` 根据参数格式、模板的样片标记、接入说明、确认动作和报告类型渲染，不按 ID 分支，不运行后端提供的脚本或加载动态组件。验收覆盖全部发布示例、非法声明拒绝、内部字段隐藏、模板切换、报告选择、工作节点映射和原编号恢复。

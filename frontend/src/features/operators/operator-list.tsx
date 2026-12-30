@@ -1,7 +1,13 @@
 /** 展示工作台已登记的算子，不在广场提交任务。 */
 "use client";
 
-import { ArrowUpRight, Boxes, LockKeyhole, SearchX } from "lucide-react";
+import {
+  ArrowUpRight,
+  BookOpen,
+  Boxes,
+  LockKeyhole,
+  SearchX,
+} from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import {
@@ -102,12 +108,18 @@ export function OperatorList() {
       <CatalogPanel
         title="算子广场"
         search={
-          <SearchField
-            label="搜索算子"
-            placeholder="搜索名称、ID 或说明"
-            value={query}
-            onChange={setQuery}
-          />
+          <div className="operator-market-actions">
+            <SearchField
+              label="搜索算子"
+              placeholder="搜索名称、ID 或说明"
+              value={query}
+              onChange={setQuery}
+            />
+            <Link href="/operators/docs/development">
+              <BookOpen size={16} aria-hidden />
+              算子开发文档
+            </Link>
+          </div>
         }
       >
         <ResourceFeedback {...catalog} />
@@ -151,7 +163,7 @@ export function OperatorList() {
                 description={
                   filtered
                     ? "试试其他关键词，或清空条件查看全部算子。"
-                    : "请联系管理员登记算子。"
+                    : "开发人员可查看算子开发文档，按步骤发布并登记算子。"
                 }
               />
             ) : (

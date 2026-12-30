@@ -388,7 +388,12 @@
   place-items: center;
   width: 100%;
   aspect-ratio: 16 / 9;
-  max-height: clamp(14rem, calc(100dvh - 22rem), 36rem);
+  /* 给播放控制和分段轨道留出首屏空间，避免任务中心遮住末段。 */
+  max-height: clamp(
+    14rem,
+    calc(100dvh - 22rem - var(--workspace-overlay-clearance, 4.5rem)),
+    36rem
+  );
   min-height: 0;
   font-size: 0.84rem;
 }

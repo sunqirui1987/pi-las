@@ -268,6 +268,10 @@
   display: grid;
   place-content: center;
 }
+/* 添加菜单按画布剩余空间排列，侧栏展开时也不越界。 */
+.studio-canvas {
+  container-type: size;
+}
 .studio-canvas .react-flow {
   --xy-background-color: var(--ground);
   --xy-edge-stroke: #767676;
@@ -295,9 +299,12 @@
   width: 35px;
   height: 34px;
 }
-.studio-dock-panel.react-flow__panel {
+/* 清除 React Flow 默认外边距时也去掉对应的水平偏移。 */
+.studio .studio-dock-panel.react-flow__panel {
+  --dock-bottom: 7px;
   margin: 0;
-  bottom: 7px;
+  transform: translateX(-50%);
+  bottom: var(--dock-bottom);
   max-width: calc(100% - 12px);
 }
 .studio-dock {
@@ -344,31 +351,6 @@
   overflow-wrap: anywhere;
   font-size: 12px;
 }
-.studio-popover > :is(button:not(.studio-icon), a) {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 32px;
-  padding: 4px 10px;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--text);
-  text-align: left;
-}
-.studio-popover
-  > :is(button:hover:not(:disabled), button[aria-expanded="true"], a:hover) {
-  border-color: transparent;
-  background: var(--control);
-}
-.studio-popover button > svg {
-  flex: none;
-}
-.studio-popover button > svg:nth-of-type(2) {
-  margin-left: auto;
-  color: var(--muted);
-}
 .studio-menu-title {
   justify-content: space-between;
   padding-left: 7px;
@@ -379,7 +361,10 @@
   width: 25px;
   height: 25px;
 }
+/* 分组和选项共用行距，搜索框与列表分别占位。 */
 .studio-palette {
+  --option-height: 36px;
+  --picker-width: 294px;
   position: absolute;
   left: 0;
   bottom: calc(100% + 9px);
@@ -387,24 +372,96 @@
   align-items: end;
   gap: 8px;
   width: max-content;
-  max-width: calc(100vw - 20px);
+  max-height: calc(100cqh - var(--dock-bottom) - 56px);
+  font-size: 13px;
 }
 .studio-palette .studio-popover {
-  width: 210px;
-  max-height: min(45vh, 360px);
+  width: 164px;
+  padding: 6px;
+  max-height: inherit;
   overflow: auto;
+  border-color: var(--border-strong);
 }
-.studio-node-picker small {
-  display: block;
+.studio-palette .studio-menu-title {
+  padding: 0 2px 4px 10px;
+}
+.studio-palette button:not(.studio-icon) {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: var(--option-height);
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  line-height: 20px;
+}
+.studio-palette button:is(:hover:not(:disabled), [aria-expanded="true"]) {
+  background: var(--soft);
+}
+.studio-palette :is(button, input):focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+.studio-palette button > svg {
+  flex: none;
+}
+.studio-palette button > svg:last-child {
+  margin-left: auto;
   color: var(--muted);
-  font-size: 11px;
 }
-.studio-node-picker > input {
-  width: calc(100% - 8px);
-  margin: 4px;
+.studio-palette .studio-node-picker {
+  display: flex;
+  flex-direction: column;
+  width: var(--picker-width);
 }
-.studio-popover
-  :is(input, select, form button, li button, .studio-inspector-actions button) {
+.studio-node-picker .search-field {
+  flex: none;
+  margin: 2px 2px 6px;
+}
+.studio-node-picker .search-field input {
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  padding-block: 5px;
+  font-size: inherit;
+  border-radius: 7px;
+  border-color: var(--border-strong);
+}
+.studio-node-options {
+  max-height: calc(9 * var(--option-height));
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.studio-node-options p {
+  margin: 0;
+  padding: 9px;
+  text-align: center;
+}
+.studio-node-options button:not(.studio-icon) {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  row-gap: 2px;
+  overflow-wrap: anywhere;
+}
+.studio-palette .lucide-puzzle {
+  color: #bdadff;
+}
+.studio-node-options small {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.studio-node-blocked {
+  grid-column: 2 / -1;
+  font-size: 12px;
+  color: var(--warning);
+}
+.studio-connections :is(select, form button, li button) {
   min-width: 0;
   min-height: 31px;
   padding: 4px 8px;
@@ -845,7 +902,7 @@
 @media (max-width: 520px) {
   .studio-workspace[data-inspecting="false"]
     .studio-dock-panel.react-flow__panel {
-    bottom: var(--workspace-overlay-clearance);
+    --dock-bottom: var(--workspace-overlay-clearance);
   }
   .studio-map.react-flow__minimap {
     margin-bottom: calc(var(--workspace-overlay-clearance) + 48px);
@@ -875,13 +932,33 @@
   .studio-dock .studio-scale {
     width: 38px;
   }
+}
+
+/* 窄画布把两个分组并排放在列表上方，给节点名称保留整行宽度。 */
+@container (max-width: 580px) {
   .studio-palette {
     flex-direction: column;
-    align-items: start;
+    width: min(var(--picker-width), 100cqw - 24px);
+    left: 50%;
+    transform: translateX(-50%);
+    overflow: auto;
   }
   .studio-palette .studio-popover {
-    width: min(250px, calc(100vw - 26px));
-    max-height: min(31vh, 240px);
+    width: 100%;
+  }
+  .studio-palette .studio-palette-groups {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    flex: none;
+  }
+  .studio-palette-groups .studio-menu-title {
+    grid-column: 1 / -1;
+  }
+  .studio-palette-groups button > svg:last-child {
+    transform: rotate(90deg);
+  }
+  .studio-palette .studio-node-picker {
+    min-height: calc(58px + var(--option-height));
   }
 }
 
@@ -968,7 +1045,9 @@ body:has(.studio) .task-center-launcher span {
   .studio-workspace[data-inspecting="true"] .studio-map {
     display: none;
   }
-  .studio-workspace[data-inspecting="true"] .studio-dock-panel .studio-popover {
+  .studio-workspace[data-inspecting="true"]
+    .studio-dock-panel
+    .studio-connections {
     max-height: min(28dvh, 240px);
   }
 }

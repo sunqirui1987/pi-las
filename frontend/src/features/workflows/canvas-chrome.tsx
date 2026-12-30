@@ -17,7 +17,7 @@ import type {
   Workflow,
   WorkNodeSummary,
 } from "../../adapters/workflows/workflows";
-
+import { SearchField } from "../../components/collection-panel";
 import type { SaveStatus } from "./use-workflow-save";
 
 /** 保存状态用于顶栏提示和键盘读屏。 */
@@ -198,20 +198,22 @@ export function CanvasPalette({
 }) {
   const [group, setGroup] = useState<"nodes" | "io">();
   const [search, setSearch] = useState("");
-  const entries = availableNodes.filter(
-    (node) =>
-      node.version > 0 &&
-      node.name.toLowerCase().includes(search.trim().toLowerCase()),
+  const published = availableNodes.filter((node) => node.version > 0);
+  const keyword = search.trim().toLowerCase();
+  const entries = published.filter((node) =>
+    node.name.toLowerCase().includes(keyword),
   );
   return (
     <section
       className="studio-palette"
       aria-label="添加节点菜单"
       onKeyDown={(event) => {
-        if (event.key === "Escape") onClose();
+        if (event.key === "Escape") {
+          onClose();
+        }
       }}
     >
-      <div className="studio-popover">
+      <div className="studio-popover studio-palette-groups">
         <div className="studio-menu-title">
           <span>添加节点</span>
           <CanvasButton label="关闭添加菜单" onClick={onClose}>
@@ -223,7 +225,7 @@ export function CanvasPalette({
           aria-expanded={group === "nodes"}
           onClick={() => setGroup(group === "nodes" ? undefined : "nodes")}
         >
-          <Puzzle size={18} />
+          <Puzzle size={16} />
           工作节点
           <ChevronRight size={16} />
         </button>
@@ -232,13 +234,13 @@ export function CanvasPalette({
           aria-expanded={group === "io"}
           onClick={() => setGroup(group === "io" ? undefined : "io")}
         >
-          <Layers3 size={18} />
+          <Layers3 size={16} />
           输入与输出
           <ChevronRight size={16} />
         </button>
       </div>
       {group === "io" && (
-        <div className="studio-popover studio-submenu">
+        <div className="studio-popover">
           <button type="button" onClick={() => onEndpoint("input")}>
             <LogIn size={18} />
             输入数据集
@@ -250,39 +252,49 @@ export function CanvasPalette({
         </div>
       )}
       {group === "nodes" && (
-        <div className="studio-popover studio-submenu studio-node-picker">
-          <input
-            aria-label="搜索工作节点"
+        <div className="studio-popover studio-node-picker">
+          <SearchField
+            label="搜索工作节点"
             placeholder="搜索工作节点"
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={setSearch}
           />
-          {error && (
-            <button type="button" onClick={retry}>
-              加载失败，重试
-            </button>
-          )}
           {limit && <p>画布最多包含 12 个工作节点</p>}
-          {!entries.length && !error && <p>没有匹配的工作节点</p>}
-          {entries.map((node) => (
-            <button
-              key={node.node_id + ":" + node.version}
-              type="button"
-              disabled={limit}
-              onClick={() => onInsert(node)}
+          {/* 关键词变化后从首条结果开始，避免沿用上一次滚动位置。 */}
+          <div key={keyword} className="studio-node-options nowheel">
+            {/* 按完整目录预留行高，长名称和阻塞原因可撑开对应行。 */}
+            <div
+              style={{
+                minHeight: `calc(${published.length} * var(--option-height))`,
+              }}
             >
-              <Puzzle size={16} />
-              <span>
-                {node.name}
-                <small>
-                  v{node.version} ·{" "}
-                  {node.ready
-                    ? node.step_count + " 个步骤"
-                    : node.blocked_by || "暂不可运行"}
-                </small>
-              </span>
-            </button>
-          ))}
+              {error && (
+                <button type="button" onClick={retry}>
+                  加载失败，重试
+                </button>
+              )}
+              {!entries.length && !error && <p>没有匹配的工作节点</p>}
+              {entries.map((node) => (
+                <button
+                  key={node.node_id + ":" + node.version}
+                  type="button"
+                  disabled={limit}
+                  onClick={() => onInsert(node)}
+                >
+                  <Puzzle size={16} aria-hidden />
+                  <span>{node.name}</span>
+                  <small>
+                    v{node.version} · {node.step_count} 个步骤
+                  </small>
+                  {!node.ready && (
+                    <span className="studio-node-blocked">
+                      {node.blocked_by || "暂不可运行"}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       )}
     </section>
