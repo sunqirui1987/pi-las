@@ -27,9 +27,9 @@
   <a href="README.md">简体中文</a>
 </p>
 
-[![Annotation review showing the source video, color-coded action segments, timestamps, and descriptions](docs/images/annotation-review.webp)](docs/images/annotation-review.webp)
+[![The SO-101 moves a blue cube toward an orange box. The joint plot shows frame 120, and the timeline highlights Move.](docs/images/annotation-review.webp)](docs/images/annotation-review.webp)
 
-Each annotated episode has an action timeline. Select a segment to check its **action label, start and end times, and description** against the original video.
+This eight-second SO-101 recording has four labeled actions — **Reach, Pick, Move, and Release**. Select **Move (3–5 seconds)** and step through the video alongside the joint position plot to check when the gripper starts moving and when it reaches the box.
 
 ## Why PI-LAS
 
@@ -108,6 +108,8 @@ Before upgrading to a version that supports viewing full API keys, [refresh the 
 [Build Docker images locally](deploy/README.md#从源码启动) · [Back up and restore](deploy/README.md#更新备份与恢复)
 
 ## Running a workflow
+
+This workflow produced the annotations above. Three operators identify the blue cube, split the recording into actions, and match them to the expected steps. Open the output dataset on the right to review the result.
 
 [![PI-LAS workflow connecting an input dataset to object recognition, action labeling, SOP matching, and an output dataset](docs/images/workflow-canvas.png)](docs/images/workflow-canvas.png)
 

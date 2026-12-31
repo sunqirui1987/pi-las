@@ -27,9 +27,9 @@
   <a href="README.en.md">English</a>
 </p>
 
-[![标注结果预览，原视频下方的时间轴显示各段动作，选中片段可查看起止时间和动作描述](docs/images/annotation-review.webp)](docs/images/annotation-review.webp)
+[![SO-101 夹着蓝色方块移向橙色盒子，右侧显示第 120 帧的关节数据，下方时间轴选中了 Move 片段](docs/images/annotation-review.webp)](docs/images/annotation-review.webp)
 
-完成动作标注后，每条录制都有一条时间轴。选中一个片段，就能对照原视频查看**动作类型、起止时间和文字描述**。
+这条 8 秒的 SO-101 录制标出了**接近、夹取、移动、松开**四个动作。选中时间轴上的 **Move（3–5 秒）**，就能对照视频和关节曲线，逐帧核对夹爪何时开始移动、何时到达盒子上方。
 
 ## 为什么用 PI-LAS
 
@@ -108,6 +108,8 @@ make run
 [本机构建镜像](deploy/README.md#从源码启动) · [备份与恢复](deploy/README.md#更新备份与恢复)
 
 ## 运行工作流
+
+上图的「方块入盒」标注来自下面这条工作流。三个算子依次识别蓝色方块、划分动作区间、匹配预设操作步骤。打开最右侧的输出数据集，就能回看标注结果。
 
 [![PI-LAS 工作流画布，从输入数据集经过物品识别、动作标注和操作步骤匹配，生成输出数据集](docs/images/workflow-canvas.png)](docs/images/workflow-canvas.png)
 
