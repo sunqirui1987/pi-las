@@ -667,7 +667,7 @@ manage_instance() {
         action=${commands[$action]}
     fi
     case "$action" in
-        start|stop|restart|backup|upgrade|uprade|init-admin|admin|reinstall|uninstall|purge|delete)
+        start|stop|restart|backup|upgrade|uprade|init-admin|admin|test_data|reinstall|uninstall|purge|delete)
             lock_instance
             ;;
     esac

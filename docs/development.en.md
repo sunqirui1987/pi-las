@@ -36,6 +36,12 @@ Run `make migrate` on the existing database to apply [declared upgrades](../prd/
 
 Operators, workflows, and subtasks share a PostgreSQL queue. The development configuration starts eight workers per gateway by default. Set `task_queue.concurrency` to a value from 1 to 64 and restart the gateway to change it.
 
+### Sample data and deployment commands
+
+Run `make test_data` at the repository root to download and verify the public samples in `test_data/` using Python 3. This command only downloads files.
+
+On a Linux AMD64 server, `bash install.sh` installs the published Docker images and CLI. Use `pi-las info` to check the deployment directory and login URL, then `pi-las test_data` to upload recordings to that instance’s configured bucket. You can [update the CLI](../deploy/README.md#命令行管理) on an existing instance. The CLI does not control processes started by `make run`.
+
 ### Adding operators and workflow nodes
 
 Register an operator in [operator/builtin/tasks.go](../api/service/operator/builtin/tasks.go) and run `make migrate` to make its single-step node available. Connect operators on the canvas and select the upstream output for each input. See the [operator and workflow guide](../api/service/worknode/README.md).

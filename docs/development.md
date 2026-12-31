@@ -36,6 +36,12 @@ make run
 
 算子、工作流和子算子共用 PostgreSQL 队列。开发配置默认每个网关启动 8 个 worker，可将 `task_queue.concurrency` 设为 1 至 64，重启网关后生效。
 
+### 测试数据和部署命令
+
+在仓库根目录执行 `make test_data`，用 Python 3 下载并校验公开样例到 `test_data/`。这个命令只下载文件。
+
+在 Linux AMD64 服务器上从仓库运行 `bash install.sh` 会安装已发布的 Docker 镜像和管理命令。运行 `pi-las info` 核对部署目录和登录地址，再用 `pi-las test_data` 上传到该实例配置的录制来源。已有实例可[单独刷新命令](../deploy/README.md#命令行管理)。`pi-las` 不会启停 `make run` 启动的开发进程。
+
 ### 添加算子并接入工作流
 
 在 [operator/builtin/tasks.go](../api/service/operator/builtin/tasks.go) 登记算子，执行 `make migrate` 后即可在画布选择对应的单步节点。多个算子在画布上分别添加，连线后选择上游结果。详见[从算子到工作流](../api/service/worknode/README.md)。

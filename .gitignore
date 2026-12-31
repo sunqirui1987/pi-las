@@ -16,6 +16,8 @@ frontend/tsconfig.tsbuildinfo
 
 # 部署者独立生成的数据库口令和网关配置
 /deploy/private/
+/pi-las/
+/pi-las.install.*/
 
 # 本地工具生成的缓存和目录元数据
 __pycache__/

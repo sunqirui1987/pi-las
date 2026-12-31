@@ -18,8 +18,8 @@
 <p align="center">
   <a href="#为什么用-pi-las">为什么用 PI-LAS</a> ·
   <a href="#docker-启动">Docker 启动</a> ·
-  <a href="#管理命令">管理命令</a> ·
   <a href="#源码开发">源码开发</a> ·
+  <a href="#管理命令">管理命令</a> ·
   <a href="#运行工作流">运行工作流</a> ·
   <a href="prd/developer.md#quickstart">API</a> ·
   <a href="README.en.md">English</a>
@@ -48,11 +48,33 @@
 wget -O- https://raw.githubusercontent.com/sunqirui1987/pi-las/refs/heads/main/install.sh | bash
 ```
 
-按提示创建首位管理员，打开 [http://127.0.0.1:13000/login](http://127.0.0.1:13000/login) 登录。远程部署请先设置 [SSH 端口转发或 HTTPS 代理](deploy/README.md#远程访问)。
+已有源码时，可在仓库根目录直接执行 `bash install.sh` 安装已发布的镜像。按提示创建首位管理员，打开 [http://127.0.0.1:13000/login](http://127.0.0.1:13000/login) 登录。远程部署请先设置 [SSH 端口转发或 HTTPS 代理](deploy/README.md#远程访问)。
 
-### 管理命令
+### 源码开发
 
-安装后，在服务器终端运行 `pi-las` 打开菜单，或直接执行下表中的命令。
+准备 Go 1.25、Node.js 24、npm、Make、Docker Compose 和带 libx264 的 FFmpeg。
+
+```sh
+git clone https://github.com/sunqirui1987/pi-las.git
+cd pi-las
+make config
+```
+
+1. 在 `configs/postgres.yaml` 的 `POSTGRES_PASSWORD` 和 `configs/config.yaml` 的 `database_url` 中设置相同的数据库密码。
+2. 在 `configs/config.yaml` 填写 `admin.email`、`admin.name` 和 `admin.password`，然后依次执行以下命令。
+
+```sh
+make pg
+make migrate
+make ui-install
+make run
+```
+
+打开 [开发工作台](http://127.0.0.1:3000/login) 登录。按 `Ctrl+C` 停止前后端。数据库运行时，下次只需执行 `make run`。更多命令见[开发与测试指南](docs/development.md#本地开发)。
+
+## 管理命令
+
+`pi-las` 管理安装脚本创建的 Docker 实例。在服务器终端直接运行，或在实例目录使用 `./bin/pi-las`。源码开发用 `make`，默认使用独立的数据库和账号。
 
 | 命令 | 用途 |
 | --- | --- |
@@ -80,24 +102,6 @@ wget -O- https://raw.githubusercontent.com/sunqirui1987/pi-las/refs/heads/main/i
 | `pi-las help` | 显示命令菜单并退出 |
 
 [安装或刷新管理命令](deploy/README.md#命令行管理) · [本机构建镜像](deploy/README.md#从源码启动) · [备份与恢复](deploy/README.md#更新备份与恢复)
-
-### 源码开发
-
-准备 Go 1.25、Node.js 24、npm、Make、Docker Compose 和带 libx264 的 FFmpeg。在仓库根目录执行 `make config` 生成本地配置。
-
-1. 在 `configs/postgres.yaml` 设置 `POSTGRES_PASSWORD`，在 `configs/config.yaml` 的 `database_url` 中填入相同密码。
-2. 在 `configs/config.yaml` 填写 `admin.email`、`admin.name` 和 `admin.password`，然后依次执行以下命令。
-
-```sh
-make pg
-make migrate
-make ui-install
-make run
-```
-
-打开 [开发工作台](http://127.0.0.1:3000/login) 登录。按 `Ctrl+C` 停止前后端。下次开发时，确保数据库已启动，再执行 `make run`。[开发与测试指南](docs/development.md#本地开发)
-
-**从仓库安装 `pi-las`**。在上面的 Linux 部署环境中，运行 `bash install.sh` 安装已发布的镜像，再用 `pi-las status` 查看状态。`pi-las` 管理的是 [Docker 实例](http://127.0.0.1:13000/login)，与 `make run` 启动的开发工作台各用独立的数据库和账号。
 
 ## 运行工作流
 

@@ -18,8 +18,8 @@
 <p align="center">
   <a href="#why-pi-las">Why PI-LAS</a> ·
   <a href="#self-host-with-docker-compose">Docker</a> ·
-  <a href="#management-commands">CLI</a> ·
   <a href="#run-from-source">Run from source</a> ·
+  <a href="#management-commands">CLI</a> ·
   <a href="#running-a-workflow">Workflows</a> ·
   <a href="prd/developer.md#quickstart">API</a> ·
   <a href="README.md">简体中文</a>
@@ -48,11 +48,33 @@ On a Linux AMD64 server with Docker, Docker Compose v2.30+, Bash and wget, run t
 wget -O- https://raw.githubusercontent.com/sunqirui1987/pi-las/refs/heads/main/install.sh | bash
 ```
 
-Follow the prompts to create the first administrator. Sign in at [http://127.0.0.1:13000/login](http://127.0.0.1:13000/login). For a remote server, set up [SSH forwarding or an HTTPS proxy](deploy/README.md#远程访问) first.
+If you have a checkout, you can run `bash install.sh` at the repository root to install the published images. Follow the prompts to create the first administrator. Sign in at [http://127.0.0.1:13000/login](http://127.0.0.1:13000/login). For a remote server, set up [SSH forwarding or an HTTPS proxy](deploy/README.md#远程访问) first.
 
-### Management commands
+### Run from source
 
-Run `pi-las` on the server to open the menu, or use a command below.
+Install Go 1.25, Node.js 24, npm, Make, Docker Compose and FFmpeg with libx264.
+
+```sh
+git clone https://github.com/sunqirui1987/pi-las.git
+cd pi-las
+make config
+```
+
+1. Set `POSTGRES_PASSWORD` in `configs/postgres.yaml` and use the same password in `database_url` in `configs/config.yaml`.
+2. Fill in `admin.email`, `admin.name` and `admin.password` in `configs/config.yaml`, then run the following commands in order.
+
+```sh
+make pg
+make migrate
+make ui-install
+make run
+```
+
+Sign in to the [development console](http://127.0.0.1:3000/login). Press `Ctrl+C` to stop the gateway and console. For later sessions, make sure PostgreSQL is running and run `make run`. See the [development and testing guide](docs/development.en.md#local-development).
+
+## Management commands
+
+After installation, run `pi-las` on the server or `./bin/pi-las` in the instance directory. The CLI manages the Docker instance (port `13000`). The development server (port `3000`) uses `make` and has its own database and accounts by default.
 
 | Command | Purpose |
 | --- | --- |
@@ -80,24 +102,6 @@ Run `pi-las` on the server to open the menu, or use a command below.
 | `pi-las help` | Print the menu and exit |
 
 [Install or update the CLI](deploy/README.md#命令行管理) · [Build Docker images locally](deploy/README.md#从源码启动) · [Back up and restore](deploy/README.md#更新备份与恢复)
-
-### Run from source
-
-Install Go 1.25, Node.js 24, npm, Make, Docker Compose and FFmpeg with libx264. Run `make config` at the repository root to create the local configuration files.
-
-1. Set `POSTGRES_PASSWORD` in `configs/postgres.yaml` and use the same password in `database_url` in `configs/config.yaml`.
-2. Fill in `admin.email`, `admin.name` and `admin.password` in `configs/config.yaml`, then run the following commands in order.
-
-```sh
-make pg
-make migrate
-make ui-install
-make run
-```
-
-Sign in to the [development console](http://127.0.0.1:3000/login). Press `Ctrl+C` to stop the gateway and console. For later sessions, make sure PostgreSQL is running and run `make run`. See the [development and testing guide](docs/development.en.md#local-development).
-
-**Using `pi-las` from a checkout.** On the Linux host described above, run `bash install.sh` to install the published images, then run `pi-las status`. The CLI manages the [Docker instance](http://127.0.0.1:13000/login), which has its own database and accounts separate from the development server.
 
 ## Running a workflow
 
