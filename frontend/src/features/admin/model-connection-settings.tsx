@@ -129,6 +129,8 @@ export function ModelConnectionSettings() {
               <label htmlFor="default-video-model">默认视频模型（选填）</label>
               <input
                 id="default-video-model"
+                autoComplete="off"
+                autoCapitalize="off"
                 value={defaultModel}
                 maxLength={128}
                 spellCheck={false}

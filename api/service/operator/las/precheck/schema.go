@@ -6,11 +6,12 @@ import (
 	"errors"
 
 	"github.com/sunqirui1987/pi-las/api/service/operator"
+	"github.com/sunqirui1987/pi-las/api/service/operator/las"
 )
 
-// workflowSchema 保留业务输入和检查项，不允许由内部机位派生公网地址。
+// workflowSchema 分别声明公网输入和受限的公开样例，独立示例使用公网输入。
 func workflowSchema() *operator.WorkflowSchema {
-	return &operator.WorkflowSchema{Version: 2, Templates: []operator.WorkflowTemplate{{
+	base := operator.WorkflowTemplate{
 		ID:      "run",
 		Name:    "逐条预检",
 		Project: projectResult,
@@ -38,7 +39,14 @@ func workflowSchema() *operator.WorkflowSchema {
 			{Label: "检查摘要", Type: "object", Semantic: "precheck.v1"},
 			{Path: "/preset_checks", Label: "检查项", Type: "array", Item: "object", Required: true},
 		},
-	}}}
+	}
+	return &operator.WorkflowSchema{
+		Version: 2,
+		ExampleTemplate: func(json.RawMessage) string {
+			return "run"
+		},
+		Templates: []operator.WorkflowTemplate{base, las.SampleTemplate(base)},
+	}
 }
 
 // projectResult 只提取检查名称、状态和计数。

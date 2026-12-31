@@ -1,14 +1,27 @@
-// 本文件只填充展示用的模型示例，不改写用户提交的业务输入。
+// 本文件核对模型名称并填充展示用的模型示例，不改写用户提交的业务输入。
 package operator
 
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // ExampleModelPlaceholder 是提示用户填写实际模型 ID 的示例值。
 const ExampleModelPlaceholder = "YOUR_VIDEO_MODEL_ID"
+
+// emailModel 拦截浏览器误填的登录邮箱，保留带命名空间或数字版本后缀的模型 ID。
+var emailModel = regexp.MustCompile(`^[^@/\s]+@[^@/\s]+\.[a-zA-Z]{2,}$`)
+
+// ValidModelName 供设置、示例和实际执行共用，调用方先去掉首尾空白。
+func ValidModelName(model string) bool {
+	return model != "" && model != ExampleModelPlaceholder && utf8.RuneCountInString(model) <= 128 &&
+		!strings.ContainsFunc(model, unicode.IsControl) && !emailModel.MatchString(model)
+}
 
 // WithExampleModel 只修改当前工作台的示例副本，避免改写发布清单或其他请求的模板。
 func (d TaskDefinition) WithExampleModel(model string) (TaskDefinition, error) {

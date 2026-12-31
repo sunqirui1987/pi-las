@@ -4,9 +4,13 @@ package depth
 import (
 	"encoding/json"
 	"errors"
+	"io/fs"
+	"path"
 	"strings"
+	"unicode"
 
 	"github.com/sunqirui1987/pi-las/api/service/operator"
+	"github.com/sunqirui1987/pi-las/api/service/operator/las"
 )
 
 // workflowSchema 区分单路和有序双路公网媒体，不将临时下载地址提供给工作流。
@@ -50,6 +54,7 @@ func workflowSchema() *operator.WorkflowSchema {
 			},
 		})
 	}
+	schema.Templates = append(schema.Templates, las.SampleTemplate(schema.Templates[0]))
 	return schema
 }
 
@@ -67,10 +72,11 @@ func projectResult(template string, data json.RawMessage) (json.RawMessage, erro
 	}
 	var names []string
 	for _, item := range report.Artifacts {
-		if item.Name == "" || strings.ContainsAny(item.Name, `/\?:#`) {
+		// LAS 按分块返回相对路径，标注只保留文件名，拒绝链接和越级路径。
+		if !fs.ValidPath(item.Name) || item.Name == "." || strings.ContainsAny(item.Name, `\?:#%`) || strings.ContainsFunc(item.Name, unicode.IsControl) {
 			return nil, invalid
 		}
-		names = append(names, item.Name)
+		names = append(names, path.Base(item.Name))
 	}
 	return json.Marshal(struct {
 		Count *int     `json:"frame_count,omitempty"`

@@ -434,7 +434,7 @@ def install():
         if TARGET.is_symlink() or TARGET.exists():
             raise SystemExit("下载期间目标路径已出现，保留原文件。")
         (Path(staging) / "test_data").rename(TARGET)
-    print(f"已校验并解压到 {TARGET}。查看 preview.jpg 或在工作流页导入 workflows.json。")
+    print(f"已校验并解压到 {TARGET}。可查看 preview.jpg 预览录制。工作流随导入命令安装。")
 
 
 try:
@@ -602,7 +602,7 @@ show_panel() {
    3  停止服务     stop           7  升级版本     upgrade
    4  重启应用     restart        8  修改管理员邮箱和密码  admin
    9  查看配置     config        10  首位管理员   init-admin
-  11  上传测试数据 test_data     12  启动日志     startup-logs
+  11  导入测试数据 test_data     12  启动日志     startup-logs
   ── 诊断与备份 ─────────────────────────────────────────
   16  本机状态     status        17  服务自检     doctor
   18  控制台日志   web-logs      19  资源占用     stats

@@ -177,8 +177,9 @@ func (d TaskDefinition) validateSchema() error {
 	if s.Version < 1 || len(s.Templates) == 0 {
 		return errors.New("工作流需声明版本和模板")
 	}
-	if d.UsesClip() && (d.Dependency.Connection != ModelConnection || d.InputType != "object" || d.ExternalData == "") {
-		return errors.New("片段模板必须声明模型依赖及外发内容")
+	mediaConnection := d.Dependency.Connection == ModelConnection || d.Dependency.Connection == LASConnection
+	if d.UsesClip() && (!mediaConnection || d.InputType != "object" || d.ExternalData == "") {
+		return errors.New("片段模板必须声明模型或 LAS 依赖及外发内容")
 	}
 	seen := make(map[string]bool)
 	for _, t := range s.Templates {

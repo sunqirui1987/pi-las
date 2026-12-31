@@ -105,3 +105,60 @@ func TestSampleScope(t *testing.T) {
 	client.grants = fixtureGrant{grant}
 	requireCode(t, client.UploadSample(t.Context(), "workspace", root, object, []byte("demo")), "NO_ALLOWED_ROUTE")
 }
+
+// TestSampleVideoURL 验证精确公开对象在两种授权根下均可签名，拒绝换源、换修订和 HTTP 降级。
+func TestSampleVideoURL(t *testing.T) {
+	const folder = "raw/test_data/clips/so101-d2v1-case-open-clip/"
+	location := storage.Location{ConnectionID: "source", Bucket: "samples", Prefix: folder}
+	object := storage.Object{
+		Key:     folder + "videos/observation.images.front/chunk-000/file-000.mp4",
+		Size:    1786942,
+		PutTime: 1,
+		Hash:    "FlhMB9Ekc0AS4wTWVmC7pGcjQ_vd",
+	}
+	for _, root := range []string{"raw/", "raw/test_data/"} {
+		grant := Connection{
+			WorkspaceID: "workspace",
+			Location:    storage.Location{ConnectionID: location.ConnectionID, Bucket: location.Bucket, Prefix: root},
+			Purpose:     storage.Recording,
+			AccessKey:   "fixture-ak",
+			SecretKey:   "fixture-sk",
+			S3Endpoint:  "https://s3.cn-east-1.qiniucs.com",
+			StatOrigin:  "https://stat.example.com",
+		}
+		if storage.SampleFolder(grant.Location).Prefix != "raw/test_data/" {
+			t.Fatal("样例根目录重复")
+		}
+		transport := s3TestTransport(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Host != "stat.example.com" {
+				t.Fatal("只应复核对象修订")
+			}
+			return s3TestResponse(200, `{"fsize":1786942,"putTime":1,"hash":"FlhMB9Ekc0AS4wTWVmC7pGcjQ_vd"}`), nil
+		})
+		client := NewClient(fixtureGrant{grant})
+		client.http.Transport = transport
+		address, err := client.SampleVideoURL(t.Context(), "workspace", location, object)
+		if err != nil || !strings.HasPrefix(address, "https://") || !strings.Contains(address, "X-Amz-Signature=") {
+			t.Fatal("未签发短片限时地址", err)
+		}
+		if _, err := client.SampleVideoURL(t.Context(), "other", location, object); err == nil {
+			t.Fatal("未隔离工作台")
+		}
+		changed := object
+		changed.PutTime++
+		if _, err := client.SampleVideoURL(t.Context(), "workspace", location, changed); err == nil {
+			t.Fatal("未复核对象修订")
+		}
+		changed = object
+		changed.Key = root + "other/test_data/clips/so101-d2v1-case-open-clip/videos/observation.images.front/chunk-000/file-000.mp4"
+		if _, err := client.SampleVideoURL(t.Context(), "workspace", grant.Location, changed); err == nil {
+			t.Fatal("签发了其他目录的文件")
+		}
+		grant.DownloadDomain = "http://download.example.com"
+		client = NewClient(fixtureGrant{grant})
+		client.http.Transport = transport
+		if _, err := client.SampleVideoURL(t.Context(), "workspace", location, object); err == nil {
+			t.Fatal("不能外发 HTTP 或自动切换到 S3")
+		}
+	}
+}

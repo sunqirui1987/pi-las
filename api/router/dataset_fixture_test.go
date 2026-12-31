@@ -339,3 +339,8 @@ func (s *datasetStorage) ReadRange(ctx context.Context, workspace string, locati
 	}
 	return data[offset : offset+length], nil
 }
+
+// SampleVideoURL 不允许合成数据集冒充已发布的公开短片。
+func (s *datasetStorage) SampleVideoURL(context.Context, string, storage.Location, storage.Object) (string, error) {
+	return "", storage.NoReadRoute()
+}

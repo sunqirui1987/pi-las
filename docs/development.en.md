@@ -40,6 +40,8 @@ Operators, workflows, and subtasks share a PostgreSQL queue. The development con
 
 Run `make test_data` at the repository root to download and verify the public samples in `test_data/` using Python 3. This command only downloads files.
 
+After starting the local gateway and configuring recording storage, run `make load-test-data` and sign in at the prompt. It uses `configs/config.yaml`, uploads missing recordings, registers 8 datasets, installs 11 embedded workflows and lists their inputs. Repeated imports reuse matching records. Run the same gateway version as the importer. Confirm external model and LAS calls separately in the console. See the [input and connection requirements](../deploy/README.md#公开测试数据).
+
 On a Linux AMD64 server, `bash install.sh` installs the published Docker images and CLI. Use `pi-las info` to check the deployment directory and login URL, then `pi-las test_data` to upload recordings to that instance’s configured bucket. You can [update the CLI](../deploy/README.md#命令行管理) on an existing instance. The CLI does not control processes started by `make run`.
 
 ### Adding operators and workflow nodes

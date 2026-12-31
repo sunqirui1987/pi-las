@@ -3,6 +3,8 @@ package run
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
@@ -14,6 +16,23 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/worknode/result"
 )
 
+// verifyPublication 在发布事务前遇到存储不可用时，等待一个调度间隔并重读一次原输入。
+// 两次都受本次租约预算限制，修订冲突和撤权直接返回，不能重做算子提交或结果写入。
+func verifyPublication(ctx context.Context, bindings []dataset.InputRevision, verify func(context.Context, []dataset.InputRevision) error) error {
+	err := verify(ctx, bindings)
+	var problem *domain.Error
+	if !errors.As(err, &problem) || problem.Code != "STORAGE_UNAVAILABLE" || ctx.Err() != nil {
+		return err
+	}
+	logging.FromContext(ctx).LogAttrs(ctx, slog.LevelWarn, "workflow.publication_read_retry", logging.ErrorAttrs(err)...)
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(tickDelay):
+		return verify(ctx, bindings)
+	}
+}
+
 // publish 在事务外复核录制，成功后的登记与终态必须在同一事务提交。
 func (s *Service) publish(
 	ctx context.Context,
@@ -22,7 +41,7 @@ func (s *Service) publish(
 	plan operatortask.WorkflowSnapshot,
 ) error {
 	snapshot := plan.WorkflowInput
-	if err := s.datasets.VerifyWorkflowInput(ctx, snapshot.Bindings); err != nil {
+	if err := verifyPublication(ctx, snapshot.Bindings, s.datasets.VerifyWorkflowInput); err != nil {
 		return s.stopIfRejected(ctx, row, nil, err)
 	}
 	release, err := s.flows.Release(ctx, row.WorkspaceID, row.WorkflowID, row.ReleaseVersion)
@@ -80,7 +99,7 @@ func (s *Service) finishLocal(
 	steps []entity.WorkflowRunStep,
 	snapshot dataset.WorkflowInput,
 ) error {
-	if err := s.datasets.VerifyWorkflowInput(ctx, snapshot.Bindings); err != nil {
+	if err := verifyPublication(ctx, snapshot.Bindings, s.datasets.VerifyWorkflowInput); err != nil {
 		return s.stopIfRejected(ctx, row, nil, err)
 	}
 	err := s.repo.Advance(ctx, row, func(tx context.Context, current *entity.WorkflowRun) error {

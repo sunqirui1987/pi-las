@@ -14,6 +14,8 @@ import (
 // Scenario 由各算子提供媒体策略和输入输出规则，恢复时复用同一个结果校验器。
 type Scenario struct {
 	ID string
+	// SampleInput 仅在后台取得公开样例限时地址后组装请求，不写回任务。
+	SampleInput func(string) (json.RawMessage, error)
 	// Parse 检查业务输入并提取外发前需要复核的媒体地址。
 	Parse func(json.RawMessage) (Sources, error)
 	// ValidResult 核对已完成的业务结果，不改变其原文。
@@ -64,6 +66,16 @@ func (t *Task) ValidateInput(data json.RawMessage) error {
 
 // Submit 在派发前校验公网解析，任务持久化输入保持不变。
 func (t *Task) Submit(ctx context.Context, call operator.TaskCall) (operator.Submission, error) {
+	if call.SampleVideoURL != "" {
+		if err := t.ValidateEpisodeInput(call.Input); err != nil {
+			return operator.Submission{}, err
+		}
+		data, err := t.scenario.SampleInput(call.SampleVideoURL)
+		if err != nil {
+			return operator.Submission{}, err
+		}
+		call.Input = data
+	}
 	media, err := t.input(call.Input)
 	if err != nil {
 		return operator.Submission{}, err

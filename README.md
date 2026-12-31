@@ -82,7 +82,7 @@ make run
 | `pi-las info` | 查看登录地址、实例目录和版本 |
 | `pi-las init-admin` | 创建首位管理员，已有账号保持不变 |
 | `pi-las admin` | 恢复已有管理员的邮箱和密码 |
-| `pi-las test_data` | 下载 [SO-101 测试数据](deploy/README.md#公开测试数据)并上传到已配置的录制桶 |
+| `pi-las test_data` | 下载 [SO-101 测试数据](deploy/README.md#公开测试数据)，上传录制并登记 8 个数据集和 11 条工作流 |
 | `pi-las start` | 启动服务并等待就绪 |
 | `pi-las stop` | 停止服务，保留数据 |
 | `pi-las restart` | 重启网关和控制台 |

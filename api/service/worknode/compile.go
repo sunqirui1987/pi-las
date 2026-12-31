@@ -72,6 +72,11 @@ func compileStep(node Instance, sample dataset.PreviewSample, step Step, positio
 			if err != nil {
 				return result, call, err
 			}
+			if def.Dependency.Connection == operator.LASConnection {
+				if _, err := dataset.SampleVideo(sample, camera); err != nil {
+					return result, call, err
+				}
+			}
 			call.Kind = "video"
 			call.Camera = camera
 			call.Seconds = seconds

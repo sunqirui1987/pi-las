@@ -204,18 +204,18 @@ func (s *TaskService) runTask(ctx context.Context, task *entity.OperatorTask) (w
 func (s *TaskService) submitTask(ctx context.Context, task *entity.OperatorTask, entry operator.Registration, access func(context.Context) error) (operator.Submission, error) {
 	external := entry.Definition.ExternalData != ""
 	logging.FromContext(ctx).InfoContext(ctx, "operator.execution_started", "external", external)
-	var clip []byte
-	var duration float64
+	call := operator.TaskCall{
+		Workspace:          task.WorkspaceID,
+		ConnectionRevision: task.ConnectionRevision,
+		Input:              task.Input,
+	}
 	var check func(context.Context) error
 	if Purpose(task.Purpose) == WorkflowTask {
-		var err error
-		clip, duration, err = s.workflowInput(ctx, *task, entry.Definition, false)
-		if err != nil {
+		if err := s.workflowInput(ctx, *task, entry.Definition, &call); err != nil {
 			return operator.Submission{}, err
 		}
 		check = func(tx context.Context) error {
-			_, _, err := s.workflowInput(tx, *task, entry.Definition, true)
-			return err
+			return s.workflowInput(tx, *task, entry.Definition, nil)
 		}
 	}
 	// runTask 已将截止时间限定为本次尝试和任务总时限中的较早者。
@@ -225,28 +225,25 @@ func (s *TaskService) submitTask(ctx context.Context, task *entity.OperatorTask,
 	defer cancel()
 	stopCancellation := context.AfterFunc(ctx, cancel)
 	defer stopCancellation()
-	submission, err := entry.Implementation.Submit(submit, operator.TaskCall{
-		EpisodeClip: clip, ClipSeconds: duration,
-		Workspace: task.WorkspaceID, ConnectionRevision: task.ConnectionRevision, Input: task.Input,
-		BeforeDispatch: func(dispatch context.Context) error {
-			if task.Dispatched || !external {
-				return domain.Problem("FORBIDDEN", "", "该任务不允许再次派发")
-			}
-			if err := access(dispatch); err != nil {
-				return err
-			}
-			stopCancellation()
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			if err := s.repository.MarkTaskDispatch(dispatch, *task, check); err != nil {
-				return err
-			}
-			task.Dispatched = true
-			logging.FromContext(ctx).InfoContext(ctx, "operator.dispatch_recorded")
-			return nil
-		},
-	})
+	call.BeforeDispatch = func(dispatch context.Context) error {
+		if task.Dispatched || !external {
+			return domain.Problem("FORBIDDEN", "", "该任务不允许再次派发")
+		}
+		if err := access(dispatch); err != nil {
+			return err
+		}
+		stopCancellation()
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := s.repository.MarkTaskDispatch(dispatch, *task, check); err != nil {
+			return err
+		}
+		task.Dispatched = true
+		logging.FromContext(ctx).InfoContext(ctx, "operator.dispatch_recorded")
+		return nil
+	}
+	submission, err := entry.Implementation.Submit(submit, call)
 	if err != nil && !task.Dispatched {
 		return operator.Submission{}, err
 	}

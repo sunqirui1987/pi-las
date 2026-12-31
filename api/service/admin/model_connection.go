@@ -5,7 +5,6 @@ import (
 	"context"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
@@ -46,8 +45,8 @@ func (s *ConnectionService) SaveModel(ctx context.Context, input modelconnection
 		return modelconnection.Settings{}, domain.Problem("INVALID_INPUT", "api_key", "请填写有效的模型 API Key")
 	}
 	input.DefaultModel = strings.TrimSpace(input.DefaultModel)
-	if utf8.RuneCountInString(input.DefaultModel) > 128 || strings.ContainsFunc(input.DefaultModel, unicode.IsControl) || input.DefaultModel == operator.ExampleModelPlaceholder {
-		return modelconnection.Settings{}, domain.Problem("INVALID_INPUT", "default_model", "请填写有效的模型 ID，最多 128 个字符")
+	if input.DefaultModel != "" && !operator.ValidModelName(input.DefaultModel) {
+		return modelconnection.Settings{}, domain.Problem("INVALID_INPUT", "default_model", "请填写服务支持的模型 ID，最多 128 个字符，请勿填写邮箱")
 	}
 	return s.models.Save(ctx, actor.WorkspaceID, input)
 }

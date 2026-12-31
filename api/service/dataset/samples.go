@@ -93,8 +93,7 @@ func sampleFiles(dir *os.Root) ([]sampleFile, error) {
 
 // pendingSamples 在首次写入之前核对所有同名文件，已经确认的对象不再提交。
 func (s *SampleService) pendingSamples(ctx context.Context, workspace string, root storage.Location, files []sampleFile) ([]sampleFile, error) {
-	folder := root
-	folder.Prefix += storage.SamplePrefix
+	folder := storage.SampleFolder(root)
 	objects, err := directory.List(ctx, s.objects, workspace, folder)
 	if err != nil {
 		return nil, err
@@ -159,7 +158,7 @@ func (s *SampleService) uploadFiles(ctx context.Context, actor auth.Identity, ro
 			return err
 		}
 		object := storage.Object{
-			Key:  root.Prefix + storage.SamplePrefix + file.Path,
+			Key:  storage.SampleFolder(root).Prefix + file.Path,
 			Hash: file.ETag,
 			Size: file.Size,
 		}

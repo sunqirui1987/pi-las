@@ -32,6 +32,8 @@ type PollCall struct {
 
 // TaskCall 固定本次调用的工作台、连接修订和输入。
 type TaskCall struct {
+	// SampleVideoURL 仅为 LAS 的公开样例模板提供一次调用所需的限时地址。
+	SampleVideoURL string `json:"-"`
 	// EpisodeClip 只由内部执行器在派发前提供，不进入任务正文。
 	EpisodeClip        []byte
 	ClipSeconds        float64

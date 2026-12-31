@@ -1,10 +1,11 @@
-// Package main 在一次性容器中验证工作台成员并上传本地公开录制，不启动网关或迁移。
+// Package main 验证工作台成员并安装公开录制、数据集和工作流，不启动网关或迁移。
 package main
 
 import (
 	"bufio"
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"log/slog"
@@ -31,14 +32,17 @@ import (
 
 // main 只从交互终端收集成员口令，不从参数、配置或环境接受身份。
 func main() {
-	if len(os.Args) != 1 || !term.IsTerminal(int(os.Stdin.Fd())) {
+	configPath := flag.String("config", "/config/config.yaml", "工作台 YAML 配置路径")
+	samples := flag.String("samples", "/samples", "公开采集数据根目录")
+	flag.Parse()
+	if flag.NArg() != 0 || !term.IsTerminal(int(os.Stdin.Fd())) {
 		fmt.Fprintln(os.Stderr, "请在交互终端执行 pi-las test_data")
 		os.Exit(2)
 	}
 	logger := logging.New(os.Stderr).With("process", "load-test-data", "import_id", domain.ID("imp_"))
 	ctx := logging.WithLogger(context.Background(), logger)
 	logger.InfoContext(ctx, "test_data.started")
-	if err := run(ctx); err != nil {
+	if err := run(ctx, *configPath, *samples); err != nil {
 		logger.LogAttrs(ctx, slog.LevelError, "test_data.failed", logging.ErrorAttrs(err)...)
 		var problem *domain.Error
 		if errors.As(err, &problem) {
@@ -70,8 +74,7 @@ func chooseRoot(roots []storage.Location, input *bufio.Reader, out io.Writer) (s
 }
 
 // run 复用工作台配置、只读密钥和账户权限，凭证校验不签发网页会话。
-func run(ctx context.Context) (err error) {
-	const path = "/config/config.yaml"
+func run(ctx context.Context, path, samples string) (err error) {
 	cfg, err := config.Load(path)
 	if err != nil {
 		return logging.Diagnose(err, logging.Failure{Component: "test_data", Operation: "load_configuration", Reason: "invalid_configuration"})
@@ -129,16 +132,20 @@ func run(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
-	dir, err := os.OpenRoot("/samples")
+	dir, err := os.OpenRoot(samples)
 	if err != nil {
 		return domain.Problem("INVALID_INPUT", "file", "无法读取测试目录，请检查目录权限")
 	}
 	defer dir.Close()
-	fmt.Printf("正在核对并上传到 %s/%s%s\n", root.Bucket, root.Prefix, storage.SamplePrefix)
+	fmt.Printf("正在核对并上传到 %s/%s\n", root.Bucket, storage.SampleFolder(root).Prefix)
 	service := dataset.NewSampleService(accounts, objects)
 	if err := service.Upload(ctx, root, dir); err != nil {
 		return err
 	}
-	fmt.Println("8 组录制已就绪。请在数据集页登记 clips 或 episodes 下的录制目录。")
-	return nil
+	catalog := sampleCatalog{
+		accounts: accounts,
+		database: database,
+		datasets: dataset.NewDatasetService(store.NewDatasetRepository(database), objects, nil, nil),
+	}
+	return catalog.install(ctx, root, os.Stdout)
 }

@@ -82,7 +82,7 @@ After installation, run `pi-las` on the server or `./bin/pi-las` in the instance
 | `pi-las info` | Show the login URL, instance directory and version |
 | `pi-las init-admin` | Create the first administrator without changing existing accounts |
 | `pi-las admin` | Reset an existing administrator’s email and password |
-| `pi-las test_data` | Download [SO-101 samples](deploy/README.md#公开测试数据) and upload them to the configured recording bucket |
+| `pi-las test_data` | Download [SO-101 samples](deploy/README.md#公开测试数据) and register 8 datasets and 11 workflows after uploading recordings |
 | `pi-las start` | Start services and wait for readiness |
 | `pi-las stop` | Stop services and keep the data |
 | `pi-las restart` | Restart the gateway and web console |

@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
-	"unicode"
+
 	"unicode/utf8"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
@@ -47,8 +47,8 @@ func (a *annotationTask[T, P]) ValidateEpisodeInput(payload json.RawMessage) err
 // ModelName 统一校验标注和质检请求，默认模型仅用于预填，不在执行时替换用户输入。
 func ModelName(value string) (string, error) {
 	model := strings.TrimSpace(value)
-	if model == "" || model == operator.ExampleModelPlaceholder || strings.ContainsFunc(model, unicode.IsControl) || utf8.RuneCountInString(model) > 128 {
-		return "", domain.Problem("INVALID_INPUT", "model_name", "请填写当前连接可用的模型名称或 ID，最多 128 个字符")
+	if !operator.ValidModelName(model) {
+		return "", domain.Problem("INVALID_INPUT", "model_name", "请填写当前连接可用的模型名称或 ID，最多 128 个字符，请勿填写邮箱")
 	}
 	return model, nil
 }

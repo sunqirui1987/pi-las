@@ -166,3 +166,18 @@ func TestEpisodeValues(t *testing.T) {
 		t.Fatal("布尔输入需要明确的绑定")
 	}
 }
+
+// TestDefaultVideoModel 拒绝将误填的邮箱绑定到执行输入，手动选择的模型保持原值。
+func TestDefaultVideoModel(t *testing.T) {
+	state := operatortask.ExecutionBinding{DefaultModel: "member@example.test"}
+	field := Input{Source: "default_model", Target: "/model_name"}
+	if _, err := StaticValue(dataset.PreviewSample{}, operator.TaskDefinition{}, state, field); err == nil {
+		t.Fatal("默认视频模型不应接受邮箱")
+	}
+	field.Source = SourceLiteral
+	field.Value = []byte(`"vendor/model"`)
+	raw, err := StaticValue(dataset.PreviewSample{}, operator.TaskDefinition{}, state, field)
+	if err != nil || string(raw) != string(field.Value) {
+		t.Fatal("显式模型不应被默认设置覆盖")
+	}
+}

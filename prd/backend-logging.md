@@ -8,7 +8,7 @@ Go 网关、迁移和算子任务通过 `api/logging` 的 `slog` 写标准错误
 | -------------- | ------------------------------------------------------------------------------------------ |
 | `request_id`   | 从 `X-Request-ID` 或错误正文查 `http.request`；进入路由前的故障查 `http.server_diagnostic` |
 | `migration_id` | 关联迁移开始、失败与完成；`migration.step_applied`、`migration.operator_registered` 和 `migration.schema_ready` 在事务提交后记录，`step` 标识本次实际执行的增量步骤      |
-| `import_id`    | 关联 `pi-las test_data` 的成员验证、预检、上传和结算。仅在回执与远端修订一致后记录 `test_data.uploaded`，不记录邮箱、口令、桶路径或签名 |
+| `import_id`    | 关联 `pi-las test_data` 的成员验证、预检、上传、登记和结算。仅在回执与远端修订一致后记录 `test_data.uploaded`，在已提交或复用时记录 `test_data.dataset_ready`、`test_data.workflow_ready` 和对应资源编号，不记录邮箱、口令、桶路径或签名 |
 | `task_id`      | 关联受理、重放、查询和后台事件；后台还携带原受理 `request_id` 和 `operator_id`             |
 | `run_id`       | 关联工作流领取、步骤入队和最终结算；步骤事件通过 `task_id` 接到子算子日志                    |
 
@@ -46,6 +46,8 @@ LAS 复用上述事件。按平台任务号与原请求编号关联，`component
 共享池启动时记录 `task_queue.started` 和实际 `concurrency`，所有 worker 退出后记录 `task_queue.stopped`。数据库领取失败记录 `task_queue.claim_failed`、故障诊断和进程内 `worker` 编号；该编号也随每次领取和执行事件输出。空队列不输出日志。
 
 `workflow.claimed` 在 DEBUG 记录已提交的编排租约。`workflow.step_queued` 和 `workflow.step_completed` 都在对应步骤提交后记录；`workflow.node_reused` 在命中提交后记录节点、Episode 与来源运行编号。`workflow.completed` 和 `workflow.failed` 只记录已提交的终态。受理和结算均可按范围和目标节点关联，成功结算统计各节点计算与复用的 Episode 数量。不记录字段值和缓存指纹。推进未落库时记录 `workflow.advance_incomplete`，尚未提交的状态由原租约到期后接管。
+
+发布前复核录制遇到存储不可用时，记录一次 `workflow.publication_read_retry`、运行编号和脱敏原因，只重读原输入。
 
 视频任务先记录 `workflow.clip_requested`。解码名额已满时按原任务号记录 `workflow.clip_waiting`，等待失败在结算日志中标明 `wait_video_slot` 和取消或超时原因。此时还未向模型派发。
 

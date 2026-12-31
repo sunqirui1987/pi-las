@@ -59,6 +59,9 @@ func StaticValue(sample dataset.PreviewSample, def operator.TaskDefinition, stat
 	case SourceLiteral:
 		return b.Value, nil
 	case "default_model":
+		if state.DefaultModel != "" && !operator.ValidModelName(state.DefaultModel) {
+			return nil, domain.Problem("INVALID_INPUT", "model_name", "默认视频模型无效，请在节点填写服务支持的模型 ID，或请管理员修正大模型配置")
+		}
 		return json.Marshal(state.DefaultModel)
 	case SourceEpisode:
 		if b.Path == "" {

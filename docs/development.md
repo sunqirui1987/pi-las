@@ -40,6 +40,8 @@ make run
 
 在仓库根目录执行 `make test_data`，用 Python 3 下载并校验公开样例到 `test_data/`。这个命令只下载文件。
 
+启动过本地网关并配置录制存储后，执行 `make load-test-data`，按提示登录。命令读取 `configs/config.yaml` 和采集目录，上传缺失文件，登记 8 个数据集，安装 11 条内置工作流并列出各自的输入。重复执行会复用相同内容。使用与命令同版本的网关运行，模型和 LAS 的外发需在工作台单独确认。详见[输入与连接要求](../deploy/README.md#公开测试数据)。
+
 在 Linux AMD64 服务器上从仓库运行 `bash install.sh` 会安装已发布的 Docker 镜像和管理命令。运行 `pi-las info` 核对部署目录和登录地址，再用 `pi-las test_data` 上传到该实例配置的录制来源。已有实例可[单独刷新命令](../deploy/README.md#命令行管理)。`pi-las` 不会启停 `make run` 启动的开发进程。
 
 ### 添加算子并接入工作流

@@ -1,0 +1,752 @@
+{
+  "format": "pi-las.workflows",
+  "version": 1,
+  "workflows": [
+    {
+      "name": "SO-101 01 · 方块入盒 · 物品 → 动作 → SOP",
+      "graph": {
+        "nodes": [
+          {
+            "id": "obj",
+            "ref": {
+              "node_id": "system:embodied_object_recognition",
+              "version": 2
+            },
+            "steps": [
+              {
+                "key": "run",
+                "template": "run",
+                "bindings": [
+                  {
+                    "target": "/video",
+                    "source": "camera",
+                    "camera": "observation.images.front"
+                  },
+                  {
+                    "target": "/query",
+                    "source": "literal",
+                    "value": "依据画面识别机械夹爪确实接触的物品，描述其颜色、形态与接触时间。避免把背景当作操作对象。"
+                  },
+                  {
+                    "target": "/model_name",
+                    "source": "literal",
+                    "value": "bytedance/doubao-seed-2-1-pro"
+                  }
+                ]
+              }
+            ],
+            "x": 320,
+            "y": 0
+          },
+          {
+            "id": "act",
+            "ref": {
+              "node_id": "system:embodied_action_timeline",
+              "version": 2
+            },
+            "steps": [
+              {
+                "key": "run",
+                "template": "run",
+                "bindings": [
+                  {
+                    "target": "/video",
+                    "source": "camera",
+                    "camera": "observation.images.front"
+                  },
+                  {
+                    "target": "/prompt_context",
+                    "source": "upstream",
+                    "node_id": "obj",
+                    "output": "embodied_object_recognition"
+                  },
+                  {
+                    "target": "/query",
+                    "source": "literal",
+                    "value": "按可见的接近、抓持、搬运和松开分段。只描述实际发生的动作。"
+                  },
+                  {
+                    "target": "/model_name",
+                    "source": "literal",
+                    "value": "bytedance/doubao-seed-2-1-pro"
+                  }
+                ]
+              }
+            ],
+            "x": 640,
+            "y": 0
+          },
+          {
+            "id": "sop",
+            "ref": {
+              "node_id": "system:embodied_sop_timeline",
+              "version": 2
+            },
+            "steps": [
+              {
+                "key": "run",
+                "template": "run",
+                "bindings": [
+                  {
+                    "target": "/video",
+                    "source": "camera",
+                    "camera": "observation.images.front"
+                  },
+                  {
+                    "target": "/query",
+                    "source": "upstream",
+                    "node_id": "act",
+                    "output": "embodied_action_timeline"
+                  },
+                  {
+                    "target": "/candidates",
+                    "source": "literal",
+                    "value": [
+                      "夹爪接近蓝色方块",
+                      "夹爪夹住蓝色方块",
+                      "将方块移至盒子上方",
+                      "松开夹爪将方块放入盒中",
+                      "夹爪撤离"
+                    ]
+                  },
+                  {
+                    "target": "/model_name",
+                    "source": "literal",
+                    "value": "bytedance/doubao-seed-2-1-pro"
+                  }
+                ]
+              }
+            ],
+            "x": 960,
+            "y": 0
+          }
+        ],
+        "edges": [
+          {
+            "from": "input",
+            "to": "obj"
+          },
+          {
+            "from": "obj",
+            "to": "act"
+          },
+          {
+            "from": "act",
+            "to": "sop"
+          },
+          {
+            "from": "sop",
+            "to": "output"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SO-101 02 · 耳机盒 · 掀盖动作与时间线质检",
+      "graph": {
+        "nodes": [
+          {
+            "id": "act",
+            "ref": {
+              "node_id": "system:embodied_action_timeline",
+              "version": 2
+            },
+            "steps": [
+              {
+                "key": "run",
+                "template": "run",
+                "bindings": [
+                  {
+                    "target": "/video",
+                    "source": "camera",
+                    "camera": "observation.images.front"
+                  },
+                  {
+                    "target": "/query",
+                    "source": "literal",
+                    "value": "区分接近盒盖、接触边缘、掀盖及退开。仅记录可见动作，关注夹爪是否真的张开。 片段共 8 秒，聚焦主要接触事件，描述简短，不补写片段以外的动作。"
+                  },
+                  {
+                    "target": "/model_name",
+                    "source": "literal",
+                    "value": "bytedance/doubao-seed-2-1-pro"
+                  }
+                ]
+              }
+            ],
+            "x": 320,
+            "y": 0
+          },
+          {
+            "id": "audit",
+            "ref": {
+              "node_id": "system:embodied_annotation_quality_check",
+              "version": 2
+            },
+            "steps": [
+              {
+                "key": "run",
+                "template": "action_timeline",
+                "bindings": [
+                  {
+                    "target": "/video",
+                    "source": "camera",
+                    "camera": "observation.images.front"
+                  },
+                  {
+                    "target": "/inputs/annotation",
+                    "source": "upstream",
+                    "node_id": "act",
+                    "output": "embodied_action_timeline",
+                    "path": "/segments"
+                  },
+                  {
+                    "target": "/inputs/audit_rule",
+                    "source": "literal",
+                    "value": "对照画面检查夹爪与盒盖的首次接触和掀起时刻，检查是否虚构拉开拉链、抓取或搬运整盒。"
+                  },
+                  {
+                    "target": "/model_name",
+                    "source": "literal",
+                    "value": "bytedance/doubao-seed-2-1-pro"
+                  }
+                ]
+              }
+            ],
+            "x": 640,
+            "y": 0
+          }
+        ],
+        "edges": [
+          {
+            "from": "input",
+            "to": "act"
+          },
+          {
+            "from": "act",
+            "to": "audit"
+          },
+          {
+            "from": "audit",
+            "to": "output"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SO-101 03 · 橙色笔入杯 · 物品引导动作分段",
+      "graph": {
+        "nodes": [
+          {
+            "id": "obj",
+            "ref": {
+              "node_id": "system:embodied_object_recognition",
+              "version": 2
+            },
+            "steps": [
+              {
+                "key": "run",
+                "template": "run",
+                "bindings": [
+                  {
+                    "target": "/video",
+                    "source": "camera",
+                    "camera": "observation.images.front"
+                  },
+                  {
+                    "target": "/query",
+                    "source": "literal",
+                    "value": "依据画面识别机械夹爪确实接触的物品，描述其颜色、形态与接触时间。避免把背景当作操作对象。 片段共 8 秒，聚焦主要接触事件，描述简短，不补写片段以外的动作。"
+                  },
+                  {
+                    "target": "/model_name",
+                    "source": "literal",
+                    "value": "bytedance/doubao-seed-2-1-pro"
+                  }
+                ]
+              }
+            ],
+            "x": 320,
+            "y": 0
+          },
+          {
+            "id": "act",
+            "ref": {
+              "node_id": "system:embodied_action_timeline",
+              "version": 2
+            },
+            "steps": [
+              {
+                "key": "run",
+                "template": "run",
+                "bindings": [
+                  {
+                    "target": "/video",
+                    "source": "camera",
+                    "camera": "observation.images.front"
+                  },
+                  {
+                    "target": "/prompt_context",
+                    "source": "upstream",
+                    "node_id": "obj",
+                    "output": "embodied_object_recognition"
+                  },
+                  {
+                    "target": "/query",
+                    "source": "literal",
+                    "value": "区分接近、抓笔、调姿、插入和松手。仅记录画面支持的动作。 片段共 8 秒，聚焦主要接触事件，描述简短，不补写片段以外的动作。"
+                  },
+                  {
+                    "target": "/model_name",
+                    "source": "literal",
+                    "value": "bytedance/doubao-seed-2-1-pro"
+                  }
+                ]
+              }
+            ],
+            "x": 640,
+            "y": 0
+          }
+        ],
+        "edges": [
+          {
+            "from": "input",
+            "to": "obj"
+          },
+          {
+            "from": "obj",
+            "to": "act"
+          },
+          {
+            "from": "act",
+            "to": "output"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SO-101 04 · 推盒 · 接触与位移分段",
+      "graph": {
+        "nodes": [
+          {
+            "id": "act",
+            "ref": {
+              "node_id": "system:embodied_action_timeline",
+              "version": 2
+            },
+            "steps": [
+              {
+                "key": "run",
+                "template": "run",
+                "bindings": [
+                  {
+                    "target": "/video",
+                    "source": "camera",
+                    "camera": "observation.images.front"
+                  },
+                  {
+                    "target": "/query",
+                    "source": "literal",
+                    "value": "区分接近、首次接触、推动和离开，描述盒子是否发生位移，不推断施力大小。"
+                  },
+                  {
+                    "target": "/model_name",
+                    "source": "literal",
+                    "value": "bytedance/doubao-seed-2-1-pro"
+                  }
+                ]
+              }
+            ],
+            "x": 320,
+            "y": 0
+          }
+        ],
+        "edges": [
+          {
+            "from": "input",
+            "to": "act"
+          },
+          {
+            "from": "act",
+            "to": "output"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SO-101 05 · 方块入盒 · 正面与腕部物品对照",
+      "graph": {
+        "nodes": [
+          {
+            "id": "front",
+            "ref": {
+              "node_id": "system:embodied_object_recognition",
+              "version": 2
+            },
+            "steps": [
+              {
+                "key": "run",
+                "template": "run",
+                "bindings": [
+                  {
+                    "target": "/video",
+                    "source": "camera",
+                    "camera": "observation.images.front"
+                  },
+                  {
+                    "target": "/query",
+                    "source": "literal",
+                    "value": "依据画面识别机械夹爪确实接触的物品，描述其颜色、形态与接触时间。避免把背景当作操作对象。"
+                  },
+                  {
+                    "target": "/model_name",
+                    "source": "literal",
+                    "value": "bytedance/doubao-seed-2-1-pro"
+                  }
+                ]
+              }
+            ],
+            "x": 320,
+            "y": 0
+          },
+          {
+            "id": "wrist",
+            "ref": {
+              "node_id": "system:embodied_object_recognition",
+              "version": 2
+            },
+            "steps": [
+              {
+                "key": "run",
+                "template": "run",
+                "bindings": [
+                  {
+                    "target": "/video",
+                    "source": "camera",
+                    "camera": "observation.images.wrist"
+                  },
+                  {
+                    "target": "/query",
+                    "source": "literal",
+                    "value": "依据画面识别机械夹爪确实接触的物品，描述其颜色、形态与接触时间。避免把背景当作操作对象。当前相机固定在机械臂腕部，注意相机自身运动。"
+                  },
+                  {
+                    "target": "/model_name",
+                    "source": "literal",
+                    "value": "bytedance/doubao-seed-2-1-pro"
+                  }
+                ]
+              }
+            ],
+            "x": 320,
+            "y": 220
+          }
+        ],
+        "edges": [
+          {
+            "from": "input",
+            "to": "front"
+          },
+          {
+            "from": "front",
+            "to": "output"
+          },
+          {
+            "from": "input",
+            "to": "wrist"
+          },
+          {
+            "from": "wrist",
+            "to": "output"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SO-101 06 · 耳机盒 · 画面异常预检",
+      "graph": {
+        "nodes": [
+          {
+            "id": "check",
+            "ref": {
+              "node_id": "system:las_embodied_precheck",
+              "version": 2
+            },
+            "steps": [
+              {
+                "key": "run",
+                "template": "so101_front",
+                "bindings": [
+                  {
+                    "target": "/video",
+                    "source": "camera",
+                    "camera": "observation.images.front"
+                  }
+                ]
+              }
+            ],
+            "x": 320,
+            "y": 0
+          }
+        ],
+        "edges": [
+          {
+            "from": "input",
+            "to": "check"
+          },
+          {
+            "from": "check",
+            "to": "output"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SO-101 07 · 橙色笔入杯 · 单目相对深度",
+      "graph": {
+        "nodes": [
+          {
+            "id": "depth",
+            "ref": {
+              "node_id": "system:las_video_depth",
+              "version": 2
+            },
+            "steps": [
+              {
+                "key": "run",
+                "template": "so101_front",
+                "bindings": [
+                  {
+                    "target": "/video",
+                    "source": "camera",
+                    "camera": "observation.images.front"
+                  }
+                ]
+              }
+            ],
+            "x": 320,
+            "y": 0
+          }
+        ],
+        "edges": [
+          {
+            "from": "input",
+            "to": "depth"
+          },
+          {
+            "from": "depth",
+            "to": "output"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SO-101 08 · 推盒 · 画质与深度并行检查",
+      "graph": {
+        "nodes": [
+          {
+            "id": "check",
+            "ref": {
+              "node_id": "system:las_embodied_precheck",
+              "version": 2
+            },
+            "steps": [
+              {
+                "key": "run",
+                "template": "so101_front",
+                "bindings": [
+                  {
+                    "target": "/video",
+                    "source": "camera",
+                    "camera": "observation.images.front"
+                  }
+                ]
+              }
+            ],
+            "x": 320,
+            "y": 0
+          },
+          {
+            "id": "depth",
+            "ref": {
+              "node_id": "system:las_video_depth",
+              "version": 2
+            },
+            "steps": [
+              {
+                "key": "run",
+                "template": "so101_front",
+                "bindings": [
+                  {
+                    "target": "/video",
+                    "source": "camera",
+                    "camera": "observation.images.front"
+                  }
+                ]
+              }
+            ],
+            "x": 320,
+            "y": 220
+          }
+        ],
+        "edges": [
+          {
+            "from": "input",
+            "to": "check"
+          },
+          {
+            "from": "check",
+            "to": "output"
+          },
+          {
+            "from": "input",
+            "to": "depth"
+          },
+          {
+            "from": "depth",
+            "to": "output"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SO-101 09 · 抓持对照 · 方块与细笔",
+      "graph": {
+        "nodes": [
+          {
+            "kind": "input",
+            "id": "d3",
+            "x": 0,
+            "y": 180
+          },
+          {
+            "kind": "append",
+            "id": "grasp",
+            "x": 320,
+            "y": 70
+          }
+        ],
+        "edges": [
+          {
+            "from": "input",
+            "to": "grasp"
+          },
+          {
+            "from": "d3",
+            "to": "grasp"
+          },
+          {
+            "from": "grasp",
+            "to": "output"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SO-101 10 · 非抓持接触 · 掀盖与推盒",
+      "graph": {
+        "nodes": [
+          {
+            "kind": "input",
+            "id": "d4",
+            "x": 0,
+            "y": 180
+          },
+          {
+            "kind": "append",
+            "id": "touch",
+            "x": 320,
+            "y": 70
+          }
+        ],
+        "edges": [
+          {
+            "from": "input",
+            "to": "touch"
+          },
+          {
+            "from": "d4",
+            "to": "touch"
+          },
+          {
+            "from": "touch",
+            "to": "output"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SO-101 11 · 四任务汇总 · 抓取与非抓取分组",
+      "graph": {
+        "nodes": [
+          {
+            "kind": "input",
+            "id": "d3",
+            "x": 0,
+            "y": 180
+          },
+          {
+            "kind": "input",
+            "id": "d2",
+            "x": 0,
+            "y": 360
+          },
+          {
+            "kind": "input",
+            "id": "d4",
+            "x": 0,
+            "y": 540
+          },
+          {
+            "kind": "append",
+            "id": "grasp",
+            "x": 320,
+            "y": 70
+          },
+          {
+            "kind": "append",
+            "id": "touch",
+            "x": 320,
+            "y": 430
+          },
+          {
+            "kind": "append",
+            "id": "combined",
+            "x": 640,
+            "y": 250
+          }
+        ],
+        "edges": [
+          {
+            "from": "input",
+            "to": "grasp"
+          },
+          {
+            "from": "d3",
+            "to": "grasp"
+          },
+          {
+            "from": "grasp",
+            "to": "combined"
+          },
+          {
+            "from": "d2",
+            "to": "touch"
+          },
+          {
+            "from": "d4",
+            "to": "touch"
+          },
+          {
+            "from": "touch",
+            "to": "combined"
+          },
+          {
+            "from": "combined",
+            "to": "output"
+          }
+        ]
+      }
+    }
+  ]
+}

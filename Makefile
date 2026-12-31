@@ -3,7 +3,7 @@
 export GOPROXY := https://goproxy.cn|https://mirrors.aliyun.com/goproxy
 export GOSUMDB := sum.golang.org https://goproxy.cn/sumdb/sum.golang.org
 
-.PHONY: test check verify check-go check-go-static check-ui require-test-db test-db test_data run config pg migrate ui-install ui
+.PHONY: test check verify check-go check-go-static check-ui require-test-db test-db test_data load-test-data run config pg migrate ui-install ui
 
 test:
 	go test ./...
@@ -60,9 +60,13 @@ require-test-db:
 test-db: require-test-db
 	go test -count=1 -v ./api/cmd/internal/gateway ./api/cmd/recover-admin ./api/cmd/load-test-data ./api/router ./api/migration
 
-# 源码环境只下载公开录制，工作台上传由安装后的管理命令执行。
+# 公开下载不需要工作台账号，导入命令另行验证成员。
 test_data:
 	@bash install.sh --download-test-data
+
+# 从已下载的录制建立本地工作台样例，不启动服务器或运行算子。
+load-test-data:
+	go run ./api/cmd/load-test-data -config configs/config.yaml -samples test_data
 
 # 两个入口共用同一开发会话，日志直接显示在当前终端。
 run ui: dev

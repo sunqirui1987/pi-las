@@ -66,3 +66,16 @@ func TestPackedCalibration(t *testing.T) {
 		t.Error("接受重叠区域")
 	}
 }
+
+// TestDepthArtifactNames 允许供应商按分块组织文件，结果中不保留目录、下载地址和签名。
+func TestDepthArtifactNames(t *testing.T) {
+	value, err := projectResult("so101_front", []byte(`{"artifacts":[{"name":"chunk-0/depth.npz","url":"https://example.test/?token=private"}]}`))
+	if err != nil || string(value) != `{"artifacts":["depth.npz"]}` {
+		t.Fatal("未提取分块产物文件名")
+	}
+	for _, name := range []string{"", ".", "../file", "/file", "https://example.test/file", "folder/name?token=private", "folder/%2e%2e/file"} {
+		if _, err := projectResult("so101_front", []byte(`{"artifacts":[{"name":"`+name+`"}]}`)); err == nil {
+			t.Fatal("应拒绝无效名称或链接")
+		}
+	}
+}

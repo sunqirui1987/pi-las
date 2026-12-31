@@ -83,3 +83,17 @@ func TestFieldJSONBoundaries(t *testing.T) {
 		t.Fatal("JSON Pointer 长度或层数边界错误")
 	}
 }
+
+// TestVideoModelName 拒绝误填的账号、占位值及过长输入，允许服务商命名空间与版本。
+func TestVideoModelName(t *testing.T) {
+	for _, model := range []string{"", ExampleModelPlaceholder, "member@example.test", "model\nname", strings.Repeat("测", 129)} {
+		if ValidModelName(model) {
+			t.Fatal("接受了无效模型名称")
+		}
+	}
+	for _, model := range []string{"vendor/model-name", "video@v2.1", "video-模型"} {
+		if !ValidModelName(model) {
+			t.Fatal("拒绝了有效模型名称")
+		}
+	}
+}

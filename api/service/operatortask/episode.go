@@ -112,26 +112,27 @@ func forbiddenEpisode() error {
 }
 
 // workflowInput 在读取时复核父运行和原身份，在派发标记事务中只锁定父运行和数据集绑定。
-func (s *TaskService) workflowInput(ctx context.Context, task entity.OperatorTask, def operator.TaskDefinition, lock bool) ([]byte, float64, error) {
+func (s *TaskService) workflowInput(ctx context.Context, task entity.OperatorTask, def operator.TaskDefinition, dispatch *operator.TaskCall) error {
+	lock := dispatch == nil
 	actor, err := s.accounts.ResolveWorkspace(ctx, task.Subject, task.WorkspaceID)
 	if err != nil {
-		return nil, 0, err
+		return err
 	}
 	ctx = auth.WithIdentity(ctx, actor)
 	row, step, err := s.repository.WorkflowParent(ctx, task, lock)
 	if err != nil {
-		return nil, 0, err
+		return err
 	}
 	var snapshot WorkflowSnapshot
 	if err := json.Unmarshal(row.Snapshot, &snapshot); err != nil {
-		return nil, 0, err
+		return err
 	}
 	call := snapshot.Calls[step.Position]
 	if !time.Now().Before(row.DeadlineAt) || !call.Matches(def, task.ConnectionRevision) {
-		return nil, 0, forbiddenEpisode()
+		return forbiddenEpisode()
 	}
 	if lock {
-		return nil, 0, s.datasets.CheckWorkflowBinding(ctx, snapshot.WorkflowInput.Bindings)
+		return s.datasets.CheckWorkflowBinding(ctx, snapshot.WorkflowInput.Bindings)
 	}
 	for _, sample := range snapshot.Samples {
 		if sample.Episode.Index != step.Episode {
@@ -139,44 +140,52 @@ func (s *TaskService) workflowInput(ctx context.Context, task entity.OperatorTas
 		}
 		if call.External == "" {
 			// 本地步骤也必须有当前运行的一条确切关联，不能借工作流用途独立调用。
-			return nil, 0, nil
+			return nil
 		}
 		// 视频可能还绑定其他分支的标注。取片只核验实际目录，多输入外发还须复核其余来源。
 		if call.Kind != "video" || len(snapshot.Bindings) > 1 {
 			if err := s.datasets.VerifyWorkflowInput(ctx, snapshot.WorkflowInput.Bindings); err != nil {
-				return nil, 0, err
+				return err
 			}
 		}
 		if call.Kind != "video" {
-			return nil, 0, nil
+			return nil
 		}
 		camera, duration, err := dataset.WorkflowCamera(sample, call.Camera)
 		if err != nil {
-			return nil, 0, err
+			return err
 		}
 		logging.FromContext(ctx).InfoContext(ctx, "workflow.clip_requested", "run_id", row.ID, "node_id", step.NodeID, "episode", step.Episode, "task_id", task.ID)
 		if call.WindowEnd > 0 {
 			if call.WindowEnd > duration || call.WindowStart < 0 || call.WindowStart >= call.WindowEnd {
-				return nil, 0, forbiddenEpisode()
+				return forbiddenEpisode()
 			}
 			duration = call.WindowEnd - call.WindowStart
 		}
 		media, ok := snapshot.Media[step.Episode]
 		if !ok || media.DatasetID == "" {
-			return nil, 0, forbiddenEpisode()
+			return forbiddenEpisode()
 		}
-		clip, err := s.datasets.PreviewVideo(ctx, media.DatasetID, dataset.VideoSelection{
+		selection := dataset.VideoSelection{
 			Episode:     int(media.Episode),
 			Camera:      camera,
 			Revision:    sample.Revision,
 			WaitForSlot: true,
 			WindowStart: call.WindowStart,
 			WindowEnd:   call.WindowEnd,
-		})
-		if err == nil && len(clip) == 0 {
-			return nil, 0, forbiddenEpisode()
 		}
-		return clip, duration, err
+		// LAS 只签发已核验的公开短片。链接和模型视频都只驻留在本次调用中。
+		if def.Dependency.Connection == operator.LASConnection {
+			dispatch.SampleVideoURL, err = s.datasets.SampleVideoURL(ctx, media.DatasetID, selection)
+			return err
+		}
+		clip, err := s.datasets.PreviewVideo(ctx, media.DatasetID, selection)
+		if err == nil && len(clip) == 0 {
+			return forbiddenEpisode()
+		}
+		dispatch.EpisodeClip = clip
+		dispatch.ClipSeconds = duration
+		return err
 	}
-	return nil, 0, forbiddenEpisode()
+	return forbiddenEpisode()
 }

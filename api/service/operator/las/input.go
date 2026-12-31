@@ -76,7 +76,13 @@ func checkValue(decoder *json.Decoder, keys Credentials, output bool) bool {
 	return true
 }
 
-// safeText 防止上游通过业务字段回显实际凭证。
+// safeText 防止上游通过业务字段回显凭证和公开短片的限时地址。
 func safeText(value string, keys Credentials) bool {
-	return keys.APIKey == "" || !strings.Contains(value, keys.APIKey)
+	if keys.APIKey == "" {
+		return true
+	}
+	if strings.Contains(value, "/test_data/clips/") && strings.Contains(value, "?") {
+		return false
+	}
+	return !strings.Contains(value, keys.APIKey)
 }

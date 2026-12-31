@@ -106,7 +106,7 @@ func (s *TaskService) Describe(ctx context.Context, workspace, id string) (TaskD
 	if definition.ModelField == "" {
 		return item, nil
 	}
-	if state.DefaultModel == "" {
+	if !operator.ValidModelName(state.DefaultModel) {
 		item.ExampleModelField = definition.ModelField
 		return item, nil
 	}
