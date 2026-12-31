@@ -79,10 +79,15 @@ func Tasks(model embodiedcaption.VideoInference, resolver modelconnection.VideoR
 
 // IDs 校验发布声明并返回迁移需登记的工作台算子 ID。
 func IDs() ([]string, error) {
+	return operator.PublishedIDs(Definitions())
+}
+
+// Definitions 为离线工作流导入提供发布契约，不装配任何外发实现。
+func Definitions() []operator.TaskDefinition {
 	published := releases(nil, nil, nil)
 	definitions := make([]operator.TaskDefinition, 0, len(published))
 	for _, item := range published {
 		definitions = append(definitions, item.define())
 	}
-	return operator.PublishedIDs(definitions)
+	return definitions
 }

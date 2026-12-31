@@ -18,15 +18,27 @@ const (
 	credentialKeyBytes     = 32
 )
 
+// ReadKodoKey 仅允许导入命令读取网关已经安装的存储密钥。
+func ReadKodoKey(configPath string) ([]byte, error) {
+	return openCredentialKey(configPath, kodoKeyFile, false)
+}
+
 // credentialKey 并发首启时只安装一把完整密钥；重启不会覆盖已存在的材料。
 func credentialKey(configPath, keyFile string) ([]byte, error) {
+	return openCredentialKey(configPath, keyFile, true)
+}
+
+// openCredentialKey 共用私有目录核验，仅在启动网关时允许首次安装。
+func openCredentialKey(configPath, keyFile string, initialize bool) ([]byte, error) {
 	path, err := filepath.EvalSymlinks(configPath)
 	if err != nil {
 		return nil, errors.New("无法定位网关私有状态目录")
 	}
 	state := path + ".state"
-	if err := os.Mkdir(state, 0700); err != nil && !errors.Is(err, os.ErrExist) {
-		return nil, errors.New("无法创建网关私有状态目录")
+	if initialize {
+		if err := os.Mkdir(state, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+			return nil, errors.New("无法创建网关私有状态目录")
+		}
 	}
 	info, err := os.Lstat(state)
 	if err != nil || !info.IsDir() || info.Mode().Perm() != 0700 {
@@ -45,6 +57,9 @@ func credentialKey(configPath, keyFile string) ([]byte, error) {
 	actual, err := dir.Stat()
 	if err != nil || !os.SameFile(info, actual) || actual.Mode().Perm() != 0700 {
 		return nil, errors.New("网关私有状态目录已变化")
+	}
+	if !initialize {
+		return readCredentialKey(root, keyFile)
 	}
 	if _, err := root.Lstat(keyFile); errors.Is(err, os.ErrNotExist) {
 		// 首次生成全套材料后，任何一把丢失都必须由备份恢复。

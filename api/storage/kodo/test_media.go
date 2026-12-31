@@ -1,4 +1,4 @@
-// 本文件在录制空间中新增独立的算子测试文件，上传凭证和管理请求仅在服务端使用。
+// 本文件在录制空间中新增算子测试文件或公开录制，上传凭证和管理请求仅在服务端使用。
 package kodo
 
 import (
@@ -59,9 +59,9 @@ func (c *Client) UploadTestMedia(ctx context.Context, workspace string, root sto
 		return "", err
 	}
 	if routes.Upload == "" {
-		return "", uploadFailure(grant, "missing_upload_route", 0)
+		return "", uploadFailure(grant, "upload_test_media", "missing_upload_route", 0)
 	}
-	if err := c.putTestMedia(ctx, grant, routes.Upload, key, contentType, media); err != nil {
+	if err := c.putRecording(ctx, grant, routes.Upload, key, contentType, media, ""); err != nil {
 		return "", err
 	}
 	// 文件传输期间管理员可能停用或轮换连接，不能用旧授权签发新链接。
@@ -77,7 +77,7 @@ func (c *Client) UploadTestMedia(ctx context.Context, workspace string, root sto
 	}
 	address, err := endpoint.presignTestMedia(ctx, grant, key, testMediaTTL)
 	if err != nil {
-		return "", uploadFailure(grant, "sign_download", 0)
+		return "", uploadFailure(grant, "upload_test_media", "sign_download", 0)
 	}
 	return address, nil
 }
@@ -100,8 +100,12 @@ func testMediaType(format string) string {
 	}
 }
 
-// putTestMedia 只缓存表单头尾，文件正文按原长度流式发送。成功回执必须指向本次生成的对象。
-func (c *Client) putTestMedia(ctx context.Context, grant Connection, origin, key, contentType string, media storage.TestMedia) error {
+// putRecording 共用录制根的单键只新增策略。公开样例另须校验回执中的发布指纹。
+func (c *Client) putRecording(ctx context.Context, grant Connection, origin, key, contentType string, media storage.TestMedia, expectedHash string) error {
+	operation := "upload_test_media"
+	if expectedHash != "" {
+		operation = "upload_sample"
+	}
 	policy, err := json.Marshal(testMediaPolicy{
 		Scope:      grant.Bucket + ":" + key,
 		Deadline:   time.Now().Add(15 * time.Minute).Unix(),
@@ -110,30 +114,30 @@ func (c *Client) putTestMedia(ctx context.Context, grant Connection, origin, key
 		MaxSize:    media.Size,
 	})
 	if err != nil {
-		return uploadFailure(grant, "encode_policy", 0)
+		return uploadFailure(grant, operation, "encode_policy", 0)
 	}
 	var envelope bytes.Buffer
 	form := multipart.NewWriter(&envelope)
 	if err := form.WriteField("token", grant.credentials().SignWithData(policy)); err != nil {
-		return uploadFailure(grant, "encode_token", 0)
+		return uploadFailure(grant, operation, "encode_token", 0)
 	}
 	if err := form.WriteField("key", key); err != nil {
-		return uploadFailure(grant, "encode_key", 0)
+		return uploadFailure(grant, operation, "encode_key", 0)
 	}
 	header := textproto.MIMEHeader{}
 	header.Set("Content-Disposition", `form-data; name="file"; filename="input.`+media.Format+`"`)
 	header.Set("Content-Type", contentType)
 	if _, err := form.CreatePart(header); err != nil {
-		return uploadFailure(grant, "encode_part", 0)
+		return uploadFailure(grant, operation, "encode_part", 0)
 	}
 	split := envelope.Len()
 	if err := form.Close(); err != nil {
-		return uploadFailure(grant, "close_form", 0)
+		return uploadFailure(grant, operation, "close_form", 0)
 	}
 	body := io.MultiReader(bytes.NewReader(envelope.Bytes()[:split]), media.Body, bytes.NewReader(envelope.Bytes()[split:]))
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, origin+"/", body)
 	if err != nil {
-		return uploadFailure(grant, "request_preparation_failed", 0)
+		return uploadFailure(grant, operation, "request_preparation_failed", 0)
 	}
 	req.ContentLength = media.Size + int64(envelope.Len())
 	req.Header.Set("Content-Type", form.FormDataContentType())
@@ -141,25 +145,27 @@ func (c *Client) putTestMedia(ctx context.Context, grant Connection, origin, key
 	client.Timeout = 10 * time.Minute
 	response, err := client.Do(req)
 	if err != nil {
-		return uploadFailure(grant, logging.NetworkReason(err), 0)
+		return uploadFailure(grant, operation, logging.NetworkReason(err), 0)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return uploadFailure(grant, "upload_rejected", response.StatusCode)
+		return uploadFailure(grant, operation, "upload_rejected", response.StatusCode)
 	}
 	var receipt struct {
 		Key  string `json:"key"`
 		Hash string `json:"hash"`
 	}
-	if err := json.NewDecoder(io.LimitReader(response.Body, 8192)).Decode(&receipt); err != nil || receipt.Key != key || receipt.Hash == "" {
-		return uploadFailure(grant, "invalid_upload_receipt", response.StatusCode)
+	err = json.NewDecoder(io.LimitReader(response.Body, 8192)).Decode(&receipt)
+	hashMismatch := expectedHash != "" && receipt.Hash != expectedHash
+	if err != nil || receipt.Key != key || receipt.Hash == "" || hashMismatch {
+		return uploadFailure(grant, operation, "invalid_upload_receipt", response.StatusCode)
 	}
 	return nil
 }
 
-// uploadFailure 通过 HTTP 结算关联连接和请求，只记录安全的阶段、原因和上游状态。
-func uploadFailure(grant Connection, reason string, status int) error {
-	failure := storageFailure(grant, "upload_test_media", "native", reason, status)
+// uploadFailure 通过请求或命令结算关联连接和操作，只记录安全的阶段、原因和上游状态。
+func uploadFailure(grant Connection, operation, reason string, status int) error {
+	failure := storageFailure(grant, operation, "native", reason, status)
 	if reason == "canceled" {
 		return logging.Diagnose(context.Canceled, failure)
 	}

@@ -97,7 +97,7 @@ services:
       migrate:
         condition: service_completed_successfully
     restart: unless-stopped
-    stop_grace_period: 40s
+    stop_grace_period: 6m
     networks: [backend, console]
     volumes:
       - gateway-config:/config:ro

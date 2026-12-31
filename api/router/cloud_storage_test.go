@@ -5,6 +5,7 @@ package router_test
 
 import (
 	"encoding/json"
+	"flag"
 	"net"
 	"os"
 	"strings"
@@ -21,20 +22,31 @@ import (
 	"github.com/sunqirui1987/pi-las/api/storage"
 	"github.com/sunqirui1987/pi-las/api/storage/kodo"
 	"github.com/sunqirui1987/pi-las/api/store"
-	"github.com/sunqirui1987/pi-las/scripts/acceptance"
 	"gopkg.in/yaml.v3"
 )
+
+// cloudConfig 仅由显式云端测试读取，路径由运行者指定，凭证不进入命令行。
+var cloudConfig = flag.String("cloud-config", "", "七牛测试结果目录的私有 YAML 文件路径")
 
 // TestCloudStorage 通过真实七牛 S3 核验封存下载、后台转换、重建服务后的预览和云端回读。
 func TestCloudStorage(t *testing.T) {
 	db := newMemberTestDatabase(t)
 	ctx := t.Context()
-	data, err := os.ReadFile("../../configs/acceptance.yaml")
+	if *cloudConfig == "" {
+		t.Fatal("请通过 -cloud-config 指定七牛测试配置文件")
+	}
+	data, err := os.ReadFile(*cloudConfig)
 	if err != nil {
 		t.Fatal("读取验收配置失败")
 	}
 	var cfg struct {
-		Result acceptance.Bucket
+		Result struct {
+			Bucket   string
+			Prefix   string
+			Endpoint string `yaml:"s3_endpoint"`
+			Access   string `yaml:"access_key"`
+			Secret   string `yaml:"secret_key"`
+		}
 	}
 	if yaml.Unmarshal(data, &cfg) != nil {
 		t.Fatal("解析验收结果目录失败")

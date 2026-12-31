@@ -360,3 +360,56 @@ func TestIndependentOperatorRecovery(t *testing.T) {
 func failAccessCheck(context.Context) error {
 	return errors.New("模拟事务失败")
 }
+
+// drainingOperator 在派发检查点两侧触发网关退出，核对请求仍受原截止时间限制。
+type drainingOperator struct {
+	resumableOperator
+	stop   context.CancelFunc
+	before bool
+}
+
+// Submit 仅在检查点成功后计入外发，随后返回同步结果。
+func (a *drainingOperator) Submit(ctx context.Context, call operator.TaskCall) (operator.Submission, error) {
+	if a.before {
+		a.stop()
+	}
+	if err := call.BeforeDispatch(ctx); err != nil {
+		return operator.Submission{}, err
+	}
+	a.submits++
+	a.stop()
+	if _, ok := ctx.Deadline(); !ok {
+		return operator.Submission{}, context.DeadlineExceeded
+	}
+	return operator.Submission{Output: json.RawMessage(`"done"`)}, ctx.Err()
+}
+
+// TestOperatorShutdown 在真实队列与数据库上验证关停不会取消已派发的请求或放行新派发。
+func TestOperatorShutdown(t *testing.T) {
+	for _, before := range []bool{false, true} {
+		db := newMemberTestDatabase(t)
+		var logs bytes.Buffer
+		ctx, cancel := context.WithCancel(logging.WithLogger(t.Context(), slog.New(slog.NewJSONHandler(&logs, nil))))
+		remote := &drainingOperator{stop: cancel, before: before}
+		routes, tasks := assembleTaskRoutes(t, db, nil, operator.Registration{
+			Definition:     resumableDefinition(),
+			Implementation: remote,
+		})
+		created := submitOperator(routes, memberOperators, consoleToken, "shutdown", remoteTask, "null", true)
+		id := taskReceipt(t, created, http.StatusAccepted, "PENDING").Metadata.ID
+		runQueuedStep(t, ctx, tasks)
+		cancel()
+		receipt := pollOperator(routes, memberOperators, consoleToken, remoteTask, id)
+		if before {
+			taskReceipt(t, receipt, http.StatusOK, "RUNNING")
+			if remote.submits != 0 || strings.Contains(logs.String(), "operator.dispatch_recorded") {
+				t.Fatal("关停后仍开始派发")
+			}
+			continue
+		}
+		taskReceipt(t, receipt, http.StatusOK, "COMPLETED")
+		if remote.submits != 1 || !strings.Contains(logs.String(), "operator.completed") || !strings.Contains(logs.String(), id) {
+			t.Fatal("已派发请求未按原任务结算")
+		}
+	}
+}

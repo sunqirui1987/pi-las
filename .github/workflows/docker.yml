@@ -34,8 +34,6 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: 验证安装包、管道启动与构建工具下载
-        run: python3 -m unittest scripts.test_installer scripts.test_toolchains
       - name: 从国内镜像安装 Go 和 Node.js
         run: |
           python3 deploy/build/toolchains.py
@@ -87,7 +85,9 @@ jobs:
         if: github.event_name != 'push'
         run: |
           docker compose build --pull api web
-          python3 -m scripts.verify_compose
+          export COMPOSE_PROJECT_NAME="pilas-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          trap 'docker compose down --volumes' EXIT
+          docker compose up -d --no-build --wait --wait-timeout 180 web
 
   # 独立任务只上传本次验收的报告，不执行仓库中的测试和构建脚本。
   codecov:
@@ -128,7 +128,9 @@ jobs:
       - name: 构建并验证待发布镜像
         run: |
           docker compose build --pull api web
-          python3 -m scripts.verify_compose
+          export COMPOSE_PROJECT_NAME="pilas-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          trap 'docker compose down --volumes' EXIT
+          docker compose up -d --no-build --wait --wait-timeout 180 web
       - name: 发布通过验收的镜像到 GHCR
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

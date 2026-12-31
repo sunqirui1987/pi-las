@@ -60,4 +60,4 @@ flowchart LR
 - [转换与导出](../api/router/capture_test.go)覆盖四种输入、缺少帧率、重试回执、重建服务、预览、导出与重新登记。
 - [租约与轨迹](../api/router/conversion_test.go)覆盖并发领取、过期接管、失败回滚、跨工作台隔离、共享产物引用、截断分片与统计变更。
 - [换绑与追加](../api/router/workflow_rebind_test.go)验证同一登记的不同绑定可分别追溯。多来源交付按 [完成清单](../api/service/dataset/README.md#使用导出文件) 中的来源键定位。
-- [云端验收](../api/router/cloud_storage_test.go)通过 `go test -tags cloudtest -count=1 -run '^TestCloudStorage$' ./api/router` 显式运行。需配置测试 PostgreSQL 的 `PILAS_TEST_DATABASE_URL` 和本机 `configs/acceptance.yaml` 的 `result`。使用临时 schema，向随机子目录上传合成测力分片、封存文件和测试 MCAP 的转换产物，再将本次生成的 LeRobot 目录作为隔离录制源，通过批次路由在真实七牛列举和重新登记。完成后云端样本保留。
+- [云端验收](../api/router/cloud_storage_test.go)通过 `go test -tags cloudtest -count=1 -run '^TestCloudStorage$' ./api/router -args -cloud-config /absolute/path/to/cloud.yaml` 显式运行。设置本地 PostgreSQL 的 `PILAS_TEST_DATABASE_URL`，按[样例](../configs/acceptance.example.yaml)在仓库外准备私有配置，指定独立的七牛测试结果目录。使用临时 schema，向随机子目录上传合成测力分片、封存文件和测试 MCAP 的转换产物，再将本次生成的 LeRobot 目录作为隔离录制源，通过批次路由在真实七牛列举和重新登记。完成后云端样本保留。

@@ -17,7 +17,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     (go mod download || go mod download) && go mod verify
 COPY api ./api
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/ ./api/cmd/server ./api/cmd/migrate ./api/cmd/recover-admin
+    CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/ ./api/cmd/server ./api/cmd/migrate ./api/cmd/recover-admin ./api/cmd/load-test-data
 
 # 继承 Jazzy 的环境加载入口，让非特权网关直接派生 ROS 2 接收器。
 FROM docker.m.daocloud.io/library/ros:jazzy-ros-core@sha256:885b17f20c86b1217a9d4f4caee65069828fa0141d8d64e1bb3b85fa8af61765

@@ -17,6 +17,9 @@ import (
 )
 
 const (
+	modelBudget = modelconnection.RequestTimeout + 15*time.Second
+	// DrainTimeout 覆盖最长一次派发和独立结算，并留出协程退出时间。
+	DrainTimeout     = modelBudget + taskSettleBudget + 10*time.Second
 	taskBudget       = 65 * time.Second
 	taskLifetime     = 6 * time.Hour
 	taskPollDelay    = 3 * time.Second
@@ -27,7 +30,7 @@ const (
 // attemptBudget 为首次模型提交留出完整的响应等待时间，以及外发前校验和结果处理时间。
 func attemptBudget(task entity.OperatorTask) time.Duration {
 	if task.ConnectionRevision != "" && !task.Dispatched {
-		return modelconnection.RequestTimeout + 15*time.Second
+		return modelBudget
 	}
 	return taskBudget
 }
@@ -53,8 +56,9 @@ func (s *TaskService) RunClaimed(ctx context.Context, task *entity.OperatorTask)
 	work, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	outcome, failure := s.runTask(work, task)
-	if ctx.Err() != nil && outcome.upstreamID == "" && outcome.finalize == nil {
-		// 关停时保留旧检查点；已收到的编号或已验证的结果仍须尝试保存。
+	recoverable := !task.Dispatched || task.UpstreamID != ""
+	if ctx.Err() != nil && recoverable && outcome.upstreamID == "" && outcome.finalize == nil {
+		// 准备和轮询可接管。首次派发的成功、失败及编号都必须在退出前尝试保存。
 		return
 	}
 	settle, stop := context.WithTimeout(context.WithoutCancel(ctx), taskSettleBudget)
@@ -198,7 +202,6 @@ func (s *TaskService) runTask(ctx context.Context, task *entity.OperatorTask) (w
 
 // submitTask 写入不可重复派发的检查点；外发后只接受明确的结果、失败或编号。
 func (s *TaskService) submitTask(ctx context.Context, task *entity.OperatorTask, entry operator.Registration, access func(context.Context) error) (operator.Submission, error) {
-	dispatched := false
 	external := entry.Definition.ExternalData != ""
 	logging.FromContext(ctx).InfoContext(ctx, "operator.execution_started", "external", external)
 	var clip []byte
@@ -215,28 +218,39 @@ func (s *TaskService) submitTask(ctx context.Context, task *entity.OperatorTask,
 			return err
 		}
 	}
-	submission, err := entry.Implementation.Submit(ctx, operator.TaskCall{
+	// runTask 已将截止时间限定为本次尝试和任务总时限中的较早者。
+	// 准备期间跟随网关取消，进入不可重复派发的临界区后仅受原截止时间约束。
+	deadline, _ := ctx.Deadline()
+	submit, cancel := context.WithDeadline(context.WithoutCancel(ctx), deadline)
+	defer cancel()
+	stopCancellation := context.AfterFunc(ctx, cancel)
+	defer stopCancellation()
+	submission, err := entry.Implementation.Submit(submit, operator.TaskCall{
 		EpisodeClip: clip, ClipSeconds: duration,
 		Workspace: task.WorkspaceID, ConnectionRevision: task.ConnectionRevision, Input: task.Input,
-		BeforeDispatch: func(ctx context.Context) error {
-			if dispatched || !external {
+		BeforeDispatch: func(dispatch context.Context) error {
+			if task.Dispatched || !external {
 				return domain.Problem("FORBIDDEN", "", "该任务不允许再次派发")
 			}
-			if err := access(ctx); err != nil {
+			if err := access(dispatch); err != nil {
 				return err
 			}
-			if err := s.repository.MarkTaskDispatch(ctx, *task, check); err != nil {
+			stopCancellation()
+			if err := ctx.Err(); err != nil {
 				return err
 			}
-			dispatched = true
+			if err := s.repository.MarkTaskDispatch(dispatch, *task, check); err != nil {
+				return err
+			}
+			task.Dispatched = true
 			logging.FromContext(ctx).InfoContext(ctx, "operator.dispatch_recorded")
 			return nil
 		},
 	})
-	if err != nil && !dispatched {
+	if err != nil && !task.Dispatched {
 		return operator.Submission{}, err
 	}
-	if dispatched {
+	if task.Dispatched {
 		if errors.Is(err, operator.ErrDispatchFinal) || isUnknownResult(err) {
 			return operator.Submission{}, err
 		}

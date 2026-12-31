@@ -46,6 +46,7 @@ Run these commands from the repository root. All except `make check` require `PI
 
 | Command         | Scope                                                                                            |
 | --------------- | ------------------------------------------------------------------------------------------------ |
+| `make verify-workflows-mock` | Run [eight workflow fixtures](../api/router/testdata/workflows/) and check file round trips with simulated cloud services |
 | `make check`    | Go formatting, vet, and tests plus frontend formatting, tests, production build, and type checks |
 | `make test-db`  | PostgreSQL integration tests for the gateway, routing, migrations, and recovery                  |
 | `make coverage` | Cross-package Go statement coverage with race detection and frontend TS/TSX line coverage        |
@@ -63,14 +64,7 @@ Open `coverage/go.html` and `coverage/frontend/lcov-report/index.html` in a brow
 
 [GitHub Actions](../.github/workflows/docker.yml) retains the Go profile and LCOV for 14 days and uploads them to [Codecov](https://app.codecov.io/gh/sunqirui1987/pi-las) using [OIDC](https://github.com/codecov/codecov-action#using-oidc). [Codecov settings](../codecov.yml) track overall, backend, and frontend coverage. The 80% target for changed lines is informational and does not gate releases. Pushes to `main` or version tags publish [GHCR images](../deploy/README.md) after verification and container tests pass.
 
-### Container checks
-
-Run these commands from the repository root. The script uses a separate Compose project and temporary volumes to check initialization retries, same-origin login, permissions, video encoding, gateway recreation, and backup restoration. It removes its project on exit and requires no cloud credentials.
-
-```sh
-docker compose build api web
-python3 -m scripts.verify_compose
-```
+CI starts the console and its dependencies in an isolated Compose project, waits for service health checks, then removes the project and its temporary volumes.
 
 ## Documentation
 

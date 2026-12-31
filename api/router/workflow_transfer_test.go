@@ -50,7 +50,7 @@ func transferDetail(t *testing.T, routes http.Handler, id string) workflow.Detai
 func TestWorkflowTransfer(t *testing.T) {
 	db := newMemberTestDatabase(t)
 	routes, _ := assemblePublishedRoutes(t, db, nil, &http.Client{Transport: &acceptanceCloud{}}, lasResolver{}, 1)
-	paths, err := filepath.Glob("../../scripts/acceptance/workflows/*.json")
+	paths, err := filepath.Glob("testdata/workflows/*.json")
 	if err != nil || len(paths) != 8 {
 		t.Fatal("缺少八份画布示例")
 	}

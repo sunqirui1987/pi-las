@@ -3,7 +3,7 @@
 export GOPROXY := https://goproxy.cn|https://mirrors.aliyun.com/goproxy
 export GOSUMDB := sum.golang.org https://goproxy.cn/sumdb/sum.golang.org
 
-.PHONY: test check verify check-go check-go-static check-ui require-test-db test-db run config pg migrate ui-install ui
+.PHONY: test check verify check-go check-go-static check-ui require-test-db test-db test_data run config pg migrate ui-install ui
 
 test:
 	go test ./...
@@ -58,7 +58,11 @@ require-test-db:
 	@test -n "$$PILAS_TEST_DATABASE_URL" || { printf '%s\n' '请设置 PILAS_TEST_DATABASE_URL 指向本地 PostgreSQL'; exit 1; }
 
 test-db: require-test-db
-	go test -count=1 -v ./api/cmd/internal/gateway ./api/cmd/recover-admin ./api/router ./api/migration
+	go test -count=1 -v ./api/cmd/internal/gateway ./api/cmd/recover-admin ./api/cmd/load-test-data ./api/router ./api/migration
+
+# 源码环境只下载公开录制，工作台上传由安装后的管理命令执行。
+test_data:
+	@bash install.sh --download-test-data
 
 # 两个入口共用同一开发会话，日志直接显示在当前终端。
 run ui: dev
@@ -93,20 +97,11 @@ migrate:
 ui-install:
 	npm --prefix frontend ci --no-audit --no-fund
 
-.PHONY: verify-operators verify-operators-mock verify-workflows-mock
+.PHONY: verify-workflows-mock
 
 # 验证文件往返、事务回滚及 JSON 画布执行，只使用临时库、合成视频和模拟云服务。
 verify-workflows-mock: require-test-db
 	go test -count=1 -v ./api/router -run '^TestWorkflow(JSON|Transfer|TransferRejection|TransferPrimary|ImportRollback)$$'
-
-# 真实验收只使用指定工作台与七牛存储，首次生成不含凭证的私有配置。
-verify-operators:
-	@umask 077 && if [ ! -e configs/acceptance.yaml ]; then cp -n configs/acceptance.example.yaml configs/acceptance.yaml; fi
-	go run ./scripts/verify-operators
-
-# 使用临时 schema 和显式云服务替身，缺少数据库不得跳过。
-verify-operators-mock: require-test-db
-	go test -count=1 -v ./api/router -run '^TestOperatorAcceptance$$'
 
 # 用户独立启动本地 ROS 2 发射服务。工作台启动和测试均不依赖此目标。
 .PHONY: ros-publisher

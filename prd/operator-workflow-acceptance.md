@@ -4,19 +4,18 @@
 
 ### 从 JSON 自动创建并执行工作流
 
-[8 份创建请求](../scripts/acceptance/workflows/README.md)按场景独立保存，由[路由验收](../api/router/workflow_json_test.go)直接提交文件原文。提供本地 `PILAS_TEST_DATABASE_URL` 后，`make verify-workflows-mock` 运行这组用例和文件传输校验，`make test-db` 和 CI 使用的 `make verify` 也会自动执行。每次只绑定临时工作台新登记的合成录制。这里验证结果数据集交付，工作流文件导入导出另见[使用说明](workflow-transfer.md)。
+[8 份创建请求](../api/router/testdata/workflows/README.md)按场景独立保存，由[路由验收](../api/router/workflow_json_test.go)直接提交文件原文。提供本地 `PILAS_TEST_DATABASE_URL` 后，`make verify-workflows-mock` 运行这组用例和文件传输校验，`make test-db` 和 CI 使用的 `make verify` 也会自动执行。每次只绑定临时工作台新登记的合成录制。这里验证结果数据集交付，工作流文件导入导出另见[使用说明](workflow-transfer.md)。
 
 ### 本地验证范围
 
 - 从[开发文档示例](../frontend/src/features/operators/operator-development-examples.ts)提取 `normalize_text` 的六份 Go 文件和两份 JSON 示例，临时组包通过 `gofmt`、`TestNormalizeText` 和算子目录及工作节点构造测试。
 - [字段契约测试](../api/service/operator/schema_test.go)和[绑定测试](../api/service/worknode/binding/bindings_test.go)检查空值、整数、重复键、路径限制、同条隔离、独立算子不生成节点和 65,536 字节投影边界。
 - [真实路由测试](../api/router/workflow_contract_test.go)使用隔离 PostgreSQL、双色视频和模型替身。双条样本编号为 0 和 1，各 16 秒。错误根对象绑定在预检和直接运行时均阻塞。正确映射后 S=10、Q=0、P=1，核对动作时间为 9–11 秒和 10–12 秒，并验证预检过期、同键重放和跨原点拒绝。另测 65,537 字节结果超限，重启和续跑后仍为 S=1、P=0。
-- [验收脚本](../scripts/acceptance/workflows.go)使用逐条 `las_media` 对象标注。模拟检查覆盖 10 项独立调用及 8 条工作流，检查两条不同媒体实际送达及结果导出。
 - Chrome 使用模拟控制台接口，在 1440 和 390 像素视口打开工作节点，通过键盘聚焦和编辑固定值，保存并刷新后核对回显、预检计数和页面宽度。
 - [分支测试](../api/router/workflow_branches_test.go)将同一输入连接到两个工作节点。另一执行器接管后，两条录制各写入两份标注，共创建四个任务。数据集预览不增加任务，另一成员无法读取发起人的回执。
 - Chrome 使用模拟控制台接口验证分支连线、刷新后保留预览来源、删除与撤销预览，以及将「动作时序标注」的「物品或技能提示」绑定到上游「交互物品识别」的结果。
 - 本地 `make verify-workflows-mock` 通过 8 份独立 JSON，共 32 步，发布 22 条结果录制。排队与完成日志逐步匹配，同键重放没有新增运行。未配置测试数据库时命令按预期失败。
-- 本地 `make check`、`make test-db`、`make verify-operators-mock` 和 `make verify` 均通过。PostgreSQL 集成测试 99 项，跳过 0 项。Go 竞态检查通过，语句覆盖率 85.6%。前端 75 项测试通过，行覆盖率 92.10%，Prettier、类型检查和构建通过。
+- 本地 `make check`、`make test-db` 和 `make verify` 均通过。PostgreSQL 集成测试 99 项，跳过 0 项。Go 竞态检查通过，语句覆盖率 85.6%。前端 75 项测试通过，行覆盖率 92.10%，Prettier、类型检查和构建通过。
 - 日志抽查通过运行号和任务号关联投影超限，确认先登记派发、再结算算子成功，随后记录工作流失败，只有一次执行。检查拒绝、上游故障、未知结果和迁移回滚用例，日志中未检出测试标注原文、示例媒体文件名、视频正文前缀或签名参数。
 - 上述记录只覆盖对应断言。并发反序、逐个中断点、真实云服务与完整人工交互矩阵需按下表分别留证，不能以模拟通过代替。
 
@@ -104,7 +103,7 @@
 
 ## 开放条件
 
-1. **实施时补齐自动化。** A 组覆盖声明与目录，B 组覆盖真实路由、GORM 和 PostgreSQL，C 组覆盖纯映射及端到端执行，D 组覆盖接口、浏览器与日志。更新[工作流验收脚本](../scripts/acceptance/workflows.go)，对 JSON 节点断言不同条目实际收到的样本，禁止仅用一份固定示例证明适配成功。
-2. **执行并留证。** 实施后运行 `make check`，显式提供仅指向本地 PostgreSQL 的 `PILAS_TEST_DATABASE_URL` 后运行 `make test-db`、`make verify-operators-mock`、`make verify`。核对竞态检查、契约、真实路由和前端构建实际执行范围。浏览器和中断恢复场景另附逐项证据。测试跳过、缺库、未执行均不能填通过。
+1. **实施时补齐自动化。** A 组覆盖声明与目录，B 组覆盖真实路由、GORM 和 PostgreSQL，C 组覆盖纯映射及端到端执行，D 组覆盖接口、浏览器与日志。更新[工作流路由测试](../api/router/workflow_json_test.go)，对 JSON 节点断言不同条目实际收到的样本，禁止仅用一份固定示例证明适配成功。
+2. **执行并留证。** 实施后运行 `make check`，显式提供仅指向本地 PostgreSQL 的 `PILAS_TEST_DATABASE_URL` 后运行 `make test-db`、`make verify`。核对竞态检查、契约、真实路由和前端构建实际执行范围。浏览器和中断恢复场景另附逐项证据。测试跳过、缺库、未执行均不能填通过。
 3. **分别判定各条路径。** 每项记录代码版本、用例编号、夹具修订、模拟或实测、期望与实际 S/Q/P、失败阶段、脱敏证据和结论。模型、LAS、存储的模拟结果只证明本地契约。未经授权或缺少真实环境时标记未实测，未验证的媒体路径保持关闭。
 4. **发布决策。** 权限或恢复未通过、重复外发、跨条串值、丢失历史数据、错误发布、泄露原文或登记与启动结论不一致，任一项均阻止开放。各组通过后同步更新三份 PRD、开发文档和示例，再按已验证的迁移顺序切换。失败时停止新受理，保留原检查点和已提交结果，按[版本与恢复设计](operator-workflow-design.md)处理。

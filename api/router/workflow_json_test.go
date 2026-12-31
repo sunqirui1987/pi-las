@@ -2,11 +2,16 @@
 package router_test
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
@@ -29,7 +34,7 @@ type workflowExpectation struct {
 
 // TestWorkflowJSON 逐一读取创建请求，文件缺失或新文件没有验收断言时均失败。
 func TestWorkflowJSON(t *testing.T) {
-	const directory = "../../scripts/acceptance/workflows"
+	const directory = "testdata/workflows"
 	expected := map[string]workflowExpectation{
 		"objects.json":              {operators: []string{objectTask}},
 		"motion.json":               {operators: []string{actionTask}},
@@ -46,7 +51,7 @@ func TestWorkflowJSON(t *testing.T) {
 	}
 	db := newMemberTestDatabase(t)
 	bucket := twoBatchStorage(t)
-	cloud := &acceptanceCloud{media: make(map[string]bool)}
+	cloud := &acceptanceCloud{}
 	routes, pool := assemblePublishedRoutes(t, db, bucket, &http.Client{Transport: cloud}, lasResolver{}, 1)
 	connections, err := store.NewModelConnectionRepository(store.NewDatabase(db), []byte(testKodoKey))
 	if err != nil {
@@ -196,4 +201,48 @@ func assertWorkflowSample(t *testing.T, sample dataset.PreviewSample, index int,
 	if slices.Contains(expected, actionTask) && len(sample.Episode.ActionSegments) != 1 {
 		t.Fatalf("第 %d 条动作时间线不完整", index)
 	}
+}
+
+// acceptanceCloud 只接受模拟连接，单个 worker 顺序检查真实派发正文。
+type acceptanceCloud struct {
+	sopHints    int
+	motionHints int
+}
+
+// RoundTrip 以供应商协议返回模拟响应，未知请求一律失败。
+func (m *acceptanceCloud) RoundTrip(r *http.Request) (*http.Response, error) {
+	defer r.Body.Close()
+	if r.URL.String() != "https://model.example.test/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer "+fixtureModelKey {
+		return nil, errors.New("非预期外发")
+	}
+	data, err := io.ReadAll(r.Body)
+	if err != nil {
+		return nil, err
+	}
+	prompt := string(data)
+	var text string
+	switch {
+	case strings.Contains(prompt, "你负责标注视频中的交互物品"):
+		text = `{"objects":[]}`
+	case strings.Contains(prompt, "你负责标注视频中的操作时序"):
+		// 串联画布逐条传递物品结果，并行画布的动作请求应保持独立。
+		if strings.Contains(prompt, "物品信息或动作词表：") {
+			m.motionHints++
+		}
+		text = `{"task_description":"自动化动作样例","segments":[{"start":0,"end":1,"skill":"Pick","description":"拿起物品"}]}`
+	case strings.Contains(prompt, "你负责从视频定位候选"):
+		if strings.Contains(prompt, "自动化动作样例") {
+			m.sopHints++
+		}
+		text = `{"segments":[]}`
+	case strings.Contains(prompt, "你是具身数据质检员"):
+		text = `{"reviews":[{"index":1,"verdict":"PASS","evidence":"可见抓取动作","issues":[]}]}`
+	default:
+		return nil, errors.New("未识别模拟请求")
+	}
+	encoded, err := json.Marshal(text)
+	if err != nil {
+		return nil, err
+	}
+	return lasResponse(200, fmt.Sprintf(`{"choices":[{"finish_reason":"stop","message":{"content":%s}}]}`, encoded)), nil
 }

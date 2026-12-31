@@ -32,19 +32,24 @@ check_docker() {
     fi
 }
 
-# install_pilas 默认只创建新实例，已有实例只能显式单独安装管理命令。
+# install_pilas 区分下载样例、刷新管理命令和新建实例，已有实例不重复安装。
 install_pilas() (
+    if [[ $# -eq 1 && $1 == --download-test-data ]]; then
+        download_test_data
+        return
+    fi
     if [[ $# -eq 1 && $1 == --install-cli ]]; then
         check_instance
-        install_command
+        write_command
+        link_command
         return
     fi
     if [[ $# -gt 1 || ( $# -eq 1 && $1 != --install-only ) ]]; then
-        echo '用法：bash install.sh [--install-only | --install-cli]' >&2
+        echo '用法：bash install.sh [--install-only | --install-cli | --download-test-data]' >&2
         return 2
     fi
     if [[ -e ./pi-las || -L ./pi-las ]]; then
-        echo '当前目录已有 pi-las，未修改任何文件。请在原部署目录使用 docker compose 管理实例。' >&2
+        echo '当前目录已有 pi-las，未修改任何文件。若为已安装的实例，请进入原部署目录执行 ./bin/pi-las。' >&2
         return 1
     fi
     if [[ $# -eq 0 ]]; then
@@ -77,24 +82,26 @@ install_pilas() (
     trap - EXIT
     cd ./pi-las
     printf '已生成 %s/docker-compose.yml\n' "$PWD"
-    echo '手动启动或重试：进入该目录，执行 docker compose up -d --wait，再执行 docker compose run --rm admin 创建首位管理员。'
+    # 首次拉取或启动失败时，实例目录也要保留可独立运行的诊断与重试入口。
+    write_command
+    echo '在实例目录用 ./bin/pi-las start 启动或重试，失败时查看 ./bin/pi-las startup-logs。'
     if [[ $# -eq 1 ]]; then
-        write_command
+        echo '首次启动后可用 ./bin/pi-las init-admin 创建首位管理员。'
         return 0
     fi
 
     # 仅使用本次安装的 Compose 文件与版本，避免调用者的同名变量改变目标项目。
     clean_environment
     docker compose pull postgres api web
-    docker compose up -d --wait --wait-timeout 180
-    install_command
+    ./bin/pi-las start
+    link_command
     check_instance
     echo 'PI-LAS 已启动：http://127.0.0.1:13000/login'
     # wget 管道占用标准输入。仅从控制终端交互读取，密码由现有 admin 命令处理。
     if [[ -t 1 ]] && ( : </dev/tty ) 2>/dev/null; then
-        docker compose run --rm admin </dev/tty
+        ./bin/pi-las init-admin </dev/tty
     else
-        echo '未连接交互终端，请在部署目录执行 docker compose run --rm admin。'
+        echo '未连接交互终端，请在实例目录执行 ./bin/pi-las init-admin 创建首位管理员。'
     fi
     show_panel
 )
@@ -252,7 +259,7 @@ switch_release() (
     docker compose run --rm --no-deps -T migrate migrate -config /config/config.yaml
     trap - EXIT
     if ! docker compose up -d --wait --wait-timeout 180; then
-        echo '迁移已成功，保留新版。请检查日志后在实例目录执行 docker compose up -d --wait 重试。' >&2
+        echo '迁移已成功，保留新版。请用 pi-las startup-logs 排查，再执行 pi-las start 重试。' >&2
         return 1
     fi
 )
@@ -371,6 +378,78 @@ recover_admin() (
     fi
     echo '管理员登录信息已更新，请使用新密码重新登录。'
 )
+
+# download_test_data 在宿主机获取固定版本的公开样例，不访问工作台或存储凭证。
+download_test_data() {
+    if ! command -v python3 >/dev/null; then
+        echo '下载测试数据需要 Python 3，也可从 GitHub Releases 手动下载 ZIP。' >&2
+        return 1
+    fi
+    # 公开样例必须能被容器内的非特权用户读取，实例外层目录仍为私有。
+    (umask 022 && python3 -I - "https://github.com/sunqirui1987/pi-las/releases/download/test-data-v1/pi-las-test-data-v1.zip" <<'PILAS_DATA'
+"""仅在完整包通过发布摘要校验后解压，失败时清理本次临时文件。"""
+import hashlib
+import http.client
+import sys
+import tempfile
+import urllib.error
+import urllib.request
+import zipfile
+from pathlib import Path
+
+ARCHIVE_BYTES = 255346009
+ARCHIVE_SHA256 = "7c224e3bcf5d35651f0147159281c779b0dd86b9aca084563f4f5b6ad683b91f"
+TARGET = Path.cwd() / "test_data"
+
+
+def download(url, archive):
+    """分块读取公开附件，拒绝超长、截断或与固定版本不符的响应。"""
+    print("正在从 GitHub 下载 SO-101 测试数据（约 244 MiB）…", flush=True)
+    digest = hashlib.sha256()
+    with urllib.request.urlopen(url, timeout=60) as response, archive.open("xb") as output:
+        while True:
+            block = response.read(1024 * 1024)
+            if not block:
+                break
+            if output.tell() + len(block) > ARCHIVE_BYTES:
+                raise SystemExit("测试数据包超过预期大小，已停止下载。")
+            digest.update(block)
+            output.write(block)
+    if archive.stat().st_size != ARCHIVE_BYTES or digest.hexdigest() != ARCHIVE_SHA256:
+        raise SystemExit("测试数据包不完整或 SHA-256 不符，未解压，请重试。")
+
+
+def install():
+    """在同一文件系统暂存，下载期间新建的目标也不得覆盖。"""
+    if TARGET.is_symlink() or (TARGET.exists() and not TARGET.is_dir()):
+        raise SystemExit("test_data 已存在且不是普通目录，请移走该路径后重试。")
+    if TARGET.is_dir():
+        print(f"保留已有目录 {TARGET}，跳过下载。")
+        return
+    with tempfile.TemporaryDirectory(prefix=".pi-las-data-", dir=TARGET.parent) as staging:
+        archive = Path(staging) / "data.zip"
+        download(sys.argv[1], archive)
+        with zipfile.ZipFile(archive) as package:
+            package.extractall(staging)
+        if TARGET.is_symlink() or TARGET.exists():
+            raise SystemExit("下载期间目标路径已出现，保留原文件。")
+        (Path(staging) / "test_data").rename(TARGET)
+    print(f"已校验并解压到 {TARGET}。查看 preview.jpg 或在工作流页导入 workflows.json。")
+
+
+try:
+    install()
+except urllib.error.HTTPError as error:
+    raise SystemExit(f"测试数据下载失败，HTTP {error.code}，请稍后重试。")
+except (urllib.error.URLError, http.client.HTTPException, TimeoutError):
+    raise SystemExit("下载中断，请检查网络和 GitHub 访问后重试。")
+except (OSError, zipfile.BadZipFile) as error:
+    raise SystemExit(f"测试数据写入或解压失败，请检查磁盘空间和目录权限（{type(error).__name__}）。")
+except KeyboardInterrupt:
+    raise SystemExit("测试数据下载已取消。")
+PILAS_DATA
+    )
+}
 
 # show_config 只在运行中的 API 容器内读取配置，宿主终端仅接收允许展示的字段。
 show_config() {
@@ -509,7 +588,7 @@ purge_instance() {
     echo '备份通过检查，请保管好备份。'
     docker compose down
     docker volume rm "${volumes[@]}"
-    echo '实例数据卷已删除。pi-las start 将启动空工作台，请在部署目录执行 docker compose run --rm admin 初始化首位管理员。'
+    echo '实例数据卷已删除。pi-las start 将启动空工作台，请用 pi-las init-admin 创建首位管理员。'
 }
 
 # show_panel 常用操作可按编号或名称执行，非交互终端也能阅读。
@@ -522,7 +601,8 @@ show_panel() {
    2  启动服务     start          6  立即备份     backup
    3  停止服务     stop           7  升级版本     upgrade
    4  重启应用     restart        8  修改管理员邮箱和密码  admin
-   9  查看配置     config
+   9  查看配置     config        10  首位管理员   init-admin
+  11  上传测试数据 test_data     12  启动日志     startup-logs
   ── 诊断与备份 ─────────────────────────────────────────
   16  本机状态     status        17  服务自检     doctor
   18  控制台日志   web-logs      19  资源占用     stats
@@ -540,7 +620,7 @@ panel_loop() {
     while true; do
         check_instance
         show_panel
-        printf '请选择 [0-9 或 16-23]：'
+        printf '请输入编号 [0-12、16-23] 或命令名：'
         if ! IFS= read -r choice; then
             return 0
         fi
@@ -568,7 +648,7 @@ manage_instance() {
     local script current project backup action
     local -a commands=(
         exit info start stop restart logs backup upgrade admin
-        config
+        config init-admin test_data startup-logs
         [16]=status doctor web-logs stats backups reinstall uninstall purge
     )
     script=$(realpath "$0")
@@ -583,11 +663,11 @@ manage_instance() {
         return 2
     fi
     action=$1
-    if [[ $action =~ ^([1-9]|1[6-9]|2[0-3])$ ]]; then
+    if [[ $action =~ ^([1-9]|1[0-2]|1[6-9]|2[0-3])$ ]]; then
         action=${commands[$action]}
     fi
     case "$action" in
-        start|stop|restart|backup|upgrade|uprade|admin|reinstall|uninstall|purge|delete)
+        start|stop|restart|backup|upgrade|uprade|init-admin|admin|reinstall|uninstall|purge|delete)
             lock_instance
             ;;
     esac
@@ -608,6 +688,9 @@ manage_instance() {
             docker compose stop web api
             docker compose up -d --wait --wait-timeout 180
             ;;
+        startup-logs)
+            docker compose logs --tail=100 prepare postgres migrate api web
+            ;;
         logs)
             docker compose logs --tail=50 api
             ;;
@@ -619,8 +702,17 @@ manage_instance() {
         upgrade|uprade)
             upgrade_instance
             ;;
+        init-admin)
+            # 只在已启动的实例上补建首位管理员，密码由管理容器从终端读取。
+            docker compose run --rm --no-deps admin
+            ;;
         admin)
             recover_admin
+            ;;
+        test_data)
+            download_test_data
+            # 数据只读挂载，API 容器通过终端验证成员并使用本实例的录制授权。
+            docker compose run --rm --no-deps --volume "$PWD/test_data:/samples:ro" api load-test-data
             ;;
         status)
             docker compose ps -a --format 'table {{.Service}}\t{{.Status}}\t{{.Ports}}'
@@ -679,7 +771,7 @@ write_command() {
         declare -f check_docker clean_environment latest_release main_revision download_release \
             check_instance instance_info compare_release copy_release backup_instance \
             prepare_backup restore_release switch_release lock_instance upgrade_instance \
-            confirm_action recover_admin show_config diagnose_instance list_backups purge_instance \
+            confirm_action recover_admin download_test_data show_config diagnose_instance list_backups purge_instance \
             show_access show_panel panel_loop manage_instance
         printf 'manage_instance "$@"\n'
     } > "$file"
@@ -688,8 +780,8 @@ write_command() {
     mv -f "$file" bin/pi-las
 }
 
-# install_command 不提权、不替换其他实例或已有的同名命令。
-install_command() {
+# link_command 只链接当前实例生成的命令，不提权或替换已有的同名命令。
+link_command() {
     local directory=${PILAS_BIN_DIR:-}
     if [[ -z $directory ]]; then
         if [[ $EUID == 0 ]]; then
@@ -702,7 +794,6 @@ install_command() {
         echo 'PILAS_BIN_DIR 必须是绝对路径。' >&2
         return 1
     fi
-    write_command
     mkdir -p "$directory"
     if [[ ! "$directory/pi-las" -ef "$PWD/bin/pi-las" ]]; then
         if [[ -e "$directory/pi-las" || -L "$directory/pi-las" ]]; then

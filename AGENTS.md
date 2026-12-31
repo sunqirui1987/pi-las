@@ -38,7 +38,7 @@
 | `frontend/src/features` | 按账号、平台管理、独立算子、数据集与 API Keys 组织业务 UI 和状态。 |
 | `frontend/src/adapters`、`frontend/src/components` | 前者按业务集中 API 和协议转换，复用 `adapters/shared` 的 HTTP 基础设施；后者只存跨业务 UI 基元。业务组件不直接调用 API 或外部服务；已保存的存储凭证和模型 API Key 仅供管理员在对应配置表单回填。 |
 | `api/router` 的外部测试、`api/testutil/testdb` | 路由测试通过真实路由和 PostgreSQL 验证跨层业务行为；testdb 只提供独立 schema 夹具，不被生产代码引用。结构初始化、约束、回滚测试留在 `api/migration`；网关监听和密钥测试随网关内部包维护。 |
-| `configs/`、`deploy/`、`Makefile`                  | 分别维护无密钥样例、部署、统一启动与检查入口。容器部署放在 `docker/`，构建工具放在 `build/`，根 `compose.yaml` 装配源码部署。验收脚本放在 `scripts/`，不随应用启动。                                                                                                                                      |
+| `configs/`、`deploy/`、`Makefile`                  | 分别维护无密钥样例、部署、统一启动与检查入口。容器部署放在 `docker/`，构建工具放在 `build/`，根 `compose.yaml` 装配源码部署。工作流测试样例放在 `api/router/testdata/workflows/`，不随应用启动。                                                                                                                                      |
 
 ### 装配与 Go 写法
 

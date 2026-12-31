@@ -11,6 +11,7 @@ import (
 
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
+	"github.com/sunqirui1987/pi-las/api/model/entity"
 )
 
 const (
@@ -19,27 +20,45 @@ const (
 	missingUserHash = "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy"
 )
 
-// Login 验证邮箱和密码；未知、停用或密码错误使用相同诊断。
-func (s *AccountService) Login(ctx context.Context, email, password string) (Profile, string, error) {
+// VerifyMember 为本机导入命令验证成员，不创建或覆盖浏览器会话。
+func (s *AccountService) VerifyMember(ctx context.Context, email, password string) (Profile, error) {
+	user, err := s.verifyCredentials(ctx, email, password)
+	if err != nil {
+		return Profile{}, err
+	}
+	return profile(user), nil
+}
+
+// verifyCredentials 对未知邮箱、已停用账号和错误密码使用同一诊断。
+func (s *AccountService) verifyCredentials(ctx context.Context, email, password string) (entity.User, error) {
 	if len(email) > 254 || len(password) == 0 {
-		return Profile{}, "", invalidLogin()
+		return entity.User{}, invalidLogin()
 	}
 	if err := s.acquirePasswordSlot(ctx); err != nil {
-		return Profile{}, "", err
+		return entity.User{}, err
 	}
 	defer func() {
 		<-s.passwordSlots
 	}()
 	user, err := s.repository.UserByEmail(ctx, strings.ToLower(strings.TrimSpace(email)))
 	if err != nil && !errors.Is(err, ErrMissing) {
-		return Profile{}, "", err
+		return entity.User{}, err
 	}
 	hash := user.PasswordHash
 	if errors.Is(err, ErrMissing) {
 		hash = []byte(missingUserHash)
 	}
 	if !passwordMatches(hash, password) || user.Disabled || user.ID == "" {
-		return Profile{}, "", invalidLogin()
+		return entity.User{}, invalidLogin()
+	}
+	return user, nil
+}
+
+// Login 验证邮箱和密码；未知、停用或密码错误使用相同诊断。
+func (s *AccountService) Login(ctx context.Context, email, password string) (Profile, string, error) {
+	user, err := s.verifyCredentials(ctx, email, password)
+	if err != nil {
+		return Profile{}, "", err
 	}
 	var random [sessionBytes]byte
 	if _, err := rand.Read(random[:]); err != nil {

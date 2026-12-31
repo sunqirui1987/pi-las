@@ -13,6 +13,7 @@ require (
 	github.com/qiniu/go-sdk/v7 v7.26.13
 	github.com/scigolib/hdf5 v0.14.3
 	golang.org/x/crypto v0.40.0
+	golang.org/x/term v0.33.0
 	gopkg.in/yaml.v3 v3.0.1
 	gorm.io/driver/postgres v1.6.0
 	gorm.io/gorm v1.31.1

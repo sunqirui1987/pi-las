@@ -58,5 +58,5 @@
 ## 升级和验证
 
 1. 新工作台在空 schema 执行 `make migrate` 后启动网关。已转换的录制通过 [运行输入](../../model/entity/workflow_run_input.go) 和 [版本来源](../../model/entity/dataset_version_source.go) 固定，只有已就绪输入可以提交。
-2. 运行 `make check`。为本地 PostgreSQL 设置 `PILAS_TEST_DATABASE_URL` 后运行 `make test-db`、`make verify-operators-mock` 和 `make verify`，测试自行管理临时 schema。
+2. 运行 `make check`。为本地 PostgreSQL 设置 `PILAS_TEST_DATABASE_URL` 后运行 `make test-db` 和 `make verify`，测试自行管理临时 schema。
 3. 对照[图与身份测试](graph/merge_test.go)、[调度测试](run/schedule_test.go)、[跨层测试](../../router/workflow_multi_test.go)和[交互示例](../../../prd/workflow-merge-review.html)，核对步骤数、源编号、视频、撤权、回滚和复用。

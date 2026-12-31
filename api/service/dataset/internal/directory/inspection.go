@@ -17,20 +17,26 @@ import (
 
 const maxObjects = 5000
 
-// Reader 以固定工作台和位置读取目录，不接受任意下载地址。
-type Reader interface {
-	// Reader 按对象修订读取有限正文或文件头。
-	formats.Reader
+// Lister 按工作台复核授权并分页读取目录，不读取文件正文。
+type Lister interface {
 	// AuthorizeRead 复核当前目录授权。
 	AuthorizeRead(context.Context, string, storage.Location) error
 	// List 分页读取对象索引。
 	List(context.Context, string, storage.Location, string) ([]storage.Object, string, error)
+}
+
+// Reader 以固定工作台和位置读取目录，不接受任意下载地址。
+type Reader interface {
+	// Lister 复核录制根并列举所有对象。
+	Lister
+	// Reader 按对象修订读取有限正文或文件头。
+	formats.Reader
 	// Verify 确认预检期间内容未变化。
 	Verify(context.Context, string, storage.Location, storage.Object) error
 }
 
 // List 收齐页后按键排序；超过安全限制时失败，绝不保存不完整快照。
-func List(ctx context.Context, reader Reader, workspaceID string, location storage.Location) ([]storage.Object, error) {
+func List(ctx context.Context, reader Lister, workspaceID string, location storage.Location) ([]storage.Object, error) {
 	if err := reader.AuthorizeRead(ctx, workspaceID, location); err != nil {
 		return nil, err
 	}

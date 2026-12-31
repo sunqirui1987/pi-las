@@ -18,7 +18,8 @@
 <p align="center">
   <a href="#为什么用-pi-las">为什么用 PI-LAS</a> ·
   <a href="#docker-启动">Docker 启动</a> ·
-  <a href="#源码运行">源码运行</a> ·
+  <a href="#管理命令">管理命令</a> ·
+  <a href="#源码开发">源码开发</a> ·
   <a href="#运行工作流">运行工作流</a> ·
   <a href="prd/developer.md#quickstart">API</a> ·
   <a href="README.en.md">English</a>
@@ -39,119 +40,64 @@
 
 ## 快速开始
 
-登录工作台和浏览[算子示例](#算子广场)无需云服务密钥。想先试用，选 [Docker 启动](#docker-启动)。要修改 Go 后端或 Next.js 前端，选[源码运行](#源码运行)。Docker 部署与本地开发默认使用独立的数据库和账号。
-
 ### Docker 启动
 
-#### 一条命令安装
-
-Linux AMD64 服务器需装好 Docker、Docker Compose v2.30+、Bash 和 wget。已有源码时，在仓库根目录直接执行 [`install.sh`](install.sh)。
-
-```sh
-bash install.sh
-```
-
-也可以从仓库直接下载安装脚本，无需克隆项目或创建 GitHub Release。
+在 Linux AMD64 服务器上准备 Docker、Docker Compose v2.30+、Bash 和 wget。
 
 ```sh
 wget -O- https://raw.githubusercontent.com/sunqirui1987/pi-las/refs/heads/main/install.sh | bash
 ```
 
-脚本在当前目录新建 `pi-las/`，写入 `docker-compose.yml` 和配套文件，按 main 分支最近一次成功的 Docker 发布拉取同一提交的 [API 镜像](https://github.com/sunqirui1987/pi-las/pkgs/container/pi-las-api) 和 [Web 镜像](https://github.com/sunqirui1987/pi-las/pkgs/container/pi-las-web)。服务就绪后，按提示创建管理员，打开 [http://127.0.0.1:13000/login](http://127.0.0.1:13000/login)。在远程服务器安装时，使用 [SSH 端口转发或 HTTPS 反向代理](deploy/README.md#远程访问)。
+按提示创建首位管理员，打开 [http://127.0.0.1:13000/login](http://127.0.0.1:13000/login) 登录。远程部署请先设置 [SSH 端口转发或 HTTPS 代理](deploy/README.md#远程访问)。
 
-安装后，在服务器终端输入 `pi-las` 打开管理面板，按编号操作。也可直接执行命令。
+### 管理命令
 
-```sh
-pi-las info
-pi-las doctor
-pi-las config
-pi-las admin
-pi-las backup
-pi-las upgrade
-```
+安装后，在服务器终端运行 `pi-las` 打开菜单，或直接执行下表中的命令。
 
-服务器菜单 8 可恢复管理员邮箱和密码，无需原密码，成功后旧会话失效。`pi-las reinstall` 同版本重装，`pi-las uninstall` 卸载服务，两者都保留数据卷。
+| 命令 | 用途 |
+| --- | --- |
+| `pi-las` | 打开管理菜单 |
+| `pi-las info` | 查看登录地址、实例目录和版本 |
+| `pi-las init-admin` | 创建首位管理员，已有账号保持不变 |
+| `pi-las admin` | 恢复已有管理员的邮箱和密码 |
+| `pi-las test_data` | 下载 [SO-101 测试数据](deploy/README.md#公开测试数据)并上传到已配置的录制桶 |
+| `pi-las start` | 启动服务并等待就绪 |
+| `pi-las stop` | 停止服务，保留数据 |
+| `pi-las restart` | 重启网关和控制台 |
+| `pi-las status` | 查看各服务的运行状态 |
+| `pi-las doctor` | 检查配置、数据库连接、服务健康和磁盘空间 |
+| `pi-las startup-logs` | 排查初始化、迁移和服务启动失败 |
+| `pi-las logs` | 查看网关日志 |
+| `pi-las web-logs` | 查看控制台日志 |
+| `pi-las stats` | 查看 CPU 和内存占用 |
+| `pi-las config` | 查看脱敏后的运行配置 |
+| `pi-las backup` | 备份数据库、密钥和部署文件 |
+| `pi-las backups` | 列出本地备份 |
+| `pi-las upgrade` | 备份并升级到最新可用版本 |
+| `pi-las reinstall` | 重装当前版本，保留数据 |
+| `pi-las uninstall` | 卸载服务，保留数据卷和管理命令 |
+| `pi-las purge` | **备份后删除本实例的数据卷** |
+| `pi-las help` | 显示命令菜单并退出 |
 
-升级会重新查询最新发布，拉取成功后短暂停止应用、备份并迁移。源码领先于已发布镜像时不会自动降级。已有实例可[单独安装管理命令](deploy/README.md#命令行管理)。
+[安装或刷新管理命令](deploy/README.md#命令行管理) · [本机构建镜像](deploy/README.md#从源码启动) · [备份与恢复](deploy/README.md#更新备份与恢复)
 
-如果想**只生成文件，稍后自己启动**，请改用下面的命令。两种方式都不会覆盖已有的 `pi-las/` 目录。
+### 源码开发
 
-```sh
-wget -O- https://raw.githubusercontent.com/sunqirui1987/pi-las/refs/heads/main/install.sh | bash -s -- --install-only
-```
+准备 Go 1.25、Node.js 24、npm、Make、Docker Compose 和带 libx264 的 FFmpeg。在仓库根目录执行 `make config` 生成本地配置。
 
-准备启动时执行下面三条命令。最后一条仅用于创建首位管理员。
-
-```sh
-cd pi-las
-docker compose up -d --wait
-docker compose run --rm admin
-```
-
-本地脚本也支持 `bash install.sh --install-only`，此时管理命令在实例目录的 `./bin/pi-las`。[指定镜像版本、校验安装脚本和升级](deploy/README.md#版本安装)
-
-#### 在本机构建镜像
-
-要运行当前源码，在**仓库根目录**构建并启动。宿主机无需安装 Go、Node.js 或 PostgreSQL。
-
-```sh
-git clone https://github.com/sunqirui1987/pi-las.git
-cd pi-las
-docker compose up -d --build
-```
-
-#### 首次登录与日常管理
-
-进入部署目录（脚本安装为 `cd pi-las`）。如果还没有创建或[预配管理员](deploy/README.md#首次部署与再次启动)，执行以下命令。
+1. 在 `configs/postgres.yaml` 设置 `POSTGRES_PASSWORD`，在 `configs/config.yaml` 的 `database_url` 中填入相同密码。
+2. 在 `configs/config.yaml` 填写 `admin.email`、`admin.name` 和 `admin.password`，然后依次执行以下命令。
 
 ```sh
-docker compose run --rm admin
+make pg
+make migrate
+make ui-install
+make run
 ```
 
-按提示输入邮箱和密码（请使用独立的强密码），然后打开 [http://127.0.0.1:13000/login](http://127.0.0.1:13000/login) 登录工作台。后续命令也在同一目录执行。
+打开 [开发工作台](http://127.0.0.1:3000/login) 登录。按 `Ctrl+C` 停止前后端。下次开发时，确保数据库已启动，再执行 `make run`。[开发与测试指南](docs/development.md#本地开发)
 
-| 常用操作       | 命令                                                              |
-| -------------- | ----------------------------------------------------------------- |
-| 查看状态       | `docker compose ps -a`                                            |
-| 排查启动失败   | `docker compose logs --tail=100 prepare postgres migrate api web` |
-| 停止并保留数据 | `docker compose down`                                             |
-| 再次启动       | `docker compose up -d`                                            |
-
-`prepare` 和 `migrate` 正常完成后会显示 `Exited (0)`。**不要给 `down` 加 `-v`**，这会删除数据库和密钥所在的卷。[更换端口、使用预构建镜像与备份恢复](deploy/README.md)
-
-### 源码运行
-
-准备 Go 1.25、Node.js 24、npm、Make 和 Docker Compose。下面用 Docker 运行开发数据库，前后端直接在本机运行。预览和裁剪视频还需要带 `libx264` 的 FFmpeg。
-
-**1. 获取源码并生成本地配置。** 已有仓库可直接在根目录执行 `make config`，已有配置会保留。
-
-```sh
-git clone https://github.com/sunqirui1987/pi-las.git
-cd pi-las
-make config
-```
-
-**2. 编辑生成的两个文件。** 只修改本地副本，不要提交密码。
-
-| 本地文件                | 首次运行需要填写的内容                                                                                                                        |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `configs/postgres.yaml` | 将 `POSTGRES_PASSWORD` 的占位值替换为自选数据库密码。                                                                                         |
-| `configs/config.yaml`   | 将 `database_url` 中的 `REPLACE_WITH_LOCAL_PASSWORD` 换成同一密码。填写 `admin.email`、`admin.name` 和 `admin.password`，用于创建首位管理员。 |
-
-数据库密码建议使用随机字母和数字，避免 URL 特殊字符。管理员请单独设置强密码，不能全为空白字符。
-
-**3. 启动开发环境。**
-
-```sh
-make pg          # 启动 PostgreSQL，默认端口 54110
-make migrate     # 初始化数据库、登记算子并创建首位管理员
-make ui-install  # 安装前端依赖
-make run         # 同时启动 Go 网关和 Next.js 控制台
-```
-
-打开 [http://127.0.0.1:3000/login](http://127.0.0.1:3000/login)，用刚才填写的管理员邮箱和密码登录。Go 网关默认监听 `127.0.0.1:8080`。首次登录后可从本地配置删除整个 `admin` 段。
-
-按 `Ctrl+C` 停止前后端，开发数据库会继续运行。下次确认数据库已启动后执行 `make run` 即可。数据库结构或算子清单更新时，先执行 `make migrate`。[开发与测试指南](docs/development.md)
+**从仓库安装 `pi-las`**。在上面的 Linux 部署环境中，运行 `bash install.sh` 安装已发布的镜像，再用 `pi-las status` 查看状态。`pi-las` 管理的是 [Docker 实例](http://127.0.0.1:13000/login)，与 `make run` 启动的开发工作台各用独立的数据库和账号。
 
 ## 运行工作流
 
@@ -176,4 +122,4 @@ make run         # 同时启动 Go 网关和 Next.js 控制台
 
 ## 文档
 
-[使用指南](docs/guide.md) · [部署手册](deploy/README.md) · [算子和工作流验收](docs/development.md#一次验收算子和工作流) · [API 接入](prd/developer.md) · [编写算子并接入工作流](api/service/worknode/README.md) · [MIT 许可](LICENSE)
+[使用指南](docs/guide.md) · [部署手册](deploy/README.md) · [开发与测试](docs/development.md#测试与覆盖率) · [API 接入](prd/developer.md) · [编写算子并接入工作流](api/service/worknode/README.md) · [MIT 许可](LICENSE)

@@ -161,3 +161,22 @@ func TestMissingCredentialAfterStartup(t *testing.T) {
 		t.Fatal("已在使用的密钥丢失后不应生成新密钥")
 	}
 }
+
+// TestReadKodoKey 确保导入命令无法初始化私有目录，只能读取网关已安装的密钥。
+func TestReadKodoKey(t *testing.T) {
+	path := keyTestConfig(t)
+	if _, err := ReadKodoKey(path); err == nil {
+		t.Fatal("不应创建缺失的存储密钥")
+	}
+	if _, err := os.Stat(path + ".state"); !os.IsNotExist(err) {
+		t.Fatal("只读命令创建了私有目录")
+	}
+	installed, err := credentialKey(path, kodoKeyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := ReadKodoKey(path)
+	if err != nil || !bytes.Equal(current, installed) {
+		t.Fatal("未复用网关的存储密钥")
+	}
+}

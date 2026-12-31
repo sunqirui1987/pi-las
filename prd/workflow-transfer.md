@@ -1,6 +1,6 @@
 # 工作流导入、导出与批量创建
 
-**使用说明** · [独立的创建请求与自动化验证](../scripts/acceptance/workflows/README.md) · [现有工作流定义](../api/service/workflow/definition.go) · [连线规则](workflow-merge-review.md)
+**使用说明** · [独立的创建请求与自动化验证](../api/router/testdata/workflows/README.md) · [现有工作流定义](../api/service/workflow/definition.go) · [连线规则](workflow-merge-review.md)
 
 一次导出可以包含一条或多条工作流。接收人打开文件，勾选需要的流程，确认后得到独立的新画布。运行前再分别选择输入数据集。导入过程不读录制、不调用模型、不发布结果。
 
@@ -15,7 +15,7 @@
 
 ## 文件和工作流的关系
 
-**单条导出**使用当前创建接口的 `{name, graph}`，可以直接复用[串联示例](../scripts/acceptance/workflows/objects-motion.json)。**多条导出**把这些对象按选中顺序放入同一份带版本的 UTF-8 JSON。导入时支持选择一组独立文件，或选一份批量文件。两条路径对每张画布使用同一套校验。下面用两条短流程展示批量文件的结构。
+**单条导出**使用当前创建接口的 `{name, graph}`，可以直接复用[串联示例](../api/router/testdata/workflows/objects-motion.json)。**多条导出**把这些对象按选中顺序放入同一份带版本的 UTF-8 JSON。导入时支持选择一组独立文件，或选一份批量文件。两条路径对每张画布使用同一套校验。下面用两条短流程展示批量文件的结构。
 
 ```json
 {

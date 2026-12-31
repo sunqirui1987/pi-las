@@ -18,6 +18,7 @@
 <p align="center">
   <a href="#why-pi-las">Why PI-LAS</a> ·
   <a href="#self-host-with-docker-compose">Docker</a> ·
+  <a href="#management-commands">CLI</a> ·
   <a href="#run-from-source">Run from source</a> ·
   <a href="#running-a-workflow">Workflows</a> ·
   <a href="prd/developer.md#quickstart">API</a> ·
@@ -32,125 +33,71 @@ Each annotated episode has an action timeline. Select a segment to check its **a
 
 Preparing multi-camera recordings for robot training involves finding action boundaries, reviewing labels, and matching every annotation to its source episode. PI-LAS keeps these steps in one workspace.
 
+- **Standardize recordings.** Register LeRobot V3, MCAP, ROS 2 DB3, ROS 1 bag or HDF5 directories. PI-LAS converts raw recordings to LeRobot V3 for reuse across workflows. Check [channel and timing requirements](prd/hardware-api.md#转换为-lerobot-v3).
 - **Draft annotations in batches.** Connect object recognition, action labeling, and procedure matching on the canvas. A video model processes each episode, and your team can reuse the workflow on the next batch.
 - **Review against the video.** Jump to an action on the timeline, switch camera views, and adjust the interval or description. Save edits as a new dataset while keeping the original recordings and previous labels.
 - **Use the results in training scripts.** LeRobot V3 exports keep annotations aligned with their source episodes. Read annotations line by line from JSONL or load each episode’s action intervals from Parquet.
 
 ## Quick start
 
-Sign in and browse [operator examples](#operators) without cloud credentials. Choose [Docker Compose](#self-host-with-docker-compose) to try the workspace or [run from source](#run-from-source) to work on the Go backend or Next.js frontend. Docker deployments and local development use separate databases and accounts by default.
-
 ### Self-host with Docker Compose
 
-#### Install with one command
-
-On Linux AMD64, install Docker, Docker Compose v2.30+, Bash, and wget. If you have the repository, run [`install.sh`](install.sh) from its root.
-
-```sh
-bash install.sh
-```
-
-Alternatively, download the installer directly from the repository. No checkout or GitHub Release is required.
+On a Linux AMD64 server with Docker, Docker Compose v2.30+, Bash and wget, run the installer.
 
 ```sh
 wget -O- https://raw.githubusercontent.com/sunqirui1987/pi-las/refs/heads/main/install.sh | bash
 ```
 
-The installer creates `./pi-las/`, writes `docker-compose.yml` and its supporting files, then pulls the [API](https://github.com/sunqirui1987/pi-las/pkgs/container/pi-las-api) and [web](https://github.com/sunqirui1987/pi-las/pkgs/container/pi-las-web) images from the same commit in the most recent successful Docker release on `main`. Once the services are healthy, create an administrator at the prompt and sign in at [http://127.0.0.1:13000/login](http://127.0.0.1:13000/login). For remote servers, use [SSH forwarding or an HTTPS proxy](deploy/README.md#远程访问).
+Follow the prompts to create the first administrator. Sign in at [http://127.0.0.1:13000/login](http://127.0.0.1:13000/login). For a remote server, set up [SSH forwarding or an HTTPS proxy](deploy/README.md#远程访问) first.
 
-Run `pi-las` on the server for a numbered management menu, or use the commands directly.
+### Management commands
 
-```sh
-pi-las info
-pi-las doctor
-pi-las config
-pi-las admin
-pi-las backup
-pi-las upgrade
-```
+Run `pi-las` on the server to open the menu, or use a command below.
 
-Option 8 lets the server operator reset the administrator email and password without the old password. This ends the previous session. Both `pi-las reinstall` and `pi-las uninstall` preserve data volumes.
+| Command | Purpose |
+| --- | --- |
+| `pi-las` | Open the management menu |
+| `pi-las info` | Show the login URL, instance directory and version |
+| `pi-las init-admin` | Create the first administrator without changing existing accounts |
+| `pi-las admin` | Reset an existing administrator’s email and password |
+| `pi-las test_data` | Download [SO-101 samples](deploy/README.md#公开测试数据) and upload them to the configured recording bucket |
+| `pi-las start` | Start services and wait for readiness |
+| `pi-las stop` | Stop services and keep the data |
+| `pi-las restart` | Restart the gateway and web console |
+| `pi-las status` | Show service status |
+| `pi-las doctor` | Check configuration, database, service health and disk space |
+| `pi-las startup-logs` | Inspect setup, migration and startup logs |
+| `pi-las logs` | Show gateway logs |
+| `pi-las web-logs` | Show web console logs |
+| `pi-las stats` | Show CPU and memory usage |
+| `pi-las config` | Show runtime settings with credentials hidden |
+| `pi-las backup` | Back up the database, keys and deployment files |
+| `pi-las backups` | List local backups |
+| `pi-las upgrade` | Back up and upgrade to the latest available build |
+| `pi-las reinstall` | Reinstall the current version and keep the data |
+| `pi-las uninstall` | Remove services and keep volumes and the CLI |
+| `pi-las purge` | **Back up and delete this instance’s data volumes** |
+| `pi-las help` | Print the menu and exit |
 
-Each upgrade checks the latest published build. It pulls images before briefly stopping the application for backup and migration. Newer source builds are never downgraded. [Add the command to an existing installation](deploy/README.md#命令行管理).
-
-**To generate files and start the services yourself**, use the commands below instead. Both modes preserve existing `pi-las/` directories.
-
-```sh
-wget -O- https://raw.githubusercontent.com/sunqirui1987/pi-las/refs/heads/main/install.sh | bash -s -- --install-only
-```
-
-When you are ready to start, run these commands. The last one creates the first administrator.
-
-```sh
-cd pi-las
-docker compose up -d --wait
-docker compose run --rm admin
-```
-
-Locally, use `bash install.sh --install-only`. In this mode run `./bin/pi-las` inside the instance directory. [Choose a version, verify the script, and upgrade](deploy/README.md#版本安装).
-
-#### Build images locally
-
-To run the current source, build and start the images from the **repository root**. Docker supplies Go, Node.js, and PostgreSQL.
-
-```sh
-git clone https://github.com/sunqirui1987/pi-las.git
-cd pi-las
-docker compose up -d --build
-```
-
-#### First login and common commands
-
-Open your deployment directory (`cd pi-las` after script installation). If you have not yet created or [preconfigured an administrator](deploy/README.md#首次部署与再次启动), run the following command.
-
-```sh
-docker compose run --rm admin
-```
-
-Enter an email and a password, then sign in at [http://127.0.0.1:13000/login](http://127.0.0.1:13000/login). Run subsequent commands from the same directory.
-
-| Task                       | Command                                                           |
-| -------------------------- | ----------------------------------------------------------------- |
-| Check service status       | `docker compose ps -a`                                            |
-| Investigate startup errors | `docker compose logs --tail=100 prepare postgres migrate api web` |
-| Stop and keep data         | `docker compose down`                                             |
-| Start again                | `docker compose up -d`                                            |
-
-`prepare` and `migrate` should show `Exited (0)` after setup. **Do not add `-v` to `down`**. It removes the volumes holding the database and keys. See the [deployment guide](deploy/README.md) for custom ports, prebuilt images, and backups.
+[Install or update the CLI](deploy/README.md#命令行管理) · [Build Docker images locally](deploy/README.md#从源码启动) · [Back up and restore](deploy/README.md#更新备份与恢复)
 
 ### Run from source
 
-Install Go 1.25, Node.js 24, npm, Make, and Docker Compose. Docker runs the development database while the backend and frontend run on your machine. Video previews and clipping also require FFmpeg with `libx264`.
+Install Go 1.25, Node.js 24, npm, Make, Docker Compose and FFmpeg with libx264. Run `make config` at the repository root to create the local configuration files.
 
-**1. Get the source and create local configuration files.** If you already have a checkout, run just `make config` from its root. This leaves existing files in place.
-
-```sh
-git clone https://github.com/sunqirui1987/pi-las.git
-cd pi-las
-make config
-```
-
-**2. Edit the two generated files.** Keep these local copies and your passwords out of version control.
-
-| Local file              | First-time settings                                                                                                                                                |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `configs/postgres.yaml` | Replace the `POSTGRES_PASSWORD` placeholder with a database password.                                                                                              |
-| `configs/config.yaml`   | Replace `REPLACE_WITH_LOCAL_PASSWORD` in `database_url` with the same password. Set `admin.email`, `admin.name`, and `admin.password` for the first administrator. |
-
-Use random letters and digits for the database password to avoid URL escaping. Choose a strong, unique administrator password. Blank passwords are rejected.
-
-**3. Start the development environment.**
+1. Set `POSTGRES_PASSWORD` in `configs/postgres.yaml` and use the same password in `database_url` in `configs/config.yaml`.
+2. Fill in `admin.email`, `admin.name` and `admin.password` in `configs/config.yaml`, then run the following commands in order.
 
 ```sh
-make pg          # Start PostgreSQL on port 54110
-make migrate     # Initialize the database, register operators, and create the administrator
-make ui-install  # Install frontend dependencies
-make run         # Start the Go gateway and Next.js console together
+make pg
+make migrate
+make ui-install
+make run
 ```
 
-Sign in at [http://127.0.0.1:3000/login](http://127.0.0.1:3000/login) with the administrator email and password you configured. The Go gateway listens on `127.0.0.1:8080` by default. After signing in, you can remove the entire `admin` section from the local configuration.
+Sign in to the [development console](http://127.0.0.1:3000/login). Press `Ctrl+C` to stop the gateway and console. For later sessions, make sure PostgreSQL is running and run `make run`. See the [development and testing guide](docs/development.en.md#local-development).
 
-Press `Ctrl+C` to stop both application processes. PostgreSQL keeps running. For subsequent starts, check that the database is running and use `make run`. Run `make migrate` first if the schema or operator list has changed. See the [development and testing guide](docs/development.en.md).
+**Using `pi-las` from a checkout.** On the Linux host described above, run `bash install.sh` to install the published images, then run `pi-las status`. The CLI manages the [Docker instance](http://127.0.0.1:13000/login), which has its own database and accounts separate from the development server.
 
 ## Running a workflow
 

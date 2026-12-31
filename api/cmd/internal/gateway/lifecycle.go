@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sunqirui1987/pi-las/api/logging"
+	"github.com/sunqirui1987/pi-las/api/service/operatortask"
 )
 
 // backgroundWorker 停止领单并在退出前结算自身处理的任务。
@@ -47,7 +48,7 @@ func serveStack(ctx context.Context, server *http.Server, listener net.Listener,
 	}
 	logging.FromContext(ctx).InfoContext(ctx, "gateway.stopping", "reason", reason)
 	cancel()
-	deadline := time.NewTimer(shutdownTimeout)
+	deadline := time.NewTimer(operatortask.DrainTimeout)
 	defer deadline.Stop()
 	select {
 	case <-workerDone:

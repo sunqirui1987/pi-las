@@ -24,4 +24,8 @@ __pycache__/
 
 # Docker 首次部署私有管理员配置
 /deploy/docker/initial/config.yaml
-test_data
+
+# 公开样例与下载时的临时文件
+/test_data/
+/.pi-las-data-*/
+
