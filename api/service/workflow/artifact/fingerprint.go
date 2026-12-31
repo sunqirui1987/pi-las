@@ -45,7 +45,7 @@ type fingerprintPayload struct {
 // Fingerprint 对有序、类型明确的实际来源做内容标识；同节点内部值由节点定义决定。
 func Fingerprint(
 	datasetID string,
-	snapshot dataset.ResultSnapshot,
+	snapshot dataset.WorkflowInput,
 	calls map[int]operatortask.EpisodeCall,
 	group, steps []entity.WorkflowRunStep,
 ) (string, error) {

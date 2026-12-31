@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/sunqirui1987/pi-las/api/auth"
-	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/storage"
 )
@@ -68,8 +67,8 @@ func (s *Service) SharedFile(ctx context.Context, workspace, id string, object s
 	})
 }
 
-// Download 通过共享引用或个人归属授权，逐文件打包；历史录制仍按其实际编码下载。
-func (s *Service) Download(ctx context.Context, id string, shared bool, start func(bool) io.Writer) error {
+// Download 通过共享引用或个人归属授权，逐文件打包，仅交付完整 LeRobot 目录。
+func (s *Service) Download(ctx context.Context, id string, shared bool, start func() io.Writer) error {
 	actor, err := auth.RequireMember(ctx)
 	if err != nil {
 		return err
@@ -84,50 +83,23 @@ func (s *Service) Download(ctx context.Context, id string, shared bool, start fu
 		return err
 	}
 
-	if outputFormat(row) == entity.DatasetFormat {
-		files, err := s.files(ctx, row)
-		if err != nil {
-			return err
-		}
-		archive := zip.NewWriter(start(true))
-		for _, file := range files {
-			data, err := s.repo.FileBody(ctx, file)
-			if err != nil {
-				return err
-			}
-			entry, err := archive.CreateHeader(&zip.FileHeader{Name: file.Path, Method: zip.Store})
-			if err != nil {
-				return err
-			}
-			if _, err := entry.Write(data); err != nil {
-				return err
-			}
-		}
-		return archive.Close()
-	}
-	out := start(false)
-	emit := func(line []byte) error {
-		_, err := out.Write(append(line, '\n'))
-		return err
-	}
-	parts, err := s.repo.Parts(ctx, row)
+	files, err := s.files(ctx, row)
 	if err != nil {
 		return err
 	}
-	if len(parts) != row.Parts {
-		return domain.Problem("CONFLICT", "", "原始分片数量不符")
-	}
-	if err := emit(row.Declaration); err != nil {
-		return err
-	}
-	for _, part := range parts {
-		data, err := s.repo.Payload(ctx, part)
+	archive := zip.NewWriter(start())
+	for _, file := range files {
+		data, err := s.repo.FileBody(ctx, file)
 		if err != nil {
 			return err
 		}
-		if err := emit(data); err != nil {
+		entry, err := archive.CreateHeader(&zip.FileHeader{Name: file.Path, Method: zip.Store})
+		if err != nil {
+			return err
+		}
+		if _, err := entry.Write(data); err != nil {
 			return err
 		}
 	}
-	return emit(row.Manifest)
+	return archive.Close()
 }

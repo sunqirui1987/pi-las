@@ -45,7 +45,7 @@ func (s *DatasetService) PrepareReview(ctx context.Context, id string, input Rev
 	if item.Result == nil {
 		return PreparedReview{}, domain.Problem("INVALID_INPUT", "dataset_id", "仅可校对已发布结果")
 	}
-	if err := s.VerifyWorkflowInput(ctx, id, *item.Result); err != nil {
+	if err := s.VerifyWorkflowInput(ctx, []InputRevision{FreezeInput(id, *item.Result)}); err != nil {
 		return PreparedReview{}, err
 	}
 	if err := correctSamples(item.Result.Samples, input.Changes); err != nil {
@@ -106,7 +106,7 @@ func correctSamples(samples []PreviewSample, changes []Correction) error {
 
 // CommitReview 在幂等回执事务中发布新版本，拒绝删除后继续写入。
 func (s *DatasetService) CommitReview(ctx context.Context, input PreparedReview) (string, error) {
-	if err := s.CheckWorkflowBinding(ctx, input.source, input.snapshot); err != nil {
+	if err := s.CheckWorkflowBinding(ctx, []InputRevision{FreezeInput(input.source, input.snapshot)}); err != nil {
 		return "", err
 	}
 	id := domain.ID("dataset_")

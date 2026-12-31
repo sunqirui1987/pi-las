@@ -106,7 +106,7 @@ func (s *DatasetService) PrepareEditDirectory(ctx context.Context, id string, in
 	if directory == nil || item.Source != SourceKodo || item.IsResult || item.Location != directory.Previous {
 		return RecordingEdit{}, DirectoryEditConflict()
 	}
-	prepared, err := s.prepareDirectory(ctx, directory.Location, directory.Revision, "")
+	prepared, err := s.prepareDirectory(ctx, directory.Location, directory.Revision, directory.ExpectedFormat)
 	if err != nil {
 		return RecordingEdit{}, err
 	}

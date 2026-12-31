@@ -63,7 +63,7 @@ func Apply(group []entity.WorkflowRunStep, calls map[int]operatortask.EpisodeCal
 // New 在最后一步完成时生成该 Episode 的完整产物。
 func New(
 	row entity.WorkflowRun,
-	snapshot dataset.ResultSnapshot,
+	snapshot dataset.WorkflowInput,
 	calls map[int]operatortask.EpisodeCall,
 	group, steps []entity.WorkflowRunStep,
 	last entity.WorkflowRunStep,

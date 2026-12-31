@@ -1,6 +1,6 @@
 /** 装配录制目录与当前样本，分页和筛选不会改变数据集登记。 */
 import { Download, Film, CloudUpload, Info, Save } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { PageHeading } from "../../components/page-heading";
 import { Modal } from "../../components/modal";
 import {
@@ -9,12 +9,11 @@ import {
 } from "../../components/recording-time";
 import { formatLabel, sourceLabel, statusLabel } from "./dataset-metadata";
 import {
-  getDatasetPreview,
   datasetDownloadURL,
   type Dataset,
 } from "../../adapters/datasets/datasets";
 import { EmptyState, Feedback } from "../../components/feedback";
-import { useResource } from "../shared/use-resource";
+import { useSampleBrowser } from "./use-sample-browser";
 import { EpisodeLibrary } from "./episode-library";
 import { EpisodePreview } from "./episode-preview";
 import { useResultReview } from "./use-result-review";
@@ -23,7 +22,7 @@ import "./result-review.css";
 
 /** 托管录制不暴露内部对象路径，云端目录仅使用登记返回的位置。 */
 function storageLabel(item: Dataset) {
-  if (item.source === "CAPTURE" && !item.is_result) {
+  if (item.source === "CAPTURE") {
     return "网关托管 · LeRobot";
   }
   if (item.location) {
@@ -39,28 +38,20 @@ export function DatasetBrowser({ id, item }: { id: string; item: Dataset }) {
   const [dialog, setDialog] = useState<"storage" | "save" | "export">();
   const review = useResultReview(id, result);
   const quality = review.quality.value;
-  const [jump, setJump] = useState<number>();
-  const [page, setPage] = useState(1);
-  const [sampleID, setSampleID] = useState<string>();
-  const [query, setQuery] = useState("");
-  const load = useCallback(
-    (signal: AbortSignal) => getDatasetPreview(id, page, signal),
-    [id, page],
-  );
-  const { value: preview, loading, error, retry } = useResource(load);
+  const {
+    preview,
+    loading,
+    error,
+    retry,
+    sample,
+    query,
+    setQuery,
+    select,
+    changePage,
+    jump,
+    setJump,
+  } = useSampleBrowser(id);
   const singleCapture = capture && preview?.total === 1;
-  const sample =
-    preview?.samples.find((item) => item.episode.episode_index === jump) ??
-    preview?.samples.find((item) => item.sample_id === sampleID) ??
-    preview?.samples[0];
-
-  /** 翻页清除本页筛选，默认打开新页的第一条录制。 */
-  function changePage(next: number) {
-    setQuery("");
-    setSampleID(undefined);
-    setJump(undefined);
-    setPage(next);
-  }
 
   return (
     <section
@@ -309,10 +300,7 @@ export function DatasetBrowser({ id, item }: { id: string; item: Dataset }) {
               selectedID={sample.sample_id}
               query={query}
               onQuery={setQuery}
-              onSelect={(value) => {
-                setJump(undefined);
-                setSampleID(value);
-              }}
+              onSelect={select}
               onPage={changePage}
             />
           )}

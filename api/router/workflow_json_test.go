@@ -175,9 +175,9 @@ func assertWorkflowSample(t *testing.T, sample dataset.PreviewSample, index int,
 		t.Fatalf("第 %d 条结果编号错误", index)
 	}
 	if want.twoBatches {
-		origin := dataset.Origin{DatasetID: request.DatasetID, Episode: int64(index)}
+		origin := dataset.Origin{DatasetID: request.DatasetID, SourceKey: request.DatasetID, Episode: int64(index)}
 		if index >= 2 {
-			origin = dataset.Origin{DatasetID: request.Inputs["second"], Episode: int64(index - 2)}
+			origin = dataset.Origin{DatasetID: request.Inputs["second"], SourceKey: request.Inputs["second"], Episode: int64(index - 2)}
 		}
 		if sample.Origin == nil || *sample.Origin != origin {
 			t.Fatalf("第 %d 条结果的原始录制错位", index)

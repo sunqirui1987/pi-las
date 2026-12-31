@@ -27,6 +27,7 @@ class InstallerTest(unittest.TestCase):
             for key, value in os.environ.items()
             if not key.startswith(("PILAS_", "COMPOSE_"))
         }
+        self.env["PILAS_BIN_DIR"] = str(self.root / "commands-bin")
 
     def execute(self, *args, script=None):
         """捕获退出状态以及提示，非交互测试不得读取用户的控制终端。"""
@@ -77,20 +78,18 @@ class InstallerTest(unittest.TestCase):
                 if mount["type"] == "bind":
                     self.assertTrue(Path(mount["source"]).exists())
 
-    def test_pinned_checkout(self):
-        """默认安装脚本自带全部公开部署文件，禁用下载仍可生成配置。"""
+    def test_release_offline(self):
+        """版本附件固定发布内容，禁用网络仍可生成实例和管理命令。"""
         wget = self.root / "wget"
         wget.write_text("#!/bin/sh\nexit 1\n")
         wget.chmod(0o700)
         self.env["PATH"] = f"{self.root}:{os.environ['PATH']}"
-        script = (SOURCE.parents[1] / "install.sh").read_text()
-        result = self.execute("--install-only", script=script)
+        result = self.execute("--install-only")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertRegex(
-            (self.target / ".env").read_text(), r"PILAS_TAG=sha-[a-f0-9]{40}\n"
-        )
-        self.assertTrue((self.target / "docker-compose.yml").is_file())
-        self.assertTrue((self.target / "initial/config.example.yaml").is_file())
+        command = self.target / "bin/pi-las"
+        self.assertTrue(os.access(command, os.X_OK))
+        self.assertIn("repository=example/pi-las", command.read_text())
+        self.assertFalse((self.root / "commands-bin").exists())
 
     def test_checkout(self):
         """仓库脚本直接读取指定标签的部署文件，下载中断后能在原路径重试。"""
@@ -142,7 +141,7 @@ cp "$SOURCE/$name" "$target"
         self.assertEqual(config.read_text(), "preserve")
 
     def test_start(self):
-        """使用 Docker 命令替身核对先拉取后等待健康，下载失败不得启动或丢失文件。"""
+        """使用 Docker 命令替身验证 Compose 预检、启动顺序和拉取失败后的文件保留。"""
         docker = self.root / "docker"
         docker.write_text(
             """#!/bin/sh
@@ -150,7 +149,12 @@ set -eu
 echo "$*" >> "$DOCKER_LOG"
 case "$1 $2" in
     'compose version')
-        echo "${TEST_COMPOSE_VERSION:-2.30.3-desktop.1}"
+        version=${TEST_COMPOSE_VERSION-Docker Compose version v2.30.3-desktop.1}
+        if [ "$#" -ne 2 ] || [ -z "$version" ]; then
+            echo 'Docker CLI 未加载 Compose 插件' >&2
+            exit 1
+        fi
+        echo "$version"
         ;;
     'info --format')
         echo linux/x86_64
@@ -162,13 +166,24 @@ esac
 """
         )
         docker.chmod(0o700)
+        version_log = self.root / "version-check"
         self.env.update(
             PATH=f"{docker.parent}:{os.environ['PATH']}",
-            DOCKER_LOG=str(self.root / "version-check"),
-            TEST_COMPOSE_VERSION="2.29.0",
+            DOCKER_LOG=str(version_log),
         )
-        self.assertNotEqual(self.execute().returncode, 0)
-        self.assertFalse(self.target.exists())
+        for version, message in (
+            ("", "安装或启用 Docker Compose 插件"),
+            ("Docker Compose version v2.29.0", "需要 Docker Compose v2.30"),
+            ("unknown", "无法识别 Docker Compose 版本"),
+        ):
+            with self.subTest(version=version):
+                self.env["TEST_COMPOSE_VERSION"] = version
+                result = self.execute()
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(message, result.stderr)
+                self.assertFalse(self.target.exists())
+                self.assertEqual(version_log.read_text().splitlines(), ["compose version"])
+                version_log.unlink()
         del self.env["TEST_COMPOSE_VERSION"]
         for status in ("1", "0"):
             with self.subTest(status=status):
@@ -191,6 +206,205 @@ esac
                         calls[-1], "compose up -d --wait --wait-timeout 180"
                     )
                     self.assertIn("docker compose run --rm admin", result.stdout)
+
+    def prepare_panel(self):
+        """隔离发布查询、Docker 与锁，实例目录外的调用必须定位到本次安装。"""
+        self.env.update(
+            PATH=f"{self.root}:{os.environ['PATH']}",
+            SOURCE=str(SOURCE),
+            DOCKER_LOG=str(self.root / "docker.log"),
+            RELEASE_SHA="a" * 40,
+        )
+        keys = self.root / "keys"
+        keys.mkdir()
+        for name in ("model.key", "las.key", "storage.key"):
+            (keys / name).write_text("test")
+        self.env["KEYS"] = str(keys)
+        commands = {
+            "flock": 'exit "${LOCK_STATUS:-0}"',
+            "wget": r"""
+url=${@: -1}
+case "$url" in
+    *'/actions/workflows/docker.yml/runs?branch=main&event=push&status=success&per_page=1')
+        printf '{"workflow_runs":[{"head_sha":"%s"}]}\n' "$RELEASE_SHA"
+        ;;
+    */commits/main)
+        echo "$RELEASE_SHA"
+        ;;
+    */compare/*)
+        printf '{"status":"%s"}\n' "${RELATION:-ahead}"
+        ;;
+    *)
+        base="https://raw.githubusercontent.com/sunqirui1987/pi-las/$RELEASE_SHA/deploy/docker/"
+        [[ $url == "$base"* ]]
+        cp "$SOURCE/${url#"$base"}" "${@: -2:1}"
+        ;;
+esac
+""",
+            "docker": r"""
+echo "$*" >> "$DOCKER_LOG"
+case "$1 $2" in
+    'compose version')
+        echo "Docker Compose version 2.40.3+ds1-0ubuntu1"
+        ;;
+    'info --format')
+        echo linux/amd64
+        ;;
+    'compose pull')
+        exit "${PULL_STATUS:-0}"
+        ;;
+    'compose exec')
+        if [[ $* == *pg_dump* ]]; then
+            echo database
+        else
+            grep -qx database
+        fi
+        ;;
+    'compose run')
+        if [[ $* == *'tar prepare'* ]]; then
+            tar -C "$KEYS" -cf - .
+        else
+            exit "${MIGRATE_STATUS:-0}"
+        fi
+        ;;
+    'compose up')
+        exit "${START_STATUS:-0}"
+        ;;
+    'compose ps')
+        pwd
+        ;;
+esac
+""",
+        }
+        for name, body in commands.items():
+            command = self.root / name
+            command.write_text("#!/bin/bash\nset -eu\n" + body + "\n")
+            command.chmod(0o700)
+        result = self.execute(script=(SOURCE.parents[1] / "install.sh").read_text())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.command = self.root / "commands-bin/pi-las"
+        self.assertTrue(self.command.is_symlink())
+        self.log = self.root / "docker.log"
+        self.log.write_text("")
+        self.env["RELEASE_SHA"] = "b" * 40
+
+    def panel(self, *args, keys=""):
+        """从部署目录外输入菜单选项，限制运行时间以防 EOF 无法退出。"""
+        return subprocess.run(
+            [self.command, *args],
+            input=keys,
+            text=True,
+            capture_output=True,
+            cwd=self.root,
+            env=self.env,
+            timeout=15,
+        )
+
+    def test_menu(self):
+        """菜单复用直接命令，取消中断性操作后服务和私有设置保持不变。"""
+        self.prepare_panel()
+        with (self.target / ".env").open("a") as settings:
+            settings.write("PILAS_PORT=14000\nSECRET=private-test-value\n")
+        result = self.panel(keys="1\n3\nn\n4\nn\n7\nn\n0\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("工作台管理", result.stdout)
+        self.assertIn("14000/login", result.stdout)
+        self.assertIn(str(self.target.resolve()), result.stdout)
+        self.assertNotIn("private-test-value", result.stdout)
+        self.assertEqual(result.stdout.count("已取消"), 3)
+        self.assertNotIn("stop", self.log.read_text())
+        self.assertNotIn("pull", self.log.read_text())
+        self.assertEqual(self.panel("invalid").returncode, 2)
+        self.assertEqual(self.panel("2").returncode, 0)
+        self.assertIn("compose up -d --wait", self.log.read_text())
+        self.assertEqual(self.panel().returncode, 0)
+
+    def test_upgrade(self):
+        """再次查询最新发布，验证停机顺序、备份、私有文件和项目名。"""
+        self.prepare_panel()
+        config = self.target / ".env"
+        with config.open("a") as settings:
+            settings.write("PILAS_PORT=14001\nPILAS_ORIGIN=https://example.org\n")
+        initial = self.target / "initial/config.yaml"
+        initial.write_text("preserve")
+        before = config.read_text()
+        self.assertIn("sha-" + "a" * 40, before)
+        result = self.panel("upgrade")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(config.read_text(), before.replace("a" * 40, "b" * 40))
+        self.assertEqual(initial.read_text(), "preserve")
+        calls = self.log.read_text()
+        self.assertLess(calls.index("compose pull"), calls.index("compose stop"))
+        self.assertLess(calls.index("pg_dump"), calls.index("migrate migrate"))
+        self.assertLess(calls.index("migrate migrate"), calls.index("compose up"))
+        (backup,) = self.target.glob("backup.*")
+        self.assertEqual((backup / ".env").read_text(), before)
+        self.assertEqual(backup.stat().st_mode & 0o777, 0o700)
+        self.log.write_text("")
+        self.assertEqual(self.panel("uprade").returncode, 0)
+        self.assertNotIn("compose stop", self.log.read_text())
+
+    def test_upgrade_guards(self):
+        """版本未知、争锁、分叉、旧发布和拉取失败均不得中断原应用。"""
+        self.prepare_panel()
+        before = (self.target / ".env").read_bytes()
+        for key, value, success in (
+            ("RELEASE_SHA", "invalid", False),
+            ("LOCK_STATUS", "1", False),
+            ("RELATION", "diverged", False),
+            ("RELATION", "behind", True),
+            ("PULL_STATUS", "1", False),
+        ):
+            with self.subTest(key=key, value=value):
+                self.env[key] = value
+                result = self.panel("7")
+                self.assertEqual(result.returncode == 0, success, result.stderr)
+                self.env.pop(key)
+                self.env["RELEASE_SHA"] = "b" * 40
+                self.assertEqual((self.target / ".env").read_bytes(), before)
+                self.assertNotIn("compose stop", self.log.read_text())
+
+    def test_incomplete_backup(self):
+        """缺少密钥时不迁移，自动恢复旧服务，返回失败。"""
+        self.prepare_panel()
+        (self.root / "keys/model.key").unlink()
+        result = self.panel("upgrade")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("密钥备份不完整", result.stderr)
+        self.assertNotIn("migrate migrate", self.log.read_text())
+        self.assertIn("compose up", self.log.read_text())
+
+    def test_existing_install(self):
+        """已有实例仅安装面板，保留另一个实例占用的全局命令。"""
+        result = self.execute("--install-only")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        directory = Path(self.env["PILAS_BIN_DIR"])
+        directory.mkdir()
+        command = directory / "pi-las"
+        command.write_text("preserve")
+        self.root = self.target
+        result = self.execute("--install-cli")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("已保留原命令", result.stderr)
+        self.assertEqual(command.read_text(), "preserve")
+
+    def test_upgrade_recovery(self):
+        """迁移失败恢复原版，提交后若启动失败则保留新版供原地重试。"""
+        self.prepare_panel()
+        config = self.target / ".env"
+        before = config.read_text()
+        self.env["MIGRATE_STATUS"] = "9"
+        result = self.panel("upgrade")
+        self.assertEqual(result.returncode, 9, result.stderr)
+        self.assertEqual(config.read_text(), before)
+        self.assertIn("compose up", self.log.read_text())
+        del self.env["MIGRATE_STATUS"]
+        self.env["START_STATUS"] = "1"
+        result = self.panel("upgrade")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("迁移已成功", result.stderr)
+        self.assertIn("sha-" + "b" * 40, config.read_text())
+        self.assertFalse(list(self.target.glob(".upgrade.*")))
 
     def test_invalid_release(self):
         """拒绝未绑定版本的标签和含有额外行的仓库名。"""

@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -107,13 +109,13 @@ func TestCaptureRecovery(t *testing.T) {
 	// 权限以当前共享登记为准，不能用任何私人录制编号绕过。
 	root := consoleDatasets + "/" + result.ID
 	partURL := root + "/recording/grip_force/1"
-	for _, url := range []string{root + "/preview", partURL} {
+	for _, url := range []string{root + "/preview", root + "/download"} {
 		requireStatus(t, call(routes, "GET", url, publicToken, "", "", ""), 401)
 		requireStatus(t, call(routes, "GET", strings.Replace(url, result.ID, item.ID, 1), consoleToken, "", "", ""), 404)
 	}
 	other := workflowOtherMember(t, db)
 	index := workflowResponse[dataset.Preview](t, accountCall(routes, "GET", root+"/preview", other, "", ""), 200)
-	if index.Recording != nil || len(index.Samples) != 1 || index.Format != "LEROBOT_V3" || index.Samples[0].Episode.TrajectoryWindow == 0 {
+	if len(index.Samples) != 1 || index.Format != "LEROBOT_V3" || index.Samples[0].Episode.TrajectoryWindow == 0 {
 		t.Fatal("应仅返回 LeRobot Episode 索引")
 	}
 	detail := workflowResponse[dataset.Dataset](t, accountCall(routes, "GET", root, other, "", ""), 200)
@@ -130,18 +132,12 @@ func TestCaptureRecovery(t *testing.T) {
 	if page.Header().Get("Cache-Control") != "no-store" || len(trace.Features) != 1 || len(trace.Timestamps) != 1 || trace.Timestamps[0] != 1 || trace.Features[0].Values[0][0] != 3 {
 		t.Fatal("单轴测力轨迹与 Parquet 帧不一致")
 	}
-	fragment := accountCall(routes, "GET", partURL, other, "", "")
-	requireStatus(t, fragment, 200)
-	if fragment.Body.String() != "{\"t_ns\":\"1000000000\",\"values\":[3]}\n" || fragment.Header().Get("Cache-Control") != "no-store" {
-		t.Fatal("回放样本与原片不符")
-	}
-	requireStatus(t, call(routes, "GET", root+"/recording/other/1", consoleToken, "", "", ""), 404)
-	requireStatus(t, call(routes, "GET", root+"/recording/grip_force/-1", consoleToken, "", "", ""), 400)
+	// 成员只能读取已封存的文件，控制台不提供上传分片的读取入口。
+	requireStatus(t, accountCall(routes, "GET", partURL, other, "", ""), 404)
 	changed := db.WithContext(t.Context()).Model(&entity.CapturePart{}).Where("workspace_id = ? AND recording_id = ? AND seq = ?", "workspace", item.ID, 1).Update("payload", []byte("{}"))
 	if changed.Error != nil || changed.RowsAffected != 1 {
 		t.Fatal("未准备损坏分片")
 	}
-	requireStatus(t, call(routes, "GET", partURL, consoleToken, "", "", ""), 409)
 	// 原始传输片损坏不会改变已生成的轨迹。
 	requireStatus(t, accountCall(routes, "GET", trajectoryURL+"0", other, "", ""), 200)
 	bad := db.WithContext(t.Context()).Model(&entity.CaptureFile{}).Where("workspace_id = ? AND recording_id = ? AND path = ?", "workspace", item.ID, framePath).Updates(map[string]any{"body": []byte("bad"), "size": 3})
@@ -152,7 +148,7 @@ func TestCaptureRecovery(t *testing.T) {
 	corrupted := strings.Replace(trajectoryURL, index.Samples[0].Revision, preview.Samples[0].Revision, 1)
 	requireStatus(t, accountCall(routes, "GET", corrupted+"0", other, "", ""), 409)
 	requireStatus(t, call(routes, "DELETE", consoleDatasets+"/"+result.ID, consoleToken, consoleOrigin, "delete-dataset", ""), 200)
-	requireStatus(t, call(routes, "GET", partURL, consoleToken, "", "", ""), 404)
+	requireStatus(t, call(routes, "GET", root+"/download", consoleToken, "", "", ""), 404)
 	requireStatus(t, accountCall(routes, "GET", trajectoryURL+"0", other, "", ""), 404)
 	requireStatus(t, call(routes, "DELETE", path, consoleToken, consoleOrigin, "remove", ""), 200)
 	requireStatus(t, send("", queryForce), 401)
@@ -180,9 +176,16 @@ func TestCaptureOwner(t *testing.T) {
 // TestNativeContainers 按云端容器原格式登记，不伪造 Episode 数量。
 func TestNativeContainers(t *testing.T) {
 	db := newMemberTestDatabase(t)
-	fixture := newEpisodeStorage(t)
+	fixture := &deliveryBucket{
+		datasetStorage: newEpisodeStorage(t),
+		root:           storage.Location{ConnectionID: "delivery", Bucket: "outputs", Prefix: "reviewed/"},
+		files:          make(map[string][]byte),
+	}
 	routes, _ := workflowFixture(t, db, fixture)
+	workflowRecording(t, db, routes)
 	flow := saveFixtureWorkflow(t, routes)
+	flow.Graph = graph.Canvas{Edges: []graph.Edge{{From: graph.InputNode, To: graph.OutputNode}}}
+	flow = updateCacheGraph(t, routes, flow)
 	for _, ext := range []string{"mcap", "h5", "db3", "bag"} {
 		prefix := "raw/" + ext + "/"
 		key := prefix + "one." + ext
@@ -241,10 +244,37 @@ func TestNativeContainers(t *testing.T) {
 		request := testDatasetJSON(t, flowrun.Request{DatasetID: registered.ID, Revision: flow.Revision})
 		flowURL := consoleWorkflows + "/" + flow.ID
 		checkRun := workflowResponse[flowrun.Preflight](t, call(routes, "POST", flowURL+"/preflight", consoleToken, consoleOrigin, "", request), 200)
-		if checkRun.Runnable || len(checkRun.Issues) != 1 || checkRun.Issues[0].NodeID != "input" || checkRun.Issues[0].Target != "format" {
-			t.Fatal("工作流未在输入处说明缺少视频索引")
+		if ext == "h5" {
+			// 无时间信息时必须拒绝，补充显式帧率后才可以进入工作流。
+			if checkRun.Runnable || len(checkRun.Issues) != 1 || checkRun.Issues[0].NodeID != "input" || checkRun.Issues[0].Target != "format" {
+				t.Fatal("缺失帧率应定位到输入节点")
+			}
+			requireStatus(t, call(routes, "POST", flowURL+"/runs", consoleToken, consoleOrigin, ext, request), 422)
+			sidecar := prefix + "pi_las.json"
+			metadata := `{"fps":10,"task":"推拉"}`
+			fixture.bodies[sidecar] = []byte(metadata)
+			fixture.objects = append(fixture.objects, storage.Object{Key: sidecar, Hash: digest(metadata), Size: int64(len(metadata)), PutTime: 1})
+			checkRun = workflowResponse[flowrun.Preflight](t, call(routes, "POST", flowURL+"/preflight", consoleToken, consoleOrigin, "", request), 200)
 		}
-		requireStatus(t, call(routes, "POST", flowURL+"/runs", consoleToken, consoleOrigin, ext, request), 422)
+		if !checkRun.Runnable || checkRun.Episodes != 1 || checkRun.Steps != 0 {
+			t.Fatalf("%s 无法生成 LeRobot 索引 %+v", ext, checkRun.Issues)
+		}
+		runs := flowURL + "/runs"
+		queued := workflowResponse[flowrun.View](t, call(routes, "POST", runs, consoleToken, consoleOrigin, ext, request), 202)
+		_, pool := workflowFixture(t, db, fixture)
+		finished := finishCacheRun(t, t.Context(), routes, pool, runs, queued.ID)
+		if finished.Status != "COMPLETED" {
+			t.Fatalf("%s 结果未发布 %s", ext, finished.Code)
+		}
+		verifyConvertedRecording(t, routes, fixture, finished.ResultID, ext)
+		// 即使内容相同，原件重新上传后也不能凭已发布的结果重读新修订。
+		for i, object := range fixture.objects {
+			if object.Key == key {
+				fixture.objects[i].PutTime++
+			}
+		}
+		deliveryURL := consoleDatasets + "/" + finished.ResultID + "/export"
+		requireStatus(t, call(routes, "PUT", deliveryURL, consoleToken, consoleOrigin, "", `{"connection_id":"delivery"}`), 409)
 		assertWorkflowTaskCount(t, db, 0)
 		list := call(routes, "GET", consoleDatasets, consoleToken, "", "", "")
 		if !strings.Contains(list.Body.String(), info.Format) {
@@ -278,6 +308,66 @@ func TestNativeContainers(t *testing.T) {
 	}
 }
 
+// verifyConvertedRecording 验证封存后的真实首末帧、可复用索引和唯一交付格式。
+func verifyConvertedRecording(t *testing.T, routes http.Handler, fixture *deliveryBucket, id, ext string) {
+	t.Helper()
+	page := resultPreview(t, routes, id)
+	if page.Format != "LEROBOT_V3" || len(page.Samples) != 1 {
+		t.Fatal("输出应为一条 LeRobot Episode")
+	}
+	root := consoleDatasets + "/" + id
+	url := root + "/preview/trajectory?episode=0&start=0&input_revision=" + page.Samples[0].Revision
+	trajectory := workflowResponse[dataset.Trajectory](t, call(routes, "GET", url, consoleToken, "", "", ""), 200)
+	if len(trajectory.Features) != 1 || len(trajectory.Features[0].Values) != 1 {
+		t.Fatalf("%s 轨迹列不符", ext)
+	}
+	values := trajectory.Features[0].Values[0]
+	if len(values) < 2 || values[0] != 0 || values[len(values)-1] != 1 {
+		t.Fatalf("%s 未保留真实首末帧", ext)
+	}
+	if (ext == "h5") != (trajectory.Features[0].Key == "action") {
+		t.Fatal("不得把观测伪造为动作")
+	}
+	requireStatus(t, call(routes, "PUT", root+"/export", consoleToken, consoleOrigin, "", `{"connection_id":"delivery"}`), 200)
+	for _, file := range []string{"meta/info.json", "meta/tasks.parquet", "meta/episodes/chunk-000/file-000.parquet", framePath, "_SUCCESS.json"} {
+		if len(fixture.files[id+"/"+file]) == 0 {
+			t.Fatalf("缺少输出文件 %s", file)
+		}
+	}
+	// 将交付目录作为新的云端输入，确保没有依赖服务内部的虚拟路径。
+	location := datasetRoot
+	location.Prefix += "reload-" + ext + "/"
+	exported := map[string][]byte{}
+	for key, body := range fixture.files {
+		relative, ok := strings.CutPrefix(key, id+"/")
+		if !ok {
+			continue
+		}
+		if strings.HasSuffix(key, "."+ext) {
+			t.Fatal("导出混入原始容器")
+		}
+		exported[location.Prefix+relative] = body
+		fixture.bodies[location.Prefix+relative] = body
+	}
+	fixture.objects = append(fixture.objects, storageFromBodies(exported).objects...)
+	form := testDatasetJSON(t, directoryCheckForm{Location: location})
+	check := call(routes, "POST", consoleDatasets+"/directory-check", consoleToken, consoleOrigin, "", form)
+	info := workflowResponse[dataset.DirectoryCheck](t, check, 200)
+	if info.Format != "LEROBOT_V3" || info.Episodes != 1 {
+		t.Fatal("交付目录无法作为 LeRobot 再次读取")
+	}
+	body := `{"name":"reload-` + ext + `","input_revision":"` + info.Revision + `","location":` + testDatasetJSON(t, location) + `,"expected_format":"LEROBOT_V3"}`
+	created := call(routes, "POST", consoleDatasets, consoleToken, consoleOrigin, "reload-"+ext, body)
+	registered := workflowResponse[dataset.Dataset](t, created, 201)
+	reloaded := resultPreview(t, routes, registered.ID)
+	url = consoleDatasets + "/" + registered.ID + "/preview/trajectory?episode=0&start=0&input_revision=" + reloaded.Samples[0].Revision
+	loaded := workflowResponse[dataset.Trajectory](t, call(routes, "GET", url, consoleToken, "", "", ""), 200)
+	if !reflect.DeepEqual(trajectory.Features, loaded.Features) {
+		t.Fatal("重新登记后的轨迹与原结果不一致")
+	}
+}
+
+// framePath 是共享写入器生成的首个轨迹分片。
 const framePath = "data/chunk-000/file-000.parquet"
 
 // captureArchive 检查实际下载的 ZIP 目录与 CRC，防止将传输原文当作数据集交付。
@@ -389,6 +479,10 @@ func TestCaptureVideoWorkflow(t *testing.T) {
 		t.Fatalf("采集工作流未完成 %s %s", finished.Status, finished.Code)
 	}
 	for _, id := range []string{reg.ID, finished.ResultID} {
+		detail := workflowResponse[dataset.Dataset](t, call(routes, "GET", consoleDatasets+"/"+id, consoleToken, "", "", ""), 200)
+		if detail.Source != dataset.SourceCapture || detail.Location != (storage.Location{}) || detail.Format != "LEROBOT_V3" {
+			t.Fatal("托管录制及其结果不得展示内部目录")
+		}
 		url := consoleDatasets + "/" + id + "/preview"
 		index := workflowResponse[dataset.Preview](t, call(routes, "GET", url, consoleToken, "", "", ""), 200)
 		if len(index.Samples) != 1 || index.Samples[0].Episode.Length != 10 || index.Samples[0].Episode.TrajectoryWindow == 0 || len(index.Samples[0].Episode.Cameras) != 1 {

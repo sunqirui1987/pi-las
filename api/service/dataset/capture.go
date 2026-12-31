@@ -12,12 +12,12 @@ import (
 )
 
 // RegisterCapture 将经采集服务授权的封存录制登记为共享引用，绝不复制或改写采样内容。
-func (s *DatasetService) RegisterCapture(ctx context.Context, id, name, format string, origin Provenance, duration *int64) (string, error) {
+func (s *DatasetService) RegisterCapture(ctx context.Context, id, name string, origin Provenance, duration *int64) (string, error) {
 	actor, err := auth.RequireMember(ctx)
 	if err != nil {
 		return "", err
 	}
-	if !validDatasetName(name) || (format != "LEROBOT_V3" && format != "JSONL" && format != "ROS2_CDR") {
+	if !validDatasetName(name) {
 		return "", domain.Problem("INVALID_INPUT", "name", "请核对采集原件与登记名称")
 	}
 	count := 1
@@ -25,7 +25,7 @@ func (s *DatasetService) RegisterCapture(ctx context.Context, id, name, format s
 		ID:          domain.ID("ds_"),
 		Source:      SourceCapture,
 		Name:        name,
-		Format:      format,
+		Format:      leRobotFormat,
 		RecordingID: &id,
 		Episodes:    &count,
 		Provenance:  origin,
@@ -39,7 +39,7 @@ func (s *DatasetService) RegisterCapture(ctx context.Context, id, name, format s
 
 // InputLocation 将托管数据集的共享编号映射到内部读取位置，登记本身不存虚构的云目录。
 func (item Dataset) InputLocation() storage.Location {
-	if item.Source == SourceCapture && item.Format == "LEROBOT_V3" {
+	if item.Source == SourceCapture && item.Format == leRobotFormat {
 		return storage.CaptureLocation(item.ID)
 	}
 	return item.Location

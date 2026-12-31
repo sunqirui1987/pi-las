@@ -16,6 +16,7 @@ import {
   DirectoryStatus,
   RecordingDirectoryField,
 } from "./recording-directory-field";
+import { RecordingFormat, mismatchedFormat } from "./recording-format";
 import { useDatasetSettings } from "./use-dataset-settings";
 import { consoleRecordingSource } from "./recording-directory";
 import {
@@ -107,7 +108,11 @@ function DatasetEditDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const formId = useId();
+  const [expected, setExpected] = useState("");
+  const actual = recording?.checked.value?.format;
+  const mismatch = !recording?.unchanged && mismatchedFormat(expected, actual);
   const enabled =
+    !mismatch &&
     !busy &&
     Boolean(name.trim()) &&
     (!recording || recording.unchanged || Boolean(recording.binding));
@@ -126,6 +131,7 @@ function DatasetEditDialog({
         directory: recording?.binding && {
           ...recording.binding,
           previous_location: recording.original,
+          expected_format: expected || undefined,
         },
       });
       onSaved();
@@ -203,9 +209,20 @@ function DatasetEditDialog({
               {!recording && "（固定）"}
             </p>
           )}
+          {recording && !recording.unchanged && (
+            <RecordingFormat
+              expected={expected}
+              actual={actual}
+              onChange={(value) => {
+                setExpected(value);
+                setError("");
+              }}
+            />
+          )}
           {recording && (
             <RecordingEditFields
               recording={recording}
+              mismatch={mismatch}
               onChange={() => setError("")}
             />
           )}
@@ -219,9 +236,12 @@ function DatasetEditDialog({
 /** 展示当前授权源；原来源已停用时可选择其他来源。 */
 function RecordingEditFields({
   recording,
+  mismatch,
   onChange,
 }: {
   recording: RecordingEdit;
+  mismatch: boolean;
+  /** 更新目录后清空上次保存失败的提示。 */
   onChange: () => void;
 }) {
   const {
@@ -283,7 +303,7 @@ function RecordingEditFields({
           }}
         />
       )}
-      {candidate && (
+      {candidate && !mismatch && (
         <DirectoryStatus
           checked={checked}
           onRecheck={() => {

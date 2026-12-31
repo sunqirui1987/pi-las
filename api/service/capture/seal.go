@@ -15,7 +15,7 @@ import (
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/logging"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
-	"github.com/sunqirui1987/pi-las/api/service/capture/internal/lerobot"
+	"github.com/sunqirui1987/pi-las/api/service/internal/lerobot"
 )
 
 // seal 为服务端结束清单附上实际生成的格式与文件数。

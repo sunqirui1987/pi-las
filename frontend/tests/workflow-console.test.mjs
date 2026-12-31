@@ -607,5 +607,6 @@ test("画布读取 MCAP 容器和 ROS 话题清单", async (t) => {
   await click("输入与输出");
   await click("数据集预览");
   await screen.findByText("demo.mcap");
+  await screen.findByText(/即可生成 LeRobot V3/);
   screen.getByRole("table", { name: "ROS 2 话题清单" });
 });

@@ -1,4 +1,4 @@
-// 本文件按内容选择设备通道、容器摘要或 Episode 索引，媒体正文按需读取。
+// 本文件按内容选择容器摘要或 Episode 索引，媒体正文按需读取。
 package dataset
 
 import (
@@ -7,7 +7,6 @@ import (
 
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
-	"github.com/sunqirui1987/pi-las/api/service/capture"
 	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/formats"
 	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/formats/lerobot"
 	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/formats/rosbag2"
@@ -28,7 +27,6 @@ type PreviewSample struct {
 
 // Preview 是完整索引的一个有界页面，不读取视频和轨迹正文。
 type Preview struct {
-	Recording  *capture.Playback       `json:"recording,omitempty"`
 	Containers []formats.ContainerFile `json:"containers,omitempty"`
 	Topics     []rosbag2.Topic         `json:"topics,omitempty"`
 	Format     string                  `json:"format,omitempty"`
@@ -49,15 +47,7 @@ func (s *DatasetService) PreviewDataset(ctx context.Context, id string, page int
 	if err != nil {
 		return Preview{}, err
 	}
-	switch item.previewKind() {
-	case "recording":
-		index, err := s.recordings.Playback(ctx, id)
-		if err != nil {
-			return Preview{}, err
-		}
-
-		return Preview{Format: item.Format, Recording: &index, Samples: []PreviewSample{}, Page: 1, PageSize: previewSamples, Total: len(index.Streams)}, nil
-	case "containers":
+	if item.previewKind() == "containers" {
 		check, err := s.CheckDirectory(ctx, item.Location)
 		if err != nil {
 			return Preview{}, err
@@ -83,7 +73,7 @@ func (s *DatasetService) PreviewDataset(ctx context.Context, id string, page int
 		}
 		return resultPage(*item.Result, page), nil
 	}
-	samples, err := s.readRecordingSamples(read, identity.WorkspaceID, item.InputLocation())
+	samples, err := s.readRecordingSamples(read, identity.WorkspaceID, item.InputLocation(), item.Format)
 	if err != nil {
 		return Preview{}, err
 	}
@@ -105,6 +95,7 @@ func recordingPage(samples []recordingSample, page int) Preview {
 // resultPage 返回固定索引与标注，不用当前录制覆盖已保存的结果。
 func resultPage(snapshot ResultSnapshot, page int) Preview {
 	result, start, end := previewPage(len(snapshot.Samples), page)
+	result.Format = leRobotFormat
 	result.Samples = snapshot.Samples[start:end]
 	return result
 }

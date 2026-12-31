@@ -15,10 +15,16 @@ import (
 // ResultSnapshot 固定 Episode 修订和已有标注；媒体仍使用原授权路径。
 type ResultSnapshot struct {
 	Sources  map[string]storage.Location `json:"sources,omitempty"`
-	Bindings []InputRevision             `json:"bindings,omitempty"`
-	Media    map[int64]Origin            `json:"media,omitempty"`
 	Location storage.Location            `json:"location"`
 	Samples  []PreviewSample             `json:"samples"`
+}
+
+// WorkflowInput 保存本次运行私有的权限绑定与取片映射，发布时只交付共享部分。
+type WorkflowInput struct {
+	// ResultSnapshot 含有可发布的固定样本与媒体来源。
+	ResultSnapshot
+	Bindings []InputRevision      `json:"bindings,omitempty"`
+	Media    map[int64]MediaInput `json:"media,omitempty"`
 }
 
 // Annotation 是步骤写回的可浏览文本。
@@ -61,12 +67,16 @@ func (s *DatasetService) CaptureWorkflowInput(ctx context.Context, id string) (R
 	read, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
 	if item.Result != nil && len(item.Result.Sources) > 0 {
-		if err := s.verifySources(read, identity.WorkspaceID, *item.Result); err != nil {
+		if _, err := s.verifySources(read, identity.WorkspaceID, *item.Result, ""); err != nil {
 			return ResultSnapshot{}, err
 		}
 		return *item.Result, nil
 	}
-	samples, err := s.readRecordingSamples(read, identity.WorkspaceID, item.InputLocation())
+	expected := item.Format
+	if item.IsResult {
+		expected = ""
+	}
+	samples, err := s.readRecordingSamples(read, identity.WorkspaceID, item.InputLocation(), expected)
 	if err != nil {
 		return ResultSnapshot{}, err
 	}
@@ -87,44 +97,37 @@ func (s *DatasetService) CaptureWorkflowInput(ctx context.Context, id string) (R
 }
 
 // VerifyWorkflowInput 拒绝在授权撤销、目录换绑或录制更新后生成结果。
-func (s *DatasetService) VerifyWorkflowInput(ctx context.Context, id string, snapshot ResultSnapshot) error {
-	if len(snapshot.Bindings) > 0 {
-		for _, input := range snapshot.Bindings {
-			current, err := s.CaptureWorkflowInput(ctx, input.ID)
-			if err != nil {
-				return err
-			}
-			if !input.matches(current) {
-				return previewRevisionChanged()
-			}
-		}
-		return nil
-	}
-	current, err := s.CaptureWorkflowInput(ctx, id)
-	if err != nil {
-		return err
-	}
-	if !sameSnapshots(current, snapshot) {
+func (s *DatasetService) VerifyWorkflowInput(ctx context.Context, bindings []InputRevision) error {
+	if len(bindings) == 0 {
 		return previewRevisionChanged()
+	}
+	for _, input := range bindings {
+		current, err := s.CaptureWorkflowInput(ctx, input.ID)
+		if err != nil {
+			return err
+		}
+		if !input.matches(current) {
+			return previewRevisionChanged()
+		}
 	}
 	return nil
 }
 
-// CheckWorkflowBinding 在业务事务内仅检查目录绑定，持有行锁直到提交。
-func (s *DatasetService) CheckWorkflowBinding(ctx context.Context, id string, snapshot ResultSnapshot) error {
+// CheckWorkflowBinding 在业务事务内按固定顺序复核并锁住本次输入的每一份登记。
+func (s *DatasetService) CheckWorkflowBinding(ctx context.Context, bindings []InputRevision) error {
 	identity, err := auth.RequireMember(ctx)
 	if err != nil {
 		return err
 	}
-	if len(snapshot.Bindings) > 0 {
-		for _, input := range snapshot.Bindings {
-			if err := s.repository.CheckWorkflowBinding(ctx, identity.WorkspaceID, input.ID, input.Location); err != nil {
-				return err
-			}
-		}
-		return nil
+	if len(bindings) == 0 {
+		return previewRevisionChanged()
 	}
-	return s.repository.CheckWorkflowBinding(ctx, identity.WorkspaceID, id, snapshot.Location)
+	for _, input := range bindings {
+		if err := s.repository.CheckWorkflowBinding(ctx, identity.WorkspaceID, input.ID, input.Location); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // PublishWorkflowResult 在运行结算事务中登记共享索引与标注。
@@ -133,15 +136,13 @@ func (s *DatasetService) PublishWorkflowResult(ctx context.Context, id, name str
 	if err != nil {
 		return err
 	}
-	// 发布后保留媒体来源，不向共享结果传递私有运行选择和取片路由。
-	snapshot.Bindings = nil
-	snapshot.Media = nil
 	count := len(snapshot.Samples)
 	item := Dataset{
 		ID:          id,
 		Name:        id,
 		DisplayName: name,
 		Source:      SourceKodo,
+		Format:      leRobotFormat,
 		Location:    snapshot.Location,
 		Episodes:    &count,
 	}

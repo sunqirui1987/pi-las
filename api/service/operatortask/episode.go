@@ -22,7 +22,8 @@ type WorkflowSnapshot struct {
 	Parents map[string][]string `json:"dependencies,omitempty"`
 	// Actions 为每条录制保留唯一的主时间线来源。
 	Actions map[int64]string `json:"actions,omitempty"`
-	dataset.ResultSnapshot
+	// WorkflowInput 保留恢复取片所需的输入绑定。
+	dataset.WorkflowInput
 	Parallelism int
 	ResumeID    string
 	Calls       map[int]EpisodeCall `json:"calls"`
@@ -130,7 +131,7 @@ func (s *TaskService) workflowInput(ctx context.Context, task entity.OperatorTas
 		return nil, 0, forbiddenEpisode()
 	}
 	if lock {
-		return nil, 0, s.datasets.CheckWorkflowBinding(ctx, row.InputID, snapshot.ResultSnapshot)
+		return nil, 0, s.datasets.CheckWorkflowBinding(ctx, snapshot.WorkflowInput.Bindings)
 	}
 	for _, sample := range snapshot.Samples {
 		if sample.Episode.Index != step.Episode {
@@ -142,7 +143,7 @@ func (s *TaskService) workflowInput(ctx context.Context, task entity.OperatorTas
 		}
 		// 视频可能还绑定其他分支的标注。取片只核验实际目录，多输入外发还须复核其余来源。
 		if call.Kind != "video" || len(snapshot.Bindings) > 1 {
-			if err := s.datasets.VerifyWorkflowInput(ctx, row.InputID, snapshot.ResultSnapshot); err != nil {
+			if err := s.datasets.VerifyWorkflowInput(ctx, snapshot.WorkflowInput.Bindings); err != nil {
 				return nil, 0, err
 			}
 		}

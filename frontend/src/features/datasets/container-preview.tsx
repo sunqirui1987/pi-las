@@ -2,7 +2,7 @@
 import { Files } from "lucide-react";
 import type { DatasetPreview } from "../../adapters/datasets/datasets";
 import { formatLabel } from "./dataset-metadata";
-import "./recording-player.css";
+import "./container-preview.css";
 
 /** 文件页不共用视频样本编号，不推测容器里不存在的 Episode。 */
 export function ContainerPreview({
@@ -15,7 +15,7 @@ export function ContainerPreview({
 }) {
   const pages = Math.ceil(data.total / data.page_size);
   return (
-    <section className="card recording-player" aria-label="文件预览">
+    <section className="card container-preview" aria-label="文件预览">
       <header className="recording-title">
         <h2>
           <Files size={18} aria-hidden />
@@ -23,6 +23,10 @@ export function ContainerPreview({
         </h2>
         <span>{data.total} 个文件</span>
       </header>
+      <p className="muted">
+        在工作流中将输入直接连接到输出，即可生成 LeRobot V3
+        数据集。运行前会核对通道和时间轴。
+      </p>
       <div className="recording-table">
         <table>
           <thead>

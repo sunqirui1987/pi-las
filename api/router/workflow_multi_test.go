@@ -161,9 +161,9 @@ func TestWorkflowMultiInput(t *testing.T) {
 		t.Fatal("追加后样本数不符")
 	}
 	for i, sample := range preview.Samples {
-		expected := dataset.Origin{DatasetID: first, Episode: int64(i)}
+		expected := dataset.Origin{DatasetID: first, SourceKey: first, Episode: int64(i)}
 		if i >= 2 {
-			expected = dataset.Origin{DatasetID: extra, Episode: int64(i - 2)}
+			expected = dataset.Origin{DatasetID: extra, SourceKey: extra, Episode: int64(i - 2)}
 		}
 		if sample.Origin == nil || *sample.Origin != expected || sample.Episode.Index != int64(i) || len(sample.Annotations) != 1 {
 			t.Fatalf("第 %d 条录制的来源、序号或标注有误", i)

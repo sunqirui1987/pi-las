@@ -213,7 +213,7 @@ test("成员新建授权并登记服务端已封存的录制", async (t) => {
 });
 
 /** 预览失败时仍可确认原始录制格式并下载原件。 */
-test("设备登记详情保留 ROS 2 CDR", async (t) => {
+test("设备登记详情仅展示封存后的 LeRobot", async (t) => {
   mount(
     t,
     h(Detail.DatasetDetail, { id: "ds_01" }),
@@ -221,7 +221,8 @@ test("设备登记详情保留 ROS 2 CDR", async (t) => {
       "GET /internal/datasets/ds_01": {
         dataset_id: "ds_01",
         name: "机械臂",
-        format: "ROS2_CDR",
+        preview_kind: "episodes",
+        format: "LEROBOT_V3",
         source: "CAPTURE",
       },
       "GET /internal/datasets/ds_01/preview": failure(503, "暂时无法预览录制"),
@@ -229,9 +230,9 @@ test("设备登记详情保留 ROS 2 CDR", async (t) => {
     "/datasets/ds_01",
   );
   await screen.findByText("暂时无法预览录制");
-  const link = await screen.findByRole("link", { name: "下载采集原件" });
+  const link = await screen.findByRole("link", { name: "下载 LeRobot" });
   assert.equal(link.getAttribute("href"), "/internal/datasets/ds_01/download");
-  screen.getByText(/ROS 2 CDR/);
+  assert.ok(screen.getAllByText(/LeRobot/).length > 0);
 });
 
 /** 普通成员直接启动网关订阅，无需创建 API 凭证或自行运行接收器。 */

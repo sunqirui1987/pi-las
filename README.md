@@ -32,6 +32,7 @@
 
 机器人团队要把多机位录制整理成训练数据，通常需要逐条切分动作、核对标注，再把结果和原始录制对齐。PI-LAS 把这些步骤放在同一个工作台里。
 
+- **统一录制格式。** 登记 LeRobot V3、MCAP、ROS 2 DB3、ROS 1 bag 或 HDF5 目录。将工作流输入直接连到输出，可以生成 LeRobot V3 结果。运行前请核对[通道与时间要求](prd/hardware-api.md#转换为-lerobot-v3)。
 - **批量生成初稿。** 在画布上连接物品识别、动作标注和操作步骤匹配，让视频模型逐条处理录制（Episode）。团队可以在下一批数据上复用同一套流程。
 - **对照视频校对。** 沿时间轴定位动作，切换机位核对细节，调整区间或修改描述。校对结果另存为新数据集，原始录制和上一版标注都会保留。
 - **把结果交给训练脚本。** 导出的 LeRobot V3 数据集保留录制与标注的对应关系。可以从 JSONL 逐条读取标注，也可以从 Parquet 读取每条录制的动作区间。
@@ -56,7 +57,17 @@ bash install.sh
 wget -O- https://raw.githubusercontent.com/sunqirui1987/pi-las/refs/heads/main/install.sh | bash
 ```
 
-脚本在当前目录新建 `pi-las/`，写入 `docker-compose.yml` 和配套文件，拉取脚本指定的同一版本的 [API 镜像](https://github.com/sunqirui1987/pi-las/pkgs/container/pi-las-api) 和 [Web 镜像](https://github.com/sunqirui1987/pi-las/pkgs/container/pi-las-web)。服务就绪后，按提示创建管理员，打开 [http://127.0.0.1:13000/login](http://127.0.0.1:13000/login)。在远程服务器安装时，使用 [SSH 端口转发或 HTTPS 反向代理](deploy/README.md#远程访问)。
+脚本在当前目录新建 `pi-las/`，写入 `docker-compose.yml` 和配套文件，按 main 分支最近一次成功的 Docker 发布拉取同一提交的 [API 镜像](https://github.com/sunqirui1987/pi-las/pkgs/container/pi-las-api) 和 [Web 镜像](https://github.com/sunqirui1987/pi-las/pkgs/container/pi-las-web)。服务就绪后，按提示创建管理员，打开 [http://127.0.0.1:13000/login](http://127.0.0.1:13000/login)。在远程服务器安装时，使用 [SSH 端口转发或 HTTPS 反向代理](deploy/README.md#远程访问)。
+
+安装后，在服务器终端输入 `pi-las` 打开管理面板，按编号操作。也可直接执行命令。
+
+```sh
+pi-las info
+pi-las backup
+pi-las upgrade
+```
+
+升级会重新查询最新发布，拉取成功后短暂停止应用、备份并迁移。源码领先于已发布镜像时不会自动降级。已有实例可[单独安装管理命令](deploy/README.md#命令行管理)。
 
 如果想**只生成文件，稍后自己启动**，请改用下面的命令。两种方式都不会覆盖已有的 `pi-las/` 目录。
 
@@ -72,7 +83,7 @@ docker compose up -d --wait
 docker compose run --rm admin
 ```
 
-本地脚本也支持 `bash install.sh --install-only`。默认镜像版本固定在脚本中，和当前源码可能不同。[指定镜像版本、校验安装脚本和升级](deploy/README.md#版本安装)
+本地脚本也支持 `bash install.sh --install-only`，此时管理命令在实例目录的 `./bin/pi-las`。[指定镜像版本、校验安装脚本和升级](deploy/README.md#版本安装)
 
 #### 在本机构建镜像
 

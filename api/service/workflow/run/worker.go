@@ -61,7 +61,7 @@ func (s *Service) advance(ctx context.Context, row entity.WorkflowRun, steps []e
 	if err := json.Unmarshal(row.Snapshot, &plan); err != nil {
 		return err
 	}
-	snapshot := plan.ResultSnapshot
+	snapshot := plan.WorkflowInput
 	for _, step := range steps {
 		if step.Status != runCompleted {
 			return s.advanceBatch(ctx, row, steps, plan)
@@ -84,7 +84,7 @@ func (s *Service) advanceStep(
 	steps []entity.WorkflowRunStep,
 	plan operatortask.WorkflowSnapshot,
 ) error {
-	snapshot := plan.ResultSnapshot
+	snapshot := plan.WorkflowInput
 	step := steps[index]
 	call := plan.Calls[step.Position]
 	if call.Operator != step.OperatorID {
@@ -95,7 +95,7 @@ func (s *Service) advanceStep(
 	if row.Mode == graph.ModeNode {
 		dependencies = pinnedSteps(steps, row.TargetNodeID)
 		if len(dependencies) > 0 && group[0].Position == step.Position {
-			if err := s.datasets.VerifyWorkflowInput(ctx, row.InputID, snapshot); err != nil {
+			if err := s.datasets.VerifyWorkflowInput(ctx, snapshot.Bindings); err != nil {
 				return s.stopIfRejected(ctx, row, &step, err)
 			}
 		}
@@ -111,7 +111,7 @@ func (s *Service) advanceStep(
 		}
 	}
 	err := s.repo.Advance(ctx, row, func(tx context.Context, current *entity.WorkflowRun) error {
-		if err := s.datasets.CheckWorkflowBinding(tx, row.InputID, snapshot); err != nil {
+		if err := s.datasets.CheckWorkflowBinding(tx, snapshot.Bindings); err != nil {
 			return err
 		}
 		if len(dependencies) > 0 {
@@ -144,7 +144,7 @@ func (s *Service) completeStep(
 	step entity.WorkflowRunStep,
 	group, steps []entity.WorkflowRunStep,
 	calls map[int]operatortask.EpisodeCall,
-	snapshot dataset.ResultSnapshot,
+	snapshot dataset.WorkflowInput,
 	output string,
 ) error {
 	err := s.repo.Advance(ctx, row, func(tx context.Context, current *entity.WorkflowRun) error {

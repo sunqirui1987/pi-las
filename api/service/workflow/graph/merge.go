@@ -15,7 +15,7 @@ import (
 // Data 保存本次运行的统一序号和每个节点真正需要处理的子集。
 type Data struct {
 	Counts  map[string]int
-	Output  dataset.ResultSnapshot
+	Output  dataset.WorkflowInput
 	Samples map[string][]dataset.PreviewSample
 	Parents map[string][]string
 	Actions map[int64]string
@@ -24,7 +24,7 @@ type Data struct {
 // record 区分媒体的原始出处、当前登记的播放序号和本轮写主轨的节点。
 type record struct {
 	sample dataset.PreviewSample
-	media  dataset.Origin
+	media  dataset.MediaInput
 	writer string
 }
 
@@ -32,9 +32,9 @@ type record struct {
 func (p *Plan) Resolve(ids map[string]string, inputs map[string]dataset.ResultSnapshot) (Data, error) {
 	branches := map[string][]record{}
 	last := map[string][]string{}
-	output := dataset.ResultSnapshot{
-		Media:   map[int64]dataset.Origin{},
-		Sources: map[string]storage.Location{},
+	output := dataset.WorkflowInput{
+		Media:          map[int64]dataset.MediaInput{},
+		ResultSnapshot: dataset.ResultSnapshot{Sources: map[string]storage.Location{}},
 	}
 	data := Data{
 		Counts:  make(map[string]int, len(p.order)),
@@ -96,18 +96,28 @@ func (p *Plan) Resolve(ids map[string]string, inputs map[string]dataset.ResultSn
 }
 
 // loadInput 分开记录原始视频来源与本次获准读取的数据集编号，不在输入上改写索引。
-func loadInput(output *dataset.ResultSnapshot, id string, snapshot dataset.ResultSnapshot) []record {
+func loadInput(output *dataset.WorkflowInput, id string, snapshot dataset.ResultSnapshot) []record {
 	output.Bindings = append(output.Bindings, dataset.FreezeInput(id, snapshot))
 	rows := make([]record, 0, len(snapshot.Samples))
 	for _, sample := range snapshot.Samples {
-		media := dataset.Origin{DatasetID: id, Episode: sample.Episode.Index}
-		if sample.Origin == nil {
-			sample.Origin = &media
-			output.Sources[id] = snapshot.Location
-		} else {
-			source := sample.Origin.DatasetID
-			output.Sources[source] = snapshot.Sources[source]
+		media := dataset.MediaInput{DatasetID: id, Episode: sample.Episode.Index}
+		origin := dataset.Origin{DatasetID: id, Episode: media.Episode}
+		location := snapshot.Location
+		if sample.Origin != nil {
+			origin = *sample.Origin
+			location = snapshot.Sources[origin.SourceKey]
 		}
+		// 换绑不会改变登记编号。为旧结果和新输入分别分配位置，避免后写覆盖。
+		origin.SourceKey = origin.DatasetID
+		for version := 2; ; version++ {
+			previous, exists := output.Sources[origin.SourceKey]
+			if !exists || previous == location {
+				break
+			}
+			origin.SourceKey = fmt.Sprintf("%s~%d", origin.DatasetID, version)
+		}
+		output.Sources[origin.SourceKey] = location
+		sample.Origin = &origin
 		rows = append(rows, record{sample: sample, media: media})
 	}
 	return rows
@@ -115,10 +125,10 @@ func loadInput(output *dataset.ResultSnapshot, id string, snapshot dataset.Resul
 
 // numberOutput 同源结果可来自多份登记，发布时只保留实际承担媒体读取的来源。
 // 跨目录追加使用连续输出序号，原单目录仍使用录制索引中的编号。
-func (data *Data) numberOutput(output *dataset.ResultSnapshot, rows []record) map[string]int64 {
+func (data *Data) numberOutput(output *dataset.WorkflowInput, rows []record) map[string]int64 {
 	sources := map[string]storage.Location{}
 	for _, row := range rows {
-		source := row.sample.Origin.DatasetID
+		source := row.sample.Origin.SourceKey
 		sources[source] = output.Sources[source]
 	}
 	output.Sources = sources
@@ -127,7 +137,7 @@ func (data *Data) numberOutput(output *dataset.ResultSnapshot, rows []record) ma
 		sample := row.sample
 		episode := int64(i)
 		if len(output.Sources) == 1 {
-			output.Location = output.Sources[sample.Origin.DatasetID]
+			output.Location = output.Sources[sample.Origin.SourceKey]
 			episode = sample.Origin.Episode
 			sample.Origin = nil
 		}

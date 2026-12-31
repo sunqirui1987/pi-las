@@ -106,7 +106,7 @@ export function EpisodePreview({
           <h3>Episode {episode.episode_index}</h3>
           {sample.origin && (
             <p>
-              来源 {sample.origin.dataset_id.slice(-8)} · 原 Episode{" "}
+              来源 {sample.origin.source_key.slice(-8)} · 原 Episode{" "}
               {sample.origin.episode}
             </p>
           )}

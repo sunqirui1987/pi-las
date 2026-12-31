@@ -3,6 +3,9 @@ import type { Dataset } from "../../adapters/datasets/datasets";
 
 /** 按服务端登记类型显示来源。 */
 export function sourceLabel(source: Dataset["source"]) {
+  if (source === "MULTIPLE") {
+    return "多来源结果";
+  }
   if (source === "CAPTURE") {
     return "设备采集";
   }
@@ -26,8 +29,6 @@ export function statusLabel(item: Dataset) {
 /** 将原始容器或消息编码标记展示为用户熟悉的格式名称。 */
 export function formatLabel(format?: string) {
   switch (format) {
-    case "ROS2_CDR":
-      return "ROS 2 CDR";
     case "ROSBAG1":
       return "ROS bag 1";
     case "SQLITE3":

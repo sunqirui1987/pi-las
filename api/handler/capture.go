@@ -7,7 +7,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -76,11 +75,11 @@ func (h *CaptureHandler) Register(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	writeOnce(w, r, h.receipts, "capture.register", id, http.StatusCreated, form, func(ctx context.Context) (datasetRegistered, error) {
-		recording, format, err := h.service.Sealed(ctx, id)
+		recording, err := h.service.Sealed(ctx, id)
 		if err != nil {
 			return datasetRegistered{}, err
 		}
-		datasetID, err := h.datasets.RegisterCapture(ctx, id, strings.TrimSpace(form.Name), format, dataset.Provenance{
+		datasetID, err := h.datasets.RegisterCapture(ctx, id, strings.TrimSpace(form.Name), dataset.Provenance{
 			Device:     recording.Device,
 			RecordedAt: recording.RecordedAt,
 		}, recording.DurationNS)
@@ -96,15 +95,10 @@ func (h *CaptureHandler) Download(w http.ResponseWriter, r *http.Request) {
 		id = r.PathValue("id")
 	}
 	started := false
-	err := h.service.Download(r.Context(), id, shared, func(archive bool) io.Writer {
+	err := h.service.Download(r.Context(), id, shared, func() io.Writer {
 		w.Header().Set("Cache-Control", "no-store")
-		if archive {
-			w.Header().Set("Content-Type", "application/zip")
-			w.Header().Set("Content-Disposition", "attachment; filename=lerobot.zip")
-		} else {
-			w.Header().Set("Content-Type", "application/x-ndjson")
-			w.Header().Set("Content-Disposition", "attachment; filename=recording.ndjson")
-		}
+		w.Header().Set("Content-Type", "application/zip")
+		w.Header().Set("Content-Disposition", "attachment; filename=lerobot.zip")
 		started = true
 		return w
 	})
@@ -217,21 +211,4 @@ func (h *CaptureHandler) LaunchROS(w http.ResponseWriter, r *http.Request) {
 // ReceiverOptions 供登录成员配置匹配现场的发布器。
 func (h *CaptureHandler) ReceiverOptions(w http.ResponseWriter, r *http.Request) {
 	respondResult(w, http.StatusOK, h.service.ReceiverOptions(), nil)
-}
-
-// PlaybackSamples 逐片传输原始样本，禁止缓存含现场数据的响应。
-func (h *CaptureHandler) PlaybackSamples(w http.ResponseWriter, r *http.Request) {
-	seq, err := strconv.Atoi(r.PathValue("seq"))
-	if err != nil {
-		Error(w, domain.Problem("INVALID_INPUT", "seq", "片号无效"))
-		return
-	}
-	body, err := h.service.PlaybackSamples(r.Context(), r.PathValue("dataset_id"), r.PathValue("channel"), seq)
-	if err != nil {
-		Error(w, err)
-		return
-	}
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Type", "application/x-ndjson")
-	_, _ = w.Write([]byte(body))
 }

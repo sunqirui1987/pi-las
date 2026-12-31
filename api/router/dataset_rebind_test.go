@@ -67,6 +67,9 @@ func TestConsoleRecordingRebind(t *testing.T) {
 	patch := func(id, key string, edit dataset.Edit) *httptest.ResponseRecorder {
 		return call(routes, http.MethodPatch, consoleDatasets+"/"+id, consoleToken, consoleOrigin, key, testDatasetJSON(t, edit))
 	}
+	mismatch := *edit.Directory
+	mismatch.ExpectedFormat = "MCAP"
+	requireStatus(t, patch(item.ID, "mismatch", dataset.Edit{Metadata: edit.Metadata, Directory: &mismatch}), http.StatusBadRequest)
 	outside := *edit.Directory
 	outside.Location.Prefix = "outside/"
 	requireStatus(t, patch(item.ID, "outside", dataset.Edit{Metadata: edit.Metadata, Directory: &outside}), http.StatusForbidden)

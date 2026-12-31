@@ -45,9 +45,7 @@ export function InputDatasetSettings({
   const entries = datasets.value ?? [];
   const selected = entries.find((item) => item.dataset_id === datasetID);
   const available = Boolean(selected);
-  const raw =
-    selected?.preview_kind === "containers" ||
-    selected?.preview_kind === "recording";
+  const container = selected?.preview_kind === "containers";
   return (
     <>
       <ResourceFeedback {...datasets} />
@@ -75,41 +73,38 @@ export function InputDatasetSettings({
             ))}
           </select>
         </label>
-        {raw ? (
+        {container && (
           <small>
-            可用「数据集预览」查看原件。当前工作流运行需要 Episode 视频索引。
+            运行前将核对原始通道和时间轴，工作流仅输出 LeRobot
+            V3。视频节点还需要相机通道。
           </small>
-        ) : (
-          <>
-            <label>
-              同时处理的 Episode
-              <select
-                value={parallelism}
-                disabled={busy}
-                onChange={(event) => onParallelism(Number(event.target.value))}
-              >
-                {[1, 2, 3, 4].map((n) => (
-                  <option key={n} value={n}>
-                    {n} 条{n === 1 ? " · 逐条执行" : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <small>
-              视频标注每 8 秒左右分段调用，按原时间轴合并。并发仅影响不同
-              Episode。
-            </small>
-            {!!episodes?.length && (
-              <details className="studio-input-episodes">
-                <summary>本次输入 · {episodes.length} 条 Episode</summary>
-                <ul>
-                  {episodes.map((id) => (
-                    <li key={id}>Episode {id}</li>
-                  ))}
-                </ul>
-              </details>
-            )}
-          </>
+        )}
+        <label>
+          同时处理的 Episode
+          <select
+            value={parallelism}
+            disabled={busy}
+            onChange={(event) => onParallelism(Number(event.target.value))}
+          >
+            {[1, 2, 3, 4].map((n) => (
+              <option key={n} value={n}>
+                {n} 条{n === 1 ? " · 逐条执行" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+        <small>
+          视频标注每 8 秒左右分段调用，按原时间轴合并。并发仅影响不同 Episode。
+        </small>
+        {!!episodes?.length && (
+          <details className="studio-input-episodes">
+            <summary>本次输入 · {episodes.length} 条 Episode</summary>
+            <ul>
+              {episodes.map((id) => (
+                <li key={id}>Episode {id}</li>
+              ))}
+            </ul>
+          </details>
         )}
         {available && (
           <Link href={"/datasets/" + datasetID} onNavigate={onNavigate}>
@@ -124,7 +119,7 @@ export function InputDatasetSettings({
         <button
           className="studio-primary-action"
           type="submit"
-          disabled={!available || raw || busy || !!datasets.error}
+          disabled={!available || busy || !!datasets.error}
         >
           <Play size={14} aria-hidden /> {action}
         </button>

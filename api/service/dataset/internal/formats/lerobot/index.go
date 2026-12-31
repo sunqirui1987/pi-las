@@ -1,4 +1,4 @@
-// Package lerobot 解析视频型 LeRobot V3 的目录与 Episode 索引，不管理登记或下载视频。
+// Package lerobot 解析 LeRobot V3 的目录与 Episode 索引，不管理登记或下载视频。
 package lerobot
 
 import (
@@ -269,7 +269,8 @@ func episodeFromRow(columns parquetColumns, row parquet.Row, info datasetInfo, c
 		frameStart:  start,
 		Annotations: annotations,
 	}
-	if _, managed := location.CaptureDataset(); managed {
+	// 单条标准目录也可来自导出后重新登记。按文件布局核对，一条轨迹只对应一个 Episode。
+	if *info.Episodes == 1 && info.Features["timestamp"].Type == "float32" {
 		record.trajectory = data
 		record.features = info.Features
 		record.Episode.TrajectoryWindow = trajectoryWindow(info.Features)

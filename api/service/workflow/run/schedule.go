@@ -75,7 +75,7 @@ func (s *Service) advanceBatch(
 			return s.stopIfRejected(ctx, row, &step, err)
 		}
 		if output != nil {
-			return s.completeStep(ctx, row, step, artifact.Group(steps, index), steps, plan.Calls, plan.ResultSnapshot, *output)
+			return s.completeStep(ctx, row, step, artifact.Group(steps, index), steps, plan.Calls, plan.WorkflowInput, *output)
 		}
 	}
 	if failed < 0 && pending >= 0 && len(running) < max(1, plan.Parallelism) {

@@ -40,10 +40,10 @@ func (s *Service) resume(ctx context.Context, next Prepared) error {
 	}
 	// 与存储相同的 JSON 投影剔除不可持久化的内部对象引用。
 	encoded, err := json.Marshal(operatortask.WorkflowSnapshot{
-		ResultSnapshot: next.snapshot,
-		Parents:        next.parents,
-		Actions:        next.actions,
-		Calls:          next.calls,
+		WorkflowInput: next.snapshot,
+		Parents:       next.parents,
+		Actions:       next.actions,
+		Calls:         next.calls,
 	})
 	if err != nil {
 		return err
@@ -53,7 +53,7 @@ func (s *Service) resume(ctx context.Context, next Prepared) error {
 		return err
 	}
 	sameDependencies := reflect.DeepEqual(plan.Parents, current.Parents) && maps.Equal(plan.Actions, current.Actions)
-	samePlan := reflect.DeepEqual(plan.ResultSnapshot, current.ResultSnapshot) && reflect.DeepEqual(plan.Calls, current.Calls)
+	samePlan := reflect.DeepEqual(plan.WorkflowInput, current.WorkflowInput) && reflect.DeepEqual(plan.Calls, current.Calls)
 	if !sameDependencies || !samePlan {
 		return invalid
 	}

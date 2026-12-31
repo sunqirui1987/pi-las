@@ -4,13 +4,24 @@ set -euo pipefail
 
 # check_docker 在创建目录前确认宿主支持预构建镜像，仅读取 Docker 服务信息。
 check_docker() {
-    local version platform
-    version=$(docker compose version --short)
-    if [[ ! $version =~ ^v?([0-9]+)\.([0-9]+) ]]; then
+    local version major minor platform
+    if ! command -v docker >/dev/null; then
+        echo '未找到 docker 命令，请先安装 Docker 和 Docker Compose 插件（v2.30 或更高版本）。' >&2
+        return 1
+    fi
+    # 插件未加载时，Docker 主命令会把 --short 当作自己的参数，掩盖真正的错误。
+    if ! version=$(docker compose version); then
+        echo '请安装或启用 Docker Compose 插件（v2.30 或更高版本），确认 docker compose version 可用后重试。' >&2
+        return 1
+    fi
+    version=${version#Docker Compose version }
+    if [[ ! $version =~ ^v?([0-9]+)\.([0-9]+)(\.[0-9]+)?([-+][0-9a-zA-Z.+-]+)?$ ]]; then
         echo '无法识别 Docker Compose 版本，请使用 v2.30 或更高版本。' >&2
         return 1
     fi
-    if (( BASH_REMATCH[1] < 2 || (BASH_REMATCH[1] == 2 && BASH_REMATCH[2] < 30) )); then
+    major=$((10#${BASH_REMATCH[1]}))
+    minor=$((10#${BASH_REMATCH[2]}))
+    if (( major < 2 || (major == 2 && minor < 30) )); then
         echo '需要 Docker Compose v2.30 或更高版本。' >&2
         return 1
     fi
@@ -21,10 +32,15 @@ check_docker() {
     fi
 }
 
-# install_pilas 只创建当前目录下的新实例。失败时保留配置和卷，便于原地重试。
+# install_pilas 默认只创建新实例，已有实例只能显式单独安装管理命令。
 install_pilas() (
+    if [[ $# -eq 1 && $1 == --install-cli ]]; then
+        check_instance
+        install_command
+        return
+    fi
     if [[ $# -gt 1 || ( $# -eq 1 && $1 != --install-only ) ]]; then
-        echo '用法：bash install.sh [--install-only]' >&2
+        echo '用法：bash install.sh [--install-only | --install-cli]' >&2
         return 2
     fi
     if [[ -e ./pi-las || -L ./pi-las ]]; then
@@ -63,14 +79,16 @@ install_pilas() (
     printf '已生成 %s/docker-compose.yml\n' "$PWD"
     echo '手动启动或重试：进入该目录，执行 docker compose up -d --wait，再执行 docker compose run --rm admin 创建首位管理员。'
     if [[ $# -eq 1 ]]; then
+        write_command
         return 0
     fi
 
     # 仅使用本次安装的 Compose 文件与版本，避免调用者的同名变量改变目标项目。
-    unset COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_ENV_FILES COMPOSE_DISABLE_ENV_FILE COMPOSE_PROFILES
-    unset PILAS_REGISTRY PILAS_TAG PILAS_PORT PILAS_ORIGIN
+    clean_environment
     docker compose pull postgres api web
     docker compose up -d --wait --wait-timeout 180
+    install_command
+    check_instance
     echo 'PI-LAS 已启动：http://127.0.0.1:13000/login'
     # wget 管道占用标准输入。仅从控制终端交互读取，密码由现有 admin 命令处理。
     if [[ -t 1 ]] && ( : </dev/tty ) 2>/dev/null; then
@@ -78,15 +96,39 @@ install_pilas() (
     else
         echo '未连接交互终端，请在部署目录执行 docker compose run --rm admin。'
     fi
+    show_panel
 )
 
-# write_release_files 准备与镜像匹配的公开部署文件和版本配置。
-write_release_files() {
-    local repository version revision base name target attempt result
-    repository=sunqirui1987/pi-las
-    # 仅在确认同一提交的两个镜像都可拉取后才更新默认版本。
-    local pinned=sha-2d218074d88fbd327fed6604ec37ac21d31e719e
-    version=${PILAS_VERSION:-$pinned}
+# clean_environment 保证命令只操作当前实例的项目和端口。
+clean_environment() {
+    unset COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_ENV_FILES COMPOSE_DISABLE_ENV_FILE COMPOSE_PROFILES
+    unset PILAS_REGISTRY PILAS_TAG PILAS_PORT PILAS_ORIGIN PILAS_VERSION
+}
+
+# latest_release 只接受主分支推送触发且完整成功的 Docker 发布记录。
+latest_release() {
+    local response url pattern
+    url="https://api.github.com/repos/$repository/actions/workflows/docker.yml/runs?branch=main&event=push&status=success&per_page=1"
+    pattern='"head_sha"[[:space:]]*:[[:space:]]*"([0-9a-f]{40})"'
+    if ! response=$(wget -q -T 20 -t 3 -O- "$url") || [[ ! $response =~ $pattern ]]; then
+        echo '无法确定最新发布版本，请检查 GitHub API 访问、限流和 Docker 发布状态。' >&2
+        return 1
+    fi
+    printf 'sha-%s\n' "${BASH_REMATCH[1]}"
+}
+
+# main_revision 只读取提交号，用于提示源码与镜像的发布进度。
+main_revision() {
+    local revision
+    revision=$(wget -q -T 10 -t 2 -O- --header='Accept: application/vnd.github.sha' \
+        "https://api.github.com/repos/$repository/commits/main") || return 1
+    [[ $revision =~ ^[0-9a-f]{40}$ ]] || return 1
+    printf 'sha-%s\n' "$revision"
+}
+
+# download_release 将所有公开文件绑定到同一修订，完全下载后才允许切换。
+download_release() {
+    local version=$1 revision base name target attempt result
     if [[ $version =~ ^sha-[0-9a-f]{40}$ ]]; then
         revision=${version#sha-}
     elif [[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]; then
@@ -96,10 +138,6 @@ write_release_files() {
         return 1
     fi
     printf 'PILAS_REGISTRY=ghcr.io/%s\nPILAS_TAG=%s\n' "$repository" "$version" > .env
-    if [[ $version == "$pinned" ]]; then
-        write_pinned_files
-        return 0
-    fi
     base="https://raw.githubusercontent.com/$repository/$revision/deploy/docker"
     printf '正在下载 PI-LAS %s 的部署文件。\n' "$version"
     for name in compose.yaml config.example.yaml init-db.sql prepare.sh admin.sh initial/config.example.yaml; do
@@ -128,294 +166,339 @@ write_release_files() {
     done
 }
 
-# write_pinned_files 由默认镜像对应提交的 deploy/docker 公开文件生成。
-# 默认安装只需下载本脚本，不再逐次请求 GitHub。更新默认版本时须同步重新生成。
-write_pinned_files() {
-    cat > docker-compose.yml <<'PILAS_FILE'
-# 单机部署。仅控制台对宿主回环地址开放端口。
-name: pi-las
-x-postgres: &postgres docker.m.daocloud.io/library/postgres:16@sha256:f1c3376c26f2609ab9f29f71f824103fe2fcd8ee0346485cb6122a4f93df6f94
-x-backend: &backend
-  image: ${PILAS_REGISTRY:-pi-las}-api:${PILAS_TAG:-local}
-  user: "10001:10001"
-  depends_on:
-    postgres:
-      condition: service_healthy
-  read_only: true
-  cap_drop: [ALL]
-  security_opt: ["no-new-privileges:true"]
-  tmpfs:
-    - /tmp:mode=1777,size=512m
-  networks: [backend]
-
-services:
-  prepare:
-    image: *postgres
-    network_mode: none
-    read_only: true
-    cap_drop: [ALL]
-    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
-    security_opt: ["no-new-privileges:true"]
-    entrypoint: ["sh", "/prepare.sh"]
-    environment:
-      PILAS_PORT: ${PILAS_PORT:-13000}
-      PILAS_ORIGIN: ${PILAS_ORIGIN:-}
-    volumes:
-      - ./prepare.sh:/prepare.sh:ro
-      - ./config.example.yaml:/config.example.yaml:ro
-      - postgres-data:/var/lib/postgresql/data:ro
-      - database-secrets:/credentials
-      - gateway-config:/config
-      - gateway-keys:/keys
-
-  postgres:
-    image: *postgres
-    depends_on:
-      prepare:
-        condition: service_completed_successfully
-    restart: unless-stopped
-    environment:
-      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
-    volumes:
-      - database-secrets:/run/secrets:ro
-      - postgres-data:/var/lib/postgresql/data
-      - ./init-db.sql:/docker-entrypoint-initdb.d/10-pilas.sql:ro
-    networks: [backend]
-    healthcheck:
-      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "pilas"]
-      interval: 3s
-      timeout: 3s
-      retries: 30
-
-  migrate:
-    <<: *backend
-    command:
-      - sh
-      - -ec
-      - |
-        if [ -f /config/initialized ]; then
-          exit 0
-        fi
-        test -f /config/initializing
-        test -x /initial
-        if [ -e /initial/config.yaml ]; then
-          if [ ! -f /initial/config.yaml ] || [ ! -r /initial/config.yaml ] || [ -L /initial/config.yaml ]; then
-            echo "请确认初始配置是 UID 10001 可读的普通文件" >&2
-            exit 1
-          fi
-          umask 077
-          cat /config/config.yaml /initial/config.yaml > /tmp/first.yaml
-          migrate -require-admin -config /tmp/first.yaml
-        else
-          migrate -config /config/config.yaml
-        fi
-        mv /config/initializing /config/initialized
-    volumes:
-      - ./initial:/initial:ro
-      - gateway-config:/config
-
-  admin:
-    <<: *backend
-    profiles: [tools]
-    command: ["sh", "/admin.sh"]
-    volumes:
-      - ./admin.sh:/admin.sh:ro
-      - gateway-config:/config:ro
-
-  api:
-    <<: *backend
-    command: ["server", "-config", "/config/config.yaml"]
-    depends_on:
-      postgres:
-        condition: service_healthy
-      migrate:
-        condition: service_completed_successfully
-    restart: unless-stopped
-    stop_grace_period: 40s
-    networks: [backend, console]
-    volumes:
-      - gateway-config:/config:ro
-      - gateway-keys:/config/config.yaml.state
-    healthcheck:
-      test: ["CMD", "curl", "--fail", "--silent", "--max-time", "3", "http://127.0.0.1:8080/healthz"]
-      interval: 10s
-      timeout: 5s
-      start_period: 10s
-      retries: 5
-
-  web:
-    image: ${PILAS_REGISTRY:-pi-las}-web:${PILAS_TAG:-local}
-    restart: unless-stopped
-    depends_on:
-      api:
-        condition: service_healthy
-    ports:
-      - "127.0.0.1:${PILAS_PORT:-13000}:3000"
-    networks: [console]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r => process.exit(r.status === 204 ? 0 : 1))"]
-      interval: 15s
-      timeout: 5s
-      start_period: 10s
-      retries: 5
-
-networks:
-  backend:
-  console:
-
-volumes:
-  postgres-data:
-  database-secrets:
-  gateway-config:
-  gateway-keys:
-PILAS_FILE
-    cat > config.example.yaml <<'PILAS_FILE'
-# 仅在首次创建网关配置时复制。数据库连接和控制台原点由部署脚本写入。
-listen_address: "0.0.0.0:8080"
-task_queue:
-  concurrency: 4
-PILAS_FILE
-    cat > init-db.sql <<'PILAS_FILE'
--- 仅在官方 PostgreSQL 镜像首次初始化空卷时执行。业务表全部由 Go 迁移命令管理。
-\set ON_ERROR_STOP on
-\set app_password `cat /run/secrets/app_password`
-CREATE ROLE pilas LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD :'app_password';
-CREATE DATABASE pilas OWNER pilas;
-PILAS_FILE
-    cat > prepare.sh <<'PILAS_FILE'
-#!/bin/sh
-# 离线准备数据库凭证和网关配置。持久卷不完整时停止，避免更换已有数据库的口令。
-set -eu
-umask 077
-
-# 只允许安全的原点字符进入 YAML，完整原点规则仍由网关校验。
-origin=${PILAS_ORIGIN:-http://127.0.0.1:$PILAS_PORT}
-case "$origin" in
-    *[!a-zA-Z0-9.:/-]*)
-        echo "请检查 PILAS_ORIGIN 和 PILAS_PORT" >&2
-        exit 1
-        ;;
-esac
-# 只有空卷可以进入首次部署。初始化中断时沿用已生成的文件与原数据库。
-if [ -f /config/initialized ]; then
-    if [ ! -f "$PGDATA/PG_VERSION" ] || [ ! -f /credentials/ready ] ||
-       [ ! -s /config/config.yaml ] || [ ! -f /keys/.volume ] ||
-       [ -e /config/initializing ]; then
-        echo "已有工作台缺少数据库、配置、凭证或密钥卷，请检查备份" >&2
-        exit 1
+# check_instance 严格读取安装器管理的字段，禁止把 .env 当成 shell 脚本执行。
+check_instance() {
+    if [[ ! -f .env || ! -f docker-compose.yml || ! -d initial || -L initial ]]; then
+        echo '请在 PI-LAS 实例目录中安装管理命令。' >&2
+        return 1
     fi
-elif [ ! -f /config/initializing ]; then
-    if [ -e "$PGDATA/PG_VERSION" ] || [ -e /credentials/ready ] ||
-       [ -e /config/config.yaml ] || [ -e /keys/.volume ]; then
-        echo "已有持久化数据缺少初始化标记，请检查备份" >&2
-        exit 1
+    current=$(sed -n 's/^PILAS_TAG=//p' .env)
+    project=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' .env)
+    if [[ ! $project =~ ^pi-las-[0-9a-f]{16}$ || ! $current =~ ^(sha-[0-9a-f]{40}|v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?)$ ]]; then
+        echo '请检查 .env 的项目名和版本。' >&2
+        return 1
     fi
-    touch /config/initializing
-    chown 10001:10001 /config/initializing
-elif [ -f "$PGDATA/PG_VERSION" ] && {
-    [ ! -f /credentials/ready ] || [ ! -s /config/config.yaml ] || [ ! -f /keys/.volume ]
-}; then
-    echo "首次初始化所需文件不完整，请检查备份" >&2
-    exit 1
-fi
-
-# 首次生成两个独立随机口令，PostgreSQL 降权后仍需读取初始化文件。
-if [ ! -f /credentials/ready ]; then
-    for file in postgres_password app_password; do
-        password=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
-        test "${#password}" = 48
-        printf '%s\n' "$password" > "/credentials/$file"
-        chown postgres:postgres "/credentials/$file"
-    done
-    touch /credentials/ready
-fi
-test -s /credentials/postgres_password
-password=$(cat /credentials/app_password)
-test "${#password}" = 48
-
-# 普通启动不重写配置。显式更改入口时只更新部署管理的原点，保留其他字段。
-if [ -f /config/config.yaml ]; then
-    if ! grep -Fxq "console_origin: \"$origin\"" /config/config.yaml; then
-        grep -q '^console_origin:' /config/config.yaml
-        sed "s|^console_origin:.*|console_origin: \"$origin\"|" /config/config.yaml > /config/config.tmp
-        chown 10001:10001 /config/config.tmp
-        mv /config/config.tmp /config/config.yaml
-    fi
-    exit 0
-fi
-
-# 网关只读配置，密钥目录由网关用户独占。原子替换避免中断留下半份 YAML。
-mkdir -p /config/config.yaml.state
-chown 10001:10001 /config /keys
-chmod 700 /config /keys
-# 首次迁移成功后，即使网关还没来得及生成密钥，也能辨认原来的卷。
-touch /keys/.volume
-chown 10001:10001 /keys/.volume
-cat /config.example.yaml > /config/config.tmp
-cat >> /config/config.tmp <<EOF_CONFIG
-database_url: "postgres://pilas:$password@postgres:5432/pilas?sslmode=disable"
-console_origin: "$origin"
-EOF_CONFIG
-chown 10001:10001 /config/config.tmp
-mv /config/config.tmp /config/config.yaml
-PILAS_FILE
-    cat > admin.sh <<'PILAS_FILE'
-#!/bin/sh
-# 仅在一次性容器内收集首位管理员信息。临时 YAML 随容器的 tmpfs 一起销毁。
-set -eu
-umask 077
-printf '管理员邮箱 / Email: '
-IFS= read -r email
-if [ -t 0 ]; then
-    trap 'stty echo' EXIT
-    trap 'exit 1' HUP INT TERM
-    stty -echo
-fi
-printf '密码 / Password (min 12 characters, max 72 bytes): '
-IFS= read -r password
-printf '\n确认密码 / Repeat password: '
-IFS= read -r confirmation
-printf '\n'
-if [ -t 0 ]; then
-    stty echo
-    trap - EXIT HUP INT TERM
-fi
-if [ -z "$email" ] || [ -z "$password" ] || [ "$password" != "$confirmation" ]; then
-    echo '请填写邮箱并两次输入相同的密码 / Check email and password confirmation.' >&2
-    exit 1
-fi
-
-# 输入逐行读取，拒绝控制字符，用两个单引号转义 YAML 单引号。
-if printf '%s' "$email$password" | LC_ALL=C grep -q '[[:cntrl:]]'; then
-    echo '输入包含控制字符 / Invalid control character.' >&2
-    exit 1
-fi
-{
-    cat /config/config.yaml
-    printf "admin:\n  name: Admin\n  email: '%s'\n  password: '%s'\n" \
-        "$(printf '%s' "$email" | sed "s/'/''/g")" \
-        "$(printf '%s' "$password" | sed "s/'/''/g")"
-} > /tmp/admin.yaml
-# 成功时只显示登录提示，失败时保留迁移编号和诊断信息。
-if ! migrate -admin-only -config /tmp/admin.yaml 2>/tmp/migrate.log; then
-    cat /tmp/migrate.log >&2
-    echo '请检查邮箱、密码要求及上方错误信息。 / Check the error, email and password requirements.' >&2
-    exit 1
-fi
-echo '管理员已就绪，已有账号和密码保持不变。 / Administrator ready. Existing credentials are unchanged.'
-PILAS_FILE
-    cat > initial/config.example.yaml <<'PILAS_FILE'
-# 可选。复制为同目录下的 config.yaml，填写首位管理员，仅在首次部署时使用。
-admin:
-  email: ""
-  name: ""
-  password: ""
-PILAS_FILE
 }
 
-# 完整接收脚本后才进入安装步骤，避免管道中断时执行未完成的命令。
+# instance_info 网络不可用时仍可查看本地版本、监听地址及容器健康状态。
+instance_info() {
+    local latest source
+    show_access
+    printf '实例目录：%s\n项目名：%s\n当前版本：%s\n' "$PWD" "$project" "$current"
+    docker compose ps -a --format 'table {{.Service}}\t{{.Status}}\t{{.Ports}}'
+    if latest=$(latest_release); then
+        printf '最新发布：%s\n' "$latest"
+    fi
+    if source=$(main_revision); then
+        printf 'main 源码：%s\n' "$source"
+    else
+        echo '无法读取 main 源码版本。' >&2
+    fi
+}
+
+# compare_release 以提交祖先关系拒绝倒退、分叉和无法确认的升级。
+compare_release() {
+    local url response pattern
+    url="https://api.github.com/repos/$repository/compare/${current#sha-}...${1#sha-}?per_page=1"
+    pattern='"status"[[:space:]]*:[[:space:]]*"(ahead|behind|identical|diverged)"'
+    if ! response=$(wget -q -T 20 -t 3 -O- "$url") || [[ ! $response =~ $pattern ]]; then
+        echo '无法核对版本先后，未修改实例。' >&2
+        return 1
+    fi
+    printf '%s\n' "${BASH_REMATCH[1]}"
+}
+
+# copy_release 只替换安装器拥有的文件，绝不覆盖 initial/config.yaml 或其他私有文件。
+copy_release() {
+    local source=$1 target=$2 file
+    for file in docker-compose.yml config.example.yaml init-db.sql prepare.sh admin.sh initial/config.example.yaml .env; do
+        if [[ -L "$source/$file" || -L "$target/$file" || -d "$target/$file" ]]; then
+            printf '部署文件类型异常：%s\n' "$file" >&2
+            return 1
+        fi
+        cp -p "$source/$file" "$target/$file" || return 1
+    done
+}
+
+# prepare_backup 仅对部署者开放备份目录，保留原部署文件用于故障恢复。
+prepare_backup() {
+    backup=$(mktemp -d "$PWD/backup.XXXXXXXX")
+    mkdir "$backup/initial"
+    copy_release . "$backup"
+    printf '本次备份：%s\n' "$backup"
+}
+
+# backup_instance 使用 PostgreSQL 一致性快照和只读密钥归档，不导出七牛对象。
+backup_instance() {
+    local backup=$1
+    docker compose exec -T postgres pg_dump -U postgres -Fc pilas > "$backup/pilas.dump"
+    docker compose exec -T postgres pg_restore --list < "$backup/pilas.dump" >/dev/null
+    docker compose run --rm --no-deps -T --entrypoint tar prepare -C /keys -cf - . > "$backup/keys.tar"
+    if [[ $(tar -tf "$backup/keys.tar" | grep -c '\.key$') -ne 3 ]]; then
+        echo '网关密钥备份不完整，操作中止。' >&2
+        return 1
+    fi
+}
+
+# switch_release 切换前已完成镜像拉取。事务提交后禁止用旧服务打开新结构。
+switch_release() (
+    local staging=$1 backup
+    prepare_backup
+    # 失败时先保留主错误，再尝试恢复应用。仅迁移成功之前使用旧版。
+    trap 'restore_release "$backup" "$?"' EXIT
+    docker compose stop web api
+    backup_instance "$backup"
+    copy_release "$staging" .
+    docker compose run --rm --no-deps -T migrate migrate -config /config/config.yaml
+    trap - EXIT
+    if ! docker compose up -d --wait --wait-timeout 180; then
+        echo '迁移已成功，保留新版。请检查日志后在实例目录执行 docker compose up -d --wait 重试。' >&2
+        return 1
+    fi
+)
+
+# restore_release 只恢复部署文件和运行进程，不回灌数据库、不删除持久卷。
+restore_release() {
+    local backup=$1 result=$2
+    echo '升级中断，正在恢复原部署。' >&2
+    if ! copy_release "$backup" . || ! docker compose up -d --wait --wait-timeout 180; then
+        printf '恢复失败，请检查实例日志与备份 %s。\n' "$backup" >&2
+    fi
+    return "$result"
+}
+
+# lock_instance 串行执行运维写操作，锁随命令进程退出释放。
+lock_instance() {
+    exec 9< .
+    if ! flock -n 9; then
+        echo '无法获得实例锁，请确认已安装 flock 且其他管理操作已结束。' >&2
+        return 1
+    fi
+}
+
+# upgrade_instance 每次重新解析最新发布，拉取成功前保持原服务在线。
+upgrade_instance() (
+    local latest relation staging source
+    check_docker
+    latest=$(latest_release)
+    printf '当前版本：%s\n最新发布：%s\n' "$current" "$latest"
+    if source=$(main_revision) && [[ $source != "$latest" ]]; then
+        printf 'main 源码为 %s，尚无对应的成功发布记录。\n' "$source"
+    fi
+    if [[ $current == "$latest" ]]; then
+        echo '已是最新发布版本。'
+        return 0
+    fi
+    relation=$(compare_release "$latest")
+    case $relation in
+        behind|identical)
+            echo '当前实例已包含最新发布，不降级。'
+            return 0
+            ;;
+        diverged)
+            echo '版本历史已分叉，未修改实例。' >&2
+            return 1
+            ;;
+    esac
+    umask 022
+    staging=$(mktemp -d "$PWD/.upgrade.XXXXXXXX")
+    trap 'rm -rf -- "$staging"' EXIT
+    (
+        cd "$staging"
+        mkdir initial
+        download_release "$latest"
+        # 沿用实例的项目名、端口、原点和其他自定义变量，不继承本地构建镜像前缀。
+        sed -e '/^PILAS_TAG=/d' -e '/^PILAS_REGISTRY=/d' ../.env >> .env
+        docker compose config --quiet
+        docker compose pull postgres api web
+    )
+    switch_release "$staging"
+    printf '升级成功：%s\n' "$latest"
+)
+
+# show_access 只显示公开入口与实际回环地址，绝不打印凭证或完整环境。
+show_access() {
+    local port public
+    port=$(sed -n 's/^PILAS_PORT=//p' .env)
+    public=$(sed -n 's/^PILAS_PUBLIC_URL=//p' .env)
+    if [[ $public =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]]; then
+        printf '公网登录：%s/login\n' "$public"
+    fi
+    if [[ ${port:-13000} =~ ^[0-9]+$ ]]; then
+        printf '本机登录：http://127.0.0.1:%s/login\n' "${port:-13000}"
+    fi
+}
+
+# show_panel 常用操作可按编号或名称执行，非交互终端也能阅读。
+show_panel() {
+    printf '\n  PI-LAS  工作台管理  ·  %.12s\n' "$current"
+    echo '  ────────────────────────────────────────────'
+    show_access
+    echo '  ────────────────────────────────────────────'
+    echo '  1  实例信息  info        5  网关日志  logs'
+    echo '  2  启动服务  start       6  备份数据  backup'
+    echo '  3  停止服务  stop        7  升级版本  upgrade'
+    echo '  4  重启应用  restart     8  首位管理员 admin'
+    echo '  0  退出'
+    echo '  ────────────────────────────────────────────'
+}
+
+# panel_loop 每次在独立进程中执行操作，失败返回菜单，不影响子命令的错误退出。
+panel_loop() {
+    local choice answer
+    while true; do
+        check_instance
+        show_panel
+        printf '请选择 [0-8]：'
+        if ! IFS= read -r choice; then
+            return 0
+        fi
+        case $choice in
+            0|q|exit)
+                return 0
+                ;;
+            3|stop|4|restart|7|upgrade|uprade)
+                printf '操作可能中断服务，请确认在途任务已结束。继续？[y/N] '
+                if ! IFS= read -r answer || [[ $answer != y && $answer != Y ]]; then
+                    echo '已取消。'
+                    continue
+                fi
+                ;;
+            "")
+                continue
+                ;;
+        esac
+        if ! "$script" "$choice"; then
+            echo '操作失败，请检查上方提示。' >&2
+        fi
+    done
+}
+
+# manage_instance 从命令文件真实路径定位部署，直接调用和交互菜单共用同一分发。
+manage_instance() {
+    local script current project backup
+    script=$(realpath "$0")
+    cd "$(dirname "$script")/.."
+    clean_environment
+    if [[ $# -eq 0 ]]; then
+        panel_loop
+        return
+    fi
+    if [[ $# -ne 1 ]]; then
+        echo '每次只能指定一个操作，请执行 pi-las 查看菜单。' >&2
+        return 2
+    fi
+    case "$1" in
+        2|start|3|stop|4|restart|6|backup|7|upgrade|uprade|8|admin)
+            lock_instance
+            ;;
+    esac
+    check_instance
+    case "$1" in
+        1|info)
+            instance_info
+            ;;
+        2|start)
+            docker compose up -d --wait --wait-timeout 180
+            ;;
+        3|stop)
+            docker compose stop web api postgres
+            ;;
+        4|restart)
+            docker compose stop web api
+            docker compose up -d --wait --wait-timeout 180
+            ;;
+        5|logs)
+            docker compose logs --tail=50 api
+            ;;
+        6|backup)
+            prepare_backup
+            backup_instance "$backup"
+            echo '数据库与密钥已备份，请加密后另存。'
+            ;;
+        7|upgrade|uprade)
+            upgrade_instance
+            ;;
+        8|admin)
+            docker compose run --rm admin
+            ;;
+        --help|-h)
+            show_panel
+            ;;
+        *)
+            echo '无效操作，请执行 pi-las 查看菜单。' >&2
+            return 2
+            ;;
+    esac
+}
+
+# write_command 管道安装没有可复制的脚本文件，只输出管理命令需要的函数。
+write_command() {
+    local file
+    if [[ -L bin || -d bin/pi-las ]]; then
+        echo '请检查实例 bin 目录和 pi-las 文件类型。' >&2
+        return 1
+    fi
+    mkdir -p bin
+    file=$(mktemp bin/.pi-las.XXXXXXXX)
+    {
+        printf '#!/usr/bin/env bash\n# PI-LAS 实例管理命令，由安装脚本生成。\nset -euo pipefail\n'
+        printf 'readonly repository=%q\n' "$repository"
+        declare -f check_docker clean_environment latest_release main_revision download_release \
+            check_instance instance_info compare_release copy_release backup_instance \
+            prepare_backup restore_release switch_release lock_instance upgrade_instance \
+            show_access show_panel panel_loop manage_instance
+        printf 'manage_instance "$@"\n'
+    } > "$file"
+    bash -n "$file"
+    chmod 755 "$file"
+    mv -f "$file" bin/pi-las
+}
+
+# install_command 不提权、不替换其他实例或已有的同名命令。
+install_command() {
+    local directory=${PILAS_BIN_DIR:-}
+    if [[ -z $directory ]]; then
+        if [[ $EUID == 0 ]]; then
+            directory=/usr/local/bin
+        else
+            directory=$HOME/.local/bin
+        fi
+    fi
+    if [[ ! $directory = /* ]]; then
+        echo 'PILAS_BIN_DIR 必须是绝对路径。' >&2
+        return 1
+    fi
+    write_command
+    mkdir -p "$directory"
+    if [[ ! "$directory/pi-las" -ef "$PWD/bin/pi-las" ]]; then
+        if [[ -e "$directory/pi-las" || -L "$directory/pi-las" ]]; then
+            printf '已保留原命令，请使用 %s/bin/pi-las 管理本实例。\n' "$PWD" >&2
+            return 0
+        fi
+        ln -s "$PWD/bin/pi-las" "$directory/pi-las"
+    fi
+    printf '输入 pi-las 打开管理面板。命令路径：%s/pi-las\n' "$directory"
+    if [[ :$PATH: != *":$directory:"* ]]; then
+        printf '请把 %s 加入 PATH，或直接使用命令的绝对路径。\n' "$directory"
+    fi
+}
+
+readonly repository=sunqirui1987/pi-las
+
+# write_release_files 仓库入口每次查询最新发布。Release 附件由打包器替换此函数。
+write_release_files() {
+    local version=${PILAS_VERSION:-} source
+    if [[ -z $version ]]; then
+        version=$(latest_release)
+        if source=$(main_revision) && [[ $source != "$version" ]]; then
+            printf 'main 源码为 %s，正在使用最新成功发布的镜像 %s。\n' "$source" "$version"
+        fi
+    fi
+    download_release "$version"
+}
+
+# 管道完整接收入口后才允许创建或操作实例。
 {
     install_pilas "$@"
 }

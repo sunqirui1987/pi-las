@@ -21,8 +21,8 @@ func (s *Service) publish(
 	steps []entity.WorkflowRunStep,
 	plan operatortask.WorkflowSnapshot,
 ) error {
-	snapshot := plan.ResultSnapshot
-	if err := s.datasets.VerifyWorkflowInput(ctx, row.InputID, snapshot); err != nil {
+	snapshot := plan.WorkflowInput
+	if err := s.datasets.VerifyWorkflowInput(ctx, snapshot.Bindings); err != nil {
 		return s.stopIfRejected(ctx, row, nil, err)
 	}
 	release, err := s.flows.Release(ctx, row.WorkspaceID, row.WorkflowID, row.ReleaseVersion)
@@ -54,10 +54,10 @@ func (s *Service) publish(
 		if _, err := s.accounts.ResolveWorkspace(tx, row.Subject, row.WorkspaceID); err != nil {
 			return err
 		}
-		if err := s.datasets.CheckWorkflowBinding(tx, row.InputID, snapshot); err != nil {
+		if err := s.datasets.CheckWorkflowBinding(tx, snapshot.Bindings); err != nil {
 			return err
 		}
-		if err := s.datasets.PublishWorkflowResult(tx, resultID, release.Name+" · 运行结果", snapshot); err != nil {
+		if err := s.datasets.PublishWorkflowResult(tx, resultID, release.Name+" · 运行结果", snapshot.ResultSnapshot); err != nil {
 			return err
 		}
 		now := time.Now().UTC()
@@ -78,16 +78,16 @@ func (s *Service) finishLocal(
 	ctx context.Context,
 	row entity.WorkflowRun,
 	steps []entity.WorkflowRunStep,
-	snapshot dataset.ResultSnapshot,
+	snapshot dataset.WorkflowInput,
 ) error {
-	if err := s.datasets.VerifyWorkflowInput(ctx, row.InputID, snapshot); err != nil {
+	if err := s.datasets.VerifyWorkflowInput(ctx, snapshot.Bindings); err != nil {
 		return s.stopIfRejected(ctx, row, nil, err)
 	}
 	err := s.repo.Advance(ctx, row, func(tx context.Context, current *entity.WorkflowRun) error {
 		if _, err := s.accounts.ResolveWorkspace(tx, row.Subject, row.WorkspaceID); err != nil {
 			return err
 		}
-		if err := s.datasets.CheckWorkflowBinding(tx, row.InputID, snapshot); err != nil {
+		if err := s.datasets.CheckWorkflowBinding(tx, snapshot.Bindings); err != nil {
 			return err
 		}
 		now := time.Now().UTC()

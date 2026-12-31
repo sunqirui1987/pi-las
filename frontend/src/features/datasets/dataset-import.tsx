@@ -20,7 +20,7 @@ import {
 } from "./recording-directory-field";
 import { consoleRecordingSource } from "./recording-directory";
 import { useRecordingDirectory } from "./use-recording-directory";
-import { formatLabel } from "./dataset-metadata";
+import { RecordingFormat, mismatchedFormat } from "./recording-format";
 import { useDatasetImport } from "./use-dataset-import";
 import "./dataset-import.css";
 
@@ -82,9 +82,8 @@ export function DatasetImportDialog({
   const name = editedName ?? folder?.slice(0, 120) ?? "";
   const [expected, setExpected] = useState("");
   const emptyRoot = locations.loading ? "正在读取…" : "暂无可选位置";
-  const hint = recordingFormats.find((item) => item.id === expected)?.hint;
   const actual = recording.checked.value?.format;
-  const mismatch = Boolean(expected && actual && actual !== expected);
+  const mismatch = mismatchedFormat(expected, actual);
   const directory =
     recording.binding && !mismatch
       ? { ...recording.binding, expected_format: expected || undefined }
@@ -186,22 +185,14 @@ export function DatasetImportDialog({
               </label>
             </>
           )}
-          <label className="dataset-import-field">
-            数据格式
-            <select
-              value={expected}
-              onChange={(event) => {
-                setExpected(event.target.value);
-                action.reset();
-              }}
-            >
-              {recordingFormats.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <RecordingFormat
+            expected={expected}
+            actual={actual}
+            onChange={(value) => {
+              setExpected(value);
+              action.reset();
+            }}
+          />
           <label className="dataset-import-field">
             录制来源
             <select
@@ -224,7 +215,9 @@ export function DatasetImportDialog({
               ))}
             </select>
           </label>
-          {hint && <p className="dataset-import-hint">{hint}</p>}
+          <p className="dataset-import-hint dataset-import-full">
+            登记保留原件。工作流统一输出 LeRobot V3。
+          </p>
           <ResourceFeedback {...locations} />
           {locations.value && roots.length === 0 && (
             <p className="dataset-import-hint">
@@ -251,12 +244,6 @@ export function DatasetImportDialog({
                 }}
                 onSelect={selectDirectory}
               />
-              {mismatch && (
-                <Feedback kind="error">
-                  目录实际为 {formatLabel(actual)}
-                  ，与所选格式不符。请切换数据格式或更换目录。
-                </Feedback>
-              )}
               {recording.candidate && !mismatch && (
                 <DirectoryStatus
                   checked={recording.checked}

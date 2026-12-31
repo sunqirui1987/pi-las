@@ -184,9 +184,15 @@ test("搜索、换绑及删除录制登记", async (t) => {
   await click("清空条件");
   await click("编辑");
   await screen.findByDisplayValue("table/");
+  handlers[directoryCheck] = { ...checked, format: "LEROBOT_V3" };
   fill(directoryInput, "new");
   await click("校验目录");
   await screen.findByText(/校验通过/);
+  const format = screen.getByLabelText("数据格式");
+  fireEvent.change(format, { target: { value: "MCAP" } });
+  await screen.findByText(/目录实际为 LeRobot/);
+  assert.equal(element("dialog button[type=submit]").disabled, true);
+  fireEvent.change(format, { target: { value: "LEROBOT_V3" } });
   fireEvent.change(screen.getByLabelText("显示名称（可选）"), {
     target: { value: "搬运" },
   });
@@ -198,6 +204,7 @@ test("搜索、换绑及删除录制登记", async (t) => {
   const change = calls.find((c) => c.key === patch).body;
   assert.deepEqual(change.directory.previous_location, dataset.location);
   assert.equal(change.directory.location.prefix, "raw/new/");
+  assert.equal(change.directory.expected_format, "LEROBOT_V3");
   await click("删除");
   await click("确认删除");
   await until(() => calls.some((c) => c.key === "DELETE " + detail));

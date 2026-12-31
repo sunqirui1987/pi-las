@@ -37,7 +37,7 @@ type Prepared struct {
 	calls    map[int]operatortask.EpisodeCall
 	scope    Scope
 	request  Request
-	snapshot dataset.ResultSnapshot
+	snapshot dataset.WorkflowInput
 	steps    []entity.WorkflowRunStep
 }
 
@@ -135,10 +135,10 @@ func (s *Service) resolveData(ctx context.Context, plan *graph.Plan, input Reque
 		snapshot, err := s.datasets.CaptureWorkflowInput(ctx, ids[node])
 		if err != nil {
 			var problem *domain.Error
-			if errors.As(err, &problem) && problem.Code == "INVALID_INPUT" && problem.Field == "format" {
-				issue := domain.Problem("INVALID_GRAPH", "format", "该数据集可在画布预览。当前工作流需要带 Episode 视频索引的输入，无法直接处理原始录制。")
+			if errors.As(err, &problem) && (problem.Code == "INVALID_INPUT" && problem.Field == "format" || problem.Code == "INVALID_SAMPLE") {
+				issue := domain.Problem("INVALID_GRAPH", "format", problem.Message)
 				issue.NodeID = node
-				return graph.Data{}, issue
+				return graph.Data{}, errors.Join(issue, err)
 			}
 			return graph.Data{}, err
 		}

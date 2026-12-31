@@ -174,28 +174,19 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 }
 
 // Sealed 核验发起人及封存状态，提供登记所需的设备与录制信息。
-func (s *Service) Sealed(ctx context.Context, id string) (Summary, string, error) {
+func (s *Service) Sealed(ctx context.Context, id string) (Summary, error) {
 	actor, err := auth.RequireMember(ctx)
 	if err != nil {
-		return Summary{}, "", err
+		return Summary{}, err
 	}
 	row, err := s.repo.Recording(ctx, actor, id)
 	if err != nil {
-		return Summary{}, "", err
+		return Summary{}, err
 	}
-	if outputFormat(row) == entity.DatasetFormat {
-		return summary(row), entity.DatasetFormat, nil
+	if outputFormat(row) != entity.DatasetFormat {
+		return Summary{}, conflict()
 	}
-	var begin Begin
-	if err := json.Unmarshal(row.Declaration, &begin); err != nil {
-		return Summary{}, "", err
-	}
-	for _, stream := range begin.Streams {
-		if stream.Encoding == "cdr" {
-			return summary(row), "ROS2_CDR", nil
-		}
-	}
-	return summary(row), "JSONL", nil
+	return summary(row), nil
 }
 
 // receiving 停止请求后仍允许设备排空缓存并提交最终清单。

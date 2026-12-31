@@ -1,5 +1,4 @@
 /** 连接控制台数据集接口。 */
-import type { RecordingIndex } from "./recording";
 import { jsonBody, jsonWrite, request, send } from "../shared/http";
 
 /** 目录引用只包含业务位置，不含地址或凭证。 */
@@ -14,13 +13,13 @@ export type RecordingOrigin = { device?: string; recorded_at?: string };
 
 /** 待绑定记录没有位置；已有录制引用实际位置。 */
 export type Dataset = RecordingOrigin & {
-  preview_kind?: "recording" | "containers" | "episodes";
+  preview_kind?: "containers" | "episodes";
   duration_ns?: number;
   dataset_id: string;
   name: string;
   display_name?: string;
   location?: DatasetLocation;
-  source: "KODO" | "UNBOUND" | "CAPTURE";
+  source: "KODO" | "UNBOUND" | "CAPTURE" | "MULTIPLE";
   format?: string;
   episodes?: number;
   is_result?: boolean;
@@ -100,7 +99,7 @@ export type WorkflowAnnotation = {
 
 /** 列表与视频共用样本修订，防止换绑后播放旧索引指向的录像。 */
 export type PreviewSample = {
-  origin?: { dataset_id: string; episode: number };
+  origin?: { dataset_id: string; source_key: string; episode: number };
   sample_id: string;
   input_revision: string;
   episode: Episode;
@@ -110,7 +109,6 @@ export type PreviewSample = {
 /** 一页 Episode 概要，不下发轨迹正文、源地址或凭证。 */
 export type DatasetPreview = {
   format?: string;
-  recording?: RecordingIndex;
   containers?: { name: string; size: number; detail: string }[];
   topics?: { name: string; type: string; encoding: string; samples: number }[];
   samples: PreviewSample[];

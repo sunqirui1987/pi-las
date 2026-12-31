@@ -6,17 +6,12 @@ import {
   CalendarDays,
   Cpu,
   Database,
-  Download,
   FileCode2,
   Folder,
   Timer,
 } from "lucide-react";
 import "./dataset-detail.css";
-import {
-  type Dataset,
-  getDataset,
-  datasetDownloadURL,
-} from "../../adapters/datasets/datasets";
+import { type Dataset, getDataset } from "../../adapters/datasets/datasets";
 import { Feedback } from "../../components/feedback";
 import {
   recordingTime,
@@ -107,16 +102,6 @@ export function DatasetDetail({ id }: { id: string }) {
         back={{ href: "/datasets", label: "返回数据集" }}
         action={
           <>
-            {item?.source === "CAPTURE" && (
-              <a
-                className="primary icon-button recording-download"
-                download
-                href={datasetDownloadURL(id)}
-              >
-                <Download size={16} aria-hidden />
-                下载采集原件
-              </a>
-            )}
             {item?.source === "UNBOUND" && (
               <button
                 type="button"

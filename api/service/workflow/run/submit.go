@@ -20,7 +20,7 @@ func (s *Service) Submit(ctx context.Context, input Prepared, requestID string) 
 	if scope != input.scope || len(input.snapshot.Samples) == 0 {
 		return View{}, domain.Problem("FORBIDDEN", "", "运行预检不适用于当前请求")
 	}
-	if err := s.datasets.CheckWorkflowBinding(ctx, input.request.DatasetID, input.snapshot); err != nil {
+	if err := s.datasets.CheckWorkflowBinding(ctx, input.snapshot.Bindings); err != nil {
 		return View{}, err
 	}
 	if err := s.nodes.CheckDependencies(ctx, scope.Workspace, input.plan); err != nil {

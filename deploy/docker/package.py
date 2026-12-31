@@ -34,6 +34,9 @@ def installer(repository: str, version: str) -> str:
     # 与仓库入口共用安装和启动逻辑，仅将在线下载函数替换为固定版本的公开文件。
     entry = (SOURCE.parents[1] / "install.sh").read_text(encoding="utf-8")
     script = entry[: entry.index("\nwrite_release_files() {")]
+    script = script.replace(
+        "readonly repository=sunqirui1987/pi-las", f"readonly repository={repository}"
+    )
     script += "\nwrite_release_files() {\n"
     for name, content in files.items():
         if "PILAS_FILE" in content.splitlines() or not content.endswith("\n"):

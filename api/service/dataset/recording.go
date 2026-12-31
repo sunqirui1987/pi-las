@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
-
 	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/formats/lerobot"
 	"github.com/sunqirui1987/pi-las/api/storage"
 )
@@ -18,6 +17,7 @@ const readTimeout = 30 * time.Second
 
 // recordingSample 为 LeRobot 索引附上平台预览使用的身份与修订。
 type recordingSample struct {
+	files    *recordingFiles
 	ID       string
 	Revision string
 	// Record 保存解析出的 Episode 与对象引用。
@@ -25,18 +25,20 @@ type recordingSample struct {
 }
 
 // readRecordingSamples 按当前授权读取完整索引，并生成有序的 Episode 样本。
-func (s *DatasetService) readRecordingSamples(ctx context.Context, workspaceID string, location storage.Location) ([]recordingSample, error) {
-	objects, err := s.objects(ctx, workspaceID, location)
+func (s *DatasetService) readRecordingSamples(ctx context.Context, workspaceID string, location storage.Location, expected string) ([]recordingSample, error) {
+	files, err := s.openRecording(ctx, workspaceID, location, expected)
 	if err != nil {
 		return nil, err
 	}
-	records, err := lerobot.Scan(ctx, s, workspaceID, location, objects)
+	records, err := files.scan(ctx)
 	if err != nil {
 		return nil, err
 	}
 	samples := make([]recordingSample, 0, len(records))
 	for _, record := range records {
-		samples = append(samples, sampleFor(location, record))
+		sample := sampleFor(location, record)
+		sample.files = files
+		samples = append(samples, sample)
 	}
 	return samples, nil
 }

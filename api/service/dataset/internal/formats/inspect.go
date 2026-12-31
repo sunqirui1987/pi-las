@@ -31,6 +31,7 @@ type ContainerFile struct {
 
 // Report 区分有语义索引的 Episode 和仅核对过容器的文件。
 type Report struct {
+	Messages   *int64          `json:"-"`
 	Containers []ContainerFile `json:"-"`
 	Topics     []rosbag2.Topic `json:"-"`
 	Detail     string          `json:"detail,omitempty"`
@@ -92,6 +93,7 @@ func Inspect(ctx context.Context, reader Reader, workspace string, root storage.
 		if err != nil {
 			return Report{}, err
 		}
+		report.Messages = bag.Messages
 		report.Topics = bag.Topics
 		report.RecordedAt = bag.RecordedAt
 		report.DurationNS = bag.DurationNS

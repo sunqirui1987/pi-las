@@ -71,16 +71,17 @@ func (s *DatasetService) Export(ctx context.Context, id, connection string) (rec
 			logger.With("verified_files", d.Receipt.Files).LogAttrs(ctx, slog.LevelWarn, "dataset.export_failed", logging.ErrorAttrs(err)...)
 		}
 	}()
+	bindings := []InputRevision{FreezeInput(item.ID, *item.Result)}
 	locations := item.Result.Sources
 	if len(locations) == 0 {
-		locations = map[string]storage.Location{"": item.Location}
+		locations = map[string]storage.Location{"": item.Result.Location}
 	}
 	for _, location := range locations {
 		if root.Bucket == location.Bucket && (strings.HasPrefix(d.Receipt.Prefix, location.Prefix) || strings.HasPrefix(location.Prefix, d.Receipt.Prefix)) {
 			return receipt, domain.Problem("INVALID_INPUT", "connection_id", "结果目录不能与录制目录重叠")
 		}
 	}
-	if err := s.VerifyWorkflowInput(ctx, item.ID, *item.Result); err != nil {
+	if err := s.VerifyWorkflowInput(ctx, bindings); err != nil {
 		return receipt, err
 	}
 	logger.InfoContext(ctx, "dataset.export_started", "episodes", len(item.Result.Samples), "sources", len(locations))
@@ -105,7 +106,7 @@ func (s *DatasetService) Export(ctx context.Context, id, connection string) (rec
 			origins = append(origins, *sample.Origin)
 		}
 	}
-	if err := s.VerifyWorkflowInput(ctx, item.ID, *item.Result); err != nil {
+	if err := s.VerifyWorkflowInput(ctx, bindings); err != nil {
 		return receipt, err
 	}
 	manifest, err := json.Marshal(struct {
@@ -132,11 +133,11 @@ func (s *DatasetService) exportRecording(
 	location storage.Location,
 	samples []PreviewSample,
 ) error {
-	objects, err := s.objects(ctx, d.Workspace, location)
+	files, err := s.openRecording(ctx, d.Workspace, location, "")
 	if err != nil {
 		return err
 	}
-	records, err := lerobot.Scan(ctx, s, d.Workspace, location, objects)
+	records, err := files.scan(ctx)
 	if err != nil {
 		return err
 	}
@@ -164,12 +165,12 @@ func (s *DatasetService) exportRecording(
 
 	// 不拷贝同前缀下的其他资料，只复制索引实际引用的分片与标准统计文件。
 	var info []byte
-	for _, object := range objects {
+	for _, object := range files.objects {
 		key := strings.TrimPrefix(object.Key, location.Prefix)
 		if !allowed[object.Key] && key != "meta/stats.json" {
 			continue
 		}
-		body, err := s.ReadSmall(ctx, d.Workspace, location, object, maxVideoBytes)
+		body, err := files.ReadSmall(ctx, d.Workspace, location, object, maxVideoBytes)
 		if err != nil {
 			return err
 		}

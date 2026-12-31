@@ -27,28 +27,32 @@ func (s *DatasetService) resolveEpisode(ctx context.Context, workspaceID, id str
 	if err := item.requireEpisodes(); err != nil {
 		return resolvedEpisode{}, err
 	}
-	if item.Result != nil && !slices.ContainsFunc(item.Result.Samples, func(sample PreviewSample) bool {
-		return sample.Episode.Index == int64(episode) && sample.Revision == revision
-	}) {
-		return resolvedEpisode{}, previewRevisionChanged()
-	}
 	location := item.InputLocation()
-	if item.Result != nil && len(item.Result.Sources) > 0 {
-		if err := s.authorizeResult(ctx, workspaceID, *item.Result); err != nil {
-			return resolvedEpisode{}, err
-		}
-		for _, sample := range item.Result.Samples {
-			if sample.Episode.Index == int64(episode) && sample.Origin != nil {
-				location = item.Result.Sources[sample.Origin.DatasetID]
-				episode = int(sample.Origin.Episode)
-				break
-			}
-		}
-		if !location.Valid() {
+	var samples []recordingSample
+	if item.Result != nil {
+		index := slices.IndexFunc(item.Result.Samples, func(sample PreviewSample) bool {
+			return sample.Episode.Index == int64(episode) && sample.Revision == revision
+		})
+		if index < 0 {
 			return resolvedEpisode{}, previewRevisionChanged()
 		}
+		if len(item.Result.Sources) > 0 {
+			origin := item.Result.Samples[index].Origin
+			if origin == nil {
+				return resolvedEpisode{}, previewRevisionChanged()
+			}
+			location = item.Result.Sources[origin.SourceKey]
+			if !location.Valid() {
+				return resolvedEpisode{}, previewRevisionChanged()
+			}
+			episode = int(origin.Episode)
+			samples, err = s.verifySources(ctx, workspaceID, *item.Result, origin.SourceKey)
+		} else {
+			samples, err = s.readRecordingSamples(ctx, workspaceID, location, "")
+		}
+	} else {
+		samples, err = s.readRecordingSamples(ctx, workspaceID, location, item.Format)
 	}
-	samples, err := s.readRecordingSamples(ctx, workspaceID, location)
 	if err != nil {
 		return resolvedEpisode{}, err
 	}
@@ -91,8 +95,11 @@ func (s *DatasetService) PreviewTrajectory(ctx context.Context, id string, episo
 	if start >= int(sample.Episode.Length) || sample.Episode.TrajectoryWindow == 0 {
 		return Trajectory{}, domain.Problem("INVALID_INPUT", "start", "当前 Episode 没有对应的轨迹帧")
 	}
-	trajectory, err := sample.ReadTrajectory(read, s, actor.WorkspaceID, resolved.location, start)
+	trajectory, err := sample.ReadTrajectory(read, sample.files, actor.WorkspaceID, resolved.location, start)
 	if err != nil {
+		return Trajectory{}, err
+	}
+	if err := sample.files.verify(read, sample.Objects); err != nil {
 		return Trajectory{}, err
 	}
 	current, err := s.repository.Dataset(read, actor.WorkspaceID, id)

@@ -27,7 +27,7 @@ func (s *Service) findArtifact(
 	ctx context.Context,
 	scope Scope,
 	datasetID string,
-	snapshot dataset.ResultSnapshot,
+	snapshot dataset.WorkflowInput,
 	calls map[int]operatortask.EpisodeCall,
 	group, steps []entity.WorkflowRunStep,
 ) (*entity.WorkflowNodeResult, error) {
@@ -90,16 +90,16 @@ func pinnedSteps(steps []entity.WorkflowRunStep, target string) []entity.Workflo
 func (s *Service) reuseArtifact(
 	ctx context.Context,
 	row entity.WorkflowRun,
-	snapshot dataset.ResultSnapshot,
+	snapshot dataset.WorkflowInput,
 	group []entity.WorkflowRunStep,
 	result *entity.WorkflowNodeResult,
 ) error {
 	first := group[0]
-	if err := s.datasets.VerifyWorkflowInput(ctx, row.InputID, snapshot); err != nil {
+	if err := s.datasets.VerifyWorkflowInput(ctx, snapshot.Bindings); err != nil {
 		return s.stopIfRejected(ctx, row, &first, err)
 	}
 	err := s.repo.Advance(ctx, row, func(tx context.Context, current *entity.WorkflowRun) error {
-		if err := s.datasets.CheckWorkflowBinding(tx, row.InputID, snapshot); err != nil {
+		if err := s.datasets.CheckWorkflowBinding(tx, snapshot.Bindings); err != nil {
 			return err
 		}
 		if err := s.checkReuseQualification(tx, row, group); err != nil {

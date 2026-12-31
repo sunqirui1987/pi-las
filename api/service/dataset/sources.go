@@ -12,6 +12,13 @@ import (
 // Origin 用于定位一个数据集内的原始 Episode，不向浏览器返回存储路径。
 type Origin struct {
 	DatasetID string `json:"dataset_id"`
+	SourceKey string `json:"source_key"`
+	Episode   int64  `json:"episode"`
+}
+
+// MediaInput 记录执行时有权读取该片段的输入登记，不包含结果内的来源键。
+type MediaInput struct {
+	DatasetID string `json:"dataset_id"`
 	Episode   int64  `json:"episode"`
 }
 
@@ -45,7 +52,8 @@ func (s *DatasetService) authorizeResult(ctx context.Context, workspace string, 
 		}
 		return s.storage.AuthorizeRead(ctx, workspace, snapshot.Location)
 	}
-	return s.verifySources(ctx, workspace, snapshot)
+	_, err := s.verifySources(ctx, workspace, snapshot, "")
+	return err
 }
 
 // sourceSamples 拆回原始索引，导出及复核共用同一份来源顺序。
@@ -55,7 +63,7 @@ func (snapshot ResultSnapshot) sourceSamples(id string) []PreviewSample {
 	}
 	var samples []PreviewSample
 	for _, sample := range snapshot.Samples {
-		if sample.Origin != nil && sample.Origin.DatasetID == id {
+		if sample.Origin != nil && sample.Origin.SourceKey == id {
 			sample.Episode.Index = sample.Origin.Episode
 			sample.Origin = nil
 			samples = append(samples, sample)
@@ -64,27 +72,31 @@ func (snapshot ResultSnapshot) sourceSamples(id string) []PreviewSample {
 	return samples
 }
 
-// verifySources 逐目录核对全部原始录制，保留已确认结果的顺序和标注。
-func (s *DatasetService) verifySources(ctx context.Context, workspace string, snapshot ResultSnapshot) error {
+// verifySources 逐目录核对全部原始录制，仅保留取片目标的读取结果，避免二次解码或同时常驻全部媒体。
+func (s *DatasetService) verifySources(ctx context.Context, workspace string, snapshot ResultSnapshot, selected string) ([]recordingSample, error) {
+	var target []recordingSample
 	total := 0
 	for _, id := range slices.Sorted(maps.Keys(snapshot.Sources)) {
 		samples := snapshot.sourceSamples(id)
-		records, err := s.readRecordingSamples(ctx, workspace, snapshot.Sources[id])
+		records, err := s.readRecordingSamples(ctx, workspace, snapshot.Sources[id], "")
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if len(samples) == 0 || len(records) != len(samples) {
-			return previewRevisionChanged()
+			return nil, previewRevisionChanged()
 		}
 		for i, record := range records {
 			if record.ID != samples[i].ID || record.Revision != samples[i].Revision || record.Episode.Index != samples[i].Episode.Index {
-				return previewRevisionChanged()
+				return nil, previewRevisionChanged()
 			}
+		}
+		if id == selected {
+			target = records
 		}
 		total += len(samples)
 	}
 	if total != len(snapshot.Samples) {
-		return previewRevisionChanged()
+		return nil, previewRevisionChanged()
 	}
-	return nil
+	return target, nil
 }

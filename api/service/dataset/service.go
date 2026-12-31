@@ -4,7 +4,6 @@ package dataset
 import (
 	"context"
 
-	"github.com/sunqirui1987/pi-las/api/service/capture"
 	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/formats/lerobot"
 	"github.com/sunqirui1987/pi-las/api/storage"
 )
@@ -57,8 +56,6 @@ type RecordingReader interface {
 	SharedFiles(context.Context, string, string) ([]storage.Object, error)
 	// SharedFile 按路径和修订读取指定文件。
 	SharedFile(context.Context, string, string, storage.Object, int64) ([]byte, error)
-	// Playback 取得共享引用下的通道声明与相对时间索引。
-	Playback(context.Context, string) (capture.Playback, error)
 }
 
 // DatasetService 装配目录访问与持久化，不拥有底层连接。
@@ -67,6 +64,7 @@ type DatasetService struct {
 	storage         Storage
 	writer          ResultWriter
 	recordings      RecordingReader
+	conversionSlots chan struct{}
 	videoSlots      chan struct{}
 	trajectorySlots chan struct{}
 }
@@ -78,6 +76,7 @@ func NewDatasetService(repository Repository, storage Storage, writer ResultWrit
 		recordings:      recordings,
 		writer:          writer,
 		storage:         storage,
+		conversionSlots: make(chan struct{}, 1),
 		videoSlots:      make(chan struct{}, parallelPreviewVideos),
 		trajectorySlots: make(chan struct{}, 2),
 	}

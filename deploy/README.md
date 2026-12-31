@@ -10,7 +10,7 @@ wget -O- https://raw.githubusercontent.com/sunqirui1987/pi-las/refs/heads/main/i
 
 脚本会新建 `./pi-las/`，生成 `docker-compose.yml`、`.env` 和所需的挂载文件。默认拉取镜像并等待服务健康，随后从控制终端读取管理员资料。没有交互终端时，进入部署目录单独运行 `docker compose run --rm admin`。管理员密码由现有的交互命令读取。安装脚本无需克隆源码，也不会更改系统软件。
 
-**选择镜像版本**时，在仓库根目录执行 `PILAS_VERSION=v1.2.3 bash install.sh`，请替换为 API 和 Web 均已发布的版本。也可设置为 `sha-<完整提交号>`。默认版本及配套部署文件已内嵌在仓库脚本里。指定其他版本时，脚本从对应 Git 修订下载部署文件，下载失败时清理临时目录，成功后再创建工作台目录。
+**选择镜像版本**时，在仓库根目录执行 `PILAS_VERSION=v1.2.3 bash install.sh`，请替换为 API 和 Web 均已发布的版本。也可设置为 `sha-<完整提交号>`。未指定时，仓库脚本每次通过 GitHub API 查询 main 分支最近成功的 Docker 推送工作流。镜像标签与公开部署文件共用同一提交。查询失败不回退到硬编码版本。下载失败清理临时目录，成功后再创建工作台目录。
 
 **从 Release 下载并校验独立安装包**时，在空目录执行以下命令。版本附件已内嵌部署文件，镜像版本固定为该发布标签，无需额外设置 `PILAS_VERSION`。将 `v1.2.3` 换成 [Releases](https://github.com/sunqirui1987/pi-las/releases) 中的实际标签。两个文件必须来自同一次发布。核对校验结果和脚本内容后再执行安装。
 
@@ -30,6 +30,33 @@ docker compose run --rm admin
 ```
 
 `--install-only` 只生成文件。启动前可在 `.env` 中调整端口，或按下文在 `initial/` 中预配管理员。**保留 `.env` 的 `COMPOSE_PROJECT_NAME`**，它决定实例使用哪组容器和数据卷。脚本拒绝覆盖同名目录。拉取失败或启动中断时，在原目录执行 `docker compose up -d --wait` 重试。已有工作台按[更新、备份与恢复](#更新备份与恢复)升级。
+
+## 命令行管理
+
+在安装服务器执行 `pi-las` 打开编号菜单。也可直接执行 `pi-las 1` 或 `pi-las info`。菜单里的停止、重启和升级需要确认，直接指定参数时立即执行。请在操作前确认在途任务已结束。
+
+| 编号 | 命令 | 作用 |
+| --- | --- | --- |
+| 1 | `pi-las info` | 查看登录地址、部署目录、当前版本、容器状态、最新发布及 main 提交 |
+| 2 | `pi-las start` | 启动并等待健康 |
+| 3 | `pi-las stop` | 停止应用和数据库，保留卷 |
+| 4 | `pi-las restart` | 重启应用并等待健康 |
+| 5 | `pi-las logs` | 查看最近 50 行网关日志 |
+| 6 | `pi-las backup` | 在私有目录创建数据库快照、网关密钥归档和部署文件副本 |
+| 7 | `pi-las upgrade` | 检查并升级到最新成功发布的版本 |
+| 8 | `pi-las admin` | 交互创建首位管理员，保留已有账号及密码 |
+| 0 | 在菜单中输入 `0` | 退出 |
+
+正常安装时，root 用户的命令链接在 `/usr/local/bin`，普通用户在 `$HOME/.local/bin`，可用 `PILAS_BIN_DIR` 指定其他绝对路径。请确保该目录在 PATH 中。命令通过自身路径定位实例。多实例不会覆盖同名命令，请分别使用各实例的 `./bin/pi-las`。`--install-only` 只写实例文件，不创建全局链接。管理命令在 Linux 使用 `realpath`、`flock` 和 `tar`，查询和升级需要 wget。
+
+已有安装脚本创建的实例，可在含 `.env` 和 `docker-compose.yml` 的目录中单独安装或刷新管理命令。此操作不重建容器。
+
+```sh
+wget -O- https://raw.githubusercontent.com/sunqirui1987/pi-las/refs/heads/main/install.sh | bash -s -- --install-cli
+pi-las info
+```
+
+配置外部 HTTPS 代理后，可在实例的 `.env` 添加 `PILAS_PUBLIC_URL=https://las.example.com` 以显示公网入口。此项只供面板展示，实际代理与原点校验见[自定义端口与 HTTPS](#自定义端口与-https)。
 
 ## 从源码启动
 
@@ -119,9 +146,14 @@ docker compose run --rm --no-deps -T --entrypoint tar prepare -C /keys -cf - . >
 tar -tf "$backup/keys.tar"
 ```
 
-**更新代码或镜像**时，源码版切换到目标版本后运行 `docker compose build api web`。预构建版先核对新版本的部署文件。可在另一空目录用新版脚本执行 `--install-only`，比对并更新原目录的 Compose 文件、脚本和配置模板。保留原目录的 `.env` 和 `initial/`，只在原 `.env` 更新 `PILAS_TAG`，再执行 `docker compose pull api web`。通常只需执行 `docker compose up -d --wait`。发布包含增量结构迁移或新算子登记时，先备份并显式运行以下迁移工具。迁移保留业务数据并在原 schema 内改名归档已知废弃表。迁移失败时停止升级，保留原库并核对日志。
+**脚本部署的实例**可执行 `pi-las upgrade`。最新发布落后或与当前提交相同时不改动，历史分叉或无法核实版本时停止。升级前先下载同一提交的文件、校验 Compose 并拉取镜像。随后暂停 Web 和 API，在实例的 `backup.*` 目录备份数据库、网关密钥与旧部署文件。保留项目名、端口、原点、`initial/config.yaml` 和所有卷，安装器管理的 Compose 文件、公开脚本和模板会被更新。不要在这些文件内保存自定义配置。备份包含敏感材料，请及时加密并移至安全位置。远程对象需另行备份。
+
+备份或迁移失败时，命令尝试恢复原部署并返回失败。迁移完成后如新服务未能启动，请检查 `pi-las logs` 和 `docker compose logs --tail=50 web migrate`，解决问题后执行 `pi-las start`。不要用旧镜像直接打开已迁移的数据库。
+
+**源码版**在仓库根目录切换目标版本，停止应用并按上文备份后执行以下命令。
 
 ```sh
+docker compose build api web
 docker compose run --rm migrate migrate -config /config/config.yaml
 docker compose up -d --wait
 ```

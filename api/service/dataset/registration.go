@@ -30,6 +30,9 @@ func (p Provenance) validate() error {
 	return nil
 }
 
+// leRobotFormat 是封存和结果发布的唯一格式。
+const leRobotFormat = "LEROBOT_V3"
+
 // Dataset 暴露登记元数据，不包含 Kodo 授权原点或凭证。
 type Dataset struct {
 	// Provenance 保留原件的设备名称和采集时刻。
@@ -52,6 +55,8 @@ type Dataset struct {
 type Source string
 
 const (
+	// SourceMultiple 表示已发布的结果来自多个独立录制位置。
+	SourceMultiple Source = "MULTIPLE"
 	// SourceCapture 引用设备封存的录制，按登记格式选择播放器。
 	SourceCapture Source = "CAPTURE"
 	// SourceKodo 表示登记后仍从原目录读取。
@@ -71,7 +76,7 @@ func (s *DatasetService) List(ctx context.Context, query string) ([]Dataset, err
 		return nil, err
 	}
 	for i := range items {
-		items[i].PreviewKind = items[i].previewKind()
+		items[i].describe()
 	}
 	return items, nil
 }
@@ -86,7 +91,7 @@ func (s *DatasetService) Detail(ctx context.Context, id string) (Dataset, error)
 	if err != nil {
 		return Dataset{}, err
 	}
-	item.PreviewKind = item.previewKind()
+	item.describe()
 	return item, nil
 }
 
@@ -141,34 +146,41 @@ func (s *DatasetService) Delete(ctx context.Context, id string) error {
 	return s.repository.DeleteDataset(ctx, identity.WorkspaceID, id)
 }
 
-// previewKind 按内容与来源选择读取器，工作流选择不要求一定带视频。
-func (item Dataset) previewKind() string {
-	if item.Format == "LEROBOT_V3" && item.Source != SourceUnbound {
-		return "episodes"
+// describe 向控制台展示实际来源。内部托管标识留在固定快照，不作为云端目录对外返回。
+func (item *Dataset) describe() {
+	item.PreviewKind = item.previewKind()
+	if !item.IsResult {
+		return
 	}
-	switch item.Source {
-	case SourceCapture:
-		return "recording"
-	case SourceKodo:
-		if item.Format == "" {
-			return "episodes"
-		}
-		return "containers"
-	default:
-		return ""
+	if _, ok := item.Location.CaptureDataset(); ok {
+		item.Source = SourceCapture
+		item.Location = storage.Location{}
+	} else if !item.Location.Valid() {
+		item.Source = SourceMultiple
 	}
 }
 
-// requireEpisodes 限制实际需要视频索引的操作，不用于数据集选择和通用预览。
+// previewKind 按内容与来源选择读取器，工作流选择不要求一定带视频。
+func (item Dataset) previewKind() string {
+	if item.Format == leRobotFormat && item.Source != SourceUnbound {
+		return "episodes"
+	}
+	if item.Source == SourceKodo {
+		return "containers"
+	}
+	return ""
+}
+
+// requireEpisodes 检查来源是否允许读取或转换，实际的通道和机位由索引决定。
 func (item Dataset) requireEpisodes() error {
 	if item.IsResult && item.Result != nil && len(item.Result.Sources) > 0 {
 		return nil
 	}
-	if item.Source == SourceCapture && item.Format == "LEROBOT_V3" {
+	if item.Source == SourceCapture && item.Format == leRobotFormat {
 		return nil
 	}
-	if item.Source != SourceUnbound && item.previewKind() != "episodes" {
-		return domain.Problem("INVALID_INPUT", "format", "当前处理需要可读取的 Episode 视频索引，请选择支持视频预览的录制")
+	if item.Source == SourceCapture {
+		return domain.Problem("INVALID_INPUT", "format", "设备录制须先封存为 LeRobot")
 	}
 	if item.Source != SourceKodo || !item.Location.Valid() {
 		return domain.Problem("NO_ALLOWED_ROUTE", "location", "数据集尚未绑定可读的录制目录")

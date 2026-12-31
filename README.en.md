@@ -56,7 +56,17 @@ Alternatively, download the installer directly from the repository. No checkout 
 wget -O- https://raw.githubusercontent.com/sunqirui1987/pi-las/refs/heads/main/install.sh | bash
 ```
 
-The installer creates `./pi-las/`, writes `docker-compose.yml` and its supporting files, then pulls the [API](https://github.com/sunqirui1987/pi-las/pkgs/container/pi-las-api) and [web](https://github.com/sunqirui1987/pi-las/pkgs/container/pi-las-web) images at the same pinned version. Once the services are healthy, create an administrator at the prompt and sign in at [http://127.0.0.1:13000/login](http://127.0.0.1:13000/login). For remote servers, use [SSH forwarding or an HTTPS proxy](deploy/README.md#远程访问).
+The installer creates `./pi-las/`, writes `docker-compose.yml` and its supporting files, then pulls the [API](https://github.com/sunqirui1987/pi-las/pkgs/container/pi-las-api) and [web](https://github.com/sunqirui1987/pi-las/pkgs/container/pi-las-web) images from the same commit in the most recent successful Docker release on `main`. Once the services are healthy, create an administrator at the prompt and sign in at [http://127.0.0.1:13000/login](http://127.0.0.1:13000/login). For remote servers, use [SSH forwarding or an HTTPS proxy](deploy/README.md#远程访问).
+
+Run `pi-las` on the server for a numbered management menu, or use the commands directly.
+
+```sh
+pi-las info
+pi-las backup
+pi-las upgrade
+```
+
+Each upgrade checks the latest published build. It pulls images before briefly stopping the application for backup and migration. Newer source builds are never downgraded. [Add the command to an existing installation](deploy/README.md#命令行管理).
 
 **To generate files and start the services yourself**, use the commands below instead. Both modes preserve existing `pi-las/` directories.
 
@@ -72,7 +82,7 @@ docker compose up -d --wait
 docker compose run --rm admin
 ```
 
-Locally, use `bash install.sh --install-only`. The pinned image version can differ from the source in your checkout. [Choose a version, verify the script, and upgrade](deploy/README.md#版本安装).
+Locally, use `bash install.sh --install-only`. In this mode run `./bin/pi-las` inside the instance directory. [Choose a version, verify the script, and upgrade](deploy/README.md#版本安装).
 
 #### Build images locally
 

@@ -120,13 +120,13 @@ func (s *Service) Preflight(ctx context.Context, id string, input Request) (Pref
 // freeze 在预检和受理时使用相同的编码及预算。摘要只用于比较，不能代替权限或事务内复核。
 func (p *Prepared) freeze() error {
 	p.plan = operatortask.WorkflowSnapshot{
-		ResultSnapshot: p.snapshot,
-		Calls:          p.calls,
-		Counts:         p.counts,
-		Parents:        p.parents,
-		Actions:        p.actions,
-		Parallelism:    max(1, p.request.Parallelism),
-		ResumeID:       p.request.ResumeID,
+		WorkflowInput: p.snapshot,
+		Calls:         p.calls,
+		Counts:        p.counts,
+		Parents:       p.parents,
+		Actions:       p.actions,
+		Parallelism:   max(1, p.request.Parallelism),
+		ResumeID:      p.request.ResumeID,
 	}
 	payload, err := json.Marshal(p.plan)
 	if err != nil {

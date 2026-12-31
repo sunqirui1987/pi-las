@@ -112,7 +112,7 @@ func (s *DatasetService) readPreviewClip(ctx context.Context, workspaceID string
 	// 网关生成的 MP4 只包含当前 Episode，控制台可原样播放完整文件，无需二次裁剪。
 	_, managed := location.CaptureDataset()
 	if managed && !selection.WaitForSlot && selection.WindowEnd == 0 && camera.From == 0 {
-		return s.ReadSmall(ctx, workspaceID, location, camera.Object, maxVideoBytes)
+		return sample.files.ReadSmall(ctx, workspaceID, location, camera.Object, maxVideoBytes)
 	}
 	if err := media.ValidateClipWindow(camera); err != nil {
 		return nil, err
@@ -121,7 +121,7 @@ func (s *DatasetService) readPreviewClip(ctx context.Context, workspaceID string
 	if object.Size > maxVideoBytes {
 		return nil, domain.Problem("VIDEO_TOO_LARGE", "camera_key", "相机原始视频分片超过 128 MiB，无法预览")
 	}
-	body, err := s.ReadSmall(ctx, workspaceID, location, object, maxVideoBytes)
+	body, err := sample.files.ReadSmall(ctx, workspaceID, location, object, maxVideoBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -129,10 +129,8 @@ func (s *DatasetService) readPreviewClip(ctx context.Context, workspaceID string
 	if err != nil {
 		return nil, err
 	}
-	for _, object := range sample.Objects {
-		if err := s.verifyObject(ctx, workspaceID, location, object); err != nil {
-			return nil, err
-		}
+	if err := sample.files.verify(ctx, sample.Objects); err != nil {
+		return nil, err
 	}
 	return clip, nil
 }
