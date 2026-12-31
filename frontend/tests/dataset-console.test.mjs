@@ -8,6 +8,7 @@ import {
   fill,
   element,
   until,
+  waitFor,
   failure,
 } from "./console.mjs";
 import test from "node:test";
@@ -266,11 +267,25 @@ const resultRoutes = {
   },
 };
 
-/** 模拟媒体加载完成和播放控制，时钟由测试主动推进。 */
+/** 模拟当前地址的元数据。即使 React 稍后才绑定机位，也能通过 readyState 读到就绪状态。 */
 function ready(video, duration) {
-  Object.defineProperty(video, "duration", { value: duration });
+  const source = video.src;
+  Object.defineProperty(video, "readyState", {
+    configurable: true,
+    /** 换源后新地址必须重新加载元数据，不能沿用上一条直链的就绪状态。 */
+    get() {
+      return video.src === source
+        ? HTMLMediaElement.HAVE_METADATA
+        : HTMLMediaElement.HAVE_NOTHING;
+    },
+  });
+  Object.defineProperty(video, "duration", {
+    configurable: true,
+    value: duration,
+  });
   video.play = async () => {};
   video.pause = () => {};
+  video.currentTime = 0;
   fireEvent.loadedMetadata(video);
 }
 
@@ -377,20 +392,20 @@ test("共享 MP4 按机位偏移定位、片尾重播和休眠后续签", async 
   const front = element("video");
   assert.match(front.src, /token=1#t=12,20$/);
   ready(front, 100);
-  assert.equal(front.currentTime, 12);
+  await waitFor(() => assert.equal(front.currentTime, 12));
   await click("多视角");
   await until(() => document.querySelectorAll("video").length === 2);
   const wrist = document.querySelectorAll("video")[1];
   ready(wrist, 150);
-  assert.equal(wrist.currentTime, 25);
+  await waitFor(() => assert.equal(wrist.currentTime, 25));
   await click("播放");
   front.currentTime = 15;
   fireEvent.timeUpdate(front);
   assert.equal(wrist.currentTime, 28);
   fireEvent.error(front);
   await until(() => front.src.includes("token=3"));
-  fireEvent.loadedMetadata(front);
-  assert.equal(front.currentTime, 15);
+  ready(front, 100);
+  await waitFor(() => assert.equal(front.currentTime, 15));
   assert.equal(calls.filter((call) => call.key === video).length, 3);
   front.currentTime = 20;
   fireEvent.timeUpdate(front);
@@ -443,8 +458,8 @@ test("工作台播放自动续签且保留位置", async (t) => {
   assert.match(front.src, /token=1#/);
   fireEvent.error(front);
   await until(() => front.src.includes("token=2"));
-  fireEvent.loadedMetadata(front);
-  assert.equal(front.currentTime, 3);
+  ready(front, 8);
+  await waitFor(() => assert.equal(front.currentTime, 3));
   assert.equal(issued, 2);
 });
 

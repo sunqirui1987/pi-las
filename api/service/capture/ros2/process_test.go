@@ -59,7 +59,11 @@ esac
 			ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 			defer cancel()
 			refresh := func(context.Context) (bool, error) {
-				return false, lost
+				// 仅阻塞用例模拟续租失败，其他用例即使跨过首个续租周期也应按进程结果结算。
+				if tc.mode == "wait" {
+					return false, lost
+				}
+				return false, nil
 			}
 			accept := func(_ context.Context, data []byte) error {
 				if string(data) != "invalid" {
