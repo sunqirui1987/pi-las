@@ -321,9 +321,9 @@ PostgreSQL 使用独立卷，应用只使用本库的非超级用户。网关只
 
 根 Makefile 的 `make coverage` 与 `make verify` 共用覆盖率目标。Go 在竞态检测和临时 PostgreSQL schema 下统计跨包调用，计入路由测试触达的服务与仓储。前端沿用 TypeScript 编译和 Node 测试，c8 按源映射生成 LCOV，包含未加载的 `frontend/src` 下 TS 和 TSX 实现。测试夹具和构建产物不作为业务源码统计。验收要检查两份报告非空、能定位仓库源文件，缺少数据库连接时明确失败。
 
-`.github/workflows/docker.yml` 只归档两份覆盖率数据文件。独立上传任务通过 GitHub OIDC 认证，不给测试或镜像任务增加身份令牌权限。公开仓库外部贡献沿用 Codecov 的 fork PR 上传方式。根目录 `codecov.yml` 分别展示整体相对基线的变化和补丁覆盖率，Codecov 状态仅供参考。工程验收中的测试或覆盖率检查失败会阻止镜像发布。报告不包含环境变量、配置、测试日志或录制文件。
+`.github/workflows/docker.yml` 只归档两份覆盖率数据文件。独立上传任务通过 GitHub OIDC 认证，不给测试或镜像任务增加身份令牌权限。公开仓库外部贡献沿用 Codecov 的 fork PR 上传方式。根目录 `codecov.yml` 分别展示整体相对基线的变化和补丁覆盖率。覆盖率百分比和 Codecov 状态仅供参考。工程验收中的测试或报告有效性检查失败会阻止镜像发布。报告不包含环境变量、配置、测试日志或录制文件。
 
-控制台交互测试放在 `frontend/tests`，使用 Node.js 24、jsdom 和 Testing Library 挂载真实组件和 Next 路由上下文。只模拟浏览器缺失能力和同源 HTTP 响应，不启动 Next 服务，不把样式布局当作浏览器实测。Go 命令测试复用 `api/testutil/testdb` 的临时 schema，交付测试用内存对象存储校验真实生成的清单与重试。完整验收要求前端行覆盖率超过 80%、Go 语句覆盖率超过 85%，保留未加载文件统计。
+控制台交互测试放在 `frontend/tests`，使用 Node.js 24、jsdom 和 Testing Library 挂载真实组件和 Next 路由上下文。只模拟浏览器缺失能力和同源 HTTP 响应，不启动 Next 服务，不把样式布局当作浏览器实测。Go 命令测试复用 `api/testutil/testdb` 的临时 schema，交付测试用内存对象存储校验真实生成的清单与重试。
 
 ## 大规模数据集分区与执行
 

@@ -66,7 +66,7 @@ export PILAS_TEST_DATABASE_URL='postgres://pilas:REPLACE_WITH_LOCAL_PASSWORD@127
 make coverage
 ```
 
-在浏览器打开 `coverage/go.html` 和 `coverage/frontend/lcov-report/index.html` 可逐行查看。Go 统计路由测试跨包调用到的业务代码，前端统计包含测试未加载的源码。**CI 要求 Go 语句覆盖率超过 85%，前端行覆盖率超过 80%。** 任一项未达标，`make verify` 失败并阻止发布。
+在浏览器打开 `coverage/go.html` 和 `coverage/frontend/lcov-report/index.html` 可逐行查看。Go 统计路由测试跨包调用到的业务代码，前端统计包含测试未加载的源码。CI 检查两份报告是否包含源码路径和执行记录，覆盖率百分比仅供参考。
 
 [GitHub Actions](../.github/workflows/docker.yml) 将 Go profile 和 LCOV 归档 14 天，通过 [OIDC](https://github.com/codecov/codecov-action#using-oidc) 上传至 [Codecov](https://app.codecov.io/gh/sunqirui1987/pi-las)。[覆盖率配置](../codecov.yml) 分别展示整体、后端和前端的变化，另对新增及修改行给出 80% 的参考目标。工程验收和容器测试通过后，推送到 `main` 或版本标签会触发 [GHCR 镜像发布](../deploy/README.md)。
 

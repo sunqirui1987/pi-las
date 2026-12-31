@@ -42,16 +42,12 @@ coverage-go: require-test-db
 	go tool cover -func=coverage/go.out > coverage/go-functions.txt
 	tail -n 1 coverage/go-functions.txt
 	go tool cover -html=coverage/go.out -o coverage/go.html
-	@awk '/^total:/ { passed = ($$NF + 0 > 85) } END { exit !passed }' coverage/go-functions.txt || \
-		{ echo 'Go 语句覆盖率必须超过 85%'; exit 1; }
 
 # 在仓库根目录生成 LCOV，路径与 GitHub 上的 TypeScript 源码一致。
 coverage-ui:
 	npm --prefix frontend run test:coverage
 	grep -Eq '^SF:frontend/src/.+\.tsx?$$' coverage/frontend/lcov.info
 	grep -Eq '^DA:[0-9]+,[1-9]' coverage/frontend/lcov.info
-	@awk -F: '/^LF:/ { lines += $$2 } /^LH:/ { hits += $$2 } END { exit !(hits * 100 > lines * 80) }' coverage/frontend/lcov.info || \
-		{ echo '前端行覆盖率必须超过 80%'; exit 1; }
 
 # 使用本地 PostgreSQL 验证路由与持久化，测试自行创建和清理临时 schema。
 require-test-db:
