@@ -6,7 +6,7 @@
 
 Install [Go 1.25](../go.mod), Node.js 24 (as in CI), npm, Make, and Docker Compose. Video previews and related tests also require FFmpeg with `libx264`.
 
-Make, Docker, CI and Qiniu builds use mirrors in China. Make sets the Go proxy for its subprocesses. The frontend reads `frontend/.npmrc`. For direct Go commands, set these variables in your shell to use the same mirrors.
+Make, Docker and CI use mirrors in China for build dependencies. Make sets the Go proxy for its subprocesses. The frontend reads `frontend/.npmrc`. For direct Go commands, set these variables in your shell to use the same mirrors.
 
 ```sh
 export GOPROXY='https://goproxy.cn|https://mirrors.aliyun.com/goproxy'

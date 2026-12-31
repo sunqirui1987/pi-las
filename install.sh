@@ -412,9 +412,8 @@ def display_config():
         if type(ros.get("domain_id", 0)) is not int:
             raise ValueError
         view["ros2"] = {key: ros[key] for key in ("runtime", "domain_id") if key in ros}
-    for field in ("admin", "admin_setup_digest"):
-        if field in settings:
-            view[field] = "[已隐藏]"
+    if "admin" in settings:
+        view["admin"] = "[已隐藏]"
     print("# /config/config.yaml（只读）")
     print(yaml.safe_dump(view, allow_unicode=True, sort_keys=False), end="")
 

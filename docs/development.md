@@ -6,7 +6,7 @@
 
 准备 [Go 1.25](../go.mod)、Node.js 24（与 CI 一致）、npm、Make 和 Docker Compose。录制预览及相关测试还需要带 `libx264` 的 FFmpeg。
 
-本地 Make、Docker、CI 和七牛部署统一使用[国内镜像](../prd/technical-prd.md#部署目录与构建依赖)。Make 在当前进程中设置 Go 模块代理，前端读取 `frontend/.npmrc`。单独运行 Go 命令时，可在当前终端设置同一组代理。
+本地 Make、Docker 和 CI 的构建依赖使用[国内镜像](../prd/technical-prd.md#部署目录与构建依赖)。Make 在当前进程中设置 Go 模块代理，前端读取 `frontend/.npmrc`。单独运行 Go 命令时，可在当前终端设置同一组代理。
 
 ```sh
 export GOPROXY='https://goproxy.cn|https://mirrors.aliyun.com/goproxy'

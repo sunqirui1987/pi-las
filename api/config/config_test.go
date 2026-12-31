@@ -23,9 +23,7 @@ func TestGatewayConfig(t *testing.T) {
 	}{
 		{"loopback", base, "http://127.0.0.1:3000"},
 		{"public", base + "listen_address: ':8181'\nconsole_origin: https://console.example.org", "https://console.example.org"},
-		{"dynamic", base + "console_origin: same-origin\nadmin_setup_digest: " + strings.Repeat("ab", 32), "same-origin"},
-		{"invalid_digest", base + "console_origin: same-origin\nadmin_setup_digest: private-fixture", ""},
-		{"http_setup", base + "admin_setup_digest: " + strings.Repeat("ab", 32), ""},
+		{"dynamic", base + "console_origin: same-origin", "same-origin"},
 		{"ros_docker", base + "ros2: {runtime: docker, domain_id: 84}", "http://127.0.0.1:3000"},
 		{"ros_command", base + "ros2: {runtime: private-fixture}", ""},
 		{"ros_domain", base + "ros2: {domain_id: 102}", ""},
@@ -54,21 +52,5 @@ func TestGatewayConfig(t *testing.T) {
 				t.Fatal("无效配置未被拒绝或泄露了配置内容")
 			}
 		})
-	}
-}
-
-// TestSetupConfiguration 验证部署命令和网关共同拒绝两种管理员初始化方式同时启用。
-func TestSetupConfiguration(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.yaml")
-	data := "database_url: postgres://private-fixture/db\nconsole_origin: same-origin\n" +
-		"admin_setup_digest: " + strings.Repeat("ab", 32) + "\nadmin:\n  name: Admin\n"
-	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Load(path); err == nil {
-		t.Fatal("网关接受了冲突配置")
-	}
-	if _, err := LoadMigration(path); err == nil {
-		t.Fatal("部署接受了冲突配置")
 	}
 }

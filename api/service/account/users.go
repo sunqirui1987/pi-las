@@ -22,19 +22,14 @@ type CreateInput struct {
 
 // Bootstrap 创建首位平台管理员，不会覆盖已有账号。
 func (s *AccountService) Bootstrap(ctx context.Context, input CreateInput) error {
-	_, err := s.createAdmin(ctx, input)
-	return err
-}
-
-// createAdmin 复用账号校验和密码散列，已存在时直接返回，最终并发结果以数据库为准。
-func (s *AccountService) createAdmin(ctx context.Context, input CreateInput) (bool, error) {
 	exists, err := s.repository.HasPlatformAdmin(ctx)
 	if err != nil || exists {
-		return false, err
+		return err
 	}
+	// 密码散列在事务外完成，写入时由仓储加锁复核并发初始化结果。
 	user, err := s.newUser(ctx, PlatformAdmin, input)
 	if err != nil {
-		return false, err
+		return err
 	}
 	return s.repository.InsertPlatformAdmin(ctx, &user)
 }

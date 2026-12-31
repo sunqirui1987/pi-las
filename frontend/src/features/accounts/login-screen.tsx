@@ -29,11 +29,10 @@ export function LoginScreen() {
   );
 }
 
-/** 先确认实例状态，再显示对应表单，避免在未初始化的实例提交普通密码。 */
+/** 登录表单使用现有工作台账号，密码显隐仅由当前页面控制。 */
 function LoginPanel() {
-  const { setup, busy, error, retry, submit } = useLogin();
+  const { busy, error, submit } = useLogin();
   const [visible, setVisible] = useState(false);
-  const submitLabel = setup ? "创建管理员并登录" : "登录";
   const PasswordIcon = visible ? EyeOff : Eye;
 
   /** 读取原生表单，不把密码放入全局状态。 */
@@ -42,39 +41,11 @@ function LoginPanel() {
     void submit(new FormData(event.currentTarget));
   }
 
-  if (setup === null) {
-    if (error) {
-      return (
-        <Feedback kind="error" action={<button onClick={retry}>重试</button>}>
-          {error}
-        </Feedback>
-      );
-    }
-    return <Feedback kind="loading">正在确认工作台状态…</Feedback>;
-  }
-
   return (
     <>
-      <h1>{setup ? "设置管理员" : "登录工作台"}</h1>
-      <p>
-        {setup
-          ? "在七牛云「沙箱详情 → 文件系统」中，打开用户主目录下的 PI-LAS-setup.txt，复制设置码。"
-          : "使用你的 PI-LAS 账号继续"}
-      </p>
+      <h1>登录工作台</h1>
+      <p>使用你的 PI-LAS 账号继续</p>
       <form className="account-form" onSubmit={handleSubmit} method="post">
-        {setup && (
-          <label>
-            一次性设置码
-            <input
-              name="code"
-              type="password"
-              autoComplete="off"
-              placeholder="粘贴当前沙箱的设置码"
-              required
-              maxLength={64}
-            />
-          </label>
-        )}
         <label>
           邮箱
           <input
@@ -91,7 +62,7 @@ function LoginPanel() {
             密码
             <input
               name="password"
-              autoComplete={setup ? "new-password" : "current-password"}
+              autoComplete="current-password"
               type={visible ? "text" : "password"}
               required
               placeholder="请输入密码"
@@ -106,26 +77,12 @@ function LoginPanel() {
             <PasswordIcon size={17} aria-hidden />
           </button>
         </div>
-        {setup && (
-          <label>
-            确认密码
-            <input
-              name="confirmation"
-              type="password"
-              autoComplete="new-password"
-              placeholder="再次输入密码"
-              required
-            />
-          </label>
-        )}
         {error && <Feedback kind="error">{error}</Feedback>}
         <button type="submit" className="primary" disabled={busy}>
-          {busy ? "请稍候…" : submitLabel}
+          {busy ? "请稍候…" : "登录"}
         </button>
       </form>
-      {!setup && (
-        <p className="login-hint">没有账号？请联系平台管理员添加账号。</p>
-      )}
+      <p className="login-hint">没有账号？请联系平台管理员添加账号。</p>
     </>
   );
 }

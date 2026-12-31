@@ -2,7 +2,7 @@
 
 [返回首页](../README.md) · [English](guide.en.md) · [开发指南](development.md)
 
-通过[七牛 LAS](../deploy/qiniu/README.md) 或 [Docker Compose](../deploy/README.md) 启动工作台。想先了解输出格式，可以直接查看[标注示例](#标注示例)。
+通过 [Docker Compose](../deploy/README.md) 启动工作台。想先了解输出格式，可以直接查看[标注示例](#标注示例)。
 
 ## 运行工作流
 

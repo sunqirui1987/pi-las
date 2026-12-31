@@ -34,24 +34,39 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: 验证版本安装包与管道启动
-        run: python3 -m unittest scripts.test_installer
+      - name: 验证安装包、管道启动与构建工具下载
+        run: python3 -m unittest scripts.test_installer scripts.test_toolchains
       - name: 从国内镜像安装 Go 和 Node.js
         run: |
           python3 deploy/build/toolchains.py
           echo "$GITHUB_WORKSPACE/.pilas/tools/node/bin" >> "$GITHUB_PATH"
           echo "$GITHUB_WORKSPACE/.pilas/tools/go/bin" >> "$GITHUB_PATH"
-      - name: 安装测试依赖
+      - name: 检查并安装系统测试工具
+        timeout-minutes: 5
         run: |
-          # 仅本次安装使用国内 Ubuntu 仓库，避免混入运行器预装的其他源。
-          sources="$RUNNER_TEMP/ubuntu.list"
-          for suite in noble noble-updates noble-security; do
-            echo "deb https://mirrors.aliyun.com/ubuntu/ $suite main universe" >> "$sources"
-          done
-          apt_options=(-o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=-)
-          sudo apt-get "${apt_options[@]}" update
-          sudo apt-get "${apt_options[@]}" install -y --no-install-recommends ffmpeg lsof
-          make ui-install
+          # Ubuntu 的 ffmpeg 包同时提供 ffprobe，缺少后者会跳过视频解码测试。
+          packages=()
+          if ! command -v ffmpeg || ! command -v ffprobe; then
+            packages+=(ffmpeg)
+          fi
+          if ! command -v lsof; then
+            packages+=(lsof)
+          fi
+          if (( ${#packages[@]} )); then
+            # 沿用托管运行器的 Ubuntu 源，不刷新附带的第三方仓库。
+            apt_options=(
+              -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources
+              -o Dir::Etc::sourceparts=-
+              -o Acquire::Languages=none
+            )
+            sudo apt-get "${apt_options[@]}" update --error-on=any
+            sudo apt-get "${apt_options[@]}" install -y --no-install-recommends "${packages[@]}"
+            for tool in ffmpeg ffprobe lsof; do
+              command -v "$tool"
+            done
+          fi
+      - name: 安装前端依赖
+        run: make ui-install
       - name: 验证格式、契约、临时数据库、竞态与前端构建
         env:
           PILAS_TEST_DATABASE_URL: postgres://pilas:ci-temporary@127.0.0.1:5432/pilas?sslmode=disable

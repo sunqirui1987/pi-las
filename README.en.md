@@ -152,12 +152,6 @@ Sign in at [http://127.0.0.1:3000/login](http://127.0.0.1:3000/login) with the a
 
 Press `Ctrl+C` to stop both application processes. PostgreSQL keeps running. For subsequent starts, check that the database is running and use `make run`. Run `make migrate` first if the schema or operator list has changed. See the [development and testing guide](docs/development.en.md).
 
-### Deploy on Qiniu
-
-<a href="https://portal.qiniu.com/las/deployments/new?repo=sunqirui1987%2Fpi-las&amp;source=branch&amp;ref=main" target="_blank" rel="noopener noreferrer" title="Open Qiniu in a new tab · On GitHub, hold ⌘ or Ctrl while clicking"><img src="https://raw.githubusercontent.com/qiniu/deployment/main/assets/button.svg" width="172" alt="Deploy on Qiniu"></a>
-
-You can also deploy directly on Qiniu without cloning the repository. If no administrator was configured, copy the one-time code from the sandbox file manager and [create the administrator in your browser](deploy/qiniu/README.md#first-login).
-
 ## Running a workflow
 
 [![PI-LAS workflow connecting an input dataset to object recognition, action labeling, SOP matching, and an output dataset](docs/images/workflow-canvas.png)](docs/images/workflow-canvas.png)

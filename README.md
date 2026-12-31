@@ -153,12 +153,6 @@ make run         # 同时启动 Go 网关和 Next.js 控制台
 
 按 `Ctrl+C` 停止前后端，开发数据库会继续运行。下次确认数据库已启动后执行 `make run` 即可。数据库结构或算子清单更新时，先执行 `make migrate`。[开发与测试指南](docs/development.md)
 
-### 七牛云一键部署
-
-<a href="https://portal.qiniu.com/las/deployments/new?repo=sunqirui1987%2Fpi-las&amp;source=branch&amp;ref=main" target="_blank" rel="noopener noreferrer" title="在新标签页打开七牛部署 · GitHub 上请按住 ⌘ 或 Ctrl 点击"><img src="https://raw.githubusercontent.com/qiniu/deployment/main/assets/button.svg" width="172" alt="Deploy on Qiniu"></a>
-
-也可以直接在七牛云部署，无需克隆仓库。若未预配管理员，从沙箱文件系统复制一次性设置码，按[首次登录指南](deploy/qiniu/README.md#首次登录)在浏览器中创建管理员。
-
 ## 运行工作流
 
 [![PI-LAS 工作流画布，从输入数据集经过物品识别、动作标注和操作步骤匹配，生成输出数据集](docs/images/workflow-canvas.png)](docs/images/workflow-canvas.png)

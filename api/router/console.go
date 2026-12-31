@@ -17,11 +17,6 @@ func registerConsole(mux *http.ServeMux, origin string, handlers Handlers) {
 	accounts := handlers.Accounts
 	datasets := handlers.Datasets
 
-	mux.HandleFunc("GET /internal/auth/setup", handlers.Setup.Status)
-	if handlers.Setup != nil {
-		mux.Handle("POST /internal/auth/setup", consoleOrigin(origin, handlers.Setup.Initialize))
-	}
-
 	// 登录与退出同样校验原点；退出允许已过期或已被替换的 Cookie。
 	mux.Handle("POST /internal/auth/login", consoleOrigin(origin, accounts.Login))
 	mux.Handle("POST /internal/auth/logout", consoleOrigin(origin, accounts.Logout))

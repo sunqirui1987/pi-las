@@ -1,6 +1,5 @@
 """Linux 构建工具与国内镜像下载。只安装固定摘要的发行包，不启动应用。"""
 
-import base64
 import hashlib
 import os
 import platform
@@ -60,22 +59,18 @@ def download(path, mirrors, filename):
 
 
 def fetch(name, mirrors, filename, digest):
-    """缓存命中也验证内容。PostgreSQL 使用 npm 的 SHA-512，其余用发布方 SHA-256。"""
+    """下载与缓存命中均校验发行包的 SHA-256，校验失败时清理文件。"""
     CACHE.mkdir(parents=True, exist_ok=True)
     path = CACHE / name
     archive_path = path
     if not path.is_file():
         archive_path = path.with_suffix(".partial")
         download(archive_path, mirrors, filename)
-    checksum = hashlib.sha256() if len(digest) == 64 else hashlib.sha512()
+    checksum = hashlib.sha256()
     with archive_path.open("rb") as archive:
         while chunk := archive.read(1024 * 1024):
             checksum.update(chunk)
-    if len(digest) == 64:
-        actual = checksum.hexdigest()
-    else:
-        actual = base64.b64encode(checksum.digest()).decode("ascii")
-    if actual != digest:
+    if checksum.hexdigest() != digest:
         archive_path.unlink()
         raise SystemExit(f"{name} 完整性校验失败")
     if archive_path != path:
@@ -98,7 +93,7 @@ def linux_arch():
 
 
 def install():
-    """安装 Linux 构建工具，返回 Go 与 Node.js 使用的架构名。"""
+    """按 Linux 运行器架构安装 CI 所需的 Go 和 Node.js。"""
     arch = linux_arch()
     if os.geteuid() == 0:
         raise SystemExit("请使用非 root 账号安装工具链")
@@ -124,7 +119,6 @@ def install():
             packages["go"],
         )
         unpack(TOOLS / "go", go)
-    return arch, node_arch
 
 
 if __name__ == "__main__":

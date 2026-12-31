@@ -36,16 +36,3 @@ export function changePassword(currentPassword: string, password: string) {
     jsonBody("PUT", { current_password: currentPassword, password }),
   );
 }
-
-/** 登录页仅查询是否等待部署者设置，不获取任何配置或设置码。 */
-export function setupStatus(signal: AbortSignal) {
-  return request<{ required: boolean }>("/internal/auth/setup", { signal });
-}
-
-/** 首次设置凭证只放在同源请求体中，成功后仍走普通登录。 */
-export function setupAdmin(code: string, email: string, password: string) {
-  return requestWithoutBody(
-    "/internal/auth/setup",
-    jsonBody("POST", { code, email, password }),
-  );
-}

@@ -14,7 +14,6 @@ type Handlers struct {
 	Devices       auth.DeviceLookup
 	Connections   *handler.ConnectionHandler
 	Accounts      *handler.AccountHandler
-	Setup         *handler.SetupHandler
 	OperatorTasks *handler.OperatorTaskHandler
 	TaskCenter    *handler.TaskCenterHandler
 	Datasets      *handler.DatasetHandler

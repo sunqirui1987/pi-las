@@ -24,8 +24,8 @@ var ErrMissing = errors.New("账号或会话不存在")
 
 // Repository 持久化账号及会话，覆盖发放、停用与撤销的事务边界。
 type Repository interface {
-	// InsertPlatformAdmin 返回是否由本次请求创建，已有管理员时保持原账号。
-	InsertPlatformAdmin(context.Context, *entity.User) (bool, error)
+	// InsertPlatformAdmin 在事务内复核首位管理员，已初始化时保留原账号。
+	InsertPlatformAdmin(context.Context, *entity.User) error
 	// HasPlatformAdmin 检查平台管理员是否已初始化，不读取账号资料。
 	HasPlatformAdmin(context.Context) (bool, error)
 	// UserByEmail 按邮箱读取登录所需的账号状态和密码摘要。

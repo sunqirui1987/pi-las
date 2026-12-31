@@ -16,12 +16,11 @@ type ROS2Settings struct {
 
 // Config 是网关启动所需的连接、监听与并发配置。
 type Config struct {
-	ROS2             ROS2Settings
-	DatabaseURL      string
-	ListenAddress    string
-	ConsoleOrigin    string
-	AdminSetupDigest string
-	TaskConcurrency  int
+	ROS2            ROS2Settings
+	DatabaseURL     string
+	ListenAddress   string
+	ConsoleOrigin   string
+	TaskConcurrency int
 }
 
 // Load 校验 HTTP 监听地址、控制台原点和授权配置，缺失时启动失败。
@@ -58,12 +57,11 @@ func Load(path string) (Config, error) {
 		return Config{}, err
 	}
 	return Config{
-		ROS2:             file.ROS2,
-		TaskConcurrency:  concurrency,
-		DatabaseURL:      file.DatabaseURL,
-		ListenAddress:    address,
-		ConsoleOrigin:    origin,
-		AdminSetupDigest: strings.ToLower(file.AdminSetupDigest),
+		ROS2:            file.ROS2,
+		TaskConcurrency: concurrency,
+		DatabaseURL:     file.DatabaseURL,
+		ListenAddress:   address,
+		ConsoleOrigin:   origin,
 	}, nil
 }
 

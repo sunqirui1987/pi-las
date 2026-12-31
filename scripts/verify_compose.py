@@ -210,10 +210,6 @@ def verify(directory: Path, port: int) -> None:
         request("/login", 200)
         request("/internal/datasets", 401)
         request("/v1/operators/poll", 401, {})
-        setup = "/internal/auth/setup"
-        if json.loads(request(setup, 200)) != {"required": False}:
-            raise RuntimeError("Compose 不应开放管理员设置")
-        request(setup, 405, {})
         request("/internal/auth/login", 403, {}, "https://wrong.invalid")
         # Next.js 以入口 Host 覆写转发主机；只改变 Origin 或端口仍须拒绝。
         local = f"localhost:{port}"

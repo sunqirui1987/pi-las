@@ -2,7 +2,7 @@
 
 [Home](../README.en.md) · [简体中文](guide.md) · [Development](development.en.md)
 
-Deploy with [Qiniu LAS](../deploy/qiniu/README.md#first-login) or [self-host with Docker Compose](../README.en.md#self-host-with-docker-compose). You can explore the [example annotations](#example-annotations) without installing anything.
+[Self-host with Docker Compose](../README.en.md#self-host-with-docker-compose). You can explore the [example annotations](#example-annotations) without installing anything.
 
 ## Running a workflow
 

@@ -31,11 +31,10 @@ func (r *AccountRepository) HasPlatformAdmin(ctx context.Context) (bool, error) 
 	return count != 0, accountLookupError("确认平台管理员", err)
 }
 
-// InsertPlatformAdmin 将部署命令和首次网页设置串行化，已存在管理员时不改动任何账号。
-func (r *AccountRepository) InsertPlatformAdmin(ctx context.Context, user *entity.User) (bool, error) {
+// InsertPlatformAdmin 串行化首次管理员初始化，已有管理员时不改动任何账号。
+func (r *AccountRepository) InsertPlatformAdmin(ctx context.Context, user *entity.User) error {
 	const bootstrapLockID int64 = 189721442
-	created := false
-	err := r.database.Transaction(ctx, func(txCtx context.Context) error {
+	return r.database.Transaction(ctx, func(txCtx context.Context) error {
 		// 空表没有可锁定的账号行，GORM 无法表达 PostgreSQL 事务级锁。
 		// 该锁仅串行化同一数据库的首次初始化，提交或回滚后自动释放。
 		tx := r.database.Session(txCtx)
@@ -46,16 +45,8 @@ func (r *AccountRepository) InsertPlatformAdmin(ctx context.Context, user *entit
 		if err != nil || exists {
 			return err
 		}
-		if err := r.InsertUser(txCtx, user); err != nil {
-			return err
-		}
-		created = true
-		return nil
+		return r.InsertUser(txCtx, user)
 	})
-	if err != nil {
-		return false, err
-	}
-	return created, nil
 }
 
 // InsertUser 使用邮箱唯一索引处理并发创建，不覆盖已有密码或启停状态。

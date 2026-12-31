@@ -3,8 +3,6 @@ package config
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"io"
 	"os"
@@ -21,13 +19,12 @@ const maxConfigBytes = 1 << 20
 
 // fileConfig 定义共享文件结构；各命令只返回自己使用的字段。
 type fileConfig struct {
-	ROS2             ROS2Settings      `yaml:"ros2"`
-	DatabaseURL      string            `yaml:"database_url"`
-	ListenAddress    string            `yaml:"listen_address"`
-	AdminSetupDigest string            `yaml:"admin_setup_digest"`
-	ConsoleOrigin    *string           `yaml:"console_origin"`
-	TaskQueue        taskQueueSettings `yaml:"task_queue"`
-	Admin            adminSettings     `yaml:"admin"`
+	ROS2          ROS2Settings      `yaml:"ros2"`
+	DatabaseURL   string            `yaml:"database_url"`
+	ListenAddress string            `yaml:"listen_address"`
+	ConsoleOrigin *string           `yaml:"console_origin"`
+	TaskQueue     taskQueueSettings `yaml:"task_queue"`
+	Admin         adminSettings     `yaml:"admin"`
 }
 
 // loadFile 严格读取一份 YAML，拒绝未知键、额外文档和空连接串。
@@ -60,13 +57,6 @@ func loadFile(path string) (fileConfig, error) {
 	cfg.DatabaseURL = strings.TrimSpace(cfg.DatabaseURL)
 	if cfg.DatabaseURL == "" {
 		return fileConfig{}, errors.New("配置缺少 database_url")
-	}
-	if cfg.AdminSetupDigest != "" {
-		digest, err := hex.DecodeString(cfg.AdminSetupDigest)
-		sameOrigin := cfg.ConsoleOrigin != nil && strings.TrimSpace(*cfg.ConsoleOrigin) == "same-origin"
-		if err != nil || len(digest) != sha256.Size || !sameOrigin || cfg.Admin != (adminSettings{}) {
-			return fileConfig{}, errors.New("管理员设置码摘要必须是 32 字节十六进制值，仅限 HTTPS 同源模式且不能预设账号")
-		}
 	}
 	return cfg, nil
 }

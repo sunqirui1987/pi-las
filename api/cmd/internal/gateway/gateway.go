@@ -149,10 +149,6 @@ func Run(ctx context.Context, configPath string, force, dev bool) (err error) {
 		Captures:      handler.NewCaptureHandler(recordings, datasets, receipts),
 		Workflows:     handler.NewWorkflowHandler(flows, nodes, runs, receipts),
 	}
-	if cfg.AdminSetupDigest != "" {
-		setup := account.NewSetupService(accounts, cfg.AdminSetupDigest)
-		routes.Setup = handler.NewSetupHandler(setup)
-	}
 	server := &http.Server{
 		Addr:              cfg.ListenAddress,
 		Handler:           router.New(authenticator, cfg.ConsoleOrigin, routes),
