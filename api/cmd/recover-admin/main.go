@@ -50,7 +50,10 @@ func run(ctx context.Context, path string, input io.Reader) (err error) {
 	const maxFormBytes = 1024
 	data, err := io.ReadAll(io.LimitReader(input, maxFormBytes+1))
 	form := strings.Split(string(data), "\n")
-	if err != nil || len(data) > maxFormBytes || !utf8.Valid(data) || len(form) != 4 || form[3] != "" {
+	if len(data) > maxFormBytes {
+		return domain.Problem("INVALID_INPUT", "form", "输入内容过大，请缩短邮箱或密码后重试")
+	}
+	if err != nil || !utf8.Valid(data) || len(form) != 4 || form[3] != "" {
 		return domain.Problem("INVALID_INPUT", "form", "请检查邮箱和新密码输入是否完整")
 	}
 	cfg, err := config.LoadMigration(path)

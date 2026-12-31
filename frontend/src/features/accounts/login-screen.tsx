@@ -94,10 +94,7 @@ function LoginPanel() {
               autoComplete={setup ? "new-password" : "current-password"}
               type={visible ? "text" : "password"}
               required
-              maxLength={72}
-              placeholder={
-                setup ? "至少 12 个字符，最多 72 字节" : "请输入密码"
-              }
+              placeholder="请输入密码"
             />
           </label>
           <button
@@ -118,7 +115,6 @@ function LoginPanel() {
               autoComplete="new-password"
               placeholder="再次输入密码"
               required
-              maxLength={72}
             />
           </label>
         )}

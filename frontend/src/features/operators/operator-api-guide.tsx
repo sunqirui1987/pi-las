@@ -211,11 +211,9 @@ function ParameterTable({ rows }: { rows: Parameter[] }) {
 /** 使用同一个示例正文渲染请求、命令和参数，文档浏览不提交任务。 */
 export function OperatorApiGuide({
   item: definition,
-  admin,
   visible,
 }: {
   item: OperatorDetailData;
-  admin: boolean;
   visible: boolean;
 }) {
   const [template, setTemplate] = useState(0);
@@ -339,14 +337,8 @@ export function OperatorApiGuide({
           <h3>接入准备</h3>
           {item.setup_hint && <p>{item.setup_hint}</p>}
           <p>
-            将网关地址设为实际 API 服务地址，不带末尾斜杠。
-            {admin ? (
-              <>
-                在 <Link href="/api-keys">API Keys</Link> 签发服务令牌。
-              </>
-            ) : (
-              "向管理员获取服务令牌。"
-            )}
+            将网关地址设为实际 API 服务地址，不带末尾斜杠。 在工作台的{" "}
+            <Link href="/api-keys">API Keys</Link> 页面生成服务令牌。
           </p>
           <CodeBlock
             language="Bash · 通用环境变量"

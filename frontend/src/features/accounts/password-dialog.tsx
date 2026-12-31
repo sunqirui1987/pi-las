@@ -75,7 +75,7 @@ export function PasswordDialog({
             type="password"
             name="password"
             autoComplete="new-password"
-            placeholder="至少 12 个字符，最多 72 字节"
+            placeholder={creating ? "请输入初始密码" : "请输入新密码"}
             required
             data-initial-focus={!children || undefined}
           />

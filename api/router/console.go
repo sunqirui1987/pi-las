@@ -34,6 +34,8 @@ func registerConsole(mux *http.ServeMux, origin string, handlers Handlers) {
 		return consoleOrigin(origin, consoleIdentity(accounts, true, next))
 	}
 	mux.Handle("PUT /internal/auth/password", protected(accounts.ChangePassword))
+	mux.Handle("GET /internal/tokens", protected(handlers.Tokens.List))
+	mux.Handle("POST /internal/tokens", protected(handlers.Tokens.Issue))
 	registerAdmin(mux, handlers, platform)
 	if recordings := handlers.Captures; recordings != nil {
 		mux.Handle("GET /internal/captures", protected(recordings.List))

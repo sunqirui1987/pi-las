@@ -1,3 +1,4 @@
+/** 展示共享工作台的客户令牌，撤销操作仅对平台管理员开放。 */
 "use client";
 
 import { KeyRound } from "lucide-react";
@@ -13,11 +14,13 @@ import { EmptyState, Feedback } from "../../components/feedback";
 import { PageHeading } from "../../components/page-heading";
 import { Modal } from "../../components/modal";
 import { ResourceFeedback } from "../../components/resource-feedback";
+import { useAccount } from "../accounts/session-boundary";
 import { useResource } from "../shared/use-resource";
 import { field, useTask } from "../shared/use-task";
 
-/** 管理员生成和撤销工作台的 API Key。 */
+/** 成员可生成 API Key，只有管理员可撤销工作台的凭证。 */
 export function ApiKeys() {
+  const canRevoke = useAccount().role === "platform_admin";
   const tokens = useResource(listTokens);
   const task = useTask();
   const [issuing, setIssuing] = useState(false);
@@ -45,7 +48,7 @@ export function ApiKeys() {
     <>
       <PageHeading
         title="API Keys"
-        description="为客户程序生成统一凭证，通过 Bearer 认证提交算子任务并查询结果。"
+        description="客户程序使用 API Key 通过 Bearer 认证，提交算子任务并查询结果。"
         action={
           <button
             className="primary"
@@ -65,8 +68,9 @@ export function ApiKeys() {
         <CollectionPanel title="调用凭证" icon={KeyRound}>
           <div className="api-key-list">
             <p>
-              每个 Key 具备统一的客户调用能力。换发时请先更新客户程序，再撤销旧
-              Key。
+              {canRevoke
+                ? "换发时请先更新客户程序，再撤销旧 Key。"
+                : "生成后请立即保存 API Key。如需撤销，请联系平台管理员。"}
             </p>
             <ResourceFeedback {...tokens} />
             {tokens.value?.length === 0 && (
@@ -79,7 +83,7 @@ export function ApiKeys() {
                     <tr>
                       <th>名称</th>
                       <th>用途</th>
-                      <th>操作</th>
+                      {canRevoke && <th>操作</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -87,11 +91,13 @@ export function ApiKeys() {
                       <tr key={token.id}>
                         <td>{token.name}</td>
                         <td>客户 API</td>
-                        <td>
-                          <button onClick={() => setRevoking(token)}>
-                            撤销 API Key
-                          </button>
-                        </td>
+                        {canRevoke && (
+                          <td>
+                            <button onClick={() => setRevoking(token)}>
+                              撤销 API Key
+                            </button>
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -138,7 +144,7 @@ export function ApiKeys() {
           )}
         </Modal>
       )}
-      {revoking && (
+      {canRevoke && revoking && (
         <ConfirmDialog
           title="撤销 API Key"
           description={"撤销后，「" + revoking.name + "」将立即失效。"}

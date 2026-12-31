@@ -350,19 +350,23 @@ recover_admin() (
     IFS= read -r current_email
     printf '新登录邮箱（回车保留原邮箱）：'
     IFS= read -r new_email
-    printf '新密码（至少 12 个字符，最多 72 字节）：'
+    printf '新密码（输入时不显示）：'
     IFS= read -rs replacement
     printf '\n重复新密码：'
     IFS= read -rs repeat
     printf '\n'
-    if [[ -z $replacement || $replacement != "$repeat" ]]; then
-        echo '新密码为空或两次输入不一致，未修改登录信息。' >&2
+    if [[ ! $replacement =~ [^[:space:]] ]]; then
+        echo '新密码不能为空或全为空白字符，未修改登录信息。' >&2
+        return 1
+    fi
+    if [[ $replacement != "$repeat" ]]; then
+        echo '两次输入的新密码不一致，未修改登录信息。' >&2
         return 1
     fi
     confirm_action '确认修改该管理员的登录信息并撤销原会话。'
     if ! builtin printf '%s\n' "$current_email" "$new_email" "$replacement" |
         docker compose run --rm --no-deps -T admin recover-admin; then
-        echo '未确认修改成功。请核对上方提示、数据库状态和 API 镜像是否包含 recover-admin。' >&2
+        echo '未确认修改成功。请根据上方错误提示修正后重新执行 pi-las admin。' >&2
         return 1
     fi
     echo '管理员登录信息已更新，请使用新密码重新登录。'

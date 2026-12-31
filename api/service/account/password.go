@@ -3,6 +3,7 @@ package account
 
 import (
 	"context"
+	"crypto/sha512"
 	"errors"
 	"strings"
 	"unicode/utf8"
@@ -51,7 +52,7 @@ func (s *AccountService) verifyCurrentPassword(ctx context.Context, hash []byte,
 	defer func() {
 		<-s.passwordSlots
 	}()
-	if len(current) == 0 || len(current) > maxPasswordBytes || bcrypt.CompareHashAndPassword(hash, []byte(current)) != nil {
+	if !passwordMatches(hash, current) {
 		return domain.Problem("INVALID_INPUT", "current_password", "当前密码不正确")
 	}
 	return nil
@@ -73,13 +74,13 @@ func (s *AccountService) ResetMemberPassword(ctx context.Context, userID, passwo
 	return err
 }
 
-// validatePassword 统一检查控制台与部署终端的密码长度，保留有效密码中的空格。
+// validatePassword 统一校验控制台和部署终端可输入的文本，保留有效密码中的空格。
 func validatePassword(password string) error {
 	if strings.TrimSpace(password) == "" {
 		return domain.Problem("INVALID_INPUT", "password", "密码不能全为空白字符")
 	}
-	if utf8.RuneCountInString(password) < minPasswordRunes || len(password) > maxPasswordBytes {
-		return domain.Problem("INVALID_INPUT", "password", "密码至少 12 个字符，且不超过 72 字节")
+	if !utf8.ValidString(password) || strings.ContainsAny(password, "\x00\r\n") {
+		return domain.Problem("INVALID_INPUT", "password", "密码必须是有效文本，不能包含空字符或换行")
 	}
 	return nil
 }
@@ -98,9 +99,28 @@ func (s *AccountService) hashPassword(ctx context.Context, password string) ([]b
 	return generatePasswordHash(password)
 }
 
+// bcryptInput 只对超出 bcrypt 输入上限的密码预散列，保留完整内容的影响。
+// 0xff 不会出现在合法 UTF-8 文本中，避免摘要与直接输入的短密码混用。
+func bcryptInput(password string) []byte {
+	const bcryptLimit = 72
+	if len(password) <= bcryptLimit {
+		return []byte(password)
+	}
+	digest := sha512.Sum384([]byte(password))
+	return append([]byte{0xff}, digest[:]...)
+}
+
+// passwordMatches 让登录和改密使用相同的输入规则，校验失败时不暴露摘要。
+func passwordMatches(hash []byte, password string) bool {
+	if password == "" || !utf8.ValidString(password) {
+		return false
+	}
+	return bcrypt.CompareHashAndPassword(hash, bcryptInput(password)) == nil
+}
+
 // generatePasswordHash 为已经校验的口令生成摘要，单次恢复进程只执行一次。
 func generatePasswordHash(password string) ([]byte, error) {
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	hash, err := bcrypt.GenerateFromPassword(bcryptInput(password), bcrypt.DefaultCost)
 	if err != nil {
 		return nil, errors.New("无法生成账号密码摘要")
 	}

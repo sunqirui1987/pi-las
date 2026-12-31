@@ -91,7 +91,7 @@ jq -r '.result.segment_results[] | select(.verdict != "PASS") |
 
 ### 数据与外部服务
 
-PI-LAS 的控制台、Go 网关、执行队列和 PostgreSQL 可自托管。成员共用数据集和工作流，在「任务中心」查看本人回执。管理员管理连接和服务令牌。运行前请确认所选服务可以接收对应的视频或链接。
+PI-LAS 的控制台、Go 网关、执行队列和 PostgreSQL 可自托管。成员共用数据集和工作流，在「任务中心」查看本人回执。成员可创建服务令牌，管理员负责撤销令牌和管理连接。运行前请确认所选服务可以接收对应的视频或链接。
 
 - **物品、动作和 SOP** 使用支持视频输入的 [OpenAI 兼容 Chat Completions 服务](../prd/developer.md#三个视频标注算子)。
 - **[具身标注质检](../prd/developer.md#annotation-quality)** 的五个模板都要指定 `model_name`。可使用预填的默认模型，也可在「模型 ID」中修改。
@@ -99,7 +99,7 @@ PI-LAS 的控制台、Go 网关、执行队列和 PostgreSQL 可自托管。成�
 
 ## API 接入
 
-先用[可直接运行的 Submit / Poll 示例](../prd/developer.md#quickstart)提交一段 10 秒的黑屏视频。管理员签发 PI-LAS 服务令牌，客户端使用 `Authorization: Bearer <令牌>`。云服务密钥仅由网关注入。
+先用[可直接运行的 Submit / Poll 示例](../prd/developer.md#quickstart)提交一段 10 秒的黑屏视频。在「工作台 → API Keys」生成 PI-LAS 服务令牌，客户端使用 `Authorization: Bearer <令牌>`。云服务密钥仅由网关注入。
 
 | 请求                        | 传入                                                   | 如何处理响应                                                        |
 | --------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------- |

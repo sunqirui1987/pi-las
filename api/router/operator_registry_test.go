@@ -76,7 +76,7 @@ func TestPublishedOperatorsFirstCall(t *testing.T) {
 	const modelSettings = `{"base_url":"https://model.example.test/v1","api_key":"fixture-key","default_model":"fixture-model"}`
 	requireStatus(t, accountCall(routes, http.MethodPut, "/internal/admin/model-connection", manager, consoleOrigin, modelSettings), http.StatusOK)
 	requireStatus(t, accountCall(routes, http.MethodPut, lasSettingsPath, manager, consoleOrigin, lasSettingsBody), http.StatusOK)
-	issued := accountCall(routes, http.MethodPost, "/internal/admin/tokens", manager, consoleOrigin, `{"name":"自动化调用"}`)
+	issued := accountCall(routes, http.MethodPost, "/internal/tokens", member, consoleOrigin, `{"name":"自动化调用"}`)
 	key := workflowResponse[admin.IssuedToken](t, issued, http.StatusCreated)
 	ids, err := builtin.IDs()
 	if err != nil || len(ids) == 0 {

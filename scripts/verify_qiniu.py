@@ -161,7 +161,7 @@ def verify():
             raise RuntimeError("首次启动应只返回待设置状态")
         request(setup, 403, payload, origin="https://wrong.invalid")
         request(setup, 403, {**credentials, "code": "invalid"})
-        request(setup, 400, {**payload, "password": "short"})
+        request(setup, 400, {**payload, "password": "   "})
         initial = snapshot()
     release = runtime_without_migrate()
     with running(release):

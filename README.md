@@ -108,7 +108,7 @@ docker compose up -d --build
 docker compose run --rm admin
 ```
 
-按提示输入邮箱和密码（至少 12 个字符，最多 72 字节），然后打开 [http://127.0.0.1:13000/login](http://127.0.0.1:13000/login) 登录工作台。后续命令也在同一目录执行。
+按提示输入邮箱和密码（请使用独立的强密码），然后打开 [http://127.0.0.1:13000/login](http://127.0.0.1:13000/login) 登录工作台。后续命令也在同一目录执行。
 
 | 常用操作       | 命令                                                              |
 | -------------- | ----------------------------------------------------------------- |
@@ -138,7 +138,7 @@ make config
 | `configs/postgres.yaml` | 将 `POSTGRES_PASSWORD` 的占位值替换为自选数据库密码。                                                                                         |
 | `configs/config.yaml`   | 将 `database_url` 中的 `REPLACE_WITH_LOCAL_PASSWORD` 换成同一密码。填写 `admin.email`、`admin.name` 和 `admin.password`，用于创建首位管理员。 |
 
-数据库密码建议使用随机字母和数字，避免 URL 特殊字符。管理员密码单独设置，至少 12 个字符，最多 72 字节。
+数据库密码建议使用随机字母和数字，避免 URL 特殊字符。管理员请单独设置强密码，不能全为空白字符。
 
 **3. 启动开发环境。**
 

@@ -13,11 +13,7 @@ export function consoleHome() {
 
 /** 匹配第一个路由段，识别需要平台角色的管理区。 */
 export function isAdminPath(pathname: string) {
-  return (
-    pathname === "/api-keys" ||
-    pathname === "/admin" ||
-    pathname.startsWith("/admin/")
-  );
+  return pathname === "/admin" || pathname.startsWith("/admin/");
 }
 
 /** 登录后只恢复当前角色可访问的同源业务路径。 */
@@ -35,6 +31,7 @@ export function loginDestination(role: Account["role"], currentURL: string) {
   const section = target.pathname.split("/")[1];
   const permitted =
     (role === "platform_admin" && isAdminPath(target.pathname)) ||
+    target.pathname === "/api-keys" ||
     target.pathname === "/capture-api" ||
     ["operators", "datasets", "storage", "workflows"].includes(section);
   return permitted ? target.pathname + target.search + target.hash : fallback;

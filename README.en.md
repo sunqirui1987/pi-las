@@ -107,7 +107,7 @@ Open your deployment directory (`cd pi-las` after script installation). If you h
 docker compose run --rm admin
 ```
 
-Enter an email and a password (at least 12 characters, at most 72 bytes), then sign in at [http://127.0.0.1:13000/login](http://127.0.0.1:13000/login). Run subsequent commands from the same directory.
+Enter an email and a password, then sign in at [http://127.0.0.1:13000/login](http://127.0.0.1:13000/login). Run subsequent commands from the same directory.
 
 | Task                       | Command                                                           |
 | -------------------------- | ----------------------------------------------------------------- |
@@ -137,7 +137,7 @@ make config
 | `configs/postgres.yaml` | Replace the `POSTGRES_PASSWORD` placeholder with a database password.                                                                                              |
 | `configs/config.yaml`   | Replace `REPLACE_WITH_LOCAL_PASSWORD` in `database_url` with the same password. Set `admin.email`, `admin.name`, and `admin.password` for the first administrator. |
 
-Use random letters and digits for the database password to avoid URL escaping. Choose a separate administrator password of at least 12 characters and at most 72 bytes.
+Use random letters and digits for the database password to avoid URL escaping. Choose a strong, unique administrator password. Blank passwords are rejected.
 
 **3. Start the development environment.**
 

@@ -9,7 +9,7 @@
 1. 保留仓库 `sunqirui1987/pi-las`、分支 `main` 和默认配置路径。选择可联网的 Linux x86_64 或 ARM64 模板，使用普通用户，需要 Python 3.9+、curl 7.71+、tar、gzip 和 glibc 2.28+。建议至少 2 核、4 GiB 内存。在控制台核对资源和费用后确认。
 2. 在「部署详情」点击「访问服务」，打开应用的登录页。已预配管理员或复用原工作台时直接登录。看到「设置管理员」时再执行下面两步，无需绑定域名或打开终端。
 3. 在「部署详情 → 沙箱资源」点击沙箱 ID，选择「文件系统」。打开运行用户主目录下的 `PI-LAS-setup.txt`（默认模板为 `/home/user/PI-LAS-setup.txt`），复制其中的 32 位一次性设置码。请勿将设置码发给他人。
-4. 回到应用登录页，粘贴设置码，填写管理员邮箱并两次输入密码（至少 12 个字符，最多 72 字节）。点击「创建管理员并登录」。创建成功后设置码失效，可以删除该文件。若浏览器没能自动进入工作台，刷新后用新账号登录。
+4. 回到应用登录页，粘贴设置码，填写管理员邮箱并两次输入密码（请使用独立的强密码）。点击「创建管理员并登录」。创建成功后设置码失效，可以删除该文件。若浏览器没能自动进入工作台，刷新后用新账号登录。
 
 在「平台管理」配置七牛存储和模型连接后即可使用自己的录制。实际模型调用和存储会产生相应费用。
 
@@ -34,4 +34,4 @@ Confirm the repository and branch in Qiniu LAS. Choose a network-enabled Linux t
 
 Open the application's HTTPS login page. Sign in directly if you already have an administrator. To configure one before the very first start, provide the private `~/PI-LAS-config.yaml` with only the [admin section](../docker/initial/config.example.yaml) and mode `0600`. Otherwise, follow the browser setup steps below.
 
-In the deployment details, click the sandbox ID, select **File system**, and open `PI-LAS-setup.txt` in the runtime user's home directory (normally `/home/user`). Paste the private one-time code into the setup form, enter the administrator email and confirm the password (at least 12 characters, at most 72 bytes). Creating the administrator signs you in and invalidates the code. No terminal or domain binding is required. Configure storage and models in the workspace before running operators.
+In the deployment details, click the sandbox ID, select **File system**, and open `PI-LAS-setup.txt` in the runtime user's home directory (normally `/home/user`). Paste the private one-time code into the setup form, enter the administrator email and confirm the password. Creating the administrator signs you in and invalidates the code. No terminal or domain binding is required. Configure storage and models in the workspace before running operators.

@@ -16,13 +16,22 @@ import (
 	"github.com/sunqirui1987/pi-las/api/testutil/testdb"
 )
 
-// TestRecoveryInput 拒绝截断、超长或混入额外字段的恢复请求。
+// TestRecoveryInput 拒绝截断或混入额外字段的恢复请求。
 func TestRecoveryInput(t *testing.T) {
-	for _, input := range []string{"", "\n\nshort", "a\nb\nc\nd\n", "\n\n" + strings.Repeat("a", 1024) + "\n"} {
+	for _, input := range []string{"", "\n\nshort", "a\nb\nc\nd\n"} {
 		err := run(t.Context(), "", strings.NewReader(input))
 		if err == nil || !strings.Contains(err.Error(), "输入是否完整") {
 			t.Fatal("未在读取配置前拦截无效输入")
 		}
+	}
+}
+
+// TestRecoveryFormLimit 确认表单超限有明确提示，不把截断的凭证传给数据库。
+func TestRecoveryFormLimit(t *testing.T) {
+	input := "\n\n" + strings.Repeat("a", 1024) + "\n"
+	err := run(t.Context(), "", strings.NewReader(input))
+	if err == nil || !strings.Contains(err.Error(), "输入内容过大") {
+		t.Fatal("未提示恢复表单过大")
 	}
 }
 
@@ -46,7 +55,7 @@ func TestAdminRecovery(t *testing.T) {
 	const original = "original@example.test"
 	const changed = "changed@example.test"
 	const password = "original-demo-password"
-	const replacement = "replacement-demo-password"
+	const replacement = "短"
 	// recoverLogin 通过命令的标准输入协议提交，数据库连接与被测命令隔离。
 	recoverLogin := func(from, to, secret string) error {
 		return run(ctx, path, strings.NewReader(from+"\n"+to+"\n"+secret+"\n"))
@@ -103,7 +112,8 @@ func TestAdminRecovery(t *testing.T) {
 		{"disabled@example.test", "", password},
 		{changed, "member@example.test", password},
 		{changed, "invalid", password},
-		{changed, "", "short"},
+		{changed, "", "   "},
+		{changed, "", "a\x00b"},
 	} {
 		if recoverLogin(input.from, input.to, input.secret) == nil {
 			t.Fatal("错误目标、邮箱冲突或口令非法时不应成功")

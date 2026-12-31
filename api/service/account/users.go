@@ -13,11 +13,6 @@ import (
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 )
 
-const (
-	minPasswordRunes = 12
-	maxPasswordBytes = 72 // bcrypt 的输入上限，绝不截断。
-)
-
 // CreateInput 是管理员与成员共用的创建表单，角色由服务端指定。
 type CreateInput struct {
 	Name     string `json:"name"`

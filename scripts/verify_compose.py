@@ -115,7 +115,7 @@ def verify(directory: Path, port: int) -> None:
         if (result.returncode != 0) != expect_failure:
             raise RuntimeError(f"管理员设置返回意外状态 {result.returncode}")
 
-    replacement = secrets.token_hex(18) + "简# '\"$:"
+    replacement = secrets.token_hex(2) + "简# '\"$:"
 
     def panel(action: str, *answers: str, fails: bool = False) -> bytes:
         """在临时项目执行真实命令，不把输入或可能含口令的错误写进验收日志。"""
@@ -150,7 +150,12 @@ def verify(directory: Path, port: int) -> None:
         if before != compose(*fingerprint, capture=True):
             raise RuntimeError("只读配置操作修改了文件")
         request(login, 200, {"email": email, "password": password})
-        panel("admin", "", "invalid-email", replacement, replacement, "y", fails=True)
+        mismatch = panel("admin", "", "", replacement, password, fails=True)
+        if "两次输入的新密码不一致".encode() not in mismatch:
+            raise RuntimeError("管理员恢复未提示两次密码不一致")
+        invalid = panel("admin", "", "invalid-email", replacement, replacement, "y", fails=True)
+        if "新管理员邮箱格式不正确".encode() not in invalid:
+            raise RuntimeError("管理员恢复未展示邮箱校验错误")
         request("/internal/auth/me", 200)
         panel("8", "", changed, replacement, replacement, "y")
         request("/internal/auth/me", 401)
@@ -189,7 +194,7 @@ def verify(directory: Path, port: int) -> None:
         finally:
             manifest.write_text(original, encoding="utf-8")
         launch()
-        admin("too-short", expect_failure=True)
+        admin("    ", expect_failure=True)
         admin(password)
         admin(secrets.token_hex(18))
         verify_recovery()

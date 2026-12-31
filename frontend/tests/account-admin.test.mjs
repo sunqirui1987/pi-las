@@ -70,19 +70,29 @@ test("侧栏支持本人修改密码", async (t) => {
     h(ConsoleShell, { active: "operators" }, "工作台"),
     {
       "GET /internal/auth/me": member,
-      [key]: () => failure(400, "当前密码不正确"),
+      [key]: () => failure(400, "当前密码不正确", "current_password"),
     },
   );
   await click(member.name + "，修改密码");
   fill("[name=current_password]", "old-password");
-  fill("[name=password]", "new-password");
+  fill("[name=password]", "   ");
+  fill("[name=confirmation]", "   ");
+  await click("保存密码");
+  await screen.findByText("密码不能全为空白字符");
+  fill("[name=password]", "old-password");
+  fill("[name=confirmation]", "old-password");
+  await click("保存密码");
+  await screen.findByText("新密码不能与当前密码相同");
+  fill("[name=password]", "短");
   fill("[name=confirmation]", "incorrect");
   await click("保存密码");
   await screen.findByText("两次输入的密码不一致");
   assert.equal(calls.length, 1);
-  fill("[name=confirmation]", "new-password");
+  assert.equal(document.activeElement, element("[name=confirmation]"));
+  fill("[name=confirmation]", "短");
   await click("保存密码");
   await screen.findByText("当前密码不正确");
+  assert.equal(document.activeElement, element("[name=current_password]"));
   assert.equal(navigation.length, 0);
   handlers[key] = undefined;
   fill("[name=current_password]", "correct-password");
@@ -90,7 +100,7 @@ test("侧栏支持本人修改密码", async (t) => {
   await until(() => navigation[0] === "/login");
   assert.deepEqual(calls.at(-1).body, {
     current_password: "correct-password",
-    password: "new-password",
+    password: "短",
   });
 });
 
@@ -207,14 +217,48 @@ test("管理员筛选用户、直接添加和停用账号", async (t) => {
   await until(() => navigation[0] === "/login");
 });
 
-/** 签发后的密钥仅显示一次，撤销需要二次确认。 */
-test("服务令牌显示和撤销", async (t) => {
+/** 工作台成员可以创建令牌，创建后列表刷新且不提供撤销操作。 */
+test("成员在工作台生成 API Key 并仅查看一次明文", async (t) => {
+  const tokens = [];
+  const { navigation } = mount(
+    t,
+    h(Keys.default),
+    {
+      "GET /internal/auth/me": member,
+      "GET /internal/tokens": () => tokens,
+      "POST /internal/tokens": ({ body }) => {
+        tokens.push({ id: "token", name: body.name });
+        return { ...tokens[0], secret: "member-once" };
+      },
+    },
+    "/api-keys",
+  );
+  await screen.findByText("暂无 API Key");
+  const link = screen.getByRole("link", { name: "API Keys" });
+  assert.equal(link.closest("nav").getAttribute("aria-label"), "工作台");
+  assert.equal(link.getAttribute("href"), "/api-keys");
+  assert.equal(link.getAttribute("aria-current"), "page");
+  assert.equal(screen.queryByRole("link", { name: "平台管理" }), null);
+  await click("生成 API Key");
+  fill("[name=name]", "采集程序");
+  fireEvent.submit(element("dialog form"));
+  await screen.findByText("member-once");
+  await click("完成");
+  await screen.findByText("采集程序");
+  assert.equal(screen.queryByText("member-once"), null);
+  assert.equal(screen.queryByRole("button", { name: "撤销 API Key" }), null);
+  assert.equal(screen.queryByRole("columnheader", { name: "操作" }), null);
+  assert.deepEqual(navigation, []);
+});
+
+/** 管理员也使用工作台入口创建令牌，撤销需要二次确认。 */
+test("管理员生成和撤销服务令牌", async (t) => {
   const { calls } = mount(
     t,
     h(Keys.default),
     {
-      "GET /internal/admin/tokens": [{ id: "token", name: "标注管线" }],
-      "POST /internal/admin/tokens": { secret: "temporary-value" },
+      "GET /internal/tokens": [{ id: "token", name: "标注管线" }],
+      "POST /internal/tokens": { secret: "temporary-value" },
       "DELETE /internal/admin/tokens/token": undefined,
     },
     "/api-keys",
@@ -367,7 +411,9 @@ test("七牛首次设置可重试并自动登录", async (t) => {
   handlers["GET /internal/auth/setup"] = { required: true };
   await click("重试");
   await screen.findByText("设置管理员");
-  const password = "test-only-password";
+  const password = "长".repeat(80);
+  assert.equal(element("[name=password]").hasAttribute("maxlength"), false);
+  assert.equal(element("[name=confirmation]").hasAttribute("maxlength"), false);
   fill("[name=email]", admin.email);
   fill("[name=code]", "bad");
   fill("[name=password]", password);

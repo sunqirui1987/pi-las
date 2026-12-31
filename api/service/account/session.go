@@ -11,7 +11,6 @@ import (
 
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
-	"golang.org/x/crypto/bcrypt"
 )
 
 const (
@@ -22,7 +21,7 @@ const (
 
 // Login 验证邮箱和密码；未知、停用或密码错误使用相同诊断。
 func (s *AccountService) Login(ctx context.Context, email, password string) (Profile, string, error) {
-	if len(email) > 254 || len(password) == 0 || len(password) > maxPasswordBytes {
+	if len(email) > 254 || len(password) == 0 {
 		return Profile{}, "", invalidLogin()
 	}
 	if err := s.acquirePasswordSlot(ctx); err != nil {
@@ -39,7 +38,7 @@ func (s *AccountService) Login(ctx context.Context, email, password string) (Pro
 	if errors.Is(err, ErrMissing) {
 		hash = []byte(missingUserHash)
 	}
-	if bcrypt.CompareHashAndPassword(hash, []byte(password)) != nil || user.Disabled || user.ID == "" {
+	if !passwordMatches(hash, password) || user.Disabled || user.ID == "" {
 		return Profile{}, "", invalidLogin()
 	}
 	var random [sessionBytes]byte

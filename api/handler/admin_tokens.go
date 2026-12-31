@@ -7,7 +7,7 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/admin"
 )
 
-// ClientTokenHandler 只接受管理员会话，明文仅在签发响应出现。
+// ClientTokenHandler 向成员展示令牌列表，明文仅在创建响应中出现。
 type ClientTokenHandler struct {
 	service *admin.ClientTokenService
 }

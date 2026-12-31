@@ -1,4 +1,4 @@
-// 本文件管理工作台客户令牌的签发和撤销，认证由 auth 负责。
+// 本文件允许工作台成员查看和创建客户令牌，仅管理员可撤销令牌。
 package admin
 
 import (
@@ -35,7 +35,7 @@ func NewClientTokenService(tokens ClientTokens) *ClientTokenService {
 	return &ClientTokenService{tokens: tokens}
 }
 
-// Token 是平台管理员可列出的令牌元数据。
+// Token 是工作台成员可列出的令牌元数据。
 type Token struct {
 	ID        string    `json:"id"`
 	Name      string    `json:"name"`
@@ -53,9 +53,9 @@ func tokenView(row entity.ClientToken) Token {
 	return Token{ID: row.ID, Name: row.Name, CreatedAt: row.CreatedAt}
 }
 
-// List 读取指定工作台的令牌列表。
+// List 按成员会话限定工作台，客户凭证不能读取令牌列表。
 func (s *ClientTokenService) List(ctx context.Context) ([]Token, error) {
-	actor, err := auth.RequireAdmin(ctx)
+	actor, err := auth.RequireMember(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -70,9 +70,9 @@ func (s *ClientTokenService) List(ctx context.Context) ([]Token, error) {
 	return result, nil
 }
 
-// Issue 签发统一客户 API Key，不接收或保存 scopes。
+// Issue 按成员会话签发工作台通用客户 API Key，不接受客户端指定权限。
 func (s *ClientTokenService) Issue(ctx context.Context, name string) (IssuedToken, error) {
-	actor, err := auth.RequireAdmin(ctx)
+	actor, err := auth.RequireMember(ctx)
 	if err != nil {
 		return IssuedToken{}, err
 	}

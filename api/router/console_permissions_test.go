@@ -314,6 +314,52 @@ func assertOperators(t *testing.T, body string, present, absent []string) {
 	}
 }
 
+// TestMemberTokens 验证成员列表只包含本工作台元数据，创建响应和日志隔离凭证。
+func TestMemberTokens(t *testing.T) {
+	routes := assembleTestRoutes(t, newMemberTestDatabase(t), nil)
+	const path = "/internal/tokens"
+	requireStatus(t, accountCall(routes, http.MethodGet, path, nil, "", ""), http.StatusUnauthorized)
+	requireStatus(t, call(routes, http.MethodGet, path, publicToken, "", "", ""), http.StatusUnauthorized)
+	requireStatus(t, call(routes, http.MethodPost, path, publicToken, consoleOrigin, "", `{"name":"CI"}`), http.StatusUnauthorized)
+
+	list := call(routes, http.MethodGet, path, consoleToken, "", "", "")
+	requireStatus(t, list, http.StatusOK)
+	var tokens []admin.Token
+	decoder := json.NewDecoder(list.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&tokens); err != nil || len(tokens) != 1 ||
+		tokens[0].ID != "client" || tokens[0].Name != "Client" || tokens[0].CreatedAt.IsZero() {
+		t.Fatal("成员列表应只返回当前工作台的令牌编号、名称和创建时间")
+	}
+
+	var logs bytes.Buffer
+	ctx := logging.WithLogger(t.Context(), logging.New(&logs))
+	request := httptest.NewRequestWithContext(ctx, http.MethodPost, path, strings.NewReader(`{"name":"private-token-name"}`))
+	request.Header.Set("Origin", consoleOrigin)
+	request.Header.Set("Content-Type", "application/json")
+	request.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: consoleToken})
+	response := httptest.NewRecorder()
+	routes.ServeHTTP(response, request)
+	requireStatus(t, response, http.StatusCreated)
+	var issued admin.IssuedToken
+	if err := json.Unmarshal(response.Body.Bytes(), &issued); err != nil || issued.Secret == "" ||
+		issued.Name != "private-token-name" || response.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("成员创建令牌后应在禁止缓存的响应中收到明文")
+	}
+	var event map[string]any
+	requestID := response.Header().Get(handler.RequestIDHeader)
+	if err := json.Unmarshal(logs.Bytes(), &event); err != nil || requestID == "" ||
+		event["request_id"] != requestID || event["actor_id"] != "alpha" ||
+		event["route"] != "POST /internal/tokens" || event["status"] != float64(http.StatusCreated) {
+		t.Fatal("令牌创建日志缺少请求编号、操作人或结果")
+	}
+	for _, private := range []string{consoleToken, issued.Name, issued.Secret, digest(issued.Secret)} {
+		if strings.Contains(logs.String(), private) {
+			t.Fatal("令牌创建日志泄露凭证或请求内容")
+		}
+	}
+}
+
 // TestPlatformSettingsBoundary 验证平台设置全部拒绝普通成员、客户凭证和跨原点写入。
 func TestPlatformSettingsBoundary(t *testing.T) {
 	db := newMemberTestDatabase(t)
@@ -332,8 +378,6 @@ func TestPlatformSettingsBoundary(t *testing.T) {
 		"POST /internal/admin/storage",
 		"PUT /internal/admin/storage/example",
 		"PATCH /internal/admin/storage/example",
-		"GET /internal/admin/tokens",
-		"POST /internal/admin/tokens",
 		"DELETE /internal/admin/tokens/client",
 	} {
 		t.Run(pattern, func(t *testing.T) {

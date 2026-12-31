@@ -8,7 +8,6 @@ import { operatorPath } from "../../adapters/operators/catalog";
 import { EmptyState } from "../../components/feedback";
 import { PageHeading } from "../../components/page-heading";
 import { ResourceFeedback } from "../../components/resource-feedback";
-import { useAccount } from "../accounts/session-boundary";
 import { OperatorSetup } from "./operator-setup";
 import { OperatorTest } from "./operator-test";
 import { OperatorApiGuide } from "./operator-api-guide";
@@ -65,7 +64,6 @@ export function OperatorDetail({
   initialTask?: string;
 }) {
   const details = useOperatorDetail(operatorID);
-  const account = useAccount();
   const query = useSearchParams();
   const item = details.value;
   const view = query.get("view");
@@ -81,7 +79,6 @@ export function OperatorDetail({
   const apiQuery = apiParams.toString();
   const apiLink = apiQuery ? path + "?" + apiQuery : path;
   const testLink = path + "?" + testParams.toString();
-  const admin = account.role === "platform_admin";
 
   /** 同页切换只更新地址，避免重新装配正在使用的测试表单。 */
   function changeView(href: string) {
@@ -165,7 +162,7 @@ export function OperatorDetail({
               <OperatorSetup items={[item]} refresh={details.refresh} detail />
             )}
             <div hidden={testing}>
-              <OperatorApiGuide item={item} admin={admin} visible={!testing} />
+              <OperatorApiGuide item={item} visible={!testing} />
             </div>
             <div hidden={!testing}>
               <OperatorTest

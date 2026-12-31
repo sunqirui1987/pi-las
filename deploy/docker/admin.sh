@@ -9,7 +9,7 @@ if [ -t 0 ]; then
     trap 'exit 1' HUP INT TERM
     stty -echo
 fi
-printf '密码 / Password (min 12 characters, max 72 bytes): '
+printf '密码 / Password: '
 IFS= read -r password
 printf '\n确认密码 / Repeat password: '
 IFS= read -r confirmation
@@ -18,8 +18,16 @@ if [ -t 0 ]; then
     stty echo
     trap - EXIT HUP INT TERM
 fi
-if [ -z "$email" ] || [ -z "$password" ] || [ "$password" != "$confirmation" ]; then
-    echo '请填写邮箱并两次输入相同的密码 / Check email and password confirmation.' >&2
+if [ -z "$email" ]; then
+    echo '请输入管理员邮箱 / Enter the administrator email.' >&2
+    exit 1
+fi
+if ! printf '%s' "$password" | grep -q '[^[:space:]]'; then
+    echo '密码不能为空或全为空白字符 / Enter a non-blank password.' >&2
+    exit 1
+fi
+if [ "$password" != "$confirmation" ]; then
+    echo '两次输入的密码不一致 / Passwords do not match.' >&2
     exit 1
 fi
 

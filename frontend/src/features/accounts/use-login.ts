@@ -49,6 +49,10 @@ export function useLogin() {
     }
     const email = String(form.get("email"));
     const password = String(form.get("password"));
+    if (setup && !password.trim()) {
+      setError("密码不能全为空白字符");
+      return;
+    }
     if (setup && password !== form.get("confirmation")) {
       setError("两次输入的密码不一致。");
       return;

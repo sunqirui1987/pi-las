@@ -1,4 +1,4 @@
-/** 所有成员共用业务导航，平台设置和 API Key 管理只对管理员可见。 */
+/** 所有成员共用业务导航，平台管理入口只对管理员可见。 */
 "use client";
 
 import {
@@ -25,6 +25,7 @@ const workspaceLinks = [
   { id: "operators", label: "算子广场", icon: Boxes },
   { id: "datasets", label: "数据集", icon: Database },
   { id: "capture-api", label: "数据采集 API", icon: RadioTower },
+  { id: "api-keys", label: "API Keys", icon: KeyRound },
 ] as const;
 
 /** 所有业务页面共用工作台外壳。 */
@@ -67,13 +68,6 @@ export function ConsoleShell({
               >
                 <FolderCog size={17} aria-hidden />
                 平台管理
-              </Link>
-              <Link
-                href="/api-keys"
-                aria-current={active === "api-keys" ? "page" : undefined}
-              >
-                <KeyRound size={17} aria-hidden />
-                API Keys
               </Link>
             </nav>
           </div>

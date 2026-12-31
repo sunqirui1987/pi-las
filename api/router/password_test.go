@@ -29,8 +29,8 @@ func TestCreateUsers(t *testing.T) {
 	for _, invalid := range []string{
 		strings.Replace(body, "platform_admin", "owner", 1),
 		strings.Replace(body, `,"role":"platform_admin"`, "", 1),
-		strings.Replace(body, testPassword, strings.Repeat("密", 25), 1),
-		strings.Replace(body, testPassword, "short", 1),
+		strings.Replace(body, testPassword, `bad\ntext`, 1),
+		strings.Replace(body, testPassword, "", 1),
 		strings.Replace(body, testPassword, strings.Repeat(" ", 12), 1),
 		strings.Replace(body, "Next@example.test", "invalid", 1),
 		strings.Replace(body, "新管理员", " ", 1),
@@ -60,14 +60,14 @@ func TestCreateUsers(t *testing.T) {
 func TestChangePassword(t *testing.T) {
 	routes, _, manager, first, _ := permissionsFixture(t)
 	member := loginCookie(t, routes, first.Email, account.Member)
-	const replacement = "new password for self"
+	const replacement = "短"
 	const body = `{"current_password":"` + testPassword + `","password":"` + replacement + `"}`
 	requireStatus(t, accountCall(routes, "PUT", passwordPath, nil, consoleOrigin, body), http.StatusUnauthorized)
 	requireStatus(t, accountCall(routes, "PUT", passwordPath, member, otherOrigin, body), http.StatusForbidden)
 	for _, invalid := range []string{
 		strings.Replace(body, testPassword, "wrong", 1),
 		strings.Replace(body, replacement, testPassword, 1),
-		strings.Replace(body, replacement, "short", 1),
+		strings.Replace(body, replacement, " ", 1),
 		strings.Replace(body, "{", `{"user_id":"other",`, 1),
 	} {
 		requireStatus(t, accountCall(routes, "PUT", passwordPath, member, consoleOrigin, invalid), http.StatusBadRequest)
@@ -84,6 +84,31 @@ func TestChangePassword(t *testing.T) {
 		requireStatus(t, accountCall(routes, "POST", loginPath, nil, consoleOrigin, loginInput(email, testPassword)), http.StatusUnauthorized)
 		requireStatus(t, accountCall(routes, "POST", loginPath, nil, consoleOrigin, loginInput(email, replacement)), http.StatusOK)
 	}
+}
+
+// TestLongPassword 验证超过 bcrypt 上限的尾部参与登录和改密，失败不撤销原会话。
+func TestLongPassword(t *testing.T) {
+	routes, _, manager, first, _ := permissionsFixture(t)
+	prefix := strings.Repeat("密", 24)
+	password := prefix + "甲"
+	path := usersPath + "/" + first.ID + "/password"
+	reset := `{"password":"` + password + `"}`
+	requireStatus(t, accountCall(routes, "PUT", path, manager, consoleOrigin, reset), http.StatusNoContent)
+	for _, wrong := range []string{prefix, prefix + "乙"} {
+		requireStatus(t, accountCall(routes, "POST", loginPath, nil, consoleOrigin, loginInput(first.Email, wrong)), http.StatusUnauthorized)
+	}
+	login := accountCall(routes, "POST", loginPath, nil, consoleOrigin, loginInput(first.Email, password))
+	requireStatus(t, login, http.StatusOK)
+	member := login.Result().Cookies()[0]
+	body := `{"current_password":"` + password + `","password":"x"}`
+	wrong := strings.Replace(body, "甲", "乙", 1)
+	rejected := accountCall(routes, "PUT", passwordPath, member, consoleOrigin, wrong)
+	requireStatus(t, rejected, http.StatusBadRequest)
+	if !strings.Contains(rejected.Body.String(), "当前密码不正确") || strings.Contains(rejected.Body.String(), prefix) {
+		t.Fatal("当前密码错误应明确提示且不得回显输入")
+	}
+	requireStatus(t, accountCall(routes, "PUT", passwordPath, member, consoleOrigin, body), http.StatusNoContent)
+	requireStatus(t, accountCall(routes, "POST", loginPath, nil, consoleOrigin, loginInput(first.Email, "x")), http.StatusOK)
 }
 
 // TestMemberPasswordReset 验证管理员改密与旧密码登录交错时不会重新签发过期会话。

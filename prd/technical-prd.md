@@ -23,7 +23,11 @@
 
 管理接口沿用显式装配和按业务拆文件的方式。所有管理路由在 `api/router/admin.go` 注册，统一检查原点、控制台会话和管理员身份。`api/handler` 负责表单与响应，`api/service/admin` 按连接和客户令牌分别注入依赖，账号操作直接使用账号服务。共享授权策略只依赖身份和领域类型，不引入独立权限框架、全局服务容器或重复的 HTTP 入口。资源和任务的工作台、发起人及用途检查保留在各业务中。验收覆盖客户与控制台凭证互斥、成员越权、跨原点写入、撤销后重新认证、凭证回填范围、请求日志脱敏和任务恢复。
 
+`api/router/console.go` 注册 `GET /internal/tokens` 和 `POST /internal/tokens`，由 `api/service/admin/client_token.go` 复核成员会话。列表按工作台只返回令牌编号、名称和创建时间。创建时校验同源，摘要保存成功后只在本次响应返回明文。撤销仍由管理路由和服务双重校验管理员身份。验收覆盖成员创建和调用、工作台隔离、列表不含明文或摘要、拒绝跨原点创建及成员撤销。
+
 账号沿用 `api/service/account`、`api/store/account.go` 和单会话用户表。管理员通过 `POST /internal/admin/users` 按指定角色创建成员或平台管理员，通过 `PUT /internal/admin/users/{user}/password` 重设普通成员密码。本人通过 `PUT /internal/auth/password` 校验当前密码与会话。改密与撤销会话同次更新，登录发放时复核密码摘要。前端在 `features/accounts` 复用表单，`app/_components` 和 `features/admin` 提供入口。不开放注册，管理员之间不得互相改密或停用。验收覆盖邮箱冲突、改密越权、并发登录和会话撤销。
+
+账号服务在 `api/service/account/password.go` 统一处理密码。保留表单总大小限制，不设单独的密码长度规则。UTF-8 密码在 72 字节内直接交给 bcrypt，超过时使用 0xff 标记和完整密码的 SHA-384 摘要作为 bcrypt 输入，标记与有效 UTF-8 输入区分。登录、当前密码核验和写入共用同一转换，禁止截断。验收覆盖短密码、超过 72 字节且前缀相同的密码、输入报错和失败后原会话保留。
 
 共享工作台按凭证区分成员会话和 API Key 请求。账号服务从登录资料判断平台管理员，客户端不能声明身份或动作列表。所有成员共用已发布的算子和工作流。创建人只用于记录，编辑仍须匹配修订，运行回执仅原发起人可读。控制台在线测试复用 `POST /internal/operators/submit` 和 `POST /internal/operators/poll`，外发由发起成员逐次确认。客户 API 继续使用 Bearer 和现有 Submit / Poll 协议。`api/service/operatortask/binding.go` 校验实际依赖，`api/store/operator_binding.go` 读取和锁定连接修订。网关只读校验当前实体及算子登记，额外表（包括已停用的算子验证表）不影响启动。必需表缺失或结构不符仍拒绝启动。验收覆盖首调、轮换、跨成员协作、修订冲突、回执隔离和平台设置越权拒绝。
 

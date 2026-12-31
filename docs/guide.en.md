@@ -91,7 +91,7 @@ Each operator runs independently. Follow the links for sample JSON or open Onlin
 
 ### Data and external services
 
-You can self-host the console, Go gateway, task queue, and PostgreSQL. Members share datasets and workflows. Each member sees their own task receipts. The administrator manages connections and service tokens. Confirm the selected provider may receive the relevant video or URL before running a job.
+You can self-host the console, Go gateway, task queue, and PostgreSQL. Members share datasets and workflows. Each member sees their own task receipts. Members can create service tokens. Administrators can revoke tokens and manage connections. Confirm the selected provider may receive the relevant video or URL before running a job.
 
 - **Object, action, and SOP labeling** use an [OpenAI-compatible Chat Completions endpoint](../prd/developer.md#三个视频标注算子) that supports video input.
 - **[Annotation quality checks](../prd/developer.md#annotation-quality)** require `model_name` for all five templates. Use the prefilled model or enter a different ID supported by your connection.
@@ -99,7 +99,7 @@ You can self-host the console, Go gateway, task queue, and PostgreSQL. Members s
 
 ## API
 
-Try the [runnable Submit and Poll example](../prd/developer.md#quickstart) with a ten-second black-screen video. Use an administrator-issued PI-LAS service token in `Authorization: Bearer <token>`. The gateway supplies provider credentials.
+Try the [runnable Submit and Poll example](../prd/developer.md#quickstart) with a ten-second black-screen video. Create a PI-LAS service token under **Workspace → API Keys** and use it in `Authorization: Bearer <token>`. The gateway supplies provider credentials.
 
 | Request                     | Send                                                           | Response                                                                         |
 | --------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------- |

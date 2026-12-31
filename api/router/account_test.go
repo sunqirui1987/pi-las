@@ -73,28 +73,31 @@ func TestAccountHTTP(t *testing.T) {
 	member := addTestUser(t, routes, current, "member@example.test")
 	memberCookie := loginCookie(t, routes, member.Email, account.Member)
 	requireStatus(t, accountCall(routes, "GET", usersPath, memberCookie, "", ""), http.StatusForbidden)
-	const tokensPath = "/internal/admin/tokens"
+	const tokensPath = "/internal/tokens"
 	const tokenInput = `{"name":"CI"}`
-	requireStatus(t, accountCall(routes, "POST", tokensPath, memberCookie, consoleOrigin, tokenInput), http.StatusForbidden)
-	requireStatus(t, accountCall(routes, "GET", tokensPath, memberCookie, "", ""), http.StatusForbidden)
+	requireStatus(t, accountCall(routes, "POST", tokensPath, memberCookie, otherOrigin, tokenInput), http.StatusForbidden)
+	requireStatus(t, accountCall(routes, "POST", tokensPath, nil, consoleOrigin, tokenInput), http.StatusUnauthorized)
 	issued := accountCall(routes, "POST", tokensPath, current, consoleOrigin, tokenInput)
 	requireStatus(t, issued, http.StatusCreated)
 	var token admin.IssuedToken
 	if err := json.Unmarshal(issued.Body.Bytes(), &token); err != nil || token.Secret == "" {
 		t.Fatal("令牌创建响应缺少明文")
 	}
-	tokens := accountCall(routes, "GET", tokensPath, current, "", "")
+	tokens := accountCall(routes, "GET", tokensPath, memberCookie, "", "")
 	requireStatus(t, tokens, http.StatusOK)
 	if strings.Contains(tokens.Body.String(), token.Secret) {
 		t.Fatal("列表返回了明文令牌")
 	}
 	const missingTask = "task_missing"
 	requireStatus(t, pollOperator(routes, clientOperators, token.Secret, greetingTask, missingTask), http.StatusNotFound)
-	requireStatus(t, accountCall(routes, "DELETE", tokensPath+"/"+token.ID, memberCookie, consoleOrigin, ""), http.StatusForbidden)
+	revokePath := "/internal/admin/tokens/" + token.ID
+	requireStatus(t, accountCall(routes, "DELETE", revokePath, memberCookie, consoleOrigin, ""), http.StatusForbidden)
 	requireStatus(t, accountCall(routes, "PATCH", usersPath+"/"+member.ID, current, consoleOrigin, `{"disabled":true}`), http.StatusNoContent)
 	requireStatus(t, accountCall(routes, "GET", currentPath, memberCookie, "", ""), http.StatusUnauthorized)
+	requireStatus(t, accountCall(routes, "GET", tokensPath, memberCookie, "", ""), http.StatusUnauthorized)
+	requireStatus(t, accountCall(routes, "POST", tokensPath, memberCookie, consoleOrigin, tokenInput), http.StatusUnauthorized)
 	requireStatus(t, pollOperator(routes, clientOperators, token.Secret, greetingTask, missingTask), http.StatusNotFound)
-	requireStatus(t, accountCall(routes, "DELETE", tokensPath+"/"+token.ID, current, consoleOrigin, ""), http.StatusNoContent)
+	requireStatus(t, accountCall(routes, "DELETE", revokePath, current, consoleOrigin, ""), http.StatusNoContent)
 	requireStatus(t, pollOperator(routes, clientOperators, token.Secret, greetingTask, missingTask), http.StatusUnauthorized)
 	requireStatus(t, accountCall(routes, "POST", logoutPath, current, consoleOrigin, ""), http.StatusNoContent)
 	requireStatus(t, accountCall(routes, "GET", currentPath, current, "", ""), http.StatusUnauthorized)

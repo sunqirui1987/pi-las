@@ -26,6 +26,7 @@ test("产品首页和独立登录页均不挂载受保护的业务区", () => {
   }
   for (const path of [
     "/workflows",
+    "/api-keys",
     "/admin",
     "/datasets",
     "/login/workflows",
@@ -74,5 +75,6 @@ test("无效编号不触发查询，登录后不跳转到外部或未授权区�
     "/operators",
   );
   assert.equal(loginDestination("user", login + "/admin"), "/operators");
+  assert.equal(loginDestination("user", login + "/api-keys"), "/api-keys");
   assert.equal(loginDestination("platform_admin", login + "/admin"), "/admin");
 });

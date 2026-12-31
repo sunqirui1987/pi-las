@@ -3,7 +3,6 @@ package account
 
 import (
 	"context"
-	"strings"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
 )
@@ -29,9 +28,6 @@ func RecoverAdmin(ctx context.Context, repo RecoveryRepository, currentEmail, ne
 			return domain.Problem("INVALID_INPUT", "new_email", "新管理员邮箱格式不正确")
 		}
 		newEmail = normalized
-	}
-	if strings.ContainsAny(password, "\x00\r\n") {
-		return domain.Problem("INVALID_INPUT", "password", "密码不能包含空字符或换行")
 	}
 	if err := validatePassword(password); err != nil {
 		return err

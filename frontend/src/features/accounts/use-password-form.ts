@@ -3,13 +3,14 @@
 /** 本人修改密码和管理员设置密码共用校验，密码只在表单提交期间读取。 */
 import { useRouter } from "next/navigation";
 import type { FormEvent } from "react";
+import { ApiError } from "../../adapters/shared/http";
 import { changePassword } from "../../adapters/accounts/accounts";
 import { field, useTask } from "../shared/use-task";
 
 /** 提交已确认的新密码，按业务场景读取其余表单字段。 */
 export type SavePassword = (data: FormData, password: string) => Promise<void>;
 
-/** 密码先按字符数和 UTF-8 字节数校验，再交给对应业务操作。 */
+/** 提交前检查两次输入，校验失败时将焦点移回需要修正的密码框。 */
 export function usePasswordForm(save: SavePassword) {
   const task = useTask();
 
@@ -19,22 +20,43 @@ export function usePasswordForm(save: SavePassword) {
     if (task.busy) {
       return;
     }
-    const data = new FormData(event.currentTarget);
+    const form = event.currentTarget;
+    const data = new FormData(form);
+
+    /** 只定位当前弹窗内的输入框，不保存密码。 */
+    function focusField(name: string) {
+      const input = form.elements.namedItem(name);
+      if (input instanceof HTMLInputElement) {
+        input.focus();
+      }
+    }
     void task.run(async () => {
       const password = field(data, "password");
       if (!password.trim()) {
+        focusField("password");
         throw new Error("密码不能全为空白字符");
       }
-      if (
-        Array.from(password).length < 12 ||
-        new TextEncoder().encode(password).length > 72
-      ) {
-        throw new Error("密码至少 12 个字符，且不超过 72 字节");
-      }
       if (password !== field(data, "confirmation")) {
+        focusField("confirmation");
         throw new Error("两次输入的密码不一致");
       }
-      await save(data, password);
+      if (password === field(data, "current_password")) {
+        focusField("password");
+        throw new Error("新密码不能与当前密码相同");
+      }
+      try {
+        await save(data, password);
+      } catch (failure) {
+        if (failure instanceof ApiError && failure.problem.field) {
+          focusField(failure.problem.field);
+        }
+        if (failure instanceof TypeError) {
+          throw new Error(
+            "连接中断，无法确认是否保存成功，请检查网络后重新登录核对。",
+          );
+        }
+        throw failure;
+      }
     });
   }
 
