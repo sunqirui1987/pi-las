@@ -137,12 +137,8 @@ func (c *Client) ReadStream(ctx context.Context, workspaceID string, location st
 	}
 	defer response.Body.Close()
 	bounded := &io.LimitedReader{R: response.Body, N: object.Size + 1}
-	var reader io.Reader = bounded
-	var digest *contentDigest
-	if route == "s3" {
-		digest = newContentDigest()
-		reader = io.TeeReader(reader, digest)
-	}
+	digest := newContentDigest()
+	reader := io.TeeReader(bounded, digest)
 	// 解码器可能在容器尾标处停止，仍需校验剩余字节及确切长度。
 	if err := consume(reader); err != nil {
 		var problem *domain.Error
@@ -157,10 +153,8 @@ func (c *Client) ReadStream(ctx context.Context, workspaceID string, location st
 	if bounded.N != 1 {
 		return storageReadError(grant, "读取对象正文", route, "size_mismatch", response.StatusCode)
 	}
-	if digest != nil {
-		if err := verifyS3Content(response, object, digest.finish()); err != nil {
-			return logging.Diagnose(err, storageFailure(grant, "校验对象正文", route, "fingerprint_mismatch", response.StatusCode))
-		}
+	if err := verifyS3Content(response, object, digest.finish()); err != nil {
+		return logging.Diagnose(err, storageFailure(grant, "校验对象正文", route, "fingerprint_mismatch", response.StatusCode))
 	}
 	return c.Verify(ctx, workspaceID, location, object)
 }
@@ -178,13 +172,10 @@ func (c *Client) CheckMedia(ctx context.Context, workspaceID string, location st
 	if response.ContentLength != object.Size {
 		return logging.Diagnose(revisionChanged(), storageFailure(grant, "检查媒体下载地址", route, "size_mismatch", response.StatusCode))
 	}
-	if route == "s3" {
-		return c.Verify(ctx, workspaceID, location, object)
-	}
-	return nil
+	return c.Verify(ctx, workspaceID, location, object)
 }
 
-// download 按实时授权选择签名协议，返回读到的响应、已授权连接和路由；调用者关闭 Body。
+// download 使用当前录制授权的 S3 端点，浏览器访问域名不参与后台下载。
 func (c *Client) download(ctx context.Context, workspaceID string, location storage.Location, object storage.Object, method string) (*http.Response, Connection, string, error) {
 	return c.downloadRange(ctx, workspaceID, location, object, method, "")
 }
@@ -199,21 +190,12 @@ func (c *Client) downloadRange(ctx context.Context, workspaceID string, location
 	if method == http.MethodHead {
 		operation = "检查媒体下载地址"
 	}
-	// 下载域名由管理员显式选择；请求失败时不会改用另一个地址。
-	route := downloadRoute(grant)
-	var request *http.Request
-	if route == "s3" {
-		endpoint, parseErr := grant.parseS3Endpoint()
-		if parseErr != nil {
-			return nil, Connection{}, "", downloadRouteError(grant, operation, route, "invalid_configuration")
-		}
-		request, err = endpoint.request(ctx, grant, object.Key, method)
-	} else {
-		if err := grant.validateDownloadDomain(); err != nil {
-			return nil, Connection{}, "", downloadRouteError(grant, operation, route, "invalid_configuration")
-		}
-		request, err = nativeDownloadRequest(ctx, grant, object, method)
+	const route = "s3"
+	endpoint, err := grant.parseS3Endpoint()
+	if err != nil {
+		return nil, Connection{}, "", downloadRouteError(grant, operation, route, "invalid_configuration")
 	}
+	request, err := endpoint.request(ctx, grant, object.Key, method)
 	if err != nil {
 		return nil, Connection{}, "", downloadRouteError(grant, operation, route, "request_preparation_failed")
 	}
@@ -241,23 +223,7 @@ func (c *Client) downloadRange(ctx context.Context, workspaceID string, location
 		response.Body.Close()
 		return nil, Connection{}, "", storageReadError(grant, operation, route, "upstream_status", response.StatusCode)
 	}
-	if route != "s3" && !matchesNativeETag(response.Header.Get("ETag"), object.Hash) {
-		response.Body.Close()
-		return nil, Connection{}, "", logging.Diagnose(revisionChanged(), storageFailure(grant, operation, route, "fingerprint_mismatch", response.StatusCode))
-	}
 	return response, grant, route, nil
-}
-
-// nativeDownloadRequest 保留原生下载令牌和快照条件；不用于 S3 端点。
-func nativeDownloadRequest(ctx context.Context, grant Connection, object storage.Object, method string) (*http.Request, error) {
-	address := nativeDownloadURL(grant, object.Key, time.Now().Add(time.Minute))
-	request, err := http.NewRequestWithContext(ctx, method, address, nil)
-	if err != nil {
-		return nil, err
-	}
-	request.Header.Set("If-Match", strconv.Quote(object.Hash))
-	request.Header.Set("Accept-Encoding", "identity")
-	return request, nil
 }
 
 // nativeDownloadURL 为已授权的单键签发只读地址；调用者自行限定有效期。
@@ -267,7 +233,7 @@ func nativeDownloadURL(grant Connection, key string, expires time.Time) string {
 	return signed + "&token=" + url.QueryEscape(grant.credentials().Sign([]byte(signed)))
 }
 
-// matchesNativeETag 只校验七牛原生下载返回的 Hash，不用于 S3 ETag。
+// matchesNativeETag 仅在响应明确携带原生指纹时接受相同的裸值或引号值。
 func matchesNativeETag(etag, hash string) bool {
 	return etag == hash || etag == strconv.Quote(hash)
 }

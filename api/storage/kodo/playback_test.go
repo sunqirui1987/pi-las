@@ -30,6 +30,24 @@ func TestPlaybackURL(t *testing.T) {
 		AccessKey:   "fixture-private-ak",
 		SecretKey:   "fixture-private-sk",
 	}
+	// S3 访问域名应按本空间寻址，地址栏中已保存的区域端点不应覆盖访问域名。
+	for _, scheme := range []string{"http", "https"} {
+		grant.DownloadDomain = scheme + "://samples.s3.cn-south-1.qiniucs.com"
+		client := NewClient(fixtureGrant{grant})
+		client.http.Transport = s3TestTransport(func(request *http.Request) (*http.Response, error) {
+			if request.URL.Host != "stat.example.com" {
+				t.Fatal("签发 S3 直链不应读取视频正文")
+			}
+			return s3TestResponse(200, `{"fsize":100,"putTime":1,"hash":"fixture-hash"}`), nil
+		})
+		address, _, err := client.PlaybackURL(t.Context(), "workspace", location, object)
+		parsed, parseErr := url.Parse(address)
+		if err != nil || parseErr != nil || !strings.HasPrefix(address, grant.DownloadDomain+"/") ||
+			parsed.Path != "/"+object.Key || parsed.Query().Get("X-Amz-Signature") == "" ||
+			!strings.Contains(parsed.Query().Get("X-Amz-Credential"), "/cn-south-1/") || parsed.Query().Has("token") {
+			t.Fatal("七牛 S3 下载地址应保留域名和协议，并按实际区域签名")
+		}
+	}
 	for _, origin := range []string{"", "https://cdn.example.com", "http://cdn.example.com"} {
 		grant.DownloadDomain = origin
 		client := NewClient(fixtureGrant{grant})
@@ -53,7 +71,7 @@ func TestPlaybackURL(t *testing.T) {
 			}
 		} else if parsed.Path != "/"+object.Key || !strings.HasPrefix(address, origin+"/") ||
 			params.Get("e") != strconv.FormatInt(expiry, 10) || params.Get("token") == "" {
-			t.Fatal("原生签名未按配置的下载域名和协议生成")
+			t.Fatal("原生签名未按配置的访问域名和协议生成")
 		}
 		if _, _, err := client.PlaybackURL(t.Context(), "other", location, object); err == nil {
 			t.Fatal("不得借用其他工作台的授权")

@@ -211,13 +211,13 @@ export function StorageConnectionEditor({
             >
               <div className="storage-section-heading">
                 <h3 id="storage-download-title">
-                  {isResult ? "访问地址" : "下载配置"}
+                  {isResult ? "访问地址" : "存储与访问"}
                 </h3>
               </div>
               <p id="storage-download-hint" className="storage-hint">
                 {isResult
                   ? "结果存储使用七牛官方 HTTPS S3 区域端点。"
-                  : "至少填写一项。下载域名留空时，使用 S3 区域端点。"}
+                  : "后台上传和下载使用 S3 区域端点。访问域名仅用于浏览器播放。"}
               </p>
               <div className="storage-fields">
                 <div className="storage-field">
@@ -228,7 +228,7 @@ export function StorageConnectionEditor({
                       name="s3_endpoint"
                       type="url"
                       autoComplete="off"
-                      required={isResult}
+                      required
                       defaultValue={settings.value?.s3_endpoint}
                       placeholder="https://s3.cn-south-1.qiniucs.com"
                       aria-invalid={endpointError || undefined}
@@ -257,11 +257,12 @@ export function StorageConnectionEditor({
                 {!isResult && (
                   <div className="storage-field">
                     <label>
-                      <span>下载域名</span>
+                      <span>访问域名</span>
                       <input
                         ref={domainInput}
                         name="download_domain"
-                        type="url"
+                        type="text"
+                        inputMode="url"
                         autoComplete="off"
                         defaultValue={settings.value?.download_domain}
                         placeholder="https://download.example.com"
@@ -276,8 +277,8 @@ export function StorageConnectionEditor({
                       />
                     </label>
                     <p id="storage-domain-hint" className="storage-hint">
-                      填写已绑定空间的域名，不填 S3 地址。支持 HTTP 和
-                      HTTPS，建议使用证书有效的 HTTPS。
+                      可填写任意 HTTP 或 HTTPS 域名。省略协议时使用
+                      HTTPS，留空时使用 S3 地址。
                     </p>
                     {domainError && (
                       <p

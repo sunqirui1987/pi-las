@@ -22,7 +22,7 @@ import (
 func TestReadObjects(t *testing.T) {
 	const body = "test-record-header-and-data"
 	location := storage.Location{ConnectionID: "test", Bucket: "bucket", Prefix: "raw/"}
-	object := storage.Object{Key: "raw/样本.jsonl", Hash: "expected-etag", PutTime: 10, Size: int64(len(body))}
+	object := storage.Object{Key: "raw/样本.jsonl", Hash: kodoContentETag([]byte(body)), PutTime: 10, Size: int64(len(body))}
 	var changed atomic.Bool
 	var requests atomic.Int32
 	grant := Connection{WorkspaceID: "other-workspace", Location: location, AccessKey: "fixture-key", SecretKey: "fixture-secret"}
@@ -50,15 +50,10 @@ func TestReadObjects(t *testing.T) {
 				current.PutTime++
 			}
 			writeFixtureJSON(t, w, objectMetadata(current))
-		case "/" + object.Key:
-			query := r.URL.Query()
-			signed := "https://" + r.Host + r.URL.EscapedPath() + "?e=" + query.Get("e")
-			if query.Get("e") == "" || query.Get("token") != grant.credentials().Sign([]byte(signed)) || r.Header.Get("If-Match") != strconv.Quote(object.Hash) {
-				t.Error("下载未绑定已查验对象和签名")
-				w.WriteHeader(http.StatusForbidden)
-				return
+		case "/bucket/" + object.Key:
+			if !strings.HasPrefix(r.Header.Get("Authorization"), "AWS4-HMAC-SHA256 ") || r.URL.RawQuery != "" {
+				t.Fatal("后台读取必须使用 S3 签名")
 			}
-			w.Header().Set("ETag", strconv.Quote(object.Hash))
 			if r.Header.Get("Range") == "bytes=0-15" {
 				w.Header().Set("Content-Range", "bytes 0-15/"+strconv.Itoa(len(body)))
 				w.Header().Set("Content-Length", "16")
@@ -84,7 +79,13 @@ func TestReadObjects(t *testing.T) {
 	grant.DownloadDomain = server.URL
 	grant.S3Endpoint = "https://s3.cn-south-1.qiniucs.com"
 	client := NewClient(fixtureGrant{grant})
-	client.http.Transport = server.Client().Transport
+	client.http.Transport = s3TestTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == "s3.cn-south-1.qiniucs.com" {
+			r = r.Clone(r.Context())
+			r.URL.Host = strings.TrimPrefix(server.URL, "https://")
+		}
+		return server.Client().Transport.RoundTrip(r)
+	})
 	_, _, err := client.List(t.Context(), "other", location, "")
 	requireCode(t, err, "NO_ALLOWED_ROUTE")
 	if requests.Load() != 0 {
@@ -112,37 +113,33 @@ func TestReadObjects(t *testing.T) {
 	requireCode(t, client.Verify(t.Context(), grant.WorkspaceID, location, object), "INPUT_REVISION_CHANGED")
 }
 
-// TestNativeHTTPDownload 验证明文下载使用显式配置的 HTTP 原点签名，且不会改用已配置的 S3 端点。
-func TestNativeHTTPDownload(t *testing.T) {
-	location := storage.Location{ConnectionID: "test", Bucket: "bucket", Prefix: "raw/"}
-	object := storage.Object{Key: "raw/样本.jsonl", Hash: "expected-etag"}
+// TestAccessDomainIsolation 检查访问域名不能接收后台读取或重试请求。
+func TestAccessDomainIsolation(t *testing.T) {
+	location := storage.Location{ConnectionID: "test", Bucket: "samples", Prefix: "raw/"}
 	grant := Connection{
-		WorkspaceID: "workspace", Location: location,
-		S3Endpoint: "https://s3.cn-south-1.qiniucs.com",
-		AccessKey:  "fixture-key", SecretKey: "fixture-secret",
+		WorkspaceID: "workspace",
+		Location:    location,
+		S3Endpoint:  "https://s3.cn-south-1.qiniucs.com",
+		AccessKey:   "fixture-ak",
+		SecretKey:   "fixture-secret",
 	}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		query := r.URL.Query()
-		signed := "http://" + r.Host + r.URL.EscapedPath() + "?e=" + query.Get("e")
-		if r.TLS != nil || r.URL.Path != "/"+object.Key || query.Get("e") == "" ||
-			query.Get("token") != grant.credentials().Sign([]byte(signed)) || r.Header.Get("If-Match") != strconv.Quote(object.Hash) {
-			t.Error("HTTP 下载未按配置的协议对固定对象签名")
-			w.WriteHeader(http.StatusForbidden)
-			return
+	for _, origin := range []string{"http://media.example.test", "https://example.org", "https://other.s3.cn-east-1.qiniucs.com"} {
+		grant.DownloadDomain = origin
+		client := NewClient(fixtureGrant{grant})
+		calls := 0
+		client.http.Transport = s3TestTransport(func(r *http.Request) (*http.Response, error) {
+			calls++
+			if r.URL.Host != "s3.cn-south-1.qiniucs.com" {
+				t.Fatal("后台请求访问了浏览器域名")
+			}
+			assertS3Request(t, r, "/samples/raw/test.mp4")
+			return s3TestResponse(503, "fixture-private-response"), nil
+		})
+		_, _, _, err := client.download(t.Context(), grant.WorkspaceID, location, storage.Object{Key: "raw/test.mp4"}, http.MethodGet)
+		assertStorageFailureLog(t, err, "s3", "upstream_status", 503, origin)
+		if calls != 1 {
+			t.Fatal("S3 失败不得更换域名或补发")
 		}
-		w.Header().Set("ETag", strconv.Quote(object.Hash))
-		w.WriteHeader(http.StatusOK)
-	}))
-	t.Cleanup(server.Close)
-	grant.DownloadDomain = server.URL
-	client := NewClient(fixtureGrant{grant})
-	response, _, route, err := client.download(t.Context(), grant.WorkspaceID, location, object, http.MethodGet)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer response.Body.Close()
-	if route != "native_http" {
-		t.Fatal("显式配置的下载域名应使用七牛原生下载")
 	}
 }
 
@@ -169,60 +166,6 @@ func TestListRejectsRedirect(t *testing.T) {
 	requireCode(t, err, "STORAGE_UNAVAILABLE")
 	if followed.Load() {
 		t.Fatal("不得跟随重定向")
-	}
-}
-
-// TestDownloadTLSFailure 验证下载域名证书失败时不切换到 S3，且诊断不包含签名 URL。
-func TestDownloadTLSFailure(t *testing.T) {
-	var downloaded atomic.Bool
-	server := httptest.NewTLSServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
-		downloaded.Store(true)
-	}))
-	t.Cleanup(server.Close)
-	location := storage.Location{ConnectionID: "test", Bucket: "bucket", Prefix: "result/"}
-	grant := Connection{
-		WorkspaceID:    "other-workspace",
-		Location:       location,
-		S3Endpoint:     "https://s3.cn-south-1.qiniucs.com",
-		DownloadDomain: server.URL,
-		AccessKey:      "fixture-key",
-		SecretKey:      "fixture-secret",
-	}
-	client := NewClient(fixtureGrant{grant})
-	transport := client.http.Transport
-	client.http.Transport = s3TestTransport(func(r *http.Request) (*http.Response, error) {
-		if r.URL.Host == "s3.cn-south-1.qiniucs.com" {
-			t.Fatal("下载域名失败时不得改用 S3 端点")
-		}
-		return transport.RoundTrip(r)
-	})
-	object := storage.Object{Key: "result/mock-private-record", Hash: "expected-etag", PutTime: 10, Size: 1}
-	_, _, _, err := client.download(t.Context(), grant.WorkspaceID, location, object, http.MethodGet)
-	assertStorageFailureLog(t, err, "native_https", "tls_certificate", 0, server.URL)
-	var problem *domain.Error
-	if !errors.As(err, &problem) || problem.Field != "download_domain" {
-		t.Fatal("证书诊断应定位到实际使用的下载域名")
-	}
-	message := err.Error()
-	if !strings.Contains(message, "HTTPS 证书校验失败") {
-		t.Fatal("回执未定位到结果下载地址的证书问题")
-	}
-	for _, private := range []string{server.URL, "mock-private-record", "fixture-key", "fixture-secret", "token="} {
-		if strings.Contains(message, private) {
-			t.Fatal("证书诊断包含私有下载信息")
-		}
-	}
-	if downloaded.Load() {
-		t.Fatal("证书不可信时不得发送下载请求")
-	}
-	client.http.Transport = server.Client().Transport
-	response, _, _, err := client.download(t.Context(), grant.WorkspaceID, location, object, http.MethodGet)
-	if response != nil {
-		response.Body.Close()
-	}
-	requireCode(t, err, "INPUT_REVISION_CHANGED")
-	if !downloaded.Load() {
-		t.Fatal("受信证书应能发出请求，修订校验仍应生效")
 	}
 }
 

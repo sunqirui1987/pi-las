@@ -92,6 +92,20 @@ func TestKodoPermissionIsolation(t *testing.T) {
 	id := connections[0].ID
 	connectionPath := alpha + "/" + id
 	assertKodoSettings(t, accountCall(routes, "GET", connectionPath, platform, "", ""), endpoint, "", "fake-key", "fake-secret")
+	// 访问域名仅校验原点格式，后台端点和密钥始终独立保存。
+	for _, input := range []struct {
+		value string
+		saved string
+	}{
+		{endpoint, endpoint},
+		{"http://custom.example.org:8080", "http://custom.example.org:8080"},
+		{"videos.example.org/", "https://videos.example.org"},
+		{"https://other.s3.cn-east-1.qiniucs.com", "https://other.s3.cn-east-1.qiniucs.com"},
+	} {
+		custom := strings.Replace(payload, `"download_domain":""`, `"download_domain":"`+input.value+`"`, 1)
+		requireStatus(t, accountCall(routes, "PUT", connectionPath, platform, consoleOrigin, custom), http.StatusNoContent)
+		assertKodoSettings(t, accountCall(routes, "GET", connectionPath, platform, "", ""), endpoint, input.saved, "fake-key", "fake-secret")
+	}
 	updated := strings.NewReplacer(`"download_domain":""`, `"download_domain":"`+downloadDomain+`"`, "fake-key", "new-key", "fake-secret", "new-secret").Replace(payload)
 	requireStatus(t, accountCall(routes, "PUT", connectionPath, platform, consoleOrigin, updated), http.StatusNoContent)
 	assertKodoSettings(t, accountCall(routes, "GET", connectionPath, platform, "", ""), endpoint, downloadDomain, "new-key", "new-secret")
@@ -131,7 +145,7 @@ func TestKodoPermissionIsolation(t *testing.T) {
 	}
 	connection, err := repo.ReadConnection(member, domain.WorkspaceID, location)
 	if err != nil || connection.S3Endpoint != endpoint || connection.DownloadDomain != downloadDomain {
-		t.Fatal("成员应能使用已保存的两项下载配置")
+		t.Fatal("成员应能使用已保存的端点和访问域名")
 	}
 	location.Prefix = "other/"
 	if _, err := repo.ReadConnection(member, domain.WorkspaceID, location); err == nil {

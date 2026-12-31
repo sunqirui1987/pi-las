@@ -51,7 +51,7 @@ func (w *ResultWriter) WriteResult(ctx context.Context, workspace string, root s
 	if err != nil || found {
 		return found, err
 	}
-	req, err := endpoint.payloadRequest(ctx, grant, key, http.MethodPut, body)
+	req, err := endpoint.payloadRequest(ctx, grant, key, http.MethodPut, body, "application/octet-stream")
 	if err != nil {
 		return false, writeFailure(grant, "sign", 0)
 	}

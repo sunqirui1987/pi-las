@@ -30,15 +30,21 @@ func (c *Client) PlaybackURL(ctx context.Context, workspace string, location sto
 	}
 	expires := time.Now().Add(playbackTTL)
 	const operation = "签发视频播放地址"
+	var endpoint s3Endpoint
 	if grant.DownloadDomain != "" {
 		if err := grant.validateDownloadDomain(); err != nil {
-			return "", 0, downloadRouteError(grant, operation, downloadRoute(grant), "invalid_configuration")
+			return "", 0, downloadRouteError(grant, operation, "native", "invalid_configuration")
 		}
-		return nativeDownloadURL(grant, object.Key, expires), expires.Unix(), nil
-	}
-	endpoint, err := grant.parseS3Endpoint()
-	if err != nil {
-		return "", 0, downloadRouteError(grant, operation, "s3", "invalid_configuration")
+		// 只有与当前空间匹配的官方 S3 原点使用 SigV4。自定义访问域名按原协议签发单对象地址。
+		endpoint, err = grant.parseS3Origin(grant.DownloadDomain)
+		if err != nil {
+			return nativeDownloadURL(grant, object.Key, expires), expires.Unix(), nil
+		}
+	} else {
+		endpoint, err = grant.parseS3Endpoint()
+		if err != nil {
+			return "", 0, downloadRouteError(grant, operation, "s3", "invalid_configuration")
+		}
 	}
 	address, err := endpoint.presignGet(ctx, grant, object.Key, playbackTTL)
 	if err != nil {

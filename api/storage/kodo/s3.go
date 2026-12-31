@@ -24,16 +24,25 @@ import (
 
 // s3Endpoint 描述七牛 S3 兼容下载地址的区域和寻址方式。
 type s3Endpoint struct {
+	origin string
 	region string
 	bucket string
 }
 
-// parseS3Endpoint 校验官方 S3 地址和空间，拒绝把下载域名当成签名端点。
+// parseS3Endpoint 仅接受管理员配置的官方 HTTPS S3 区域端点。
 func (c Connection) parseS3Endpoint() (s3Endpoint, error) {
 	if !httpsOrigin(c.S3Endpoint) {
 		return s3Endpoint{}, invalidS3Endpoint()
 	}
-	parsed, _ := url.Parse(c.S3Endpoint)
+	return c.parseS3Origin(c.S3Endpoint)
+}
+
+// parseS3Origin 在签名前复核官方域名、区域、寻址方式和空间归属。
+func (c Connection) parseS3Origin(origin string) (s3Endpoint, error) {
+	if !httpsOrigin(origin) && !matchesOrigin(origin, "http") {
+		return s3Endpoint{}, invalidS3Endpoint()
+	}
+	parsed, _ := url.Parse(origin)
 	host := strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".")
 	name, ok := strings.CutSuffix(host, ".qiniucs.com")
 	if !ok || !isS3Host(name) {
@@ -51,22 +60,7 @@ func (c Connection) parseS3Endpoint() (s3Endpoint, error) {
 	if bucket != "" && bucket != c.Bucket {
 		return s3Endpoint{}, domain.Problem("INVALID_INPUT", "s3_endpoint", "S3 端点中的空间必须与配置空间一致")
 	}
-	return s3Endpoint{region: region, bucket: bucket}, nil
-}
-
-// IsQiniuS3Address 识别七牛 S3 形式，包含不允许使用的专用 CNAME 和非标准端口。
-func IsQiniuS3Address(value string) bool {
-	parsed, err := url.Parse(value)
-	if err != nil {
-		return false
-	}
-	host := strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".")
-	for _, suffix := range []string{".qiniucs.com", ".qiniucloud.net"} {
-		if name, ok := strings.CutSuffix(host, suffix); ok && isS3Host(name) {
-			return true
-		}
-	}
-	return false
+	return s3Endpoint{origin: origin, region: region, bucket: bucket}, nil
 }
 
 // isS3Host 根据区域标签识别七牛域名中的 S3 寻址形式。
@@ -82,11 +76,11 @@ func invalidS3Endpoint() error {
 
 // request 构造后端专用的 SigV4 下载请求；实际发送路径与签名保持同一套转义。
 func (e s3Endpoint) request(ctx context.Context, grant Connection, key, method string) (*http.Request, error) {
-	return e.payloadRequest(ctx, grant, key, method, nil)
+	return e.payloadRequest(ctx, grant, key, method, nil, "")
 }
 
 // payloadRequest 将写入的内容摘要和防覆盖条件一起签名，签名只允许发送到对应区域。
-func (e s3Endpoint) payloadRequest(ctx context.Context, grant Connection, key, method string, data []byte) (*http.Request, error) {
+func (e s3Endpoint) payloadRequest(ctx context.Context, grant Connection, key, method string, data []byte, contentType string) (*http.Request, error) {
 	digest := sha256.Sum256(data)
 	payloadHash := hex.EncodeToString(digest[:])
 	address := e.objectAddress(grant, key)
@@ -98,7 +92,7 @@ func (e s3Endpoint) payloadRequest(ctx context.Context, grant Connection, key, m
 	req.Header.Set("X-Amz-Content-Sha256", payloadHash)
 	if method == http.MethodPut {
 		req.Header.Set("If-None-Match", "*")
-		req.Header.Set("Content-Type", "application/octet-stream")
+		req.Header.Set("Content-Type", contentType)
 	}
 	credentials := aws.Credentials{AccessKeyID: grant.AccessKey, SecretAccessKey: grant.SecretKey}
 	signer := v4.NewSigner(func(options *v4.SignerOptions) {
@@ -180,7 +174,7 @@ func (e s3Endpoint) objectAddress(grant Connection, key string) string {
 	if e.bucket == "" {
 		path = "/" + grant.Bucket + path
 	}
-	return grant.S3Endpoint + httpbinding.EscapePath(path, false)
+	return e.origin + httpbinding.EscapePath(path, false)
 }
 
 // presignGet 签发只允许读取单个对象的 GET 请求，不要求浏览器另附请求头。

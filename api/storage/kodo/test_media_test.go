@@ -1,9 +1,7 @@
-// 本文件模拟区域发现和上传，检查授权路径、读取签名和上游失败处理。
+// 本文件模拟 S3 上传，检查授权路径、读取签名和上游失败处理。
 package kodo
 
 import (
-	"encoding/base64"
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
@@ -13,10 +11,9 @@ import (
 	"github.com/sunqirui1987/pi-las/api/storage"
 )
 
-// TestUploadTestMedia 核对实际表单、单键策略、签名选路与不可重发的失败分支。
+// TestUploadTestMedia 核对实际内容、条件写入、签名选路与不可重发的失败分支。
 func TestUploadTestMedia(t *testing.T) {
 	const clip = "fixture-private-media"
-	const region = `{"hosts":[{"rsf":{"domains":["rsf.example.com"]},"rs":{"domains":["rs.example.com"]},"up":{"domains":["up.example.com"]}}]}`
 	root := storage.Location{ConnectionID: "source", Bucket: "lab", Prefix: "raw/"}
 	grant := Connection{
 		WorkspaceID: "workspace",
@@ -33,47 +30,29 @@ func TestUploadTestMedia(t *testing.T) {
 	}{
 		{"", 200, ""},
 		{"https://media.example.test", 200, ""},
+		{"http://media.example.test", 200, ""},
+		{"https://lab.s3.cn-east-1.qiniucs.com", 200, ""},
 		{"https://media.example.test", 403, "upload_rejected"},
-		{"", 200, "invalid_upload_receipt"},
+		{"", 412, "upload_rejected"},
 	} {
 		grant.DownloadDomain = tc.domain
 		client := NewClient(fixtureGrant{grant})
 		var key string
 		writes := 0
 		client.http.Transport = s3TestTransport(func(r *http.Request) (*http.Response, error) {
-			if r.URL.Host == "uc.qiniuapi.com" {
-				return s3TestResponse(200, region), nil
-			}
 			writes++
-			if r.URL.String() != "https://up.example.com/" || r.Method != "POST" || r.ContentLength <= int64(len(clip)) {
-				t.Fatal("上传目标或大小错误")
+			key = strings.TrimPrefix(r.URL.Path, "/lab/")
+			if r.URL.Host != "s3.cn-east-1.qiniucs.com" || r.Method != http.MethodPut || r.ContentLength != int64(len(clip)) ||
+				!strings.HasPrefix(key, "raw/_operator-tests/") || !strings.HasSuffix(key, ".mp4") ||
+				r.Header.Get("If-None-Match") != "*" || r.Header.Get("Content-Type") != "video/mp4" ||
+				!strings.Contains(r.Header.Get("Authorization"), "if-none-match") {
+				t.Fatal("测试素材没有按独立 S3 端点签名并限制为只新增")
 			}
-			if err := r.ParseMultipartForm(4096); err != nil {
-				t.Fatal(err)
-			}
-			key = r.FormValue("key")
-			token := strings.Split(r.FormValue("token"), ":")
-			if len(token) != 3 || !strings.HasPrefix(key, "raw/_operator-tests/") || !strings.HasSuffix(key, ".mp4") {
-				t.Fatal("对象范围错误")
-			}
-			var policy testMediaPolicy
-			raw, err := base64.URLEncoding.DecodeString(token[2])
-			if err != nil || json.Unmarshal(raw, &policy) != nil || policy.Scope != "lab:"+key || policy.InsertOnly != 1 || policy.MaxSize != int64(len(clip)) {
-				t.Fatal("上传策略未限定本次对象")
-			}
-			file, _, err := r.FormFile("file")
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer file.Close()
-			body, err := io.ReadAll(file)
+			body, err := io.ReadAll(r.Body)
 			if err != nil || string(body) != clip {
 				t.Fatal("上传文件正文错误")
 			}
-			if tc.reason != "" {
-				return s3TestResponse(tc.status, "fixture-private-upstream"), nil
-			}
-			return s3TestResponse(200, `{"key":"`+key+`","hash":"object-hash"}`), nil
+			return s3TestResponse(tc.status, "fixture-private-upstream"), nil
 		})
 		media := storage.TestMedia{Format: "mp4", Size: int64(len(clip)), Body: strings.NewReader(clip)}
 		address, err := client.UploadTestMedia(t.Context(), "workspace", root, media)
@@ -81,23 +60,20 @@ func TestUploadTestMedia(t *testing.T) {
 			t.Fatal("上传不可自动重试")
 		}
 		if tc.reason != "" {
-			assertStorageFailureLog(t, err, "native", tc.reason, tc.status, "up.example.com")
+			assertStorageFailureLog(t, err, "s3", tc.reason, tc.status, "s3.cn-east-1.qiniucs.com")
 			continue
 		}
 		link, parseErr := url.Parse(address)
 		if err != nil || parseErr != nil || link.Scheme != "https" || !strings.HasSuffix(link.Path, key) || strings.Contains(address, grant.SecretKey) {
 			t.Fatal("未按原文件签发临时地址")
 		}
-		if tc.domain != "" && (link.Host != "media.example.test" || link.Query().Get("token") == "") {
-			t.Fatal("没有优先使用原生下载签名")
-		}
-		if tc.domain == "" && (link.Query().Get("X-Amz-Expires") != "3600" || link.Query().Get("X-Amz-Signature") == "") {
-			t.Fatal("S3 签名或有效期错误")
+		if link.Host != "s3.cn-east-1.qiniucs.com" || link.Query().Get("X-Amz-Expires") != "3600" || link.Query().Get("X-Amz-Signature") == "" {
+			t.Fatal("外发地址没有使用 S3 端点或有效期错误")
 		}
 	}
 }
 
-// TestTestMediaIsolation 在同一录制根列举对象和目录时排除测试素材，停用原生 HTTPS 时不使用备用链路。
+// TestTestMediaIsolation 在同一录制根列举对象和目录时排除测试素材，仅有 HTTP 时禁止上传外发素材。
 func TestTestMediaIsolation(t *testing.T) {
 	root := storage.Location{ConnectionID: "recording", Bucket: "lab", Prefix: "raw/"}
 	grant := Connection{
@@ -106,7 +82,6 @@ func TestTestMediaIsolation(t *testing.T) {
 		Purpose:        storage.Recording,
 		ListOrigin:     "https://list.example.test",
 		DownloadDomain: "http://media.example.test",
-		S3Endpoint:     "https://s3.cn-east-1.qiniucs.com",
 		AccessKey:      "fixture",
 		SecretKey:      "fixture",
 	}

@@ -336,7 +336,9 @@ export async function getDatasetVideo(
     window.location.protocol === "https:" &&
     link.play_url.startsWith("http:")
   ) {
-    throw new Error("请管理员为当前录制配置 HTTPS 下载域名。");
+    throw new Error(
+      "当前工作台使用 HTTPS，无法直接播放 HTTP 视频。请使用 HTTP 工作台或 HTTPS 下载地址。",
+    );
   }
   return link;
 }

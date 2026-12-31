@@ -14,9 +14,9 @@ import (
 
 const regionURL = "https://uc.qiniuapi.com/v4/query"
 
-// RegionRoutes 是空间主区域的原生管理与上传路由；下载地址由管理员独立配置。
+// RegionRoutes 是空间主区域的原生管理路由，文件传输端点由管理员独立配置。
 type RegionRoutes struct {
-	List, Stat, Upload string
+	List, Stat string
 }
 
 // RegionResolver 只访问七牛固定查询地址，失败不切换到猜测区域。
@@ -49,9 +49,8 @@ func (r *RegionResolver) Resolve(ctx context.Context, accessKey, bucket string) 
 	}
 	var result struct {
 		Hosts []struct {
-			Upload serviceDomains `json:"up"`
-			List   serviceDomains `json:"rsf"`
-			Stat   serviceDomains `json:"rs"`
+			List serviceDomains `json:"rsf"`
+			Stat serviceDomains `json:"rs"`
 		} `json:"hosts"`
 	}
 	body := http.MaxBytesReader(nil, resp.Body, 1<<20)
@@ -63,9 +62,8 @@ func (r *RegionResolver) Resolve(ctx context.Context, accessKey, bucket string) 
 	}
 	primary := result.Hosts[0]
 	routes := RegionRoutes{
-		List:   primary.List.origin(),
-		Stat:   primary.Stat.origin(),
-		Upload: primary.Upload.origin(),
+		List: primary.List.origin(),
+		Stat: primary.Stat.origin(),
 	}
 	if routes.List == "" || routes.Stat == "" {
 		return RegionRoutes{}, regionUnavailable("missing_management_route", resp.StatusCode)

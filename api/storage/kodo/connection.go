@@ -46,7 +46,7 @@ type Grants interface {
 	ReadConnection(context.Context, string, storage.Location) (Connection, error)
 }
 
-// Client 只连接获准的原点；仅原生下载可显式使用 HTTP，不跟随重定向。
+// Client 只连接获准的原点；访问域名只用于播放器直链，不跟随重定向。
 type Client struct {
 	grants Grants
 	http   *http.Client
@@ -82,12 +82,8 @@ func (c Connection) ValidateLocation() error {
 	if err := c.validateDownloadDomain(); err != nil {
 		return err
 	}
-	if c.S3Endpoint != "" {
-		if _, err := c.parseS3Endpoint(); err != nil {
-			return err
-		}
-	} else if c.DownloadDomain == "" {
-		return domain.Problem("INVALID_INPUT", "s3_endpoint", "请至少填写 S3 区域端点或下载域名中的一项")
+	if _, err := c.parseS3Endpoint(); err != nil {
+		return err
 	}
 	if strings.TrimSpace(c.AccessKey) == "" || strings.TrimSpace(c.SecretKey) == "" ||
 		len(c.AccessKey) > 256 || len(c.SecretKey) > 256 ||
@@ -98,16 +94,25 @@ func (c Connection) ValidateLocation() error {
 	return nil
 }
 
-// validateDownloadDomain 校验空间绑定的原生下载域名，避免向 S3 地址发送原生下载令牌。
+// NormalizeAccessDomain 为省略协议的访问域名补充 HTTPS，保留显式指定的 HTTP 和端口。
+func NormalizeAccessDomain(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return ""
+	}
+	if !strings.Contains(value, "://") {
+		value = "https://" + value
+	}
+	return strings.TrimSuffix(value, "/")
+}
+
+// validateDownloadDomain 只检查浏览器访问原点的格式，不查询厂商、区域或空间绑定。
 func (c Connection) validateDownloadDomain() error {
 	if c.DownloadDomain == "" {
 		return nil
 	}
 	if !httpsOrigin(c.DownloadDomain) && !matchesOrigin(c.DownloadDomain, "http") {
-		return domain.Problem("INVALID_INPUT", "download_domain", "请输入 HTTP 或 HTTPS 下载域名，不含路径或参数")
-	}
-	if IsQiniuS3Address(c.DownloadDomain) {
-		return domain.Problem("INVALID_INPUT", "download_domain", "请将七牛 S3 地址填在 S3 区域端点一栏")
+		return domain.Problem("INVALID_INPUT", "download_domain", "请输入 HTTP 或 HTTPS 访问域名，不含路径、凭证或参数")
 	}
 	return nil
 }

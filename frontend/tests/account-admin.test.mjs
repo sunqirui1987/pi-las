@@ -362,11 +362,11 @@ test("存储配置分开维护录制和交付目录", async (t) => {
       ["GET " + path + "/src"]: {
         access_key: "ak",
         secret_key: "sk",
-        s3_endpoint: "",
+        s3_endpoint: "https://s3.cn-south-1.qiniucs.com",
         download_domain: "https://test.example",
       },
       ["PUT " + path + "/src"]: () =>
-        failure(400, "下载域名错误", "download_domain"),
+        failure(400, "访问域名错误", "download_domain"),
       ["POST " + path]: undefined,
       ["PATCH " + path + "/src"]: undefined,
     },
@@ -375,11 +375,14 @@ test("存储配置分开维护录制和交付目录", async (t) => {
   await click("配置");
   await screen.findByDisplayValue("ak");
   await click("保存连接");
-  await screen.findByText("下载域名错误");
+  await screen.findByText("访问域名错误");
   handlers["PUT " + path + "/src"] = undefined;
-  fill("[name=download_domain]", "https://video.example");
+  assert.equal(element("[name=download_domain]").type, "text");
+  assert.ok(screen.getByText("访问域名"));
+  fill("[name=download_domain]", "cdn.example");
   await click("保存连接");
   await until(() => !document.querySelector("dialog"));
+  assert.ok(calls.some((call) => call.body?.download_domain === "cdn.example"));
   await click("添加结果存储");
   for (const [name, value] of Object.entries({
     bucket: "review",

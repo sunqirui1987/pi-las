@@ -2,13 +2,9 @@
 package kodo
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"io"
-	"mime/multipart"
 	"net/http"
-	"net/textproto"
 	"time"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
@@ -18,16 +14,15 @@ import (
 
 const testMediaTTL = time.Hour
 
-// testMediaPolicy 限定精确的单个对象、文件长度和新增语义。
-type testMediaPolicy struct {
-	Scope      string `json:"scope"`
-	Deadline   int64  `json:"deadline"`
-	InsertOnly int    `json:"insertOnly"`
-	MinSize    int64  `json:"fsizeMin"`
-	MaxSize    int64  `json:"fsizeLimit"`
+// mediaEndpoint 仅在同一授权的 HTTPS S3 端点签发外发地址，不把后台请求发送到访问域名。
+func (c Connection) mediaEndpoint() (s3Endpoint, error) {
+	if c.S3Endpoint == "" {
+		return s3Endpoint{}, domain.Problem("NO_ALLOWED_ROUTE", "s3_endpoint", "上传和外发视频需要配置 S3 区域端点")
+	}
+	return c.parseS3Endpoint()
 }
 
-// UploadTestMedia 仅向当前录制根的专用子目录上传。区域发现和上传都禁止重定向与自动补发。
+// UploadTestMedia 仅向当前录制根的专用子目录上传，禁止重定向与自动补发。
 func (c *Client) UploadTestMedia(ctx context.Context, workspace string, root storage.Location, media storage.TestMedia) (string, error) {
 	grant, err := c.connection(ctx, workspace, root)
 	if err != nil {
@@ -41,27 +36,19 @@ func (c *Client) UploadTestMedia(ctx context.Context, workspace string, root sto
 	if contentType == "" || len(key) > 750 || !storage.ValidKey(key) {
 		return "", domain.Problem("INVALID_INPUT", "file", "请检查文件类型和录制目录长度")
 	}
-	// 先确保可按配置生成安全的直链，禁止因下载域名不合适而切换到另一条链路。
-	var endpoint s3Endpoint
-	if grant.DownloadDomain != "" {
-		if !httpsOrigin(grant.DownloadDomain) || grant.validateDownloadDomain() != nil {
-			return "", domain.Problem("NO_ALLOWED_ROUTE", "download_domain", "测试上传需要 HTTPS 下载域名，请选择其他录制空间或联系管理员")
-		}
-	} else {
-		endpoint, err = grant.parseS3Endpoint()
-		if err != nil {
-			return "", err
-		}
-	}
-	resolver := RegionResolver{http: c.http}
-	routes, err := resolver.Resolve(ctx, grant.AccessKey, grant.Bucket)
+	endpoint, err := grant.mediaEndpoint()
 	if err != nil {
 		return "", err
 	}
-	if routes.Upload == "" {
-		return "", uploadFailure(grant, "upload_test_media", "missing_upload_route", 0)
+	// 负载摘要必须覆盖同一次 PUT 的确切字节，拒绝截断输入。
+	if media.Body == nil || media.Size <= 0 || media.Size > 256<<20 {
+		return "", domain.Problem("INVALID_INPUT", "file", "测试文件大小无效")
 	}
-	if err := c.putRecording(ctx, grant, routes.Upload, key, contentType, media, ""); err != nil {
+	data := make([]byte, media.Size)
+	if _, err := io.ReadFull(media.Body, data); err != nil {
+		return "", domain.Problem("INVALID_INPUT", "file", "测试文件不完整")
+	}
+	if err := c.putRecording(ctx, grant, key, contentType, data, "upload_test_media"); err != nil {
 		return "", err
 	}
 	// 文件传输期间管理员可能停用或轮换连接，不能用旧授权签发新链接。
@@ -71,9 +58,6 @@ func (c *Client) UploadTestMedia(ctx context.Context, workspace string, root sto
 	}
 	if current != grant {
 		return "", storage.NoReadRoute()
-	}
-	if grant.DownloadDomain != "" {
-		return nativeDownloadURL(grant, key, time.Now().Add(testMediaTTL)), nil
 	}
 	address, err := endpoint.presignGet(ctx, grant, key, testMediaTTL)
 	if err != nil {
@@ -100,47 +84,16 @@ func testMediaType(format string) string {
 	}
 }
 
-// putRecording 共用录制根的单键只新增策略。公开样例另须校验回执中的发布指纹。
-func (c *Client) putRecording(ctx context.Context, grant Connection, origin, key, contentType string, media storage.TestMedia, expectedHash string) error {
-	operation := "upload_test_media"
-	if expectedHash != "" {
-		operation = "upload_sample"
-	}
-	policy, err := json.Marshal(testMediaPolicy{
-		Scope:      grant.Bucket + ":" + key,
-		Deadline:   time.Now().Add(15 * time.Minute).Unix(),
-		InsertOnly: 1,
-		MinSize:    media.Size,
-		MaxSize:    media.Size,
-	})
+// putRecording 通过录制根的 S3 端点执行单次条件写入，禁止覆盖或对未知结果补发。
+func (c *Client) putRecording(ctx context.Context, grant Connection, key, contentType string, data []byte, operation string) error {
+	endpoint, err := grant.mediaEndpoint()
 	if err != nil {
-		return uploadFailure(grant, operation, "encode_policy", 0)
+		return err
 	}
-	var envelope bytes.Buffer
-	form := multipart.NewWriter(&envelope)
-	if err := form.WriteField("token", grant.credentials().SignWithData(policy)); err != nil {
-		return uploadFailure(grant, operation, "encode_token", 0)
-	}
-	if err := form.WriteField("key", key); err != nil {
-		return uploadFailure(grant, operation, "encode_key", 0)
-	}
-	header := textproto.MIMEHeader{}
-	header.Set("Content-Disposition", `form-data; name="file"; filename="input.`+media.Format+`"`)
-	header.Set("Content-Type", contentType)
-	if _, err := form.CreatePart(header); err != nil {
-		return uploadFailure(grant, operation, "encode_part", 0)
-	}
-	split := envelope.Len()
-	if err := form.Close(); err != nil {
-		return uploadFailure(grant, operation, "close_form", 0)
-	}
-	body := io.MultiReader(bytes.NewReader(envelope.Bytes()[:split]), media.Body, bytes.NewReader(envelope.Bytes()[split:]))
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, origin+"/", body)
+	req, err := endpoint.payloadRequest(ctx, grant, key, http.MethodPut, data, contentType)
 	if err != nil {
 		return uploadFailure(grant, operation, "request_preparation_failed", 0)
 	}
-	req.ContentLength = media.Size + int64(envelope.Len())
-	req.Header.Set("Content-Type", form.FormDataContentType())
 	client := *c.http
 	client.Timeout = 10 * time.Minute
 	response, err := client.Do(req)
@@ -148,24 +101,15 @@ func (c *Client) putRecording(ctx context.Context, grant Connection, origin, key
 		return uploadFailure(grant, operation, logging.NetworkReason(err), 0)
 	}
 	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return uploadFailure(grant, operation, "upload_rejected", response.StatusCode)
-	}
-	var receipt struct {
-		Key  string `json:"key"`
-		Hash string `json:"hash"`
-	}
-	err = json.NewDecoder(io.LimitReader(response.Body, 8192)).Decode(&receipt)
-	hashMismatch := expectedHash != "" && receipt.Hash != expectedHash
-	if err != nil || receipt.Key != key || receipt.Hash == "" || hashMismatch {
-		return uploadFailure(grant, operation, "invalid_upload_receipt", response.StatusCode)
 	}
 	return nil
 }
 
 // uploadFailure 通过请求或命令结算关联连接和操作，只记录安全的阶段、原因和上游状态。
 func uploadFailure(grant Connection, operation, reason string, status int) error {
-	failure := storageFailure(grant, operation, "native", reason, status)
+	failure := storageFailure(grant, operation, "s3", reason, status)
 	if reason == "canceled" {
 		return logging.Diagnose(context.Canceled, failure)
 	}

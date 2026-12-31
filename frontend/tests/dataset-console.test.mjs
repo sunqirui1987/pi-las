@@ -318,6 +318,33 @@ test("录制播放器对齐多个机位并处理视频失效", async (t) => {
   );
 });
 
+/** HTTP 工作台按签发原址加载视频，不能强制升级协议或经网关转发。 */
+test("HTTP 页面直连 HTTP 录制域名", async (t) => {
+  const address = "http://media.test/front.mp4?token=fixture";
+  const { calls } = mount(
+    t,
+    h(DatasetDetail, { id: "record" }),
+    {
+      ...resultRoutes,
+      [video]: () => ({
+        play_url: address,
+        expires_at: Math.floor(Date.now() / 1000) + 3600,
+        from_seconds: 0,
+        to_seconds: 8,
+      }),
+    },
+    "/datasets/record",
+  );
+  await until(() => document.querySelector("video"));
+  assert.equal(window.location.protocol, "http:");
+  const player = element("video");
+  assert.equal(player.src, address + "#t=0,8");
+  ready(player, 8);
+  await click("下一帧");
+  assert.equal(player.currentTime, 0.1);
+  assert.equal(calls.filter((call) => call.key === video).length, 1);
+});
+
 /** 分片内偏移只影响实际视频，时间轴、切换机位和续签沿用相对时间。 */
 test("共享 MP4 按机位偏移定位、片尾重播和休眠后续签", async (t) => {
   const cameras = [

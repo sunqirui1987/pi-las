@@ -72,7 +72,7 @@ func (s *ConnectionService) SaveGrant(ctx context.Context, id string, input Gran
 		},
 		Purpose:        input.Purpose,
 		S3Endpoint:     input.S3Endpoint,
-		DownloadDomain: input.DownloadDomain,
+		DownloadDomain: kodo.NormalizeAccessDomain(input.DownloadDomain),
 		AccessKey:      input.AccessKey,
 		SecretKey:      input.SecretKey,
 	}

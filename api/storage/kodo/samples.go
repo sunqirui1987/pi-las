@@ -2,11 +2,9 @@
 package kodo
 
 import (
-	"bytes"
 	"context"
 	"path"
 	"strings"
-	"time"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/storage"
@@ -42,16 +40,7 @@ func (c *Client) UploadSample(ctx context.Context, workspace string, root storag
 	if grant.WorkspaceID != workspace || grant.Purpose != storage.Recording || grant.Location != root {
 		return storage.NoReadRoute()
 	}
-	resolver := RegionResolver{http: c.http}
-	routes, err := resolver.Resolve(ctx, grant.AccessKey, grant.Bucket)
-	if err != nil {
-		return err
-	}
-	if routes.Upload == "" {
-		return uploadFailure(grant, "upload_sample", "missing_upload_route", 0)
-	}
-	media := storage.TestMedia{Format: format, Size: object.Size, Body: bytes.NewReader(data)}
-	if err := c.putRecording(ctx, grant, routes.Upload, object.Key, contentType, media, object.Hash); err != nil {
+	if err := c.putRecording(ctx, grant, object.Key, contentType, data, "upload_sample"); err != nil {
 		return err
 	}
 	// 管理端读回真实修订，上传中被撤销的连接不能结算成功。
@@ -81,13 +70,7 @@ func (c *Client) SampleVideoURL(ctx context.Context, workspace string, location 
 	if grant.WorkspaceID != workspace || grant.Purpose != storage.Recording || object.Key != storage.SampleFolder(grant.Location).Prefix+relative {
 		return "", storage.NoReadRoute()
 	}
-	if grant.DownloadDomain != "" {
-		if !httpsOrigin(grant.DownloadDomain) || grant.validateDownloadDomain() != nil {
-			return "", domain.Problem("NO_ALLOWED_ROUTE", "download_domain", "LAS 样例需要 HTTPS 下载域名")
-		}
-		return nativeDownloadURL(grant, object.Key, time.Now().Add(testMediaTTL)), nil
-	}
-	endpoint, err := grant.parseS3Endpoint()
+	endpoint, err := grant.mediaEndpoint()
 	if err != nil {
 		return "", err
 	}

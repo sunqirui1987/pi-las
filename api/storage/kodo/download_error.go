@@ -27,9 +27,6 @@ func downloadConnectionError(grant Connection, operation, route string, cause er
 		return logging.Diagnose(context.Canceled, storageFailure(grant, operation, route, reason, 0))
 	case "tls_certificate":
 		detail = "HTTPS 证书校验失败，请检查「" + label + "」和证书"
-		if route != "s3" {
-			detail += "。也可清空下载域名，改用该空间的七牛官方 S3 区域端点"
-		}
 	case "dns":
 		detail = "无法解析" + label + "，请检查存储配置和网关的 DNS"
 	case "timeout":
@@ -53,21 +50,7 @@ func downloadSetting(route string) (string, string) {
 	if route == "s3" {
 		return "s3_endpoint", "S3 区域端点"
 	}
-	return "download_domain", "下载域名"
-}
-
-// downloadRoute 标记已选的下载方式及协议，不输出原点，也不尝试替代路由。
-func downloadRoute(grant Connection) string {
-	switch {
-	case grant.DownloadDomain == "":
-		return "s3"
-	case httpsOrigin(grant.DownloadDomain):
-		return "native_https"
-	case matchesOrigin(grant.DownloadDomain, "http"):
-		return "native_http"
-	default:
-		return "native"
-	}
+	return "download_domain", "访问域名"
 }
 
 // storageReadError 只保留固定操作名、分类和 HTTP 状态，隐藏上游正文。

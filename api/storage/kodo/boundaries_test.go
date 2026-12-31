@@ -58,6 +58,7 @@ func TestPinnedMedia(t *testing.T) {
 		Location:       root,
 		StatOrigin:     "https://stat.example.com",
 		DownloadDomain: "https://media.example.com",
+		S3Endpoint:     "https://s3.cn-east-1.qiniucs.com",
 		AccessKey:      "sample",
 		SecretKey:      "local",
 	}
@@ -115,7 +116,7 @@ func TestPinnedMedia(t *testing.T) {
 		}
 	}
 	for _, domain := range []string{"", "bad/path"} {
-		grant.DownloadDomain = domain
+		grant.S3Endpoint = domain
 		invalid := NewClient(fixtureGrant{grant})
 		if _, _, _, err := invalid.download(t.Context(), "lab", root, object, http.MethodHead); err == nil {
 			t.Error("没有有效下载地址时应失败")

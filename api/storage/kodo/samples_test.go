@@ -1,9 +1,8 @@
-// 本文件模拟七牛区域发现、只新增表单及写后修订读取，不发出真实请求。
+// 本文件模拟七牛 S3 条件写入及写后修订读取，不发出真实请求。
 package kodo
 
 import (
-	"encoding/base64"
-	"encoding/json"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -16,20 +15,22 @@ func TestSampleUpload(t *testing.T) {
 	root := storage.Location{ConnectionID: "source", Bucket: "lab", Prefix: "raw/"}
 	object := storage.Object{Key: "raw/test_data/episodes/demo/info.json", Hash: "expected", Size: 4}
 	grant := Connection{
-		WorkspaceID: "workspace",
-		Location:    root,
-		Purpose:     storage.Recording,
-		StatOrigin:  "https://stat.example.com",
-		AccessKey:   "fixture-private-ak",
-		SecretKey:   "fixture-private-sk",
+		WorkspaceID:    "workspace",
+		Location:       root,
+		Purpose:        storage.Recording,
+		StatOrigin:     "https://stat.example.com",
+		S3Endpoint:     "https://s3.cn-east-1.qiniucs.com",
+		DownloadDomain: "http://access.example.org",
+		AccessKey:      "fixture-private-ak",
+		SecretKey:      "fixture-private-sk",
 	}
 	for _, failure := range []struct {
 		reason string
 		status int
 	}{
-		{"", 0},
+		{"", 200},
 		{"upload_rejected", 403},
-		{"invalid_upload_receipt", 200},
+		{"upload_rejected", 412},
 		{"revision_mismatch", 0},
 	} {
 		client := NewClient(fixtureGrant{grant})
@@ -37,37 +38,24 @@ func TestSampleUpload(t *testing.T) {
 		reads := 0
 		client.http.Transport = s3TestTransport(func(r *http.Request) (*http.Response, error) {
 			switch r.URL.Host {
-			case "uc.qiniuapi.com":
-				return s3TestResponse(200, `{"hosts":[{"rsf":{"domains":["list.example.com"]},"rs":{"domains":["stat.example.com"]},"up":{"domains":["up.example.com"]}}]}`), nil
 			case "stat.example.com":
 				reads++
 				if failure.reason == "revision_mismatch" {
 					return s3TestResponse(200, `{"fsize":4,"putTime":1,"hash":"different"}`), nil
 				}
 				return s3TestResponse(200, `{"fsize":4,"putTime":1,"hash":"expected"}`), nil
-			case "up.example.com":
+			case "s3.cn-east-1.qiniucs.com":
 				writes++
-				if err := r.ParseMultipartForm(4096); err != nil {
-					t.Fatal(err)
+				data, err := io.ReadAll(r.Body)
+				if err != nil || string(data) != "demo" || r.URL.Path != "/lab/"+object.Key || r.Method != http.MethodPut ||
+					r.Header.Get("If-None-Match") != "*" || r.Header.Get("Content-Type") != "application/json" ||
+					!strings.HasPrefix(r.Header.Get("Authorization"), "AWS4-HMAC-SHA256 ") {
+					t.Fatal("样例应通过 S3 签名条件写入固定键和内容")
 				}
-				token := strings.Split(r.FormValue("token"), ":")
-				if len(token) != 3 || r.FormValue("key") != object.Key {
-					t.Fatal("上传键或凭证无效")
+				if failure.reason == "revision_mismatch" {
+					return s3TestResponse(200, ""), nil
 				}
-				policyBody, err := base64.URLEncoding.DecodeString(token[2])
-				var policy testMediaPolicy
-				if err != nil || json.Unmarshal(policyBody, &policy) != nil || policy.InsertOnly != 1 ||
-					policy.Scope != "lab:"+object.Key || policy.MinSize != 4 || policy.MaxSize != 4 {
-					t.Fatal("授权必须限制为只新增指定对象和长度")
-				}
-				if failure.reason == "upload_rejected" {
-					return s3TestResponse(403, "fixture-private-response"), nil
-				}
-				hash := object.Hash
-				if failure.reason == "invalid_upload_receipt" {
-					hash = "fixture-private-wrong"
-				}
-				return s3TestResponse(200, `{"key":"`+object.Key+`","hash":"`+hash+`"}`), nil
+				return s3TestResponse(failure.status, "fixture-private-response"), nil
 			default:
 				t.Fatal("上传访问了未知地址")
 				return nil, nil
@@ -78,7 +66,7 @@ func TestSampleUpload(t *testing.T) {
 			t.Fatal("上传不得自动重试")
 		}
 		if failure.reason != "" {
-			assertStorageFailureLog(t, err, "native", failure.reason, failure.status, "up.example.com")
+			assertStorageFailureLog(t, err, "s3", failure.reason, failure.status, "s3.cn-east-1.qiniucs.com")
 		} else if err != nil || reads != 1 {
 			t.Fatalf("上传必须核对真实修订：%v", err)
 		}
@@ -154,11 +142,25 @@ func TestSampleVideoURL(t *testing.T) {
 		if _, err := client.SampleVideoURL(t.Context(), "workspace", grant.Location, changed); err == nil {
 			t.Fatal("签发了其他目录的文件")
 		}
-		grant.DownloadDomain = "http://download.example.com"
-		client = NewClient(fixtureGrant{grant})
-		client.http.Transport = transport
-		if _, err := client.SampleVideoURL(t.Context(), "workspace", location, object); err == nil {
-			t.Fatal("不能外发 HTTP 或自动切换到 S3")
+		grant.DownloadDomain = "https://download.example.com"
+		client.grants = fixtureGrant{grant}
+		address, err = client.SampleVideoURL(t.Context(), "workspace", location, object)
+		if err != nil || !strings.HasPrefix(address, grant.S3Endpoint+"/samples/") || !strings.Contains(address, "X-Amz-Signature=") {
+			t.Fatal("LAS 应独立于浏览器访问域名使用 S3 地址")
 		}
+		grant.DownloadDomain = "http://download.example.com"
+		client.grants = fixtureGrant{grant}
+		address, err = client.SampleVideoURL(t.Context(), "workspace", location, object)
+		if err != nil || !strings.HasPrefix(address, grant.S3Endpoint+"/samples/") || !strings.Contains(address, "X-Amz-Signature=") {
+			t.Fatal("HTTP 录制源应使用同一授权中的 HTTPS S3 为 LAS 签名")
+		}
+		playback, _, err := client.PlaybackURL(t.Context(), "workspace", location, object)
+		if err != nil || !strings.HasPrefix(playback, grant.DownloadDomain+"/") {
+			t.Fatal("LAS 签名不应改变 HTTP 预览")
+		}
+		grant.S3Endpoint = ""
+		client.grants = fixtureGrant{grant}
+		_, err = client.SampleVideoURL(t.Context(), "workspace", location, object)
+		requireCode(t, err, "NO_ALLOWED_ROUTE")
 	}
 }
