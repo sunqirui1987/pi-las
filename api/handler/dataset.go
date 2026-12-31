@@ -27,7 +27,7 @@ type datasetConsole interface {
 	// Export 写入并回读独立结果目录。
 	Export(context.Context, string, string) (dataset.ExportReceipt, error)
 	// List 按名称筛选共享数据集登记，不读取存储对象。
-	List(context.Context, string) ([]dataset.Dataset, error)
+	List(context.Context, dataset.CatalogQuery) (dataset.CatalogPage, error)
 	// Detail 读取指定登记的元数据；目录当前是否可读取由预览另行检查。
 	Detail(context.Context, string) (dataset.Dataset, error)
 	// Locations 返回当前可用的授权源目录，不包含访问地址或凭证。
@@ -77,11 +77,6 @@ func NewDatasetHandler(service datasetConsole, receipts Receipts) *DatasetHandle
 	return &DatasetHandler{service: service, receipts: receipts}
 }
 
-// datasetList 是控制台过滤结果，不触发目录对象读取。
-type datasetList struct {
-	Items []dataset.Dataset `json:"items"`
-}
-
 // datasetRegistered 是数据集写操作可安全重放的最小回执。
 type datasetRegistered struct {
 	ID string `json:"dataset_id"`
@@ -91,17 +86,21 @@ type datasetRegistered struct {
 func (h *DatasetHandler) List(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	for key := range query {
-		if key != "q" {
-			Error(w, domain.Problem("INVALID_INPUT", "query", "数据集列表只支持按名称搜索"))
+		if (key != "q" && key != "after" && key != "kind") || len(query[key]) != 1 {
+			Error(w, domain.Problem("INVALID_INPUT", "query", "数据集列表筛选参数无效"))
 			return
 		}
 	}
-	items, err := h.service.List(r.Context(), strings.TrimSpace(query.Get("q")))
+	page, err := h.service.List(r.Context(), dataset.CatalogQuery{
+		Search: strings.TrimSpace(query.Get("q")),
+		After:  query.Get("after"),
+		Kind:   query.Get("kind"),
+	})
 	if err != nil {
 		Error(w, err)
 		return
 	}
-	Respond(w, http.StatusOK, datasetList{Items: items})
+	Respond(w, http.StatusOK, page)
 }
 
 // Detail 返回登记信息，读取状态由独立预览请求获得。

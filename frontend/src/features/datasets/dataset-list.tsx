@@ -12,8 +12,8 @@ import {
   Pencil,
   Trash2,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { listDatasets, type Dataset } from "../../adapters/datasets/datasets";
+import { useEffect, useRef, useState } from "react";
+import { type Dataset } from "../../adapters/datasets/datasets";
 import {
   CollectionPanel,
   SearchField,
@@ -24,12 +24,11 @@ import {
   recordingDuration,
 } from "../../components/recording-time";
 import { PageHeading } from "../../components/page-heading";
+import { DatasetBatches } from "./dataset-batches";
 import { DatasetImportDialog } from "./dataset-import";
 import { formatLabel, sourceLabel, statusLabel } from "./dataset-metadata";
 import { DatasetSettings, type DatasetAction } from "./dataset-settings";
-import { useResource } from "../shared/use-resource";
-import { useTaskRefresh } from "../shared/use-task-refresh";
-import { converting } from "./use-conversion";
+import { useCatalog } from "./use-catalog";
 import "./dataset-list.css";
 
 const views = {
@@ -74,21 +73,18 @@ function DatasetName({ item }: { item: Dataset }) {
 
 /** 按名称筛选数据集登记，不为列表逐个访问云端。 */
 export function DatasetList() {
+  const [batching, setBatching] = useState(false);
   const [adding, setAdding] = useState(false);
   const [view, setView] = useState<keyof typeof views>("all");
   const [binding, setBinding] = useState<Dataset>();
-  const [query, setQuery] = useState("");
+  const items = useCatalog();
+  const query = items.query;
   const [action, setAction] = useState<DatasetAction>();
   const [saved, setSaved] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
-  const load = useCallback(
-    (signal: AbortSignal) => listDatasets(query, signal),
-    [query],
-  );
-  const items = useResource(load);
   const filtered = Boolean(query.trim()) || view !== "all";
   const rows = items.value?.items;
-  useTaskRefresh(rows?.some(converting) ? rows : undefined, items.refresh);
+  const complete = items.kind === "all" && !items.more && items.page === 1;
   const visible = rows?.filter(
     (item) => view === "all" || category(item) === view,
   );
@@ -114,7 +110,7 @@ export function DatasetList() {
 
   /** 恢复完整登记列表，清除名称条件。 */
   function clearFilters() {
-    setQuery("");
+    items.filter("", "all");
     setView("all");
   }
 
@@ -124,17 +120,34 @@ export function DatasetList() {
         title="数据集"
         description="管理设备采集、云端原始录制和工作流结果。"
         action={
-          <button
-            ref={addButton}
-            type="button"
-            className="primary icon-button"
-            aria-haspopup="dialog"
-            onClick={() => setAdding(true)}
-          >
-            <Plus size={16} aria-hidden /> 新建数据集
-          </button>
+          <div className="dataset-actions">
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              onClick={() => setBatching(true)}
+            >
+              分区作业
+            </button>
+            <button
+              ref={addButton}
+              type="button"
+              className="primary icon-button"
+              aria-haspopup="dialog"
+              onClick={() => setAdding(true)}
+            >
+              <Plus size={16} aria-hidden /> 新建数据集
+            </button>
+          </div>
         }
       />
+      {batching && (
+        <DatasetBatches
+          onClose={() => {
+            setBatching(false);
+            items.refresh();
+          }}
+        />
+      )}
       {adding && <DatasetImportDialog onClose={() => setAdding(false)} />}
       {binding && (
         <DatasetImportDialog
@@ -165,7 +178,7 @@ export function DatasetList() {
             label="搜索数据集"
             placeholder="按中英文名称搜索"
             value={query}
-            onChange={setQuery}
+            onChange={(text) => items.filter(text, view)}
           />
         }
       >
@@ -175,9 +188,14 @@ export function DatasetList() {
               type="button"
               key={key}
               aria-pressed={view === key}
-              onClick={() => setView(key)}
+              onClick={() => {
+                setView(key);
+                if (!complete) {
+                  items.filter(query, key);
+                }
+              }}
             >
-              {views[key]} <span>{rows ? counts[key] : "–"}</span>
+              {views[key]} {complete && rows && <span>{counts[key]}</span>}
             </button>
           ))}
         </div>
@@ -299,6 +317,21 @@ export function DatasetList() {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+        {(items.page > 1 || items.more) && (
+          <div className="dataset-views">
+            <button
+              type="button"
+              disabled={items.page === 1}
+              onClick={items.previous}
+            >
+              上一页
+            </button>
+            <span>第 {items.page} 页</span>
+            <button type="button" disabled={!items.more} onClick={items.next}>
+              下一页
+            </button>
           </div>
         )}
       </CollectionPanel>

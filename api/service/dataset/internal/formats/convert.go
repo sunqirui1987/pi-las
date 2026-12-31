@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"strings"
 
@@ -16,6 +17,18 @@ import (
 
 // MaxInputBytes 限制一个录制根参与转换的原始分片总字节数。
 const MaxInputBytes = 128 << 20
+
+// containerBudget 仅累计待解码的原始容器，目录辅助文件不占转换预算。
+type containerBudget int64
+
+// reserve 在读取分片前检查剩余额度，预检与实际转换使用同一边界。
+func (used *containerBudget) reserve(size int64) error {
+	if size <= 0 || size > MaxInputBytes-int64(*used) {
+		return domain.Problem("DATASET_LIMIT", "format", "单次转换的原始录制不能超过 128 MiB")
+	}
+	*used += containerBudget(size)
+	return nil
+}
 
 // metadata 允许原件显式声明任务、设备以及 HDF5 缺少的帧率。
 type metadata struct {
@@ -29,8 +42,16 @@ func invalidFormat(message string) error {
 	return domain.Problem("INVALID_INPUT", "format", message)
 }
 
+// ConversionReader 将下载流限制在已固定修订的原件内。
+type ConversionReader interface {
+	// Reader 校验元数据和格式。
+	Reader
+	// ReadStream 依次读取原始字节，返回前完成长度、摘要和修订校验。
+	ReadStream(context.Context, string, storage.Location, storage.Object, int64, func(io.Reader) error) error
+}
+
 // Convert 在后台任务中组装完整的 LeRobot 文件，任何通道失败都不返回半成品。
-func Convert(ctx context.Context, reader Reader, workspace string, root storage.Location, report Report, objects []storage.Object) (map[string][]byte, error) {
+func Convert(ctx context.Context, reader ConversionReader, workspace string, root storage.Location, report Report, objects []storage.Object) (map[string][]byte, error) {
 	var meta metadata
 	files := make(map[string]storage.Object, len(objects))
 	for _, object := range objects {
@@ -52,41 +73,44 @@ func Convert(ctx context.Context, reader Reader, workspace string, root storage.
 	}
 	var streams recording
 	var channels []*lerobot.Channel
-	remaining := int64(MaxInputBytes)
+	var budget containerBudget
 	for _, part := range report.Containers {
 		object := files[part.Name]
-		if object.Size <= 0 || object.Size > remaining {
-			return nil, domain.Problem("DATASET_LIMIT", "format", "单次转换的原始录制不能超过 128 MiB")
-		}
-		remaining -= object.Size
-		body, err := reader.ReadSmall(ctx, workspace, root, object, object.Size)
-		if err != nil {
+		if err := budget.reserve(object.Size); err != nil {
 			return nil, err
 		}
-		if int64(len(body)) != object.Size {
-			return nil, invalidFormat("录制文件长度与目录不一致")
-		}
-		switch report.Format {
-		case "MCAP":
-			err = streams.mcap(ctx, body)
-		case "ROSBAG1":
-			err = streams.bag(ctx, body)
-		case "SQLITE3":
-			err = withFile(body, func(path string) error {
-				return streams.db3(ctx, path)
-			})
-		case "HDF5":
-			if len(report.Containers) != 1 {
-				return nil, invalidFormat("请为每条 HDF5 录制选择一个独立目录")
+		// ROS 1 需要从尾部连接索引跳回数据块，仍在单份录制预算内随机访问。
+		if report.Format == "ROSBAG1" {
+			body, err := reader.ReadSmall(ctx, workspace, root, object, object.Size)
+			if err != nil {
+				return nil, err
 			}
-			err = withFile(body, func(path string) error {
-				var readErr error
-				channels, readErr = readHDF5(ctx, path, meta.FPS)
-				return readErr
-			})
-		default:
-			return nil, invalidFormat("该录制格式无法转换为 LeRobot")
+			if err := streams.bag(ctx, body); err != nil {
+				return nil, err
+			}
+			continue
 		}
+		err := reader.ReadStream(ctx, workspace, root, object, object.Size, func(input io.Reader) error {
+			switch report.Format {
+			case "MCAP":
+				return streams.mcap(ctx, input)
+			case "SQLITE3":
+				return withFile(input, object.Size, func(path string) error {
+					return streams.db3(ctx, path)
+				})
+			case "HDF5":
+				if len(report.Containers) != 1 {
+					return invalidFormat("请为每条 HDF5 录制选择一个独立目录")
+				}
+				return withFile(input, object.Size, func(path string) error {
+					var readErr error
+					channels, readErr = readHDF5(ctx, path, meta.FPS)
+					return readErr
+				})
+			default:
+				return invalidFormat("该录制格式无法转换为 LeRobot")
+			}
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -105,7 +129,7 @@ func Convert(ctx context.Context, reader Reader, workspace string, root storage.
 }
 
 // withFile 仅为需要文件句柄的只读解码器创建私有临时文件，不使用外部文件名。
-func withFile(body []byte, read func(string) error) (err error) {
+func withFile(body io.Reader, size int64, read func(string) error) (err error) {
 	file, err := os.CreateTemp("", "pilas-input-*")
 	if err != nil {
 		return temporaryFailure()
@@ -115,9 +139,9 @@ func withFile(body []byte, read func(string) error) (err error) {
 			err = errors.Join(err, temporaryFailure())
 		}
 	}()
-	n, writeErr := file.Write(body)
+	n, writeErr := io.Copy(file, body)
 	closeErr := file.Close()
-	if writeErr != nil || closeErr != nil || n != len(body) {
+	if writeErr != nil || closeErr != nil || n != size {
 		return temporaryFailure()
 	}
 	return read(file.Name())

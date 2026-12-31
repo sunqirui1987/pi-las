@@ -163,11 +163,25 @@ function endpoint() {
 }
 
 /** 按中英文名称搜索共享数据集。 */
-export function listDatasets(query: string, signal: AbortSignal) {
+export function listDatasets(
+  query: string,
+  signal: AbortSignal,
+  after = "",
+  kind = "all",
+) {
   const params = new URLSearchParams({ q: query });
-  return request<{ items: Dataset[] }>(endpoint() + "?" + params, {
-    signal,
-  });
+  if (after) {
+    params.set("after", after);
+  }
+  if (kind !== "all") {
+    params.set("kind", kind);
+  }
+  return request<{ items: Dataset[]; next?: string; pending?: boolean }>(
+    endpoint() + "?" + params,
+    {
+      signal,
+    },
+  );
 }
 
 /** 读取当前会话允许选择的目录根。 */

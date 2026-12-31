@@ -112,9 +112,9 @@ func (r *recording) channels(ctx context.Context, report Report) ([]*lerobot.Cha
 }
 
 // mcap 顺序解析有界消息块，不信任文件中的索引偏移。
-func (r *recording) mcap(ctx context.Context, body []byte) error {
+func (r *recording) mcap(ctx context.Context, body io.Reader) error {
 	invalid := invalidFormat("MCAP 必须包含可解码的 ROS 2 CDR 消息")
-	lexer, err := mcap.NewLexer(bytes.NewReader(body), &mcap.LexerOptions{
+	lexer, err := mcap.NewLexer(body, &mcap.LexerOptions{
 		ValidateChunkCRCs:        true,
 		MaxRecordSize:            MaxInputBytes,
 		MaxDecompressedChunkSize: MaxInputBytes,

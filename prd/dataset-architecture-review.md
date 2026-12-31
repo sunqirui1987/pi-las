@@ -17,6 +17,15 @@ flowchart LR
     versions --> export["LeRobot V3 交付"]
 ```
 
+## 分区与容量边界
+
+在「数据集 → 分区作业」选择父目录。例如 `raw/day1/` 下有 `arm01/one.mcap` 和 `arm02/meta/info.json`，后者连同其完整 LeRobot 文件组成第二份录制。每个直接子目录是独立分区。父目录下的散文件不会自动归组，混合多份录制或含多层录制根的子目录需要先整理。扫描期间保持对象和目录稳定，七牛逐页列举不提供整个父目录的同一时刻快照。
+
+- [批次](../api/model/entity/dataset_batch.go)保留工作台、发起人、源目录、可选工作流修订、导出位置和累计统计。[分区](../api/model/entity/dataset_partition.go)保存子目录、输入修订、阶段、租约、原运行与结果 ID。目录第 0 项保存扫描游标和扫描错误，独立于录制失败计数。每页最多发现 100 个直接子目录。未结算分区达到 100 个时暂停发现新目录，允许正在处理的一页完成。单个批次不要求所有清单同时驻留内存。
+- 每份录制最多 5,000 个对象，原始容器合计最多 128 MiB，预检时即核对总量。MCAP 顺序解码，DB3 与 HDF5 边下载边写私有临时文件，ROS 1 bag 仍需在内存中随机读取。解码消息与生成的标准文件占用内存，转换按网关串行执行。单个视频分片上限 128 MiB。原生 LeRobot 每份最多 20,000 个 Episode，运行工作流时每份最多 1,000 个，另受运行计划和算子预算限制。
+- 工作流只用主输入，受理前核对分区固定的登记、目录和原件修订。相同人员的同一工作流有运行在途时，后续分区等待。修改工作流后尚未受理的分区会报告修订冲突。已受理的运行只查原编号，终态失败不自动重发。导出中断后重试原分区，复核已写对象，按独立结果目录生成完成清单。
+- 输入字节数只统计已成功登记的源目录对象长度，包含辅助文件，不能作为实际传输量、云端占用或费用的依据。100 TB 可按多份录制组织，吞吐取决于对象数、网络、限流、转换和工作流时长。没有对单目录、单文件或单次运行取消限制。
+
 ## 持久化边界
 
 | 对象                                                     | 责任与约束                                                                                                                                                              |
@@ -46,7 +55,9 @@ flowchart LR
 
 ## 验收入口
 
+- [分区与恢复](../api/router/dataset_batch_test.go)验证不同成员回执隔离、重启接管、失败筛选、转换及交付重试。测试使用真实 PostgreSQL 与模拟录制源。
+- [容量验收](../api/router/dataset_capacity_test.go)在配置本机测试库后运行 `go test -tags capacitytest -count=1 -timeout 20m -run '^TestDatasetCapacity$' ./api/router`。临时 schema 写入 100 万条登记和 100 万条分区引用，每份模拟 100 MB，校验目录首尾页、分区尾页和 100 TB 汇总。该测试没有读取、转换或交付 100 TB 正文。
 - [转换与导出](../api/router/capture_test.go)覆盖四种输入、缺少帧率、重试回执、重建服务、预览、导出与重新登记。
 - [租约与轨迹](../api/router/conversion_test.go)覆盖并发领取、过期接管、失败回滚、跨工作台隔离、共享产物引用、截断分片与统计变更。
 - [换绑与追加](../api/router/workflow_rebind_test.go)验证同一登记的不同绑定可分别追溯。多来源交付按 [完成清单](../api/service/dataset/README.md#使用导出文件) 中的来源键定位。
-- [云端验收](../api/router/cloud_storage_test.go)通过 `go test -tags cloudtest -count=1 -run '^TestCloudStorage$' ./api/router` 显式运行。需配置测试 PostgreSQL 的 `PILAS_TEST_DATABASE_URL` 和本机 `configs/acceptance.yaml` 的 `result`。使用临时 schema，向随机子目录上传合成测力分片、封存文件和测试 MCAP 的转换产物，完成后云端样本保留。
+- [云端验收](../api/router/cloud_storage_test.go)通过 `go test -tags cloudtest -count=1 -run '^TestCloudStorage$' ./api/router` 显式运行。需配置测试 PostgreSQL 的 `PILAS_TEST_DATABASE_URL` 和本机 `configs/acceptance.yaml` 的 `result`。使用临时 schema，向随机子目录上传合成测力分片、封存文件和测试 MCAP 的转换产物，再将本次生成的 LeRobot 目录作为隔离录制源，通过批次路由在真实七牛列举和重新登记。完成后云端样本保留。

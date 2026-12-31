@@ -4,6 +4,7 @@ package router_test
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/parquet-go/parquet-go"
 	"github.com/sunqirui1987/pi-las/api/auth"
+	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/account"
 	"github.com/sunqirui1987/pi-las/api/service/capture"
@@ -558,4 +560,54 @@ func TestCaptureVideoWorkflow(t *testing.T) {
 	requireStatus(t, call(routes, "DELETE", consoleDatasets+"/"+reg.ID, consoleToken, consoleOrigin, "in-use", ""), 409)
 	requireStatus(t, call(routes, "DELETE", consoleDatasets+"/"+finished.ResultID, consoleToken, consoleOrigin, "drop-result", ""), 200)
 	requireStatus(t, call(routes, "DELETE", consoleDatasets+"/"+reg.ID, consoleToken, consoleOrigin, "drop-source", ""), 200)
+}
+
+// stoppedSealBucket 模拟已经存储轨迹后下一次写入暂时不可用。
+type stoppedSealBucket struct {
+	// deliveryBucket 复用现有可校验对象的内存夹具。
+	*deliveryBucket
+	stop bool
+}
+
+// WriteResult 仅在封存文件中注入一次可恢复的中断。
+func (b *stoppedSealBucket) WriteResult(ctx context.Context, w string, loc storage.Location, key string, body []byte) (bool, error) {
+	if b.stop && strings.Contains(key, "/lerobot/meta/") {
+		return false, domain.Problem("STORAGE_UNAVAILABLE", "file", "测试中断")
+	}
+	return b.deliveryBucket.WriteResult(ctx, w, loc, key, body)
+}
+
+// TestCaptureFinishAfterSupplement 检查封存失败后补传的第三片能否正确进入数据集。
+func TestCaptureFinishAfterSupplement(t *testing.T) {
+	db := newMemberTestDatabase(t)
+	b := &stoppedSealBucket{deliveryBucket: newManagedBucket(newEpisodeStorage(t)), stop: true}
+	routes := assembleTestRoutes(t, db, b)
+	token := "pi_capture_" + strings.Repeat("a", 64)
+	form := `{"name":"测力","token":"` + token + `"}`
+	created := workflowResponse[capture.Summary](t, call(routes, "POST", capturesPath, consoleToken, consoleOrigin, "create", form), 201)
+	send := func(key, body string) *httptest.ResponseRecorder {
+		return call(routes, "POST", devicePath, token, "", key, body)
+	}
+	requireStatus(t, send("begin", beginForce), 201)
+	requireStatus(t, send("p0", forcePart(0, 1)), 200)
+	requireStatus(t, send("p1", forcePart(1, 2)), 200)
+	requireStatus(t, send("finish", finishForce), 502)
+	b.stop = false
+	requireStatus(t, send("p2", forcePart(2, 3)), 200)
+	more := strings.NewReplacer("2000000000", "3000000000", "\"parts\":2", "\"parts\":3", "\"samples\":2", "\"samples\":3").Replace(finishForce)
+	for range 2 {
+		reply := workflowResponse[capture.Reply](t, send("finish-3", more), 200)
+		if reply.State != "SEALED" {
+			t.Fatal("补传后未能封存或重放")
+		}
+	}
+	raw := call(routes, "GET", capturesPath+"/"+created.ID+"/download", consoleToken, "", "", "")
+	requireStatus(t, raw, 200)
+	trajectory := captureArchive(t, raw)[framePath]
+	frames, err := parquet.Read[struct {
+		State float32 `parquet:"observation.state"`
+	}](bytes.NewReader(trajectory), int64(len(trajectory)))
+	if err != nil || len(frames) != 3 || frames[2].State != 3 {
+		t.Fatal("下载的轨迹没有包含补传分片", err)
+	}
 }

@@ -31,5 +31,7 @@ func schemaModels() []any {
 		&entity.DatasetVersion{},
 		&entity.WorkflowRunInput{},
 		&entity.DatasetVersionSource{},
+		&entity.DatasetBatch{},
+		&entity.DatasetPartition{},
 	}
 }

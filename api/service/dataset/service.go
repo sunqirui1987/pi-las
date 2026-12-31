@@ -3,6 +3,7 @@ package dataset
 
 import (
 	"context"
+	"io"
 
 	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/formats/lerobot"
 	"github.com/sunqirui1987/pi-las/api/storage"
@@ -29,11 +30,15 @@ type Repository interface {
 	// Dataset 按范围和标识读取登记，找不到时返回资源错误。
 	Dataset(context.Context, string, string) (Dataset, error)
 	// Datasets 按范围查询登记列表，可按名称筛选。
-	Datasets(context.Context, string, string) ([]Dataset, error)
+	Datasets(context.Context, string, CatalogQuery) ([]Dataset, error)
+	// HasPendingConversions 只检查筛选范围内是否仍有转换中的输入登记。
+	HasPendingConversions(context.Context, string, CatalogQuery) (bool, error)
 }
 
 // Storage 录制读写不跨入数据库事务；每一次请求都重新核对目录授权。
 type Storage interface {
+	// ReadStream 在固定修订下读取有界原件，回调结果需等待末次校验通过。
+	ReadStream(context.Context, string, storage.Location, storage.Object, int64, func(io.Reader) error) error
 	// UploadTestMedia 在授权根的独立子目录新增测试文件，只返回限时读取地址。
 	UploadTestMedia(context.Context, string, storage.Location, storage.TestMedia) (string, error)
 	// ObjectReader 按固定修订和字节上限读取录制对象。

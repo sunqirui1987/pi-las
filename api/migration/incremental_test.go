@@ -281,3 +281,40 @@ func TestResumeOriginUpgrade(t *testing.T) {
 		t.Fatal("缺少续跑来源或唯一约束")
 	}
 }
+
+// TestBatchUpgrade 验证成对增加批次表、重复执行、原数据保留与残缺结构拒绝。
+func TestBatchUpgrade(t *testing.T) {
+	ctx := t.Context()
+	db := testdb.Open(t).WithContext(ctx)
+	if err := migration.Apply(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	row := entity.Dataset{
+		WorkspaceID: domain.WorkspaceID,
+		ID:          "ds_existing", Name: "已有登记", Source: "UNBOUND", Format: entity.DatasetFormat,
+	}
+	if err := db.Create(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrator().DropTable(&entity.DatasetPartition{}, &entity.DatasetBatch{}); err != nil {
+		t.Fatal(err)
+	}
+	if migration.Check(ctx, db) == nil {
+		t.Fatal("缺少分区表时不应允许网关启动")
+	}
+	for range 2 {
+		if err := migration.Apply(ctx, db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var kept entity.Dataset
+	if err := db.Where("workspace_id = ? AND id = ?", row.WorkspaceID, row.ID).Take(&kept).Error; err != nil || kept.Name != row.Name {
+		t.Fatal("已有登记丢失", err)
+	}
+	if err := db.Migrator().DropTable(&entity.DatasetPartition{}); err != nil {
+		t.Fatal(err)
+	}
+	if migration.Apply(ctx, db) == nil || db.Migrator().HasTable(&entity.DatasetPartition{}) {
+		t.Fatal("不得自动修复未知的残缺结构")
+	}
+}

@@ -4,6 +4,7 @@ package formats
 import (
 	"context"
 	"fmt"
+	"math"
 	"path"
 	"strings"
 	"time"
@@ -31,6 +32,7 @@ type ContainerFile struct {
 
 // Report 区分有语义索引的 Episode 和仅核对过容器的文件。
 type Report struct {
+	Bytes      int64           `json:"bytes"`
 	Messages   *int64          `json:"-"`
 	Containers []ContainerFile `json:"-"`
 	Topics     []rosbag2.Topic `json:"-"`
@@ -48,9 +50,14 @@ type Report struct {
 // Inspect 拒绝混合录制根，独立分片只累计文件数，不推断 Episode。
 func Inspect(ctx context.Context, reader Reader, workspace string, root storage.Location, objects []storage.Object) (Report, error) {
 	var report Report
+	var budget containerBudget
 	var metadata storage.Object
 	files := make(map[string]bool)
 	for _, object := range objects {
+		if object.Size < 0 || object.Size > math.MaxInt64-report.Bytes {
+			return Report{}, domain.Problem("DATASET_LIMIT", "location", "对象长度无效")
+		}
+		report.Bytes += object.Size
 		if object.Key == root.Prefix+"metadata.yaml" {
 			metadata = object
 			continue
@@ -77,6 +84,12 @@ func Inspect(ctx context.Context, reader Reader, workspace string, root storage.
 		report.Format = format
 		if format == "LEROBOT_V3" {
 			continue
+		}
+		if err := budget.reserve(object.Size); err != nil {
+			return Report{}, err
+		}
+		if format == "HDF5" && report.Files > 0 {
+			return Report{}, invalidFormat("请为每条 HDF5 录制选择一个独立目录")
 		}
 		if err := inspectContainer(ctx, reader, workspace, root, object, &report); err != nil {
 			return Report{}, err
@@ -118,6 +131,11 @@ func Inspect(ctx context.Context, reader Reader, workspace string, root storage.
 		report.Device = records[0].Robot
 		var nanos int64
 		for _, record := range records {
+			for _, camera := range record.Episode.Cameras {
+				if camera.Object.Size > lerobot.MaxVideoBytes {
+					return Report{}, domain.Problem("DATASET_LIMIT", "location", "单个视频分片超过 128 MiB，请按录制分片后登记")
+				}
+			}
 			nanos += int64(float64(record.Episode.Length) * 1e9 / record.Episode.FPS)
 		}
 		report.DurationNS = &nanos

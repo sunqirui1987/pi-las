@@ -81,6 +81,29 @@ func (s *DatasetService) prepareDirectory(ctx context.Context, location storage.
 	if check.Revision != revision {
 		return PreparedDirectory{}, domain.Problem("INPUT_REVISION_CHANGED", "location", "目录在校验后发生变化，请重新校验")
 	}
+	return preparedDirectory(location, check), nil
+}
+
+// AuthorizeBatch 只检查成员和父目录授权，不访问云端对象。
+func (s *DatasetService) AuthorizeBatch(ctx context.Context, location storage.Location) error {
+	return s.authorizeDirectory(ctx, location)
+}
+
+// PreparePartition 在后台直接固定当前子目录修订，避免重复发起预检。
+func (s *DatasetService) PreparePartition(ctx context.Context, name string, location storage.Location) (PreparedImport, DirectoryCheck, error) {
+	if !validDatasetName(name) {
+		return PreparedImport{}, DirectoryCheck{}, domain.Problem("INVALID_INPUT", "name", "分区名称无效")
+	}
+	report, err := s.CheckDirectory(ctx, location)
+	if err != nil {
+		return PreparedImport{}, DirectoryCheck{}, err
+	}
+	directory := preparedDirectory(location, report)
+	return PreparedImport{name: name, directory: &directory}, report, nil
+}
+
+// preparedDirectory 将服务端校验报告固化为录制引用。
+func preparedDirectory(location storage.Location, check DirectoryCheck) PreparedDirectory {
 	if check.Format != leRobotFormat {
 		location.Artifact = check.Revision
 	}
@@ -91,7 +114,7 @@ func (s *DatasetService) prepareDirectory(ctx context.Context, location storage.
 		recordedAt: check.RecordedAt,
 		durationNS: check.DurationNS,
 		format:     check.Format,
-	}, nil
+	}
 }
 
 // validateDirectorySelection 校验显式选中的目录和预检修订。

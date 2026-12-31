@@ -648,3 +648,130 @@ test("原始录制失败后可重试转换并切换到 LeRobot", async (t) => {
   });
   await screen.findByText("LeRobot");
 });
+
+/** 分区作业验证父目录、保留重试键，并按回执选定分区恢复。 */
+test("分区作业启动、失败恢复和进度刷新", async (t) => {
+  const batches = "/internal/dataset-batches";
+  const post = "POST " + batches;
+  const page = {
+    batch_id: "batch-1",
+    name: "训练集",
+    scanned: true,
+    total: 1,
+    completed: 0,
+    failed: 1,
+    bytes: 42,
+    episodes: 2,
+    items: [
+      {
+        position: 1,
+        phase: "EXPORT",
+        dataset_id: "record",
+        failure: "CONFLICT",
+      },
+    ],
+  };
+  const { calls, handlers } = mount(
+    t,
+    h(List.default),
+    {
+      ...listRoutes,
+      "GET /internal/workflows": { items: [] },
+      ["GET " + path + "/result-targets"]: { items: [] },
+      ["GET " + batches]: [],
+      [post]: failure(500, "作业受理未确认"),
+      ["GET " + batches + "/batch-1"]: page,
+      ["POST " + batches + "/batch-1/retry"]: {},
+    },
+    "/datasets",
+  );
+  await click("分区作业");
+  await screen.findByRole("option", { name: /lab/ });
+  fireEvent.change(screen.getByLabelText("批次名称"), {
+    target: { value: "训练集" },
+  });
+  fireEvent.change(screen.getByLabelText("录制源"), {
+    target: { value: "recording" },
+  });
+  const input = screen.getByLabelText(/父目录（相对录制源）/);
+  fireEvent.change(input, { target: { value: "../越界" } });
+  assert.equal(
+    screen.getByRole("button", { name: "启动分区作业" }).disabled,
+    true,
+  );
+  fireEvent.change(input, { target: { value: "day1" } });
+  await click("启动分区作业");
+  await screen.findByText("作业受理未确认");
+  handlers[post] = page;
+  await click("启动分区作业");
+  await screen.findByText(/导出 CONFLICT/);
+  const attempts = calls.filter((item) => item.key === post);
+  assert.deepEqual(attempts[0].body, {
+    name: "训练集",
+    root: { ...root, prefix: "raw/day1/" },
+  });
+  assert.equal(
+    attempts[0].options.headers.get("Idempotency-Key"),
+    attempts[1].options.headers.get("Idempotency-Key"),
+  );
+  handlers["GET " + batches + "/batch-1"] = {
+    ...page,
+    completed: 1,
+    failed: 0,
+    items: [{ position: 1, phase: "DONE" }],
+  };
+  await click("重试分区 1");
+  await screen.findByText(/完成 1 \/ 1/);
+  assert.deepEqual(calls.find((c) => c.key.endsWith("/retry")).body, {
+    position: 1,
+  });
+});
+
+/** 扫描中断时暂停轮询，用户可以从零号检查点恢复。 */
+test("分区扫描错误与录制失败分开显示", async (t) => {
+  const batches = "/internal/dataset-batches";
+  const page = {
+    batch_id: "scan",
+    name: "设备数据",
+    scanned: false,
+    scan_failure: "STORAGE_UNAVAILABLE",
+    total: 0,
+    completed: 0,
+    failed: 0,
+    bytes: 0,
+    episodes: 0,
+    items: [],
+  };
+  const detail = "GET " + batches + "/scan";
+  const timers = t.mock.method(window, "setTimeout");
+  const { calls, handlers } = mount(
+    t,
+    h(List.default),
+    {
+      ...listRoutes,
+      "GET /internal/workflows": { items: [] },
+      ["GET " + path + "/result-targets"]: { items: [] },
+      ["GET " + batches]: [page],
+      [detail]: page,
+      ["POST " + batches + "/scan/retry"]: {},
+    },
+    "/datasets",
+  );
+  await click("分区作业");
+  await screen.findByRole("option", { name: /设备数据/ });
+  fireEvent.change(screen.getByLabelText("我的作业"), {
+    target: { value: "scan" },
+  });
+  await screen.findByText(/目录扫描失败/);
+  assert.ok(screen.getByText(/完成 0 \/ 0 · 失败 0/));
+  assert.equal(
+    timers.mock.calls.some(({ arguments: args }) => args[1] === 3000),
+    false,
+  );
+  handlers[detail] = { ...page, scanned: true, scan_failure: undefined };
+  await click("重试扫描");
+  await screen.findByText(/没有找到子目录/);
+  assert.deepEqual(calls.find((c) => c.key.endsWith("/retry")).body, {
+    position: 0,
+  });
+});

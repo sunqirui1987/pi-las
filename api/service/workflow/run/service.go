@@ -38,6 +38,8 @@ type Repository interface {
 	List(context.Context, Scope) ([]entity.WorkflowRun, error)
 	// CheckActive 返回当前发起人已有的未结束运行。
 	CheckActive(context.Context, Scope) error
+	// Progress 仅查询结算状态及结果存在性，不加载运行快照或步骤。
+	Progress(context.Context, Scope) (entity.WorkflowRun, error)
 	// Get 在一致快照内读取指定运行及步骤。
 	Get(context.Context, Scope) (entity.WorkflowRun, []entity.WorkflowRunStep, error)
 	// FindArtifact 查询同一发起人最近一次匹配的实际产物。

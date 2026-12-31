@@ -587,3 +587,24 @@ test("工作流预览只接受已就绪的数据集", async (t) => {
     true,
   );
 });
+
+/** 服务端只返回就绪页，空页仍能在转换完成后自动出现输入。 */
+test("工作流等待录制转换就绪后自动刷新", async (t) => {
+  let reads = 0;
+  editor(t, {
+    ["GET " + runs]: { items: [] },
+    "GET /internal/datasets": ({ query }) => {
+      assert.equal(query.get("kind"), "ready");
+      reads++;
+      if (reads === 1) {
+        return { items: [], pending: true };
+      }
+      return routes["GET /internal/datasets"];
+    },
+  });
+  await click("运行全部");
+  await screen.findByText(/有录制正在转换/);
+  await screen.findByRole("option", { name: "示教" }, { timeout: 6000 });
+  assert.equal(screen.queryByText(/有录制正在转换/), null);
+  assert.equal(reads, 2);
+});

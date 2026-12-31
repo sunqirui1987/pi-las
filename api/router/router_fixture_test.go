@@ -23,6 +23,7 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/admin"
 	"github.com/sunqirui1987/pi-las/api/service/capture"
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
+	"github.com/sunqirui1987/pi-las/api/service/datasetbatch"
 	"github.com/sunqirui1987/pi-las/api/service/operator"
 	"github.com/sunqirui1987/pi-las/api/service/operator/builtin"
 	"github.com/sunqirui1987/pi-las/api/service/operator/embodiedcaption/chatcompletions"
@@ -115,6 +116,13 @@ func assembleRoutesWithWorkflows(t *testing.T, db *gorm.DB, objects dataset.Stor
 // assemblePublishedRoutes 按调用方指定的发布清单装配，可单独验收不含测试算子的生产目录。
 func assemblePublishedRoutes(t *testing.T, db *gorm.DB, objects dataset.Storage, client *http.Client, resolver modelconnection.VideoResolver, concurrency int, extras ...operator.Registration) (http.Handler, *taskqueue.Pool) {
 	t.Helper()
+	routes, pool, _ := assembleBatchRoutes(t, db, objects, client, resolver, concurrency, extras...)
+	return routes, pool
+}
+
+// assembleBatchRoutes 允许在检查点之间重建网关，模拟分区租约接管。
+func assembleBatchRoutes(t *testing.T, db *gorm.DB, objects dataset.Storage, client *http.Client, resolver modelconnection.VideoResolver, concurrency int, extras ...operator.Registration) (http.Handler, *taskqueue.Pool, *datasetbatch.Service) {
+	t.Helper()
 	database := store.NewDatabase(db)
 	grants, err := store.NewKodoRepository(database, []byte(testKodoKey))
 	if err != nil {
@@ -172,6 +180,7 @@ func assemblePublishedRoutes(t *testing.T, db *gorm.DB, objects dataset.Storage,
 	runRepo := store.NewWorkflowRunRepository(database)
 	flows := workflow.NewService(db, nodes, runRepo)
 	runs := flowrun.NewService(flows, datasets, accounts, runRepo, nodes)
+	batches := datasetbatch.NewService(store.NewBatchRepository(database), datasets, flows, runs, accounts)
 	workflowHandler := handler.NewWorkflowHandler(flows, nodes, runs, receipts)
 	pool := taskqueue.NewPool(store.NewTaskQueueRepository(database), tasks, runs, concurrency)
 	return router.New(authenticator, consoleOrigin, router.Handlers{
@@ -181,10 +190,11 @@ func assemblePublishedRoutes(t *testing.T, db *gorm.DB, objects dataset.Storage,
 		OperatorTasks: handler.NewOperatorTaskHandler(tasks, receipts),
 		TaskCenter:    handler.NewTaskCenterHandler(taskcenter.NewService(store.NewTaskCenterRepository(database), catalog), receipts),
 		Datasets:      datasetHandler,
+		Batches:       handler.NewBatchHandler(batches, receipts),
 		Devices:       captures,
 		Captures:      handler.NewCaptureHandler(recordings, datasets, receipts),
 		Workflows:     workflowHandler,
-	}), pool
+	}), pool, batches
 }
 
 // testKodoRegions 模拟 UC 发现，不连接公网或使用云凭证。

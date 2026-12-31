@@ -66,20 +66,58 @@ const (
 	SourceUnbound Source = "UNBOUND"
 )
 
-// List 返回当前工作台数据集，可按名称筛选。
-func (s *DatasetService) List(ctx context.Context, query string) ([]Dataset, error) {
+// CatalogQuery 以工作台内忽略大小写唯一的名称为游标。
+type CatalogQuery struct {
+	Search string
+	After  string
+	Kind   string
+}
+
+// CatalogPage 仅返回当前页，下一页从最后一个可见名称之后开始。
+type CatalogPage struct {
+	Pending bool      `json:"pending,omitempty"`
+	Items   []Dataset `json:"items"`
+	Next    string    `json:"next,omitempty"`
+}
+
+// CatalogSize 限制每页关联查询、响应和前端渲染的规模。
+const CatalogSize = 50
+
+// List 按当前成员所属工作台读取有界列表。
+func (s *DatasetService) List(ctx context.Context, query CatalogQuery) (CatalogPage, error) {
 	identity, err := auth.RequireMember(ctx)
 	if err != nil {
-		return nil, err
+		return CatalogPage{}, err
+	}
+	switch query.Kind {
+	case "", "all", "recording", "result", "unbound", "ready":
+	default:
+		return CatalogPage{}, domain.Problem("INVALID_INPUT", "kind", "不支持的数据集筛选条件")
+	}
+	if len(query.Search) > 1024 || len(query.After) > 1024 || strings.ContainsRune(query.After, 0) || strings.ContainsRune(query.Search, 0) {
+		return CatalogPage{}, domain.Problem("INVALID_INPUT", "query", "搜索条件或游标无效")
+	}
+	var page CatalogPage
+	if query.Kind == "ready" {
+		// 先检查排队项，再查就绪页。若转换在中途完成，当前页或下一次刷新可见。
+		page.Pending, err = s.repository.HasPendingConversions(ctx, identity.WorkspaceID, query)
+		if err != nil {
+			return CatalogPage{}, err
+		}
 	}
 	items, err := s.repository.Datasets(ctx, identity.WorkspaceID, query)
 	if err != nil {
-		return nil, err
+		return CatalogPage{}, err
 	}
-	for i := range items {
-		items[i].describe()
+	page.Items = items
+	if len(items) > CatalogSize {
+		page.Items = items[:CatalogSize]
+		page.Next = items[CatalogSize-1].Name
 	}
-	return items, nil
+	for i := range page.Items {
+		page.Items[i].describe()
+	}
+	return page, nil
 }
 
 // Detail 读取当前工作台的数据集登记元数据，不访问 Kodo。

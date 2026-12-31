@@ -83,22 +83,27 @@ func Check(ctx context.Context, reader Reader, workspaceID string, location stor
 	if err != nil {
 		return formats.Report{}, err
 	}
+	check.Revision, err = VerifyRevision(ctx, reader, workspaceID, location, objects)
+	return check, err
+}
+
+// VerifyRevision 复核本次解析使用的有序对象清单，避免另一次列举与实际输入不一致。
+func VerifyRevision(ctx context.Context, reader Reader, workspaceID string, location storage.Location, objects []storage.Object) (string, error) {
 	digest := sha256.New()
 	encoder := json.NewEncoder(digest)
 	if err := encoder.Encode(location); err != nil {
-		return formats.Report{}, err
+		return "", err
 	}
 	// 列举结果已按键排序；每个对象都复查修订，包括非 Episode 对象。
 	for _, object := range objects {
 		if err := reader.Verify(ctx, workspaceID, location, object); err != nil {
-			return formats.Report{}, err
+			return "", err
 		}
 		if err := encoder.Encode(object); err != nil {
-			return formats.Report{}, err
+			return "", err
 		}
 	}
-	check.Revision = fmt.Sprintf("%x", digest.Sum(nil))
-	return check, nil
+	return fmt.Sprintf("%x", digest.Sum(nil)), nil
 }
 
 // validRecordingPath 拒绝无效的录制相对路径。

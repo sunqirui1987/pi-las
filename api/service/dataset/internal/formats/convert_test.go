@@ -59,6 +59,13 @@ func TestRecordingChannels(t *testing.T) {
 func TestRecordingBounds(t *testing.T) {
 	report := Report{Format: "MCAP", Containers: []ContainerFile{{Name: "one.mcap"}}}
 	objects := []storage.Object{{Key: "one.mcap", Size: MaxInputBytes + 1}}
+	if _, err := Inspect(t.Context(), nil, "", storage.Location{}, objects); err == nil {
+		t.Fatal("预检不应接受超限原件")
+	}
+	var budget containerBudget
+	if budget.reserve(MaxInputBytes-1) != nil || budget.reserve(1) != nil || budget.reserve(1) == nil {
+		t.Fatal("累计转换预算应包含边界值并拒绝超限分片")
+	}
 	if _, err := Convert(t.Context(), nil, "", storage.Location{}, report, objects); err == nil {
 		t.Fatal("超限录制应在读取前被拒绝")
 	}

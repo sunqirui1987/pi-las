@@ -152,3 +152,16 @@
     color: var(--muted);
   }
 }
+
+/* 分区回执仅在表格区域内横向滚动。 */
+.dataset-batch-table {
+  min-width: 0;
+  overflow-x: auto;
+}
+.dataset-batch-table table {
+  width: 100%;
+  white-space: nowrap;
+}
+.dataset-batch-table a {
+  color: var(--active);
+}

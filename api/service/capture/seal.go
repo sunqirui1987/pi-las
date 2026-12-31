@@ -62,17 +62,27 @@ func (s *Service) PrepareFinish(ctx context.Context, finish Finish) (Prepared, e
 		return Prepared{}, ctx.Err()
 	}
 	logger := logging.FromContext(ctx).With("recording_id", row.ID)
-	files, err := s.buildFiles(ctx, row, parts)
+	revision := sealRevision(parts)
+	files, err := s.buildFiles(ctx, row, parts, revision)
 	if err != nil {
 		logger.LogAttrs(ctx, slog.LevelWarn, "capture.generation_failed", logging.ErrorAttrs(err)...)
 		return Prepared{}, err
 	}
 	logger.InfoContext(ctx, "capture.files_prepared", "files", len(files))
-	return Prepared{files: files}, nil
+	return Prepared{files: files, revision: revision}, nil
+}
+
+// sealRevision 对按通道和序号排列的定长分片摘要取摘要。每片已包含通道和序号，声明在录制期间不可变。
+func sealRevision(parts []entity.CapturePart) string {
+	var digests strings.Builder
+	for _, part := range parts {
+		digests.WriteString(part.Digest)
+	}
+	return cloudfile.Digest([]byte(digests.String()))
 }
 
 // buildFiles 逐片校验摘要，按声明顺序拼接特征，避免通道名排序改变状态列含义。
-func (s *Service) buildFiles(ctx context.Context, row entity.Capture, parts []entity.CapturePart) ([]entity.CaptureFile, error) {
+func (s *Service) buildFiles(ctx context.Context, row entity.Capture, parts []entity.CapturePart, revision string) ([]entity.CaptureFile, error) {
 	var begin Begin
 	if err := json.Unmarshal(row.Declaration, &begin); err != nil {
 		return nil, err
@@ -114,6 +124,8 @@ func (s *Service) buildFiles(ctx context.Context, row entity.Capture, parts []en
 	if len(parts) == 0 || parts[0].ConnectionID != root.ConnectionID || parts[0].Bucket != root.Bucket || parts[0].Prefix != root.Prefix {
 		return nil, conflict()
 	}
+	// 补传改变清单时不得覆盖先前已写的部分文件，同一清单仍复用已核验的对象。
+	prefix := storage.CapturePrefix(row.ID) + revision + "/lerobot/"
 	var files []entity.CaptureFile
 	total := 0
 	for _, path := range slices.Sorted(maps.Keys(bodies)) {
@@ -122,7 +134,7 @@ func (s *Service) buildFiles(ctx context.Context, row entity.Capture, parts []en
 		if total > 256<<20 {
 			return nil, domain.Problem("DATASET_LIMIT", "streams", "生成的数据集超过 256 MiB")
 		}
-		ref, err := cloudfile.Write(ctx, s.cloud, row.WorkspaceID, root, storage.CapturePrefix(row.ID)+"lerobot/"+path, body)
+		ref, err := cloudfile.Write(ctx, s.cloud, row.WorkspaceID, root, prefix+path, body)
 		if err != nil {
 			return nil, err
 		}

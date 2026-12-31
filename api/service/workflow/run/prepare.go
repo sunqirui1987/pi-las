@@ -16,14 +16,16 @@ import (
 
 // Request 使用最后保存的工作流修订和本次执行范围内的各个已登记数据集。
 type Request struct {
-	Basis        string            `json:"basis,omitempty"`
-	Parallelism  int               `json:"parallelism,omitempty"`
-	ResumeID     string            `json:"resume_run_id,omitempty"`
-	Mode         string            `json:"mode,omitempty"`
-	TargetNodeID string            `json:"target_node_id,omitempty"`
-	Revision     int               `json:"revision"`
-	Inputs       map[string]string `json:"inputs,omitempty"`
-	DatasetID    string            `json:"dataset_id"`
+	// Partition 仅由后台分区检查点提供，控制台请求不能指定内部绑定。
+	Partition    *dataset.DirectoryBinding `json:"-"`
+	Basis        string                    `json:"basis,omitempty"`
+	Parallelism  int                       `json:"parallelism,omitempty"`
+	ResumeID     string                    `json:"resume_run_id,omitempty"`
+	Mode         string                    `json:"mode,omitempty"`
+	TargetNodeID string                    `json:"target_node_id,omitempty"`
+	Revision     int                       `json:"revision"`
+	Inputs       map[string]string         `json:"inputs,omitempty"`
+	DatasetID    string                    `json:"dataset_id"`
 }
 
 // Prepared 传递已固定的录制清单与有界步骤，只由服务端生成。
@@ -132,7 +134,7 @@ func (s *Service) resolveData(ctx context.Context, plan *graph.Plan, input Reque
 	}
 	inputs := make(map[string]dataset.ResultSnapshot, len(ids))
 	for _, node := range plan.Inputs {
-		snapshot, err := s.datasets.CaptureWorkflowInput(ctx, ids[node])
+		snapshot, err := s.datasets.CaptureWorkflowInput(ctx, ids[node], input.Partition)
 		if err != nil {
 			var problem *domain.Error
 			if errors.As(err, &problem) && (problem.Code == "INVALID_INPUT" && problem.Field == "format" || problem.Code == "INVALID_SAMPLE") {

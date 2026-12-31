@@ -8,6 +8,7 @@ import (
 
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
+	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/directory"
 	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/formats/lerobot"
 	"github.com/sunqirui1987/pi-las/api/storage"
 )
@@ -52,7 +53,7 @@ func (sample *PreviewSample) ApplyActionSummary(text string) error {
 const MaxWorkflowEpisodes = 1000
 
 // CaptureWorkflowInput 固定整个输入；对结果数据集先校验底层录制仍匹配。
-func (s *DatasetService) CaptureWorkflowInput(ctx context.Context, id string) (ResultSnapshot, error) {
+func (s *DatasetService) CaptureWorkflowInput(ctx context.Context, id string, pin *DirectoryBinding) (ResultSnapshot, error) {
 	identity, err := auth.RequireMember(ctx)
 	if err != nil {
 		return ResultSnapshot{}, err
@@ -60,6 +61,15 @@ func (s *DatasetService) CaptureWorkflowInput(ctx context.Context, id string) (R
 	item, err := s.repository.Dataset(ctx, identity.WorkspaceID, id)
 	if err != nil {
 		return ResultSnapshot{}, err
+	}
+	// 分区必须读取原登记。转换产物以源清单修订为键，原生目录在读取时复核清单。
+	if pin != nil {
+		if item.Source != SourceKodo || item.IsResult || item.Location.Original() != pin.Location {
+			return ResultSnapshot{}, previewRevisionChanged()
+		}
+		if item.Location.Artifact != "" && item.Location.Artifact != pin.Revision {
+			return ResultSnapshot{}, previewRevisionChanged()
+		}
 	}
 	if err := item.requireEpisodes(); err != nil {
 		return ResultSnapshot{}, err
@@ -85,6 +95,15 @@ func (s *DatasetService) CaptureWorkflowInput(ctx context.Context, id string) (R
 	}
 	// 仅可变的云端原始登记需要检查新帧。固定版本按快照核对修订，导出时再检查实际交付的字节。
 	if !item.IsResult && item.Location.Artifact == "" && item.Source == SourceKodo {
+		if pin != nil {
+			revision, err := directory.VerifyRevision(read, s.storage, identity.WorkspaceID, pin.Location, samples[0].files.objects)
+			if err != nil {
+				return ResultSnapshot{}, err
+			}
+			if revision != pin.Revision {
+				return ResultSnapshot{}, previewRevisionChanged()
+			}
+		}
 		records := make([]lerobot.Record, len(samples))
 		for i := range samples {
 			records[i] = samples[i].Record
@@ -112,7 +131,7 @@ func (s *DatasetService) VerifyWorkflowInput(ctx context.Context, bindings []Inp
 		return previewRevisionChanged()
 	}
 	for _, input := range bindings {
-		current, err := s.CaptureWorkflowInput(ctx, input.ID)
+		current, err := s.CaptureWorkflowInput(ctx, input.ID, nil)
 		if err != nil {
 			return err
 		}

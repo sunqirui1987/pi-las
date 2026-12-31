@@ -37,6 +37,16 @@ func (s *DatasetService) Targets(ctx context.Context) ([]storage.Location, error
 
 // Export 只允许从不可变结果导出。目录由数据集 ID 与实际输入修订决定，不接受任意对象路径。
 func (s *DatasetService) Export(ctx context.Context, id, connection string) (receipt ExportReceipt, err error) {
+	return s.export(ctx, id, connection, nil)
+}
+
+// ExportPinned 后台恢复必须使用受理时的精确结果根。
+func (s *DatasetService) ExportPinned(ctx context.Context, id string, target storage.Location) (ExportReceipt, error) {
+	return s.export(ctx, id, target.ConnectionID, &target)
+}
+
+// export 共用同步交付与分区交付的逐文件核验和完成清单。
+func (s *DatasetService) export(ctx context.Context, id, connection string, pinned *storage.Location) (receipt ExportReceipt, err error) {
 	actor, err := auth.RequireMember(ctx)
 	if err != nil {
 		return receipt, err
@@ -46,7 +56,7 @@ func (s *DatasetService) Export(ctx context.Context, id, connection string) (rec
 		return receipt, err
 	}
 	idx := slices.IndexFunc(targets, func(item storage.Location) bool { return item.ConnectionID == connection })
-	if idx < 0 {
+	if idx < 0 || pinned != nil && targets[idx] != *pinned {
 		return receipt, domain.Problem("NO_ALLOWED_ROUTE", "connection_id", "请选择已启用的结果存储")
 	}
 	item, err := s.Detail(ctx, id)

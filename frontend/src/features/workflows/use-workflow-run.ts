@@ -2,7 +2,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import {
   isReadableDataset,
-  listDatasets,
+  getDataset,
 } from "../../adapters/datasets/datasets";
 import {
   getRun,
@@ -14,27 +14,42 @@ import {
 } from "../../adapters/workflows/workflows";
 import { ApiError, type ApiProblem } from "../../adapters/shared/http";
 import { useResource } from "../shared/use-resource";
-import { converting } from "../datasets/use-conversion";
+import { useCatalog } from "../datasets/use-catalog";
 import { useTaskRefresh } from "../shared/use-task-refresh";
 
 /** 按需要读取共享输入；待绑定登记不能发起运行。 */
-export function useWorkflowInputs() {
-  const state = useResource(loadWorkflowInputs);
-  useTaskRefresh(
-    state.value?.some(converting) ? state.value : undefined,
-    state.refresh,
+export function useWorkflowInputs(ids: string[]) {
+  const catalog = useCatalog("ready");
+  const rows = catalog.value?.items;
+  const missing = JSON.stringify(
+    Array.from(new Set(ids)).filter(
+      (id) => id && !rows?.some((item) => item.dataset_id === id),
+    ),
   );
+  const load = useCallback(
+    async (signal: AbortSignal) => {
+      if (!rows) {
+        return [];
+      }
+      const pinned: string[] = JSON.parse(missing);
+      return Promise.all(pinned.map((id) => getDataset(id, signal)));
+    },
+    [missing, rows],
+  );
+  const fixed = useResource(load);
   const value = useMemo(
-    () => state.value?.filter(isReadableDataset),
-    [state.value],
+    () => rows && [...rows, ...(fixed.value ?? [])].filter(isReadableDataset),
+    [rows, fixed.value],
   );
-  return { ...state, value };
-}
-
-/** 预载输入选项，节点按钮可在卡片上直接发起运行。 */
-async function loadWorkflowInputs(signal: AbortSignal) {
-  const datasets = await listDatasets("", signal);
-  return datasets.items;
+  return {
+    ...catalog,
+    error: catalog.error ?? fixed.error,
+    loading: catalog.loading || fixed.loading,
+    /** 保留当前筛选和分页，重新请求读取失败的部分。 */
+    retry: catalog.error ? catalog.retry : fixed.retry,
+    value,
+    search: (text: string) => catalog.filter(text, "ready"),
+  };
 }
 
 /** 画布和运行详情只查询持久化状态，包括刷新后的同一编号。 */

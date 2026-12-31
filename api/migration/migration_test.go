@@ -44,7 +44,7 @@ func TestMigrationConcurrency(t *testing.T) {
 		"pilas_las_connections", "pilas_model_connections", "pilas_operator_tasks", "pilas_operators", "pilas_receipts", "pilas_users",
 		"pilas_work_node_versions", "pilas_work_nodes", "pilas_workflow_definitions", "pilas_workflow_node_results", "pilas_workflow_releases", "pilas_workflow_run_inputs", "pilas_workflow_run_steps", "pilas_workflow_runs",
 	}
-	want = append(want, "pilas_recordings", "pilas_conversion_tasks", "pilas_dataset_files")
+	want = append(want, "pilas_dataset_batches", "pilas_dataset_partitions", "pilas_recordings", "pilas_conversion_tasks", "pilas_dataset_files")
 	slices.Sort(want)
 	if !slices.Equal(tables, want) {
 		t.Fatalf("空库只应创建当前工作台表，实际：%v", tables)

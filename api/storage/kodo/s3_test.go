@@ -103,7 +103,7 @@ func TestReadS3Object(t *testing.T) {
 						return response, nil
 					}
 					if test.tampered {
-						response := s3TestResponse(http.StatusOK, "xxxx")
+						response := s3TestResponse(http.StatusOK, "exxx")
 						response.Header.Set("ETag", strconv.Quote(object.Hash))
 						return response, nil
 					}
@@ -131,6 +131,21 @@ func TestReadS3Object(t *testing.T) {
 			}
 			if downloads != 1 {
 				t.Fatal("每次读取只应发起一次下载请求")
+			}
+			// 解码器提前结束时，读取器仍须核对剩余内容、长度和管理侧修订。
+			stats = 0
+			err = client.ReadStream(t.Context(), grant.WorkspaceID, location, object, 1024, func(reader io.Reader) error {
+				var first [1]byte
+				_, err := io.ReadFull(reader, first[:])
+				return err
+			})
+			if test.wantCode != "" {
+				requireCode(t, err, test.wantCode)
+			} else if err != nil || stats != 2 {
+				t.Fatal("提前退出未完成流式校验", err)
+			}
+			if downloads != 2 {
+				t.Fatal("流式读取不应重复下载")
 			}
 		})
 	}
@@ -177,9 +192,22 @@ func TestVerifyS3V2Fingerprint(t *testing.T) {
 	response := &http.Response{Header: make(http.Header)}
 	response.Header.Set("ETag", `"s3-multipart-etag"`)
 	body := []byte("helloworld")
-	requireCode(t, verifyS3Content(response, object, body), "INPUT_REVISION_CHANGED")
+	requireCode(t, verifyS3Content(response, object, kodoContentETag(body)), "INPUT_REVISION_CHANGED")
 	response.Header.Set("ETag", strconv.Quote(fingerprint))
-	if err := verifyS3Content(response, object, body); err != nil {
+	if err := verifyS3Content(response, object, kodoContentETag(body)); err != nil {
 		t.Fatal("不应拒绝相同的服务端 V2 指纹", err)
 	}
+}
+
+// kodoContentETag 用不与分块边界对齐的缓冲区验证单块和多块指纹。
+func kodoContentETag(body []byte) string {
+	digest := newContentDigest()
+	for len(body) > 0 {
+		n := min(len(body), 65537)
+		if _, err := digest.Write(body[:n]); err != nil {
+			return ""
+		}
+		body = body[n:]
+	}
+	return digest.finish()
 }

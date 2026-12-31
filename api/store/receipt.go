@@ -1,3 +1,4 @@
+// 本文件处理幂等回执的预约、重放和到期回收，业务历史独立保留。
 package store
 
 import (
@@ -50,20 +51,32 @@ func replayResponse(saved entity.Receipt, digest string) (json.RawMessage, error
 	return saved.Response, nil
 }
 
+// lockReceipt 在同一事务中预约并锁定回执。清理可能在插入冲突与加锁之间删除过期行，
+// 此时只重复预约，绝不重放业务回调。
+func lockReceipt(tx *gorm.DB, identity entity.Receipt) (entity.Receipt, error) {
+	for {
+		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&identity).Error; err != nil {
+			return entity.Receipt{}, databaseError("预约幂等键", err)
+		}
+		var saved entity.Receipt
+		err := tx.Where(receiptKeyCondition, identity.WorkspaceID, identity.Subject, identity.Operation, identity.Key).
+			Clauses(clause.Locking{Strength: "UPDATE"}).Take(&saved).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			continue
+		}
+		return saved, databaseError("锁定幂等回执", err)
+	}
+}
+
 // Once 串行化同范围的写入；回调只做本地业务写入，不得等待外部服务。
 func (r *ReceiptRepository) Once(ctx context.Context, workspaceID, subject, operation, key, digest string, work func(context.Context) (json.RawMessage, error)) (json.RawMessage, error) {
 	identity := entity.Receipt{WorkspaceID: workspaceID, Subject: subject, Operation: operation, Key: key}
 	var response json.RawMessage
 	err := r.database.Transaction(ctx, func(ctx context.Context) error {
 		tx := r.database.Session(ctx)
-		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&identity).Error; err != nil {
-			return databaseError("预约幂等键", err)
-		}
-		var saved entity.Receipt
-		err := tx.Where(receiptKeyCondition, workspaceID, subject, operation, key).
-			Clauses(clause.Locking{Strength: "UPDATE"}).Take(&saved).Error
+		saved, err := lockReceipt(tx, identity)
 		if err != nil {
-			return databaseError("锁定幂等回执", err)
+			return err
 		}
 		if time.Now().Before(saved.ExpiresAt) {
 			response, err = replayResponse(saved, digest)
@@ -88,4 +101,37 @@ func (r *ReceiptRepository) Once(ctx context.Context, workspaceID, subject, oper
 		return nil, err
 	}
 	return response, nil
+}
+
+// PurgeExpired 在短事务中只读取过期回执的复合主键，跳过正在续用的键及其他网关已领取的行。
+func (r *ReceiptRepository) PurgeExpired(ctx context.Context) (int64, error) {
+	var removed int64
+	err := r.database.Transaction(ctx, func(tx context.Context) error {
+		db := r.database.Session(tx)
+		now := time.Now().UTC()
+		var keys []entity.Receipt
+		err := db.Select("workspace_id", "subject", "operation", "key").
+			Where("workspace_id = ? AND expires_at <= ?", domain.WorkspaceID, now).
+			Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
+			Order("expires_at").Limit(500).Find(&keys).Error
+		if err != nil {
+			return databaseError("领取过期幂等回执", err)
+		}
+		if len(keys) == 0 {
+			return nil
+		}
+		result := db.Where("workspace_id = ? AND expires_at <= ?", domain.WorkspaceID, now).Delete(&keys)
+		if result.Error != nil {
+			return databaseError("回收过期幂等回执", result.Error)
+		}
+		if result.RowsAffected != int64(len(keys)) {
+			return domain.Problem("CONFLICT", "", "过期回执状态已变化")
+		}
+		removed = result.RowsAffected
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return removed, nil
 }

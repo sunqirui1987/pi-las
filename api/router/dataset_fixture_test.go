@@ -210,6 +210,15 @@ func parquetBytes[T any](t *testing.T, rows []T) []byte {
 	return body.Bytes()
 }
 
+// ReadStream 复用测试对象的长度与修订检查，模拟按流读取。
+func (s *datasetStorage) ReadStream(ctx context.Context, workspace string, location storage.Location, object storage.Object, limit int64, consume func(io.Reader) error) error {
+	body, err := s.ReadSmall(ctx, workspace, location, object, limit)
+	if err != nil {
+		return err
+	}
+	return consume(bytes.NewReader(body))
+}
+
 // ReadSmall 模拟 Kodo 的有界读取，按上传修订查找内容。
 func (s *datasetStorage) ReadSmall(ctx context.Context, account string, location storage.Location, object storage.Object, limit int64) ([]byte, error) {
 	if err := s.Verify(ctx, account, location, object); err != nil {

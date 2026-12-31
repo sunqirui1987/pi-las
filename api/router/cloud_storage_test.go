@@ -5,6 +5,7 @@ package router_test
 
 import (
 	"encoding/json"
+	"net"
 	"os"
 	"strings"
 	"testing"
@@ -15,6 +16,8 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/account"
 	"github.com/sunqirui1987/pi-las/api/service/capture"
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
+	"github.com/sunqirui1987/pi-las/api/service/datasetbatch"
+	"github.com/sunqirui1987/pi-las/api/service/operator/modelconnection"
 	"github.com/sunqirui1987/pi-las/api/storage"
 	"github.com/sunqirui1987/pi-las/api/storage/kodo"
 	"github.com/sunqirui1987/pi-las/api/store"
@@ -118,4 +121,35 @@ func TestCloudStorage(t *testing.T) {
 		}
 	}
 	t.Log("转换产物逐文件回读通过", len(refs))
+	// 只将本次随机前缀下的标准文件授权给临时工作台，验证真实七牛子目录分页与重新登记。
+	regions, err := kodo.NewRegionResolver().Resolve(ctx, grant.AccessKey, grant.Bucket)
+	if err != nil {
+		t.Fatal("解析测试空间区域失败")
+	}
+	recording := grant
+	recording.Purpose = storage.Recording
+	recording.ConnectionID = "batch_check"
+	recording.Prefix += "managed/datasets/"
+	recording.ListOrigin = regions.List
+	recording.StatOrigin = regions.Stat
+	if err := grants.Save(ctx, recording, true); err != nil {
+		t.Fatal("保存临时录制源失败")
+	}
+	routes, _, batches := assembleBatchRoutes(t, db, nil, modelconnection.NewHTTPClient(), net.DefaultResolver, 1)
+	formBatch := testDatasetJSON(t, datasetbatch.Request{Name: "云端分区回读", Root: recording.Location})
+	batch := workflowResponse[datasetbatch.Summary](t, call(routes, "POST", batchPath, consoleToken, consoleOrigin, "batch", formBatch), 202)
+	for range 4 {
+		processed, err := batches.Advance(ctx)
+		if err != nil {
+			t.Fatal("云端分区推进失败")
+		}
+		if !processed {
+			break
+		}
+	}
+	page := workflowResponse[datasetbatch.Page](t, call(routes, "GET", batchPath+"/"+batch.ID, consoleToken, "", "", ""), 200)
+	if !page.Scanned || page.Total != 1 || page.Completed != 1 || page.Failed != 0 || page.Episodes != 1 || page.Bytes <= 0 {
+		t.Fatalf("分区回读异常，已发现 %d，已完成 %d，失败 %d", page.Total, page.Completed, page.Failed)
+	}
+	t.Log("真实云端分区回读通过，输入字节", page.Bytes)
 }

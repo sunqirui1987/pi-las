@@ -134,17 +134,51 @@ type datasetSummary struct {
 	IsResult       bool
 }
 
+// catalogScope 统一待转换提示与目录页的名称、游标及工作台范围。
+func (r *DatasetRepository) catalogScope(ctx context.Context, workspaceID string, query dataset.CatalogQuery) *gorm.DB {
+	statement := r.datasetDirectory(ctx, workspaceID).Model(&entity.Dataset{})
+	if query.After != "" {
+		statement = statement.Where("lower(name) > lower(?)", query.After)
+	}
+	if query.Search != "" {
+		statement = statement.Where("(strpos(lower(name), lower(?)) > 0 OR strpos(lower(display_name), lower(?)) > 0)", query.Search, query.Search)
+	}
+	return statement
+}
+
+// HasPendingConversions 从队列索引定位仍被当前目录引用的转换，最多取一条。
+func (r *DatasetRepository) HasPendingConversions(ctx context.Context, workspaceID string, query dataset.CatalogQuery) (bool, error) {
+	table := (entity.ConversionTask{}).TableName()
+	items := r.catalogScope(ctx, workspaceID, query).Select("1").Where("artifact_id = " + table + ".revision")
+	var hit []int
+	err := r.database.Session(ctx).Model(&entity.ConversionTask{}).Select("1").
+		Where("workspace_id = ? AND state IN ?", workspaceID, []string{dataset.Queued, dataset.Running}).
+		Where("EXISTS (?)", items).Limit(1).Find(&hit).Error
+	if err != nil {
+		return false, databaseError("检查就绪目录中的待转换登记", err)
+	}
+	return len(hit) != 0, nil
+}
+
 // Datasets 按名称筛选当前工作台，在同一快照读取登记和结果标记。
-func (r *DatasetRepository) Datasets(ctx context.Context, workspaceID, query string) ([]dataset.Dataset, error) {
+func (r *DatasetRepository) Datasets(ctx context.Context, workspaceID string, query dataset.CatalogQuery) ([]dataset.Dataset, error) {
 	table := (entity.Dataset{}).TableName()
 	result := r.resultIDs(ctx, workspaceID).Where("dataset_id = " + table + ".id")
-	statement := r.datasetDirectory(ctx, workspaceID).Model(&entity.Dataset{}).
+	statement := r.catalogScope(ctx, workspaceID, query).
 		Select(table+".*, EXISTS (?) AS is_result", result)
-	if query != "" {
-		statement = statement.Where("(strpos(lower(name), lower(?)) > 0 OR strpos(lower(display_name), lower(?)) > 0)", query, query)
+	switch query.Kind {
+	case "result":
+		statement = statement.Where("EXISTS (?)", result)
+	case "unbound":
+		statement = statement.Where("source = ?", dataset.SourceUnbound)
+	case "recording":
+		statement = statement.Where("source <> ? AND NOT EXISTS (?)", dataset.SourceUnbound, result)
+	case "ready":
+		ready := r.database.Session(ctx).Model(&entity.ConversionTask{}).Select("revision").Where("workspace_id = ? AND state = ?", workspaceID, dataset.Ready)
+		statement = statement.Where("source <> ? AND (artifact_id IS NULL OR artifact_id IN (?))", dataset.SourceUnbound, ready)
 	}
 	var rows []datasetSummary
-	if err := statement.Order("name ASC").Order("id ASC").Find(&rows).Error; err != nil {
+	if err := statement.Order("lower(name) ASC").Limit(dataset.CatalogSize + 1).Find(&rows).Error; err != nil {
 		return nil, databaseError("列出数据集", err)
 	}
 	items := make([]dataset.Dataset, 0, len(rows))

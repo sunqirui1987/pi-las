@@ -23,6 +23,16 @@ export function InputDatasetSettings({
 }: {
   datasets: {
     value?: Dataset[];
+    query: string;
+    page: number;
+    more: boolean;
+    pending: boolean;
+    /** 按名称筛选候选项。 */
+    search: (text: string) => void;
+    /** 请求下一页。 */
+    next: () => void;
+    /** 回到上一页。 */
+    previous: () => void;
     loading: boolean;
     error?: string;
     /** 重新读取共享数据集。 */
@@ -48,6 +58,33 @@ export function InputDatasetSettings({
   return (
     <>
       <ResourceFeedback {...datasets} />
+      {datasets.pending && !datasets.error && (
+        <small role="status">有录制正在转换，就绪后自动刷新。</small>
+      )}
+      <input
+        aria-label="搜索输入数据集"
+        placeholder="搜索输入数据集"
+        value={datasets.query}
+        onChange={(event) => datasets.search(event.target.value)}
+      />
+      {(datasets.more || datasets.page > 1) && (
+        <div>
+          <button
+            type="button"
+            disabled={datasets.page === 1}
+            onClick={datasets.previous}
+          >
+            上一页
+          </button>
+          <button
+            type="button"
+            disabled={!datasets.more}
+            onClick={datasets.next}
+          >
+            下一页
+          </button>
+        </div>
+      )}
       <form
         className="studio-dataset-form"
         onSubmit={(event) => {

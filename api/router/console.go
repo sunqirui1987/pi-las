@@ -59,6 +59,12 @@ func registerConsole(mux *http.ServeMux, origin string, handlers Handlers) {
 		mux.Handle(consoleOperatorPoll, protected(tasks.Poll(operatortask.ConsoleTask)))
 	}
 
+	if batches := handlers.Batches; batches != nil {
+		mux.Handle("GET /internal/dataset-batches", protected(batches.List))
+		mux.Handle("POST /internal/dataset-batches", protected(batches.Create))
+		mux.Handle("GET /internal/dataset-batches/{batch_id}", protected(batches.Page))
+		mux.Handle("POST /internal/dataset-batches/{batch_id}/retry", protected(batches.Retry))
+	}
 	mux.Handle("GET /internal/datasets/result-targets", protected(datasets.Targets))
 	mux.Handle("GET /internal/datasets/{dataset_id}/quality", protected(datasets.Quality))
 	mux.Handle("POST /internal/datasets/{dataset_id}/reviews", protected(datasets.Review))

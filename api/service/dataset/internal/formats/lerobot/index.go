@@ -20,6 +20,8 @@ const (
 	maxInfoBytes        = 1 << 20
 	maxIndexBytes       = 32 << 20
 	maxFramesPerEpisode = 100000
+	// MaxVideoBytes 是登记、预览与交付共用的视频分片字节限制。
+	MaxVideoBytes = 128 << 20
 	// MaxEpisodes 限制一次读取的索引规模，也限定合法的 Episode 编号。
 	MaxEpisodes = 20000
 )

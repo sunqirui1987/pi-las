@@ -147,10 +147,16 @@ func checkActiveRun(tx *gorm.DB, scope flowrun.Scope) error {
 	return problem
 }
 
+// 历史和进度均不取运行计划。详情与恢复才需要快照、租约和关联编号。
+const (
+	runProgressColumns = "id, mode, status, result_id"
+	runHistoryColumns  = runProgressColumns + ", version, revision, input_id, target_node_id, code, started_at, ended_at"
+)
+
 // List 返回指定流程和原发起人的最近 50 条回执。
 func (r *WorkflowRunRepository) List(ctx context.Context, scope flowrun.Scope) ([]entity.WorkflowRun, error) {
 	var rows []workflowRunReceipt
-	err := r.receiptScope(r.database.Session(ctx), scope).Order("started_at DESC, id DESC").Limit(50).Find(&rows).Error
+	err := r.receiptScope(r.database.Session(ctx), scope, runHistoryColumns).Order("started_at DESC, id DESC").Limit(50).Find(&rows).Error
 	if err != nil {
 		return nil, databaseError("读取运行历史", err)
 	}
@@ -195,7 +201,7 @@ func (r *WorkflowRunRepository) Get(ctx context.Context, scope flowrun.Scope) (e
 	var steps []entity.WorkflowRunStep
 	var callbackErr error
 	err := r.database.Session(ctx).Transaction(func(tx *gorm.DB) error {
-		callbackErr = r.receiptScope(tx, scope).Where("id = ?", scope.ID).Take(&row).Error
+		callbackErr = r.receiptScope(tx, scope, (entity.WorkflowRun{}).TableName()+".*").Where("id = ?", scope.ID).Take(&row).Error
 		if callbackErr != nil {
 			return callbackErr
 		}
@@ -222,12 +228,25 @@ func (row workflowRunReceipt) view() entity.WorkflowRun {
 	return row.WorkflowRun
 }
 
+// Progress 轮询只读原运行状态与结果引用，避免反复解析大规模运行快照。
+func (r *WorkflowRunRepository) Progress(ctx context.Context, scope flowrun.Scope) (entity.WorkflowRun, error) {
+	var row workflowRunReceipt
+	err := r.receiptScope(r.database.Session(ctx), scope, runProgressColumns).Where("id = ?", scope.ID).Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return entity.WorkflowRun{}, notFound("run_id")
+	}
+	if err != nil {
+		return entity.WorkflowRun{}, databaseError("读取分区运行状态", err)
+	}
+	return row.view(), nil
+}
+
 // receiptScope 在查询回执的同一快照核对工作台内的结果索引。
-func (r *WorkflowRunRepository) receiptScope(tx *gorm.DB, scope flowrun.Scope) *gorm.DB {
+func (r *WorkflowRunRepository) receiptScope(tx *gorm.DB, scope flowrun.Scope, columns string) *gorm.DB {
 	runTable := (entity.WorkflowRun{}).TableName()
 	result := tx.Model(&entity.DatasetVersion{}).Select("1").
 		Where("workspace_id = ? AND dataset_id = "+runTable+".result_id", scope.Workspace)
-	return r.runScope(tx, scope).Select(runTable+".*, EXISTS (?) AS result_exists", result)
+	return r.runScope(tx, scope).Select(columns+", EXISTS (?) AS result_exists", result)
 }
 
 // Work 读取由工作台和运行编号定位的已领取运行步骤。

@@ -17,7 +17,7 @@ import (
 const parallelPreviewVideos = 2
 
 // maxVideoBytes 限制读取的源视频分片大小。
-const maxVideoBytes = 128 << 20
+const maxVideoBytes = lerobot.MaxVideoBytes
 
 // VideoSelection 只描述索引中的机位和修订，对象位置始终由服务端确定。
 type VideoSelection struct {

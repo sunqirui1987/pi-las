@@ -196,3 +196,16 @@ func (s *Service) runLayout(ctx context.Context, row entity.WorkflowRun, snapsho
 	}
 	return view, nil
 }
+
+// Progress 供批次查询原运行结算状态，按工作台、流程和原发起人复核。
+func (s *Service) Progress(ctx context.Context, workflow, id string) (View, error) {
+	scope, err := scopeForRun(ctx, workflow, id)
+	if err != nil {
+		return View{}, err
+	}
+	row, err := s.repo.Progress(ctx, scope)
+	if err != nil {
+		return View{}, err
+	}
+	return runView(row, nil, nil), nil
+}

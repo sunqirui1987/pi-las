@@ -34,8 +34,9 @@ type Reply struct {
 
 // Prepared 携带已校验的分片或待提交的 LeRobot 文件，事务内不执行编码。
 type Prepared struct {
-	files []entity.CaptureFile
-	part  entity.CapturePart
+	revision string
+	files    []entity.CaptureFile
+	part     entity.CapturePart
 }
 
 // conflict 区分不可重试的操作冲突和可补传的缺片。
@@ -171,6 +172,10 @@ func (s *Service) Apply(ctx context.Context, h Header, event any, prepared Prepa
 		}
 		if err := verifyTotals(row, parts, *e); err != nil {
 			return Reply{}, err
+		}
+		// 云端写入期间允许补传，锁内只能发布与所读分片完全相同的清单。
+		if sealRevision(parts) != prepared.revision {
+			return Reply{}, conflict()
 		}
 		if len(prepared.files) == 0 || prepared.files[0].RecordingID != row.ID || prepared.files[0].WorkspaceID != row.WorkspaceID {
 			return Reply{}, conflict()

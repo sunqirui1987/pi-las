@@ -24,3 +24,4 @@ __pycache__/
 
 # Docker 首次部署私有管理员配置
 /deploy/docker/initial/config.yaml
+test_data

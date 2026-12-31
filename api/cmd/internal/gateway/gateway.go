@@ -21,6 +21,7 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/capture"
 	"github.com/sunqirui1987/pi-las/api/service/capture/ros2"
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
+	"github.com/sunqirui1987/pi-las/api/service/datasetbatch"
 	"github.com/sunqirui1987/pi-las/api/service/operator"
 	"github.com/sunqirui1987/pi-las/api/service/operator/builtin"
 	"github.com/sunqirui1987/pi-las/api/service/operator/embodiedcaption/chatcompletions"
@@ -137,6 +138,7 @@ func Run(ctx context.Context, configPath string, force, dev bool) (err error) {
 	runRepo := store.NewWorkflowRunRepository(database)
 	flows := workflow.NewService(db, nodes, runRepo)
 	runs := flowrun.NewService(flows, datasets, accounts, runRepo, nodes)
+	batches := datasetbatch.NewService(store.NewBatchRepository(database), datasets, flows, runs, accounts)
 	connections := admin.NewConnectionService(grants, modelConnections, lake, kodo.NewRegionResolver())
 	routes := router.Handlers{
 		Connections:   handler.NewConnectionHandler(connections),
@@ -145,6 +147,7 @@ func Run(ctx context.Context, configPath string, force, dev bool) (err error) {
 		OperatorTasks: handler.NewOperatorTaskHandler(tasks, receipts),
 		TaskCenter:    handler.NewTaskCenterHandler(taskcenter.NewService(store.NewTaskCenterRepository(database), taskCatalog), receipts),
 		Datasets:      datasetHandler,
+		Batches:       handler.NewBatchHandler(batches, receipts),
 		Devices:       captures,
 		Captures:      handler.NewCaptureHandler(recordings, datasets, receipts),
 		Workflows:     handler.NewWorkflowHandler(flows, nodes, runs, receipts),
@@ -171,7 +174,12 @@ func Run(ctx context.Context, configPath string, force, dev bool) (err error) {
 	process := ros2.NewProcess(cfg.ROS2.Runtime, cfg.ROS2.DomainID)
 	receivers := capture.NewReceiver(captures, recordings, database, process)
 	conversions := dataset.NewConversionWorker(datasets, accounts)
-	return serveStack(ctx, server, listener, workerGroup{workers, receivers, conversions}, frontend)
+	// 分区检查有独立的并发上限，避免云端慢请求阻塞另一批次。转换仍按网关串行控制内存。
+	background := workerGroup{workers, receivers, conversions, receiptCleanup{receipts: receipts}}
+	for range min(2, cfg.TaskConcurrency) {
+		background = append(background, batches)
+	}
+	return serveStack(ctx, server, listener, background, frontend)
 }
 
 // gatewayFailure 补充入口操作，保留依赖已提供的诊断。detail 只接受已审计的本地文案。

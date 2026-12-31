@@ -89,13 +89,13 @@ function WorkflowEditor({
   const { graph, selected, selectedID, nodeDetail } = editor;
   const details = nodeDetail.value;
   const execution = useWorkflowSubmit(item.workflow_id);
-  const inputs = useWorkflowInputs();
   const allInputs = inputNodes(graph);
   const selectedInputs: Record<string, string> = {
     input: currentRun?.input_dataset_id ?? "",
     ...currentRun?.inputs,
     ...chosen,
   };
+  const inputs = useWorkflowInputs(Object.values(selectedInputs));
   const datasetID = selectedInputs.input;
   const inputNotes: Record<string, string> = {};
   for (const id of allInputs) {

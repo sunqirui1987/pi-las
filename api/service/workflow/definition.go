@@ -182,3 +182,22 @@ func missingDefinition() error {
 func RevisionConflict() error {
 	return domain.Problem("CONFLICT", "revision", "工作流已变化，请重新读取后再试")
 }
+
+// ValidateBatch 只接纳已保存且以主输入为唯一来源的完整工作流。
+func (s *Service) ValidateBatch(ctx context.Context, id string, revision int) error {
+	flow, err := s.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if flow.Revision != revision {
+		return RevisionConflict()
+	}
+	plan, err := graph.Compile(ctx, flow.Graph, s.nodes, graph.ModeAll, "")
+	if err != nil {
+		return err
+	}
+	if len(plan.Inputs) != 1 || plan.Inputs[0] != graph.InputNode {
+		return domain.Problem("INVALID_GRAPH", "workflow_id", "分区作业要求工作流只使用主输入")
+	}
+	return nil
+}

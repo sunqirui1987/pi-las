@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"hash"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -110,8 +111,8 @@ func (e s3Endpoint) payloadRequest(ctx context.Context, grant Connection, key, m
 }
 
 // verifyS3Content 对 V1 核对正文；V2 只能接受七牛显式返回的同一指纹，不采用 S3 的其他 ETag。
-func verifyS3Content(response *http.Response, object storage.Object, body []byte) error {
-	if kodoContentETag(body) == object.Hash {
+func verifyS3Content(response *http.Response, object storage.Object, digest string) error {
+	if digest == object.Hash {
 		return nil
 	}
 	if fingerprint, err := base64.URLEncoding.DecodeString(object.Hash); err == nil &&
@@ -121,26 +122,46 @@ func verifyS3Content(response *http.Response, object storage.Object, body []byte
 	return revisionChanged()
 }
 
-// kodoContentETag 计算七牛公开的 QETag V1 内容校验值；V2 需要原上传分块信息，不能从正文推断。
-func kodoContentETag(body []byte) string {
+// contentDigest 对 S3 下载流按七牛 QETag V1 的四兆字节分块累计指纹，不缓存原件。
+type contentDigest struct {
+	block  hash.Hash
+	blocks hash.Hash
+	used   int
+	size   int64
+}
+
+// newContentDigest 创建独立的分块校验器。
+func newContentDigest() *contentDigest {
+	return &contentDigest{block: sha1.New(), blocks: sha1.New()}
+}
+
+// Write 支持下载缓冲区与对象分块任意错位。恰好一块仍采用单块指纹。
+func (d *contentDigest) Write(data []byte) (int, error) {
 	const blockSize = 4 << 20
-	var fingerprint [1 + sha1.Size]byte
-	if len(body) <= blockSize {
-		fingerprint[0] = 0x16
-		sum := sha1.Sum(body)
-		copy(fingerprint[1:], sum[:])
-	} else {
-		fingerprint[0] = 0x96
-		blocks := sha1.New()
-		for len(body) > 0 {
-			size := min(len(body), blockSize)
-			sum := sha1.Sum(body[:size])
-			blocks.Write(sum[:])
-			body = body[size:]
+	n := len(data)
+	d.size += int64(n)
+	for len(data) > 0 {
+		if d.used == blockSize {
+			d.blocks.Write(d.block.Sum(nil))
+			d.block.Reset()
+			d.used = 0
 		}
-		copy(fingerprint[1:], blocks.Sum(nil))
+		step := min(blockSize-d.used, len(data))
+		d.block.Write(data[:step])
+		data = data[step:]
+		d.used += step
 	}
-	return base64.URLEncoding.EncodeToString(fingerprint[:])
+	return n, nil
+}
+
+// finish 在读完所有字节后结算一次，V2 仍按原上传修订与响应头校验。
+func (d *contentDigest) finish() string {
+	raw := d.block.Sum(nil)
+	if d.size == int64(d.used) {
+		return base64.URLEncoding.EncodeToString(append([]byte{0x16}, raw...))
+	}
+	d.blocks.Write(raw)
+	return base64.URLEncoding.EncodeToString(d.blocks.Sum([]byte{0x96}))
 }
 
 // validS3Region 限定官方支持的 S3 区域，避免把未知地址送入签名链路。

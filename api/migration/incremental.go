@@ -22,6 +22,13 @@ func applyIncremental(tx *gorm.DB, tables map[string]*tableShape) ([]string, err
 	if err != nil {
 		return nil, err
 	}
+	// 两张表必须同时缺失且已有完整转换结构。部分缺失交给最终检查拒绝。
+	if tables["pilas_dataset_batches"] == nil && tables["pilas_dataset_partitions"] == nil && tables["pilas_conversion_tasks"] != nil && tables["pilas_dataset_versions"] != nil {
+		if err := tx.Migrator().CreateTable(&entity.DatasetBatch{}, &entity.DatasetPartition{}); err != nil {
+			return nil, migrationError("创建批次和分区检查点", err)
+		}
+		steps = append(steps, "dataset_partitions")
+	}
 	if parts := tables["pilas_capture_parts"]; parts != nil && parts.columns["payload"].dataType == "bytea" && tables["pilas_dataset_files"] != nil {
 		if err := migrateCloudIndexes(tx, tables); err != nil {
 			return nil, err

@@ -2,12 +2,14 @@
 package kodo
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -110,33 +112,57 @@ func (c *Client) stat(ctx context.Context, grant Connection, key string) (storag
 
 // ReadSmall 有界读取结构化对象。前后校验管理侧修订，响应指纹不符时不返回正文。
 func (c *Client) ReadSmall(ctx context.Context, workspaceID string, location storage.Location, object storage.Object, maxBytes int64) ([]byte, error) {
-	if object.Size > maxBytes {
-		return nil, domain.Problem("DATASET_LIMIT", "object", "结构化对象超过读取上限")
+	var body bytes.Buffer
+	err := c.ReadStream(ctx, workspaceID, location, object, maxBytes, func(reader io.Reader) error {
+		_, err := body.ReadFrom(reader)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return body.Bytes(), nil
+}
+
+// ReadStream 在两次修订校验之间逐段读取。回调只能暂存数据，整个调用成功前不得发布。
+func (c *Client) ReadStream(ctx context.Context, workspaceID string, location storage.Location, object storage.Object, maxBytes int64, consume func(io.Reader) error) error {
+	if object.Size < 0 || object.Size > maxBytes || object.Size == math.MaxInt64 {
+		return domain.Problem("DATASET_LIMIT", "object", "结构化对象超过读取上限")
 	}
 	if err := c.Verify(ctx, workspaceID, location, object); err != nil {
-		return nil, err
+		return err
 	}
 	response, grant, route, err := c.download(ctx, workspaceID, location, object, http.MethodGet)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer response.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(response.Body, object.Size+1))
-	if err != nil {
-		return nil, storageReadError(grant, "读取对象正文", route, logging.NetworkReason(err), response.StatusCode)
-	}
-	if int64(len(body)) != object.Size {
-		return nil, storageReadError(grant, "读取对象正文", route, "size_mismatch", response.StatusCode)
-	}
+	bounded := &io.LimitedReader{R: response.Body, N: object.Size + 1}
+	var reader io.Reader = bounded
+	var digest *contentDigest
 	if route == "s3" {
-		if err := verifyS3Content(response, object, body); err != nil {
-			return nil, logging.Diagnose(err, storageFailure(grant, "校验对象正文", route, "fingerprint_mismatch", response.StatusCode))
+		digest = newContentDigest()
+		reader = io.TeeReader(reader, digest)
+	}
+	// 解码器可能在容器尾标处停止，仍需校验剩余字节及确切长度。
+	if err := consume(reader); err != nil {
+		var problem *domain.Error
+		if errors.As(err, &problem) {
+			return err
+		}
+		return storageReadError(grant, "读取对象正文", route, logging.NetworkReason(err), response.StatusCode)
+	}
+	if _, err := io.Copy(io.Discard, reader); err != nil {
+		return storageReadError(grant, "读取对象正文", route, logging.NetworkReason(err), response.StatusCode)
+	}
+	if bounded.N != 1 {
+		return storageReadError(grant, "读取对象正文", route, "size_mismatch", response.StatusCode)
+	}
+	if digest != nil {
+		if err := verifyS3Content(response, object, digest.finish()); err != nil {
+			return logging.Diagnose(err, storageFailure(grant, "校验对象正文", route, "fingerprint_mismatch", response.StatusCode))
 		}
 	}
-	if err := c.Verify(ctx, workspaceID, location, object); err != nil {
-		return nil, err
-	}
-	return body, nil
+	return c.Verify(ctx, workspaceID, location, object)
 }
 
 // CheckMedia 验证管理侧修订和下载端响应，不下载完整媒体或向浏览器交付签名。
