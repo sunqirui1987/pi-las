@@ -1,4 +1,4 @@
-// Package media 从共享视频中提取限定时间窗的预览片段。
+// Package media 从共享视频中提取工作流指定时间窗的片段。
 package media
 
 import (
@@ -15,15 +15,15 @@ import (
 )
 
 const (
-	// maxClipBytes 限制返回给浏览器的片段大小。
+	// maxClipBytes 限制交付给算子的片段大小。
 	maxClipBytes = 12 << 20
-	// maxClipSeconds 限制 Episode 允许预览的时间窗。
+	// maxClipSeconds 限制工作流单次裁剪的时间窗。
 	maxClipSeconds = 120
 	// microsPerSecond 用于将索引中的秒转换为 FFmpeg 的 PTS 刻度。
 	microsPerSecond = 1000000
 )
 
-// ValidateClipWindow 校验以秒计的半开区间，预览不截断超长视频。
+// ValidateClipWindow 校验以秒计的半开区间，工作流不截断超长视频。
 func ValidateClipWindow(camera lerobot.CameraSegment) error {
 	const maxSourceSeconds = 24 * 60 * 60
 	if math.IsNaN(camera.From) || math.IsNaN(camera.To) || camera.From < 0 || camera.To <= camera.From || camera.To > maxSourceSeconds {

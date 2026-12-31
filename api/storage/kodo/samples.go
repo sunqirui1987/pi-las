@@ -91,7 +91,7 @@ func (c *Client) SampleVideoURL(ctx context.Context, workspace string, location 
 	if err != nil {
 		return "", err
 	}
-	address, err := endpoint.presignTestMedia(ctx, grant, object.Key, testMediaTTL)
+	address, err := endpoint.presignGet(ctx, grant, object.Key, testMediaTTL)
 	if err != nil {
 		return "", uploadFailure(grant, "sign_sample_video", "sign_download", 0)
 	}

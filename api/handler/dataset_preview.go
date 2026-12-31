@@ -30,26 +30,36 @@ func (h *DatasetHandler) PreviewDataset(w http.ResponseWriter, r *http.Request) 
 	Respond(w, http.StatusOK, preview)
 }
 
-// PreviewVideo 返回同源 MP4；播放时不复用浏览器缓存中的旧授权响应。
+// PreviewVideo 按存储来源返回短期播放信息或托管 MP4，禁止缓存授权结果。
 func (h *DatasetHandler) PreviewVideo(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	query := r.URL.Query()
+	if len(query) != 3 || len(query["episode"]) != 1 || len(query["camera_key"]) != 1 || len(query["input_revision"]) != 1 {
+		Error(w, domain.Problem("INVALID_INPUT", "query", "请提供唯一的 Episode、机位及索引修订"))
+		return
+	}
 	episode, err := strconv.Atoi(query.Get("episode"))
 	if err != nil || episode < 0 {
 		Error(w, domain.Problem("INVALID_INPUT", "episode", "Episode 编号必须是非负整数"))
 		return
 	}
-	clip, err := h.service.PreviewVideo(r.Context(), r.PathValue("dataset_id"), dataset.VideoSelection{
-		Episode: episode, Camera: query.Get("camera_key"), Revision: query.Get("input_revision"),
+	playback, err := h.service.PreviewVideo(r.Context(), r.PathValue("dataset_id"), dataset.VideoSelection{
+		Episode:  episode,
+		Camera:   query.Get("camera_key"),
+		Revision: query.Get("input_revision"),
 	})
 	if err != nil {
 		Error(w, err)
 		return
 	}
+	if playback.URL != "" {
+		Respond(w, http.StatusOK, playback)
+		return
+	}
 	w.Header().Set("Content-Type", "video/mp4")
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	http.ServeContent(w, r, "episode.mp4", time.Time{}, bytes.NewReader(clip))
+	http.ServeContent(w, r, "episode.mp4", time.Time{}, bytes.NewReader(playback.MP4))
 }
 
 // PreviewTrajectory 返回指定 Episode 起始帧之后的有界数据窗口，轨迹不能进入共享缓存。

@@ -1,8 +1,37 @@
-/** 用同一 Episode 相对时间控制当前加载的机位；源分片时间不参与同步。 */
+/** 用 Episode 相对秒控制机位、时间轴和轨迹，只有操作视频元素时才换算分片偏移。 */
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { EpisodeCamera } from "../../adapters/datasets/datasets";
 
 /** 两个片段的画面有明显漂移时才重新定位，避免持续触发解码。 */
 const driftTolerance = 0.15;
+
+/** 各机位的分片起点和可播放时长可以不同，单位为秒。 */
+type Track = {
+  video: HTMLVideoElement;
+  start: number;
+  length: number;
+};
+
+/** 将源分片时钟限制在当前 Episode 内。 */
+function relativeTime(track: Track) {
+  return Math.max(
+    0,
+    Math.min(track.video.currentTime - track.start, track.length),
+  );
+}
+
+/** 共享 MP4 的右边界属于下一条录制，定位片尾时保留最后一帧。 */
+function positionTrack(track: Track, seconds: number, fps: number) {
+  const { video, start, length } = track;
+  let offset = Math.min(seconds, length);
+  if (seconds >= length) {
+    video.pause();
+    if (start + length < video.duration) {
+      offset = Math.max(0, length - 1 / fps);
+    }
+  }
+  video.currentTime = start + offset;
+}
 
 /** 绑定一组无原生控件的视频，用最长的可播片段作为播放时钟。 */
 export function useEpisodePlayback(
@@ -10,7 +39,9 @@ export function useEpisodePlayback(
   fps: number,
   timelineOnly = false,
 ) {
-  const videos = useRef(new Map<string, HTMLVideoElement>());
+  const tracks = useRef(new Map<string, Track>());
+  // 续签会改变注册顺序，同长度的机位仍以初始机位为主时钟。
+  const primary = useRef<string | undefined>(undefined);
   const position = useRef(0);
   const speed = useRef(1);
   const running = useRef(false);
@@ -20,27 +51,64 @@ export function useEpisodePlayback(
   const [ready, setReady] = useState(0);
   const [error, setError] = useState("");
 
-  /** 只暂停本预览的片段，并保留时间点供切换机位或继续播放。 */
+  /** 暂停所有机位，保留当前位置供切换机位和续签。 */
   const pause = useCallback(() => {
     running.current = false;
     setPlaying(false);
-    for (const video of videos.current.values()) {
+    for (const { video } of tracks.current.values()) {
       video.pause();
     }
   }, []);
 
-  /** 返回实际时长最长的已加载机位，短片段结束后仍可继续回放。 */
+  /** 选择当前 Episode 中可播放范围最长的机位，忽略整个 MP4 的长度。 */
   function leader() {
-    let master: HTMLVideoElement | undefined;
-    for (const video of videos.current.values()) {
-      if (!master || video.duration > master.duration) {
-        master = video;
+    let master = primary.current
+      ? tracks.current.get(primary.current)
+      : undefined;
+    for (const track of tracks.current.values()) {
+      if (!master || track.length > master.length) {
+        master = track;
       }
     }
     return master;
   }
 
-  // 视频的 timeupdate 频率低于采样率。跟随机位时钟刷新轨迹，纯数值录制才用单调时钟。
+  /** 同步相对时钟并检查所有机位的右边界，短机位不得继续播放下一条。 */
+  const sync = useCallback(
+    (master: Track, alignFollowers: boolean) => {
+      const next = relativeTime(master);
+      position.current = next;
+      setTime(next);
+      const finished = master.video.ended || next >= master.length - 1e-6;
+      for (const track of tracks.current.values()) {
+        const elapsed = relativeTime(track);
+        if (
+          elapsed >= track.length - 1e-6 ||
+          (finished && next >= track.length)
+        ) {
+          if (
+            elapsed < track.length ||
+            !track.video.paused ||
+            track.start + track.length < track.video.duration
+          ) {
+            positionTrack(track, track.length, fps);
+          }
+        } else if (
+          alignFollowers &&
+          track !== master &&
+          Math.abs(elapsed - next) > driftTolerance
+        ) {
+          positionTrack(track, next, fps);
+        }
+      }
+      if (finished) {
+        pause();
+      }
+    },
+    [fps, pause],
+  );
+
+  // timeupdate 不够频繁，按采样率补充边界检查。纯轨迹录制使用单调时钟。
   useEffect(() => {
     if (!playing) {
       return;
@@ -51,16 +119,20 @@ export function useEpisodePlayback(
         if (!running.current) {
           return;
         }
+        if (!timelineOnly) {
+          const master = leader();
+          if (master) {
+            sync(master, false);
+          }
+          return;
+        }
         const now = performance.now();
         const elapsed = (now - previous) / 1000;
         previous = now;
-        const next = timelineOnly
-          ? position.current + elapsed * speed.current
-          : leader()?.currentTime;
-        if (next === undefined) {
-          return;
-        }
-        position.current = Math.min(next, duration);
+        position.current = Math.min(
+          duration,
+          position.current + elapsed * speed.current,
+        );
         setTime(position.current);
         if (position.current >= duration) {
           pause();
@@ -69,23 +141,33 @@ export function useEpisodePlayback(
       1000 / Math.min(60, Math.max(fps, 20)),
     );
     return () => window.clearInterval(timer);
-  }, [duration, fps, pause, playing, timelineOnly]);
+  }, [duration, fps, pause, playing, timelineOnly, sync]);
 
-  /** 机位元数据就绪后从当前时间加入；移除时释放该元素。 */
+  /** 视频换源或重新加入后，恢复当前偏移、倍速和播放状态。 */
   const attach = useCallback(
-    (key: string, video: HTMLVideoElement) => {
-      /** 元数据给出实际可寻址的片段时长。 */
+    (camera: EpisodeCamera, video: HTMLVideoElement) => {
+      const key = camera.camera_key;
+
+      /** 只使用源文件与本条索引时间窗的交集。 */
       function align() {
-        if (!Number.isFinite(video.duration) || video.duration <= 0) {
+        const start = camera.from_seconds;
+        const length = Math.min(
+          duration,
+          Math.min(video.duration, camera.to_seconds) - start,
+        );
+        if (!Number.isFinite(length) || length <= 0) {
+          setError("视频时长与录制索引不符，请刷新录制列表。");
           return;
         }
-        video.currentTime = Math.min(position.current, video.duration);
+        const track = { video, start, length };
+        positionTrack(track, position.current, fps);
         video.playbackRate = speed.current;
-        videos.current.set(key, video);
-        setReady(videos.current.size);
-        if (running.current && video.currentTime < video.duration) {
+        primary.current ??= key;
+        tracks.current.set(key, track);
+        setReady(tracks.current.size);
+        if (running.current && position.current < length) {
           void video.play().catch(() => {
-            if (videos.current.get(key) === video && running.current) {
+            if (tracks.current.get(key) === track && running.current) {
               setError("有机位未能加入播放，暂停后可重试。");
             }
           });
@@ -100,33 +182,46 @@ export function useEpisodePlayback(
       return () => {
         video.removeEventListener("loadedmetadata", align);
         video.pause();
-        if (videos.current.get(key) === video) {
-          videos.current.delete(key);
-          setReady(videos.current.size);
-          if (!videos.current.size && running.current) {
+        if (tracks.current.get(key)?.video === video) {
+          tracks.current.delete(key);
+          setReady(tracks.current.size);
+          // 续签只替换同一元素的地址，保留播放意图直到新地址的元数据就绪。
+          if (!tracks.current.size && running.current && !video.isConnected) {
             pause();
           }
         }
       };
     },
-    [pause],
+    [duration, fps, pause],
   );
+
+  /** 启动机位，忽略切换地址和主动暂停引起的中断。 */
+  function startTrack(track: Track) {
+    const video = track.video;
+    void video.play().catch((reason: unknown) => {
+      if (reason instanceof DOMException && reason.name === "AbortError") {
+        return;
+      }
+      if (running.current && video.isConnected && !video.error) {
+        setError("视频未能开始播放，请重试。");
+        pause();
+      }
+    });
+  }
 
   /** 将滑杆目标限制在 Episode 内，每个机位各自停在片尾。 */
   function seek(seconds: number) {
     const target = Math.max(0, Math.min(seconds, duration));
     position.current = target;
     setTime(target);
-    for (const video of videos.current.values()) {
-      video.currentTime = Math.min(target, video.duration);
-      if (running.current && target < video.duration && video.paused) {
-        void video.play().catch(() => {
-          if (running.current && video.isConnected) {
-            setError("当前无法继续播放，请重试。");
-            pause();
-          }
-        });
+    for (const track of tracks.current.values()) {
+      positionTrack(track, target, fps);
+      if (running.current && target < track.length && track.video.paused) {
+        startTrack(track);
       }
+    }
+    if (target >= (leader()?.length ?? duration)) {
+      pause();
     }
   }
 
@@ -138,52 +233,30 @@ export function useEpisodePlayback(
     seek(Math.min(last, current + delta) / fps);
   }
 
-  /** 同时启动已就绪的机位；未加载的机位在就绪后追到当前位置。 */
+  /** 同时启动已就绪的机位，片尾重播回到各自的分片起点。 */
   function play() {
     const master = leader();
     if (!master && !timelineOnly) {
       return;
     }
     setError("");
-    if (position.current >= (master?.duration ?? duration) - 0.001) {
+    if (position.current >= (master?.length ?? duration) - 0.001) {
       seek(0);
     }
     running.current = true;
     setPlaying(true);
-    for (const video of videos.current.values()) {
-      if (video.currentTime < video.duration) {
-        void video.play().catch((reason: unknown) => {
-          if (reason instanceof DOMException && reason.name === "AbortError") {
-            return;
-          }
-          if (running.current && video.isConnected) {
-            setError("视频未能开始播放，请重试。");
-            pause();
-          }
-        });
+    for (const track of tracks.current.values()) {
+      if (position.current < track.length) {
+        startTrack(track);
       }
     }
   }
 
-  /** 播放时跟随主机位；暂停和拖动时保留用户指定的时刻。 */
+  /** 浏览器报告进度或片尾时校正漂移，暂停时不覆盖用户指定的位置。 */
   function update(video: HTMLVideoElement) {
-    if (!running.current || video !== leader()) {
-      return;
-    }
-    const next = Math.min(video.currentTime, duration);
-    position.current = next;
-    setTime(next);
-    for (const follower of videos.current.values()) {
-      const target = Math.min(next, follower.duration);
-      if (
-        follower !== video &&
-        Math.abs(follower.currentTime - target) > driftTolerance
-      ) {
-        follower.currentTime = target;
-      }
-    }
-    if (video.ended || next >= duration) {
-      pause();
+    const master = leader();
+    if (running.current && master?.video === video) {
+      sync(master, true);
     }
   }
 
@@ -191,7 +264,7 @@ export function useEpisodePlayback(
   function changeRate(next: number) {
     speed.current = next;
     setRate(next);
-    for (const video of videos.current.values()) {
+    for (const { video } of tracks.current.values()) {
       video.playbackRate = next;
     }
   }

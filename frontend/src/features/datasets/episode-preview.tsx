@@ -324,12 +324,12 @@ export function EpisodePreview({
 type CameraVideoProps = EpisodePreviewProps & {
   camera: EpisodeCamera;
   /** 注册视频元素，返回清理注册和事件监听的函数。 */
-  onAttach: (key: string, video: HTMLVideoElement) => () => void;
+  onAttach: (camera: EpisodeCamera, video: HTMLVideoElement) => () => void;
   /** 通知播放器该机位的时间变化或片尾事件。 */
   onTime: (video: HTMLVideoElement) => void;
 };
 
-/** 卸载机位时取消下载并释放 Blob，不让切换后的播放器继续读旧片段。 */
+/** 机位切换或直链续签时重新对齐到当前 Episode 的相对时刻。 */
 function CameraVideo({
   id,
   sample,
@@ -345,9 +345,9 @@ function CameraVideo({
   const label = cameraLabel(key);
   useEffect(() => {
     if (media.url && video.current) {
-      return onAttach(key, video.current);
+      return onAttach(camera, video.current);
     }
-  }, [key, media.url, onAttach]);
+  }, [camera, media.url, onAttach]);
 
   /** 优先用浏览器全屏查看当前机位，失败时保留正在播放的画面。 */
   function fullscreen() {
@@ -385,10 +385,11 @@ function CameraVideo({
             src={media.url}
             playsInline
             muted
-            preload="auto"
+            preload="metadata"
             aria-label={label + "视频"}
             onTimeUpdate={(event) => onTime(event.currentTarget)}
             onEnded={(event) => onTime(event.currentTarget)}
+            onLoadedMetadata={media.loaded}
             onError={media.playbackFailed}
           />
         )}

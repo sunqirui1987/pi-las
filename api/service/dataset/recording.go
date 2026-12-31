@@ -30,7 +30,12 @@ func (s *DatasetService) readRecordingSamples(ctx context.Context, workspaceID s
 	if err != nil {
 		return nil, err
 	}
-	records, err := files.scan(ctx)
+	// 只在实时列举的普通录制根复用索引，托管文件仍按登记摘要读取。
+	var reader lerobot.ObjectReader = files
+	if _, capture := location.CaptureDataset(); !capture && location.Artifact == "" {
+		reader = &indexReader{files: files}
+	}
+	records, err := lerobot.Scan(ctx, reader, workspaceID, location, files.objects)
 	if err != nil {
 		return nil, err
 	}

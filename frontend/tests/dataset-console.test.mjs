@@ -248,7 +248,13 @@ const resultRoutes = {
     total: 2,
     samples: [query.get("page") === "2" ? empty : sample],
   }),
-  [video]: () => new Response("模拟视频"),
+  [video]: ({ query }) => ({
+    play_url:
+      "https://media.test/" + query.get("camera_key") + ".mp4?token=fixture",
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+    from_seconds: 0,
+    to_seconds: 8,
+  }),
   ["GET " + detail + "/quality"]: {
     total: 2,
     annotated: 1,
@@ -310,6 +316,129 @@ test("录制播放器对齐多个机位并处理视频失效", async (t) => {
     calls.find((c) => c.key === video).query.get("input_revision"),
     "rev-7",
   );
+});
+
+/** 分片内偏移只影响实际视频，时间轴、切换机位和续签沿用相对时间。 */
+test("共享 MP4 按机位偏移定位、片尾重播和休眠后续签", async (t) => {
+  const cameras = [
+    { camera_key: "front", from_seconds: 12, to_seconds: 20 },
+    { camera_key: "left_wrist", from_seconds: 25, to_seconds: 33 },
+  ];
+  const item = { ...sample, episode: { ...sample.episode, cameras } };
+  let signed = 0;
+  const { calls } = mount(
+    t,
+    h(DatasetDetail, { id: "record" }),
+    {
+      ...resultRoutes,
+      [preview]: { page: 1, page_size: 1, total: 1, samples: [item] },
+      [video]: ({ query }) => {
+        const camera = cameras.find(
+          (entry) => entry.camera_key === query.get("camera_key"),
+        );
+        signed++;
+        return {
+          ...camera,
+          play_url: "https://media.test/recording.mp4?token=" + signed,
+          expires_at: Math.floor(Date.now() / 1000) + (signed === 1 ? 1 : 3600),
+        };
+      },
+    },
+    "/datasets/record",
+  );
+  await until(() => document.querySelector("video"));
+  const front = element("video");
+  assert.match(front.src, /token=1#t=12,20$/);
+  ready(front, 100);
+  assert.equal(front.currentTime, 12);
+  await click("多视角");
+  await until(() => document.querySelectorAll("video").length === 2);
+  const wrist = document.querySelectorAll("video")[1];
+  ready(wrist, 150);
+  assert.equal(wrist.currentTime, 25);
+  await click("播放");
+  front.currentTime = 15;
+  fireEvent.timeUpdate(front);
+  assert.equal(wrist.currentTime, 28);
+  fireEvent.error(front);
+  await until(() => front.src.includes("token=3"));
+  fireEvent.loadedMetadata(front);
+  assert.equal(front.currentTime, 15);
+  assert.equal(calls.filter((call) => call.key === video).length, 3);
+  front.currentTime = 20;
+  fireEvent.timeUpdate(front);
+  assert.equal(front.currentTime, 19.9);
+  assert.equal(wrist.currentTime, 32.9);
+  await click("播放");
+  assert.equal(front.currentTime, 12);
+  assert.equal(wrist.currentTime, 25);
+  await click("下一帧");
+  assert.equal(front.currentTime, 12.1);
+  assert.equal(wrist.currentTime, 25.1);
+});
+
+/** 模拟长时间停留，续签不打断当前播放，过期后直接使用预取的地址。 */
+test("工作台播放自动续签且保留位置", async (t) => {
+  const originalTimer = window.setTimeout.bind(window);
+  let renew;
+  t.mock.method(window, "setTimeout", (callback, delay, ...args) => {
+    if (delay >= 30000) {
+      renew = callback;
+      return 0;
+    }
+    return originalTimer(callback, delay, ...args);
+  });
+  let issued = 0;
+  mount(
+    t,
+    h(DatasetDetail, { id: "record" }),
+    {
+      ...resultRoutes,
+      [video]: () => {
+        issued++;
+        return {
+          play_url: "https://media.test/front.mp4?token=" + issued,
+          expires_at: Math.floor(Date.now() / 1000) + (issued === 1 ? 2 : 3600),
+          from_seconds: 0,
+          to_seconds: 8,
+        };
+      },
+    },
+    "/datasets/record",
+  );
+  await until(() => document.querySelector("video"));
+  const front = element("video");
+  ready(front, 8);
+  fill("input[type=range]", "3");
+  const first = renew;
+  first();
+  await until(() => renew !== first);
+  assert.match(front.src, /token=1#/);
+  fireEvent.error(front);
+  await until(() => front.src.includes("token=2"));
+  fireEvent.loadedMetadata(front);
+  assert.equal(front.currentTime, 3);
+  assert.equal(issued, 2);
+});
+
+/** 托管机位沿用摘要核验后的同源文件，切换时释放内存地址。 */
+test("托管 MP4 仍可播放", async (t) => {
+  mount(
+    t,
+    h(DatasetDetail, { id: "record" }),
+    {
+      ...resultRoutes,
+      [video]: () =>
+        new Response("模拟视频", { headers: { "Content-Type": "video/mp4" } }),
+    },
+    "/datasets/record",
+  );
+  await until(() => document.querySelector("video"));
+  const managed = element("video");
+  assert.match(managed.src, /^blob:/);
+  ready(managed, 8);
+  await click("下一帧");
+  assert.equal(managed.currentTime, 0.1);
 });
 
 /** 导出只传结果连接，标注变更必须另存并在重试时固定幂等键。 */

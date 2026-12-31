@@ -1,16 +1,14 @@
-// 本文件为共享控制台切出单个 Episode 的视频，不提供源对象访问地址。
+// 本文件分离控制台的机位直链、托管视频和工作流的单 Episode 裁剪。
 package dataset
 
 import (
 	"context"
-	"slices"
 
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/logging"
 	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/formats/lerobot"
 	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/media"
-	"github.com/sunqirui1987/pi-las/api/storage"
 )
 
 // parallelPreviewVideos 限制同一服务同时读取和解码的源视频数量。
@@ -24,14 +22,12 @@ type VideoSelection struct {
 	Episode  int
 	Camera   string
 	Revision string
-	// WaitForSlot 仅供后台任务在读取预算内等待解码名额，控制台预览保持快速返回。
-	WaitForSlot bool
 	// WindowStart 和 WindowEnd 只从服务端固定的执行计划传入，单位为秒。
 	WindowStart float64
 	WindowEnd   float64
 }
 
-// acquireVideoSlot 在读取索引前限流，等待期间不持有数据库事务或源视频。
+// acquireVideoSlot 在读取视频前限流，等待期间不持有数据库事务或源视频。
 func (s *DatasetService) acquireVideoSlot(ctx context.Context, wait bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -57,82 +53,136 @@ func (s *DatasetService) acquireVideoSlot(ctx context.Context, wait bool) error 
 	}
 }
 
-// PreviewVideo 按共享范围和现行授权生成所选 MP4；修订失效时要求刷新。
-func (s *DatasetService) PreviewVideo(ctx context.Context, id string, selection VideoSelection) ([]byte, error) {
-	identity, err := auth.RequireMember(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if selection.Episode < 0 || selection.Episode >= lerobot.MaxEpisodes || !lerobot.ValidCameraKey(selection.Camera) || len(selection.Revision) != 64 {
-		return nil, domain.Problem("INVALID_INPUT", "", "请选择有效的 Episode、机位及索引修订")
+// VideoPlayback 仅用于控制台响应。普通录制返回完整分片的短期地址，托管文件单独交付正文。
+type VideoPlayback struct {
+	URL       string  `json:"play_url"`
+	ExpiresAt int64   `json:"expires_at"`
+	From      float64 `json:"from_seconds"`
+	To        float64 `json:"to_seconds"`
+	MP4       []byte  `json:"-"`
+}
+
+// PreviewVideo 只允许成员按已登记的机位请求播放，不接受自选对象或时间窗。
+func (s *DatasetService) PreviewVideo(ctx context.Context, id string, selection VideoSelection) (VideoPlayback, error) {
+	if selection.WindowStart != 0 || selection.WindowEnd != 0 {
+		return VideoPlayback{}, media.InvalidVideo()
 	}
 	read, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
-	if err := s.acquireVideoSlot(read, selection.WaitForSlot); err != nil {
+	resolved, camera, err := s.resolveCamera(read, id, selection)
+	if err != nil {
+		return VideoPlayback{}, err
+	}
+	files := resolved.sample.files
+	var playback VideoPlayback
+	_, capture := resolved.location.CaptureDataset()
+	if capture || resolved.location.Artifact != "" {
+		// 采集和转换均由平台编码单条 MP4，必须按登记摘要读回，不能向浏览器签发结果根地址。
+		if camera.From != 0 {
+			return VideoPlayback{}, media.InvalidVideo()
+		}
+		if err := s.acquireVideoSlot(read, false); err != nil {
+			return VideoPlayback{}, err
+		}
+		defer func() {
+			<-s.videoSlots
+		}()
+		playback.MP4, err = files.ReadSmall(read, files.workspace, resolved.location, camera.Object, maxVideoBytes)
+	} else {
+		// 直链允许查看完整分片。秒数只用于播放器定位，工作流仍单独裁剪。
+		if camera.From < 0 || camera.To <= camera.From || camera.To > 86400 {
+			return VideoPlayback{}, media.InvalidVideo()
+		}
+		playback.From = camera.From
+		playback.To = camera.To
+		playback.URL, playback.ExpiresAt, err = s.storage.PlaybackURL(read, files.workspace, resolved.location, camera.Object)
+	}
+	if err != nil {
+		return VideoPlayback{}, err
+	}
+	if err := s.checkVideoBinding(read, id, resolved); err != nil {
+		return VideoPlayback{}, err
+	}
+	return playback, nil
+}
+
+// WorkflowClip 在同一预算内等待名额并裁剪，绝不将控制台的整段直链提供给模型。
+func (s *DatasetService) WorkflowClip(ctx context.Context, id string, selection VideoSelection) ([]byte, error) {
+	read, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
+	if err := s.acquireVideoSlot(read, true); err != nil {
 		return nil, err
 	}
 	defer func() {
 		<-s.videoSlots
 	}()
-	resolved, err := s.resolveEpisode(read, identity.WorkspaceID, id, selection.Episode, selection.Revision)
+	resolved, camera, err := s.resolveCamera(read, id, selection)
 	if err != nil {
 		return nil, err
 	}
-	clip, err := s.readPreviewClip(read, identity.WorkspaceID, resolved.location, resolved.sample, selection)
-	if err != nil {
-		return nil, err
-	}
-	// 解码期间的换绑不能继续使用之前的读取位置。
-	current, err := s.repository.Dataset(read, identity.WorkspaceID, id)
-	if err != nil {
-		return nil, err
-	}
-	if current.InputLocation() != resolved.binding {
-		return nil, previewRevisionChanged()
-	}
-	return clip, nil
-}
-
-// readPreviewClip 只下载选中机位的固定分片，返回前复查索引与分片修订。
-func (s *DatasetService) readPreviewClip(ctx context.Context, workspaceID string, location storage.Location, sample recordingSample, selection VideoSelection) ([]byte, error) {
-	segment := slices.IndexFunc(sample.Episode.Cameras, func(camera lerobot.CameraSegment) bool {
-		return camera.Key == selection.Camera
-	})
-	if segment < 0 {
-		return nil, domain.Problem("NOT_FOUND", "camera_key", "该 Episode 没有这个机位")
-	}
-	camera := sample.Episode.Cameras[segment]
 	if selection.WindowEnd != 0 {
-		if !selection.WaitForSlot || selection.WindowStart < 0 || selection.WindowEnd > camera.To-camera.From || selection.WindowStart >= selection.WindowEnd {
+		if selection.WindowStart < 0 || selection.WindowEnd > camera.To-camera.From || selection.WindowStart >= selection.WindowEnd {
 			return nil, media.InvalidVideo()
 		}
 		camera.To = min(camera.To, camera.From+selection.WindowEnd)
 		camera.From += selection.WindowStart
 	}
-	// 网关生成的 MP4 只包含当前 Episode，控制台可原样播放完整文件，无需二次裁剪。
-	_, managed := location.CaptureDataset()
-	if managed && !selection.WaitForSlot && selection.WindowEnd == 0 && camera.From == 0 {
-		return sample.files.ReadSmall(ctx, workspaceID, location, camera.Object, maxVideoBytes)
-	}
+	files := resolved.sample.files
 	if err := media.ValidateClipWindow(camera); err != nil {
 		return nil, err
 	}
 	object := camera.Object
 	if object.Size > maxVideoBytes {
-		return nil, domain.Problem("VIDEO_TOO_LARGE", "camera_key", "相机原始视频分片超过 128 MiB，无法预览")
+		return nil, domain.Problem("VIDEO_TOO_LARGE", "camera_key", "相机原始视频分片超过 128 MiB，无法裁剪")
 	}
-	body, err := sample.files.ReadSmall(ctx, workspaceID, location, object, maxVideoBytes)
+	body, err := files.ReadSmall(read, files.workspace, resolved.location, object, maxVideoBytes)
 	if err != nil {
 		return nil, err
 	}
-	clip, err := media.ExtractEpisodeClip(ctx, body, camera)
+	clip, err := media.ExtractEpisodeClip(read, body, camera)
 	if err != nil {
 		return nil, err
 	}
-	if err := sample.files.verify(ctx, sample.Objects); err != nil {
+	if err := files.verify(read, resolved.sample.Objects); err != nil {
+		return nil, err
+	}
+	if err := s.checkVideoBinding(read, id, resolved); err != nil {
 		return nil, err
 	}
 	return clip, nil
+}
+
+// resolveCamera 服务端按工作台、快照修订与机位定位实际源视频。
+func (s *DatasetService) resolveCamera(ctx context.Context, id string, selection VideoSelection) (resolvedEpisode, lerobot.CameraSegment, error) {
+	identity, err := auth.RequireMember(ctx)
+	if err != nil {
+		return resolvedEpisode{}, lerobot.CameraSegment{}, err
+	}
+	if selection.Episode < 0 || selection.Episode >= lerobot.MaxEpisodes || !lerobot.ValidCameraKey(selection.Camera) || len(selection.Revision) != 64 {
+		return resolvedEpisode{}, lerobot.CameraSegment{}, domain.Problem("INVALID_INPUT", "", "请选择有效的 Episode、机位及索引修订")
+	}
+	resolved, err := s.resolveEpisode(ctx, identity.WorkspaceID, id, selection.Episode, selection.Revision)
+	if err != nil {
+		return resolvedEpisode{}, lerobot.CameraSegment{}, err
+	}
+	for _, camera := range resolved.sample.Episode.Cameras {
+		if camera.Key == selection.Camera {
+			return resolved, camera, nil
+		}
+	}
+	return resolvedEpisode{}, lerobot.CameraSegment{}, domain.Problem("NOT_FOUND", "camera_key", "该 Episode 没有这个机位")
+}
+
+// checkVideoBinding 阻止在读取或签名期间被删除、换绑的登记继续交付。
+func (s *DatasetService) checkVideoBinding(ctx context.Context, id string, resolved resolvedEpisode) error {
+	current, err := s.repository.Dataset(ctx, resolved.sample.files.workspace, id)
+	if err != nil {
+		return err
+	}
+	if current.InputLocation() != resolved.binding {
+		return previewRevisionChanged()
+	}
+	return nil
 }
 
 // WorkflowCamera 固定当前条目的单个机位及秒数；未选机位时使用索引首项。

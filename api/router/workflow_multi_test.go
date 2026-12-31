@@ -172,7 +172,10 @@ func TestWorkflowMultiInput(t *testing.T) {
 	base := consoleDatasets + "/" + result.ResultID
 	clip := call(routes, http.MethodGet, base+"/preview/video?episode=2&camera_key=cam&input_revision="+url.QueryEscape(preview.Samples[2].Revision), consoleToken, "", "", "")
 	requireStatus(t, clip, http.StatusOK)
-	assertClipColor(t, clip.Body.Bytes(), true, 10)
+	playback := workflowResponse[dataset.VideoPlayback](t, clip, http.StatusOK)
+	if !strings.HasPrefix(playback.URL, "https://media.test/raw/second/videos/cam/") || playback.From != 0 || playback.To != 1 {
+		t.Fatal("追加录制应从第二批的首条原始时间窗播放")
+	}
 	export := call(routes, http.MethodPut, base+"/export", consoleToken, consoleOrigin, "", `{"connection_id":"delivery"}`)
 	requireStatus(t, export, http.StatusOK)
 	var manifest struct {

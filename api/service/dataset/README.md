@@ -14,7 +14,7 @@
 | 给已有登记绑定目录，或更换原目录      | [binding.go](binding.go)                                                                                                                                                                                                                                                                                                                                |
 | 浏览目录、预检并生成目录修订          | [directory.go](directory.go)                                                                                                                                                                                                                                                                                                                            |
 | 读取录制索引，生成 Episode 标识和修订 | [recording.go](recording.go)、[LeRobot 解析](internal/formats/lerobot/index.go)                                                                                                                                                                                                                                                                         |
-| 浏览 Episode 或播放一个机位           | [preview.go](preview.go)、[preview_video.go](preview_video.go)；FFmpeg 裁剪见 [episode_clip.go](internal/media/episode_clip.go)                                                                                                                                                                                                                         |
+| 浏览 Episode 或播放一个机位           | [preview.go](preview.go)、[preview_video.go](preview_video.go)；七牛直链见 [playback.go](../../storage/kodo/playback.go)，工作流裁剪见 [episode_clip.go](internal/media/episode_clip.go)                                                                                                                                                                                                                         |
 | 固定工作流输入或发布结果数据集        | [workflow_result.go](workflow_result.go)、[多来源映射](sources.go)                                                                                                                                                                                                                                                                                      |
 | 校对、检查覆盖、另存新版本            | [review.go](review.go)                                                                                                                                                                                                                                                                                                                                  |
 | 导出到七牛、生成标注列                | [export.go](export.go)、[Parquet 重写](internal/formats/lerobot/export.go)、[写入与回读](../../storage/kodo/results.go)                                                                                                                                                                                                                                 |
@@ -26,6 +26,8 @@
 
 ## 运行与交付契约
 
+控制台按工作台共享播放，记录实际操作人。普通录制通过 `GET /internal/datasets/{id}/preview/video` 按机位取得七牛只读地址和时间窗，浏览器按需读取并自动续签。签名允许读取完整分片，播放器按 Episode 定位。托管文件经摘要校验后返回 MP4。
+
 控制台使用同源会话，下列操作均在 `/internal/datasets` 下。校对与导出只开放给能读取结果及其录制的工作台成员。
 
 | 方法和相对路径        | 数据与约束                                                                                                                                                                                                                 |
@@ -35,7 +37,7 @@
 | `GET /result-targets` | 返回启用的结果存储根列表。                                                                                                                                                                                                 |
 | `PUT /{id}/export`    | 请求体 `{"connection_id":"所选结果存储编号"}`。同步回读核验后返回 `bucket`、`prefix`、`files`、`reused`、`bytes`。断线可再次提交同一目标，已确认文件不重写。                                                               |
 
-工作流受理时可填 `parallelism`（1–4，省略按 1，画布初始为 2）。每次最多 1000 条 Episode、4096 个展开步骤、32 MiB 运行计划，总时限 24 小时。同条最多保留 64 个标注，各 64 KiB。预览单段上限 120 秒、12 MiB，源媒体或导出源分片上限 128 MiB，Episode 索引单文件上限 32 MiB。超限时在源侧按标准录制目录拆批。续跑在原提交上增加 `resume_run_id` 并使用新的幂等键，服务端复核本人、相同输入修订、工作流版本、执行声明和依赖。结果未知时禁止续跑。
+工作流受理时可填 `parallelism`（1–4，省略按 1，画布初始为 2）。每次最多 1000 条 Episode、4096 个展开步骤、32 MiB 运行计划，总时限 24 小时。同条最多保留 64 个标注，各 64 KiB。工作流裁剪单段上限 120 秒、12 MiB，裁剪或导出源分片上限 128 MiB，Episode 索引单文件上限 32 MiB。超限时在源侧按标准录制目录拆批。续跑在原提交上增加 `resume_run_id` 并使用新的幂等键，服务端复核本人、相同输入修订、工作流版本、执行声明和依赖。结果未知时禁止续跑。
 
 转换中，列表和详情返回 `conversion`，包含 `input_format`、`revision`、`state`、`attempts` 和安全失败信息。失败后带 `Idempotency-Key` 调用 `POST /internal/datasets/{dataset_id}/conversion/retry`，正文为 `{"revision":"当前转换修订"}`。不允许切换输入。运行或读取时不重新转换。
 

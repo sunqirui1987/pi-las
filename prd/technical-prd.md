@@ -45,7 +45,7 @@ Dataset 只提供 LeRobot V3，转换中和失败时只展示原录制摘要，�
 
 ## 原始录制读取
 
-数据集根包负责成员授权、登记与事务协作，按工作台校验共享引用。参考既有视频型索引读取器按职责隔离 IO 和解析，避免为每个文件后缀复制一套登记服务。目录分页与对象修订放到 `api/service/dataset/internal/directory`，`internal/formats` 统一识别格式并按格式拆文件，`internal/formats/lerobot` 负责 Episode 索引、视频和轨迹引用，各读取器分别置于 internal/formats 下的 mcap、rosbag1、rosbag2、hdf5 和 sqlite3。MCAP 核验首尾记录与有界摘要，ROS 1 读取二进制文件头和索引位置，ROS 2 核对清单分片、时间和总量，HDF5 解析超级块和根对象地址，SQLite3 读取页结构和模式版本。api/storage/kodo 只提供按修订的有界字节区间，无权解释业务格式。预检展示首文件解析信息，未知字段保持空值。验收用各自的真实写入库生成小样本，并拒绝截断、签名伪造、越界偏移与清单引用错误。独立的预览裁剪、人工标注验证、交付清单分别放到 `internal/media`、`internal/review`、`internal/delivery`。拒绝来源冲突或签名不符的目录。预检返回识别结果和原始修订，绝不从目录名猜设备和时间。验收以各格式实际输入、错误签名、共享权限、对象换版与已有预览和导出回归为准。
+数据集根包负责成员授权、登记与事务协作，按工作台校验共享引用。参考既有视频型索引读取器按职责隔离 IO 和解析，避免为每个文件后缀复制一套登记服务。目录分页与对象修订放到 `api/service/dataset/internal/directory`，`internal/formats` 统一识别格式并按格式拆文件，`internal/formats/lerobot` 负责 Episode 索引、视频和轨迹引用，各读取器分别置于 internal/formats 下的 mcap、rosbag1、rosbag2、hdf5 和 sqlite3。MCAP 核验首尾记录与有界摘要，ROS 1 读取二进制文件头和索引位置，ROS 2 核对清单分片、时间和总量，HDF5 解析超级块和根对象地址，SQLite3 读取页结构和模式版本。api/storage/kodo 提供按修订的有界读取和视频对象签名，不解释录制索引。预检展示首文件解析信息，未知字段保持空值。验收用各自的真实写入库生成小样本，并拒绝截断、签名伪造、越界偏移与清单引用错误。独立的工作流裁剪、人工标注验证、交付清单分别放到 `internal/media`、`internal/review`、`internal/delivery`。拒绝来源冲突或签名不符的目录。预检返回识别结果和原始修订，绝不从目录名猜设备和时间。验收以各格式实际输入、错误签名、共享权限、对象换版与已有预览和导出回归为准。
 
 录制方可在 `meta/episodes/` 的 Episode Parquet 中提供可空字符串列 `pi_las/action_segments`，正文是包含 `start`、`end`、`skill` 和 `description` 的 JSON 数组。时间单位为该 Episode 从零开始的秒数，区间左闭右开，按时间顺序且互不重叠，允许留白。索引解析对单条记录限制 64 KiB、128 段，时长以帧数除以帧率为准；动作名称与说明去除首尾空白后必填，分别限制 128 和 1024 字节。无列、Parquet 空值、空字符串或空数组时没有分段。预览通过 `episode.action_segments` 返回结构化区间，沿用同一个索引分片及其修订。验收覆盖完整读取、空标注、重叠拒绝和分段修改后旧修订失效。
 
@@ -61,13 +61,19 @@ Dataset 只提供 LeRobot V3，转换中和失败时只展示原录制摘要，�
 
 数据集增加采集设备、录制时间与时长，原格式由服务端识别。设备登记使用现场时间和标识，云目录可由成员补充，未知保持空值。升级时只在已知旧结构上增列。数据集列表、详情和采集页须区分原件与工作流结果，不使用云对象修改时间或登记时间推断录制时间。
 
+## 七牛录制直链预览
+
+控制台 GET /internal/datasets/{dataset_id}/preview/video 只接受 episode、camera_key 和 input_revision。api/service/dataset/preview_video.go 解析实际来源、检查工作台成员、目录、机位、修订和当前绑定。对普通七牛录制，api/storage/kodo 复查对象后按下载域名或 S3 签发临时只读地址，播放器自动续签，工作台内无播放时限，不切换协议。返回禁止缓存的 JSON，包含 play_url、expires_at（Unix 秒）、from_seconds、to_seconds。签名允许在有效期内读取整个对象，包括同一分片中的相邻 Episode。撤权、换绑和对象变更阻止再次签发，不能收回已发出的地址。签名只进入当前播放器，不进入快照、回执或日志。封存和转换产物只返回核验过的 video/mp4，不将结果根用作录制根。
+
+沿用参考项目分离存储协议的方式，不缓存授权或凭证。api/service/dataset 仅在实时授权并重新列举后，按工作台、目录和完整对象修订复用有限的云端索引字节。frontend/src/features/datasets 按机位加载，使用浏览器 Range 和分片内时间偏移，同步时钟、逐帧与轨迹均使用 Episode 相对秒。验收覆盖非零起点、片尾、重播、多机位、过期重签、撤权和修订冲突、普通预览零视频正文读取、签名脱敏和工作流片段隔离。
+
 ## 多格式预览与工作流选数
 
 由数据集服务统一提供预览类型和 `GET /internal/datasets/{dataset_id}/preview`。云端容器重新授权、验修订后按页返回文件摘要。设备录制由 `api/service/capture/archive.go` 只提供已封存的 LeRobot 文件，下载为 ZIP。移除控制台原始分片回放路由，验收覆盖原片不可下载、封存轨迹可播放和损坏文件拒绝读取。详情页与工作流画布复用相同的预览组件。工作流仅接受就绪的 LeRobot 数据集，后台转换独立于执行计划。控制台通过 `POST /internal/datasets/{dataset_id}/conversion/retry` 提交失败修订，服务端校验成员、当前源授权、绑定与幂等回执。验收覆盖多格式索引、工作流选数、预览独立于执行及不兼容输入零派发。
 
 ## 设备录制回放
 
-预览按格式选取读取器。设备生成的 LeRobot 与云目录共用 Episode 索引，详情和工作流均使用 frontend/src/features/datasets/episode-preview.tsx。api/service/dataset 统一复核成员、工作台、共享登记、来源与 Episode 修订。托管的单 Episode 相机直接返回已编码的 MP4，工作流裁剪和云端视频仍按原有上限处理。内部接口 GET /internal/datasets/{dataset_id}/preview/trajectory 按 episode、input_revision 和 start 读取帧窗口。internal/formats/lerobot 按 info.json 和 Parquet 实际数值解析轨迹，限制单次返回的数值量，禁止请求自选文件路径。未解码的消息仅显示对应特征的长度。验收覆盖缺省动作、单轴、多轴、无相机、工作流回读、修订失效、撤销权限、损坏文件、窄屏和逐帧同步。读取沿用请求结算日志，禁止输出样本。
+预览按格式选取读取器。设备生成的 LeRobot 与云目录共用 Episode 索引，详情和工作流均使用 frontend/src/features/datasets/episode-preview.tsx。api/service/dataset 统一复核成员、工作台、共享登记、来源与 Episode 修订。托管封存和转换的单 Episode 相机核对摘要后返回已编码的同源 MP4。工作流继续在服务端按原有上限裁剪。内部接口 GET /internal/datasets/{dataset_id}/preview/trajectory 按 episode、input_revision 和 start 读取帧窗口。internal/formats/lerobot 按 info.json 和 Parquet 实际数值解析轨迹，限制单次返回的数值量，禁止请求自选文件路径。未解码的消息仅显示对应特征的长度。验收覆盖缺省动作、单轴、多轴、无相机、工作流回读、修订失效、撤销权限、损坏文件、窄屏和逐帧同步。读取沿用请求结算日志，禁止输出样本。
 
 ## 采集 API 控制台
 
@@ -235,8 +241,8 @@ Dataset 只提供 LeRobot V3，转换中和失败时只展示原录制摘要，�
 - `workflow` 校验拓扑，`worknode` 按 `steps[].key`、`template`、`bindings[]` 固定目标、来源与同条依赖位置。`compile.go` 检查静态值和来源，`assemble.go` 在提交前校验同条前序结果，`projection.go` 限制标注为 64 KiB，独立结果仍以 512 KiB 为上限。只有明确声明的确定性本地步骤可复用。内部片段仅按固定修订和机位授权生成。
 - 同源成员调用 `POST /internal/workflows/{workflow_id}/preflight` 获得可执行性、问题及可计算时的规模和比对值。预检不入队。运行仍从原入口提交，先查幂等回执，再重新编译并检查比对值，过期返回 409。运行阶段复核连接与契约修订。原子任务已成功时从回执投影，确定性失败与未知外发均禁止重派。人工续跑锁定本人原运行，以工作台复合外键和唯一索引限制一个直接后继。`make migrate` 在事务内核对来源、阻止未收束运行切换并保留原数据，旧画布不自动换版。
 - 内部算子任务保存类型化的 Episode 引用和其余映射值。算子 worker 在调用前经数据集服务将媒体引用转成仅在本次请求内存中使用的 MP4 数据 URI，对生成后的完整 JSON 运行与独立入口相同的业务校验；已记录上游编号的任务只查询原任务，不再次生成输入并提交。跨类型映射必须有显式适配，例如将已校验的物品实例 ID 列表转成动作算子的上下文文本。
-- `api/service/dataset/preview_video.go` 让预览与工作流共用两个视频处理名额。预览忙时立即返回，`api/service/operatortask/episode.go` 请求的后台裁剪在事务外等待名额，等待和读取共用 30 秒预算。取消或到期不得派发，等待后仍需核对录制与授权。验证并发占满、释放、取消和超时。路由测试在内存中生成共享同一视频的两条 Episode，逐帧检查裁剪边界。导出测试自行构造 Parquet 索引，验证写回后时间戳与标注。仓库不随附测试录制。
-- LeRobot V3 的视频分片可能包含多个 Episode；视频适配器必须依据索引交付获准 Episode 的片段。单独提供时间窗不足以限制对方读取整段原视频。复用预览的单机位裁剪，模型连接须支持 HTTPS 请求内联视频；未能安全交付目标片段的机位组合在预检中拦截。
+- `api/service/dataset/preview_video.go` 让托管文件预览与工作流共用两个视频处理名额。七牛录制直链不占名额，托管预览忙时立即返回，`api/service/operatortask/episode.go` 请求的后台裁剪在事务外等待名额，等待和读取共用 30 秒预算。取消或到期不得派发，等待后仍需核对录制与授权。验证并发占满、释放、取消和超时。路由测试在内存中生成共享同一视频的两条 Episode，逐帧检查裁剪边界。导出测试自行构造 Parquet 索引，验证写回后时间戳与标注。仓库不随附测试录制。
+- LeRobot V3 的视频分片可能包含多个 Episode；视频适配器必须依据索引交付获准 Episode 的片段。单独提供时间窗不足以限制对方读取整段原视频。工作流单独裁剪所选机位，模型连接须支持 HTTPS 请求内联视频；未能安全交付目标片段的机位组合在预检中拦截。
 
 ### Episode 字段绑定与节点结果
 

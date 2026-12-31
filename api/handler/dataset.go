@@ -62,8 +62,8 @@ type datasetConsole interface {
 	PreviewDataset(context.Context, string, int) (dataset.Preview, error)
 	// PreviewTrajectory 按 Episode、索引修订和起始帧读取状态与动作。
 	PreviewTrajectory(context.Context, string, int, string, int) (dataset.Trajectory, error)
-	// PreviewVideo 只返回指定修订中某个 Episode 的机位片段。
-	PreviewVideo(context.Context, string, dataset.VideoSelection) ([]byte, error)
+	// PreviewVideo 返回指定机位的限时播放信息或经校验的托管文件。
+	PreviewVideo(context.Context, string, dataset.VideoSelection) (dataset.VideoPlayback, error)
 }
 
 // DatasetHandler 提供控制台的共享数据集登记与浏览接口。

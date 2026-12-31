@@ -183,8 +183,8 @@ func (e s3Endpoint) objectAddress(grant Connection, key string) string {
 	return grant.S3Endpoint + httpbinding.EscapePath(path, false)
 }
 
-// presignTestMedia 签发只允许读取单个测试文件的 GET 请求，不要求浏览器另附请求头。
-func (e s3Endpoint) presignTestMedia(ctx context.Context, grant Connection, key string, ttl time.Duration) (string, error) {
+// presignGet 签发只允许读取单个对象的 GET 请求，不要求浏览器另附请求头。
+func (e s3Endpoint) presignGet(ctx context.Context, grant Connection, key string, ttl time.Duration) (string, error) {
 	address := e.objectAddress(grant, key) + "?X-Amz-Expires=" + strconv.Itoa(int(ttl.Seconds()))
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {

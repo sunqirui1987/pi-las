@@ -75,7 +75,7 @@ func (c *Client) UploadTestMedia(ctx context.Context, workspace string, root sto
 	if grant.DownloadDomain != "" {
 		return nativeDownloadURL(grant, key, time.Now().Add(testMediaTTL)), nil
 	}
-	address, err := endpoint.presignTestMedia(ctx, grant, key, testMediaTTL)
+	address, err := endpoint.presignGet(ctx, grant, key, testMediaTTL)
 	if err != nil {
 		return "", uploadFailure(grant, "upload_test_media", "sign_download", 0)
 	}

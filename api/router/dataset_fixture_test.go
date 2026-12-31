@@ -20,15 +20,16 @@ import (
 // datasetStorage 模拟分页、对象修订、存储中断和目录授权撤销；数据库仍使用真实 PostgreSQL。
 type datasetStorage struct {
 	// grants 用于通过管理路由动态创建授权的全目录验收。
-	grants    *store.KodoRepository
-	readRoot  *storage.Location
-	sourceMu  sync.RWMutex
-	listed    atomic.Int32
-	readCalls atomic.Int32
-	offline   atomic.Bool
-	revoked   atomic.Bool
-	objects   []storage.Object
-	bodies    map[string][]byte
+	grants      *store.KodoRepository
+	readRoot    *storage.Location
+	sourceMu    sync.RWMutex
+	listed      atomic.Int32
+	readCalls   atomic.Int32
+	objectReads atomic.Int32
+	offline     atomic.Bool
+	revoked     atomic.Bool
+	objects     []storage.Object
+	bodies      map[string][]byte
 }
 
 // episodeRow 对应 SDK 的 Episode 索引物理列。
@@ -221,6 +222,7 @@ func (s *datasetStorage) ReadStream(ctx context.Context, workspace string, locat
 
 // ReadSmall 模拟 Kodo 的有界读取，按上传修订查找内容。
 func (s *datasetStorage) ReadSmall(ctx context.Context, account string, location storage.Location, object storage.Object, limit int64) ([]byte, error) {
+	s.objectReads.Add(1)
 	if err := s.Verify(ctx, account, location, object); err != nil {
 		return nil, err
 	}
@@ -343,4 +345,15 @@ func (s *datasetStorage) ReadRange(ctx context.Context, workspace string, locati
 // SampleVideoURL 不允许合成数据集冒充已发布的公开短片。
 func (s *datasetStorage) SampleVideoURL(context.Context, string, storage.Location, storage.Object) (string, error) {
 	return "", storage.NoReadRoute()
+}
+
+// PlaybackURL 模拟按单对象签名，保留测试目录以核对多来源追加后的选择。
+func (s *datasetStorage) PlaybackURL(ctx context.Context, workspace string, location storage.Location, object storage.Object) (string, int64, error) {
+	if err := s.Verify(ctx, workspace, location, object); err != nil {
+		return "", 0, err
+	}
+	if !strings.HasPrefix(object.Key, location.Prefix+"videos/") || !strings.HasSuffix(object.Key, ".mp4") {
+		return "", 0, storage.NoReadRoute()
+	}
+	return "https://media.test/" + object.Key + "?token=private-test-token", 1900000000, nil
 }

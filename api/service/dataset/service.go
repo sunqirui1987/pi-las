@@ -39,6 +39,8 @@ type Repository interface {
 type Storage interface {
 	// ReadStream 在固定修订下读取有界原件，回调结果需等待末次校验通过。
 	ReadStream(context.Context, string, storage.Location, storage.Object, int64, func(io.Reader) error) error
+	// PlaybackURL 核对授权和对象修订后签发短期播放地址并返回失效的 Unix 秒。
+	PlaybackURL(context.Context, string, storage.Location, storage.Object) (string, int64, error)
 	// SampleVideoURL 只对已核验的单条公开样例签发限时 HTTPS 地址。
 	SampleVideoURL(context.Context, string, storage.Location, storage.Object) (string, error)
 	// UploadTestMedia 在授权根的独立子目录新增测试文件，只返回限时读取地址。
@@ -73,6 +75,7 @@ type DatasetService struct {
 	storage         Storage
 	writer          ResultWriter
 	recordings      RecordingReader
+	indexes         indexCache
 	videoSlots      chan struct{}
 	trajectorySlots chan struct{}
 }

@@ -292,7 +292,15 @@ export function getDatasetPreview(
   );
 }
 
-/** 从同源接口读取单个相机片段；允许切换机位时取消下载。 */
+/** 直链只存在当前播放器中，起止位置是分片内的绝对秒数。 */
+export type PlaybackLink = {
+  play_url: string;
+  expires_at: number;
+  from_seconds: number;
+  to_seconds: number;
+};
+
+/** 普通录制只读取播放信息，托管文件由网关校验摘要后提供正文。 */
 export async function getDatasetVideo(
   id: string,
   sample: PreviewSample,
@@ -308,7 +316,29 @@ export async function getDatasetVideo(
     endpoint() + "/" + encodeURIComponent(id) + "/preview/video?" + query,
     { signal },
   );
-  return response.blob();
+  if (response.headers.get("content-type")?.split(";")[0] === "video/mp4") {
+    return response.blob();
+  }
+  const link: PlaybackLink = await response.json();
+  const camera = sample.episode.cameras.find(
+    (entry) => entry.camera_key === cameraKey,
+  );
+  if (
+    !camera ||
+    link.from_seconds !== camera.from_seconds ||
+    link.to_seconds !== camera.to_seconds ||
+    !Number.isFinite(link.expires_at) ||
+    !/^https?:\/\//.test(link.play_url)
+  ) {
+    throw new Error("视频播放信息无效，请刷新录制列表。");
+  }
+  if (
+    window.location.protocol === "https:" &&
+    link.play_url.startsWith("http:")
+  ) {
+    throw new Error("请管理员为当前录制配置 HTTPS 下载域名。");
+  }
+  return link;
 }
 
 /** 每项校对只修改原 Episode 下的一个输出，不信任客户端提供的新字段。 */

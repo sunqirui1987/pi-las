@@ -170,7 +170,6 @@ func (s *TaskService) workflowInput(ctx context.Context, task entity.OperatorTas
 			Episode:     int(media.Episode),
 			Camera:      camera,
 			Revision:    sample.Revision,
-			WaitForSlot: true,
 			WindowStart: call.WindowStart,
 			WindowEnd:   call.WindowEnd,
 		}
@@ -179,7 +178,7 @@ func (s *TaskService) workflowInput(ctx context.Context, task entity.OperatorTas
 			dispatch.SampleVideoURL, err = s.datasets.SampleVideoURL(ctx, media.DatasetID, selection)
 			return err
 		}
-		clip, err := s.datasets.PreviewVideo(ctx, media.DatasetID, selection)
+		clip, err := s.datasets.WorkflowClip(ctx, media.DatasetID, selection)
 		if err == nil && len(clip) == 0 {
 			return forbiddenEpisode()
 		}
