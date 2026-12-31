@@ -1,8 +1,8 @@
 // 本文件保存结果数据集的固定录制索引。
 package entity
 
-// DatasetResult 持久化共享结果，不包含私有运行编号或操作人。
-type DatasetResult struct {
+// DatasetVersion 持久化共享结果，不包含私有运行编号或操作人。
+type DatasetVersion struct {
 	WorkspaceID string  `gorm:"column:workspace_id;type:text;primaryKey;not null"`
 	DatasetID   string  `gorm:"column:dataset_id;type:text;primaryKey;not null"`
 	Snapshot    []byte  `gorm:"column:snapshot;type:jsonb;not null"`
@@ -10,4 +10,4 @@ type DatasetResult struct {
 }
 
 // TableName 返回结果索引表名。
-func (DatasetResult) TableName() string { return "pilas_dataset_results" }
+func (DatasetVersion) TableName() string { return "pilas_dataset_versions" }

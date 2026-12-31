@@ -10,6 +10,7 @@ import (
 
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
+	"github.com/sunqirui1987/pi-las/api/service/internal/cloudfile"
 	"github.com/sunqirui1987/pi-las/api/storage"
 )
 
@@ -58,13 +59,16 @@ func (s *Service) SharedFile(ctx context.Context, workspace, id string, object s
 	if err != nil {
 		return nil, err
 	}
-	return s.repo.FileBody(ctx, entity.CaptureFile{
-		WorkspaceID: workspace,
-		RecordingID: row.ID,
-		Path:        path,
-		Digest:      object.Hash,
-		Size:        object.Size,
-	})
+	files, err := s.files(ctx, row)
+	if err != nil {
+		return nil, err
+	}
+	for _, file := range files {
+		if file.Path == path && file.Size == object.Size && file.Digest == object.Hash {
+			return cloudfile.Read(ctx, s.cloud, workspace, file.CloudFile)
+		}
+	}
+	return nil, conflict()
 }
 
 // Download 通过共享引用或个人归属授权，逐文件打包，仅交付完整 LeRobot 目录。
@@ -89,7 +93,7 @@ func (s *Service) Download(ctx context.Context, id string, shared bool, start fu
 	}
 	archive := zip.NewWriter(start())
 	for _, file := range files {
-		data, err := s.repo.FileBody(ctx, file)
+		data, err := cloudfile.Read(ctx, s.cloud, row.WorkspaceID, file.CloudFile)
 		if err != nil {
 			return err
 		}

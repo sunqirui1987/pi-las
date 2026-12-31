@@ -99,7 +99,6 @@ func Run(ctx context.Context, configPath string, force, dev bool) (err error) {
 	bindings := store.NewOperatorBindingRepository(modelConnections, lake)
 	receipts := store.NewReceiptRepository(database)
 	captures := store.NewCaptureRepository(database)
-	recordings := capture.NewService(captures, cfg.ROS2.DomainID)
 	videoModel := chatcompletions.NewVideoModel(modelConnections, modelconnection.NewHTTPClient())
 	registry := store.NewOperatorRegistry(database)
 	lakeClient := las.NewClient(lake, modelconnection.NewHTTPClient(), net.DefaultResolver)
@@ -125,8 +124,10 @@ func Run(ctx context.Context, configPath string, force, dev bool) (err error) {
 		return gatewayFailure(err, "configure_storage_repository", "assembly_failed", "")
 	}
 	objects := kodo.NewClient(grants)
+	writer := kodo.NewResultWriter(grants)
+	recordings := capture.NewService(captures, writer, cfg.ROS2.DomainID)
 	repository := store.NewDatasetRepository(database)
-	datasets := dataset.NewDatasetService(repository, objects, kodo.NewResultWriter(grants), recordings)
+	datasets := dataset.NewDatasetService(repository, objects, writer, recordings)
 	datasetHandler := handler.NewDatasetHandler(datasets, receipts)
 	tasks := operatortask.NewTaskService(taskCatalog, bindings, store.NewOperatorTaskRepository(database), accounts, tokens, datasets)
 	nodes, err := worknode.NewService(tasks, published)
@@ -173,7 +174,8 @@ func Run(ctx context.Context, configPath string, force, dev bool) (err error) {
 	workers := taskqueue.NewPool(queue, tasks, runs, cfg.TaskConcurrency)
 	process := ros2.NewProcess(cfg.ROS2.Runtime, cfg.ROS2.DomainID)
 	receivers := capture.NewReceiver(captures, recordings, database, process)
-	return serveStack(ctx, server, listener, workerGroup{workers, receivers}, frontend)
+	conversions := dataset.NewConversionWorker(datasets, accounts)
+	return serveStack(ctx, server, listener, workerGroup{workers, receivers, conversions}, frontend)
 }
 
 // gatewayFailure 补充入口操作，保留依赖已提供的诊断。detail 只接受已审计的本地文案。

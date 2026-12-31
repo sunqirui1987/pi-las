@@ -1,9 +1,10 @@
-// 本文件只向共享工作台成员提供启用的结果根，读源不具备写权限。
+// 本文件只向成员和已授权的采集提供启用的结果根，读源不具备写权限。
 package store
 
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
@@ -17,6 +18,14 @@ import (
 func (r *KodoRepository) resultGrants(ctx context.Context, workspace string) *gorm.DB {
 	query := r.database.Session(ctx).Model(&entity.KodoConnection{}).
 		Where("workspace_id = ? AND purpose = ? AND disabled = ?", workspace, storage.Result, false)
+	if device, err := auth.RequireDevice(ctx); err == nil && device.WorkspaceID == workspace {
+		db := r.database.Session(ctx)
+		enabled := db.Model(&entity.User{}).Select("id").Where("disabled = ?", false)
+		active := db.Model(&entity.Capture{}).Select("id").
+			Where("workspace_id = ? AND id = ? AND owner IN (?)", workspace, device.Subject, enabled).
+			Where("state IN ? AND expires_at > ?", []string{"RECEIVING", "STOPPING"}, time.Now())
+		return query.Where("EXISTS (?)", active)
+	}
 	actor, err := auth.RequireMember(ctx)
 	if err != nil || actor.WorkspaceID != workspace {
 		return query.Where("FALSE")
@@ -52,5 +61,16 @@ func (r *KodoRepository) ResultConnection(ctx context.Context, workspace string,
 	if err != nil {
 		return kodo.Connection{}, err
 	}
-	return kodo.Connection{WorkspaceID: workspace, Location: root, Purpose: storage.Result, S3Endpoint: row.S3Endpoint, AccessKey: keys.AccessKey, SecretKey: keys.SecretKey}, nil
+	grant := kodo.Connection{
+		WorkspaceID: workspace,
+		Location:    root,
+		Purpose:     storage.Result,
+		S3Endpoint:  row.S3Endpoint,
+		AccessKey:   keys.AccessKey,
+		SecretKey:   keys.SecretKey,
+	}
+	if device, err := auth.RequireDevice(ctx); err == nil {
+		grant.AllowedPrefix = storage.CapturePrefix(device.Subject)
+	}
+	return grant, nil
 }

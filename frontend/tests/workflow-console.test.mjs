@@ -571,42 +571,19 @@ test("导入失败区分事务回滚和未确认的创建结果", async (t) => {
   assert.equal(calls.filter((c) => c.key === submit).length, 2);
 });
 
-/** 非视频源也通过相同的工作流预览入口读取文件摘要。 */
-test("画布读取 MCAP 容器和 ROS 话题清单", async (t) => {
-  editor(t, {
-    "GET /internal/datasets": {
-      items: [
-        {
-          dataset_id: "d",
-          name: "抓取",
-          format: "MCAP",
-          source: "KODO",
-          preview_kind: "containers",
-        },
-      ],
-    },
-    "GET /internal/datasets/d/preview": {
-      format: "MCAP",
-      samples: [],
-      page: 1,
-      page_size: 20,
-      total: 1,
-      containers: [{ name: "demo.mcap", size: 5024, detail: "MCAP 录制" }],
-      topics: [
-        {
-          name: "/camera",
-          type: "sensor_msgs/msg/Image",
-          encoding: "cdr",
-          samples: 17,
-        },
-      ],
-    },
-  });
-  await screen.findByLabelText("运行概览");
-  await click("添加节点");
-  await click("输入与输出");
-  await click("数据集预览");
-  await screen.findByText("demo.mcap");
-  await screen.findByText(/即可生成 LeRobot V3/);
-  screen.getByRole("table", { name: "ROS 2 话题清单" });
+/** 等待转换的目录不能作为工作流输入。 */
+test("工作流预览只接受已就绪的数据集", async (t) => {
+  const { isReadableDataset } =
+    await import("../src/adapters/datasets/datasets.ts");
+  const raw = { source: "KODO", preview_kind: "containers", format: "MCAP" };
+  assert.equal(isReadableDataset(raw), false);
+  assert.equal(
+    isReadableDataset({
+      ...raw,
+      preview_kind: "episodes",
+      format: "LEROBOT_V3",
+      conversion: { state: "READY" },
+    }),
+    true,
+  );
 });

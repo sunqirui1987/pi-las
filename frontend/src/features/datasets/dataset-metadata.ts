@@ -20,6 +20,14 @@ export function statusLabel(item: Dataset) {
   if (item.source === "UNBOUND") {
     return "待绑定";
   }
+  switch (item.conversion?.state) {
+    case "QUEUED":
+      return "等待转换";
+    case "RUNNING":
+      return "转换中";
+    case "FAILED":
+      return "转换失败";
+  }
   if (item.format && item.format !== "LEROBOT_V3") {
     return "原始录制";
   }

@@ -12,16 +12,15 @@ import (
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
+	"github.com/sunqirui1987/pi-las/api/service/internal/cloudfile"
 )
 
 // Repository 与幂等仓储共享事务，设备写入在锁定录制后进行。
 type Repository interface {
-	// SaveFiles 与封存状态原子提交生成文件。
+	// SaveFiles 与封存状态原子提交生成文件索引。
 	SaveFiles(context.Context, []entity.CaptureFile) error
 	// Files 只读取已授权录制的文件索引。
 	Files(context.Context, entity.Capture) ([]entity.CaptureFile, error)
-	// FileBody 按固定文件修订读取正文。
-	FileBody(context.Context, entity.CaptureFile) ([]byte, error)
 	// Control 按发起人和当前状态提交订阅启停意图。
 	Control(context.Context, auth.Identity, string, string, string) error
 	// CreateCapture 限额内创建单次授权。
@@ -40,8 +39,6 @@ type Repository interface {
 	Parts(context.Context, entity.Capture) ([]entity.CapturePart, error)
 	// AddPart 持久化已校验的分片。
 	AddPart(context.Context, *entity.CapturePart) error
-	// Payload 提取已授权分片的原始报文并校验摘要。
-	Payload(context.Context, entity.CapturePart) ([]byte, error)
 	// SharedRecording 查询仍由共享数据集引用的封存原件。
 	SharedRecording(context.Context, string, string) (entity.Capture, error)
 }
@@ -50,12 +47,18 @@ type Repository interface {
 type Service struct {
 	builders chan struct{}
 	repo     Repository
+	cloud    cloudfile.Store
 	domainID int
 }
 
 // NewService 注入网关已有的工作台事务仓储。
-func NewService(repo Repository, domainID int) *Service {
-	return &Service{builders: make(chan struct{}, 2), repo: repo, domainID: domainID}
+func NewService(repo Repository, cloud cloudfile.Store, domainID int) *Service {
+	return &Service{
+		builders: make(chan struct{}, 2),
+		repo:     repo,
+		cloud:    cloud,
+		domainID: domainID,
+	}
 }
 
 // Summary 为成员提供可刷新进度，不含凭证、原始样本和授权摘要。

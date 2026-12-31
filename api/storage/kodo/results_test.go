@@ -79,6 +79,14 @@ func TestResultRecovery(t *testing.T) {
 	if _, err := writer.WriteResult(ctx, "workspace", root, "../input", nil); err == nil {
 		t.Fatal("路径越界")
 	}
+	grant.target.AllowedPrefix = storage.CapturePrefix("rec_test")
+	if _, err := writer.ReadResult(ctx, "workspace", root, key, 4); err == nil {
+		t.Fatal("设备不能回读其他录制")
+	}
+	if _, err := writer.WriteResult(ctx, "workspace", root, key, []byte("test")); err == nil {
+		t.Fatal("设备不能写入其他录制")
+	}
+	grant.target.AllowedPrefix = ""
 	grant.target.Purpose = ""
 	if _, err := writer.WriteResult(ctx, "workspace", root, key, nil); err == nil || writes != 1 || requests != 4 {
 		t.Fatal("错误用途或重入触发了额外网络请求")

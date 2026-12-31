@@ -138,7 +138,7 @@ func TestWorkflowDatasetPassthrough(t *testing.T) {
 	}
 	requireStatus(t, accountCall(routes, http.MethodGet, consoleDatasets+"/"+input+"/preview", other, "", ""), http.StatusOK)
 	var remaining int64
-	err := db.WithContext(ctx).Model(&entity.DatasetResult{}).
+	err := db.WithContext(ctx).Model(&entity.DatasetVersion{}).
 		Where("workspace_id = ? AND dataset_id = ?", domain.WorkspaceID, finished.ResultID).Count(&remaining).Error
 	if err != nil || remaining != 0 {
 		t.Fatalf("删除登记应同时移除固定结果索引：%d，%v", remaining, err)

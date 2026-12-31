@@ -74,6 +74,7 @@ func registerConsole(mux *http.ServeMux, origin string, handlers Handlers) {
 	mux.Handle("GET /internal/datasets/{dataset_id}", protected(datasets.Detail))
 	mux.Handle("PATCH /internal/datasets/{dataset_id}", protected(datasets.Update))
 	mux.Handle("DELETE /internal/datasets/{dataset_id}", protected(datasets.Delete))
+	mux.Handle("POST /internal/datasets/{dataset_id}/conversion/retry", protected(datasets.RetryConversion))
 	mux.Handle("POST /internal/datasets/{dataset_id}/binding", protected(datasets.BindDirectory))
 	mux.Handle("GET /internal/datasets/{dataset_id}/preview", protected(datasets.PreviewDataset))
 	mux.Handle("GET /internal/datasets/{dataset_id}/preview/trajectory", protected(datasets.PreviewTrajectory))

@@ -69,3 +69,20 @@ func TestRejectInvalidSamples(t *testing.T) {
 		t.Fatal("无共同时间区间时不应生成文件")
 	}
 }
+
+// TestNoSharedClock 即使间隔小于一帧，无交集的通道也不能拼接成训练样本。
+func TestNoSharedClock(t *testing.T) {
+	var channels []*Channel
+	for key, start := range map[string]int64{"a": 0, "b": 150000000} {
+		c := &Channel{Key: key, Hz: 10}
+		for _, stamp := range []int64{start, start + 100000000} {
+			if err := c.Add(stamp, Sample{Names: []string{"force"}, Values: []float64{1}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		channels = append(channels, c)
+	}
+	if _, err := Build(t.Context(), "arm", "test", channels); err == nil {
+		t.Fatal("无交集的通道不得生成帧")
+	}
+}

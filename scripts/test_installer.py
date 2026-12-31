@@ -253,15 +253,29 @@ case "$1 $2" in
     'compose pull')
         exit "${PULL_STATUS:-0}"
         ;;
+    'volume inspect')
+        volume=${@: -1}
+        echo "${VOLUME_OWNER:-${volume%_*}}/${volume##*_}"
+        ;;
     'compose exec')
-        if [[ $* == *pg_dump* ]]; then
+        if [[ $* == *'api python3 -' ]]; then
+            cat >/dev/null
+        elif [[ $* == *'web node'* ]]; then
+            cat >/dev/null
+            exit "${WEB_STATUS:-0}"
+        elif [[ $* == *pg_isready* ]]; then
+            exit "${DB_STATUS:-0}"
+        elif [[ $* == *pg_dump* ]]; then
             echo database
         else
             grep -qx database
         fi
         ;;
     'compose run')
-        if [[ $* == *'tar prepare'* ]]; then
+        if [[ $* == *'admin recover-admin' ]]; then
+            cat >/dev/null
+            exit "${RECOVERY_STATUS:-0}"
+        elif [[ $* == *'tar prepare'* ]]; then
             tar -C "$KEYS" -cf - .
         else
             exit "${MIGRATE_STATUS:-0}"
@@ -318,6 +332,79 @@ esac
         self.assertEqual(self.panel("2").returncode, 0)
         self.assertIn("compose up -d --wait", self.log.read_text())
         self.assertEqual(self.panel().returncode, 0)
+
+    def test_recovery_prompts(self):
+        """确认失败或输入不一致时不执行恢复，凭证只经标准输入传入。"""
+        self.prepare_panel()
+        password = "test-$-value'!#"
+        email = "new-admin@example.test"
+        form = f"\n{email}\n{password}\n"
+        for suffix in ("different\n", password + "\nn\n", password + "\n"):
+            self.assertNotEqual(self.panel("admin", keys=form + suffix).returncode, 0)
+            self.assertEqual(self.log.read_text(), "")
+        result = self.panel(keys="8\n" + form + password + "\ny\n0\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("管理员登录信息已更新", result.stdout)
+        self.assertNotIn("账号管理", result.stdout)
+        self.assertNotIn("首位管理员", result.stdout)
+        calls = self.log.read_text()
+        self.assertEqual(calls.strip(), "compose run --rm --no-deps -T admin recover-admin")
+        self.assertNotIn(password, calls + result.stdout + result.stderr)
+        self.assertNotIn(email, calls)
+        self.env["RECOVERY_STATUS"] = "1"
+        result = self.panel("admin", keys=form + password + "\ny\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("已更新", result.stdout)
+        for action in ("users", "passwd", "add-user", "reset-password", "disable-user", "enable-user", "add-admin"):
+            self.assertEqual(self.panel(action).returncode, 2)
+
+    def test_diagnostics(self):
+        """自检汇总故障，其他诊断保持只读且仅面向当前项目。"""
+        self.prepare_panel()
+        for operation in ("9", "16", "17", "18", "19", "20"):
+            self.assertEqual(self.panel(operation).returncode, 0)
+        self.env["DB_STATUS"] = "1"
+        result = self.panel("doctor")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("数据库未就绪", result.stderr)
+        self.assertIn("控制台和网关健康检查通过", result.stdout)
+        calls = self.log.read_text()
+        self.assertIn("compose exec -T api python3 -", calls)
+        self.assertIn("compose stats --no-stream", calls)
+        self.assertIn("compose logs --tail=50 web", calls)
+        self.assertNotIn("compose up", calls)
+
+    def test_maintenance_guards(self):
+        """菜单和直接入口均可取消，卸载和重装始终保留卷。"""
+        self.prepare_panel()
+        for action in ("21", "uninstall", "23", "delete"):
+            self.assertNotEqual(self.panel(action, keys="n\n").returncode, 0)
+        self.assertEqual(self.log.read_text(), "")
+        self.assertEqual(self.panel("22", keys="y\n").returncode, 0)
+        self.assertEqual(self.panel("reinstall", keys="y\n").returncode, 0)
+        calls = self.log.read_text()
+        self.assertIn("compose down\n", calls)
+        self.assertIn("compose up -d --force-recreate", calls)
+        self.assertNotIn("volume rm", calls)
+        self.assertNotIn("--volumes", calls)
+
+    def test_purge_guards(self):
+        """项目名、二次确认、卷归属或备份不匹配时拒绝删除。"""
+        self.prepare_panel()
+        settings = (self.target / ".env").read_text()
+        project = settings.split("COMPOSE_PROJECT_NAME=")[1].splitlines()[0]
+        answers = project + "\ny\n"
+        self.assertNotEqual(self.panel("purge", keys=project + "\nn\n").returncode, 0)
+        self.env["VOLUME_OWNER"] = "another-project"
+        self.assertNotEqual(self.panel("purge", keys=answers).returncode, 0)
+        self.assertNotIn("compose stop", self.log.read_text())
+        del self.env["VOLUME_OWNER"]
+        (self.root / "keys/model.key").unlink()
+        result = self.panel("purge", keys=answers)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("密钥备份不完整", result.stderr)
+        self.assertNotIn("compose down", self.log.read_text())
+        self.assertNotIn("volume rm", self.log.read_text())
 
     def test_upgrade(self):
         """再次查询最新发布，验证停机顺序、备份、私有文件和项目名。"""

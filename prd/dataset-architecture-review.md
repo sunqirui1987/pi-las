@@ -1,33 +1,52 @@
 # Dataset 架构与验收
 
-数据集登记管理原件，工作流处理 Episode，交付统一为 LeRobot V3。要将一份云端录制转为训练数据，可以直接连接工作流的输入与输出。选择多份录制时，通过追加节点确定先后次序。具体格式、时间要求和限制见[输入说明](hardware-api.md#转换为-lerobot-v3)。
+原始容器在登记后转换一次。工作流、预览和交付都消费 LeRobot V3。设备采集与云端转换共用一套写入器。具体消息类型、时钟和大小限制见[输入要求](hardware-api.md#转换为-lerobot-v3)。
 
 ```mermaid
 flowchart LR
-    raw["MCAP / DB3 / ROS 1 bag / HDF5"] --> decode["工作流读取通道和时钟"]
-    device["设备 API / ROS 2 订阅"] --> seal["封存"]
-    decode --> writer["LeRobot V3 写入器"]
-    seal --> writer
-    writer --> episodes["Episode 索引"]
-    cloud["云端 LeRobot V3"] --> episodes
-    episodes --> run["直接输出或运行算子"]
-    run --> snapshot["共享结果与校对版本"]
-    snapshot --> export["导出 LeRobot V3"]
+    raw["MCAP / ROS 2 DB3 / ROS 1 bag / HDF5"] --> recording["录制与目录修订"]
+    recording --> job["后台转换任务"]
+    job --> files["七牛云 LeRobot 文件"]
+    files --> dataset["就绪的 LeRobot V3 数据集"]
+    device["设备 API / ROS 2"] --> seal["封存"]
+    seal --> dataset
+    cloud["云端 LeRobot V3"] --> dataset
+    dataset --> preview["Episode 预览"]
+    dataset --> workflow["工作流运行"]
+    workflow --> versions["结果及校对版本"]
+    versions --> export["LeRobot V3 交付"]
 ```
 
-## 数据存在哪里
+## 持久化边界
 
-| 阶段       | 保存内容                                                                     | 代码入口                                                                                                                                                               |
-| ---------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 云端登记   | 原始格式、授权目录、已知设备与时间。浏览原始容器时显示摘要                   | [格式预检](../api/service/dataset/internal/formats/inspect.go)                                                                                                         |
-| 设备封存   | 网关保存生成的 LeRobot 文件，个人下载和共享登记分别授权                      | [封存](../api/service/capture/seal.go)、[文件读取](../api/service/capture/archive.go)                                                                                  |
-| 工作流读取 | 标准目录直接读。其他容器在请求内转为 LeRobot，临时文件用后删除               | [打开录制](../api/service/dataset/normalized.go)、[转换](../api/service/dataset/internal/formats/convert.go)、[共享写入器](../api/service/internal/lerobot/episode.go) |
-| 运行与发布 | 运行私有信息包含输入绑定和取片映射。共享结果仅保留样本索引、来源、修订和标注 | [运行输入与结果快照](../api/service/dataset/workflow_result.go)                                                                                                        |
-| 显式导出   | 单来源写一个目录，多来源分别写入独立子目录，最后回读核验并写完成清单         | [导出](../api/service/dataset/export.go)、[读取交付文件](../api/service/dataset/README.md#使用导出文件)                                                                |
+| 对象                                                     | 责任与约束                                                                                                                                                              |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Recording](../api/model/entity/recording.go)            | 保存需要转换的源目录、原始格式和完整清单修订。修订覆盖位置和对象版本。同一工作台登记相同修订时复用。                                                                    |
+| [ConversionTask](../api/model/entity/conversion_task.go) | 记录操作人、状态、尝试次数、租约和失败原因。多个登记可以等待同一次转换。                                                                                                |
+| [DatasetFile](../api/model/entity/dataset_file.go)       | 每个生成文件记录连接、空间、前缀、对象键、长度和摘要。正文保存在七牛。转换成功之前没有部分产物可见。                                                                    |
+| [Dataset](../api/model/entity/dataset.go)                | 登记入口保留名称和来源。直接引用已校验的云端目录、设备封存或已转换的产物。尚未就绪的登记只能查看原件摘要。                                                              |
+| [DatasetVersion](../api/model/entity/dataset_version.go) | 每次工作流发布或校对另存形成独立登记，快照保留原始 Episode、修订和标注。多来源另有[版本来源表](../api/model/entity/dataset_version_source.go)，私有运行信息留在工作流。 |
 
-## 需要持续守住的边界
+## 转换、恢复和复用
 
-- **换绑不改旧结果。** 将 A 与 B 追加为 R，再给 A 换目录。R 和新 A 可以正序或反序追加。结果用 `source_key` 区分三个位置，`dataset_id` 保留登记身份。执行取片仍校验工作台和当前授权。[回归测试](../api/router/workflow_rebind_test.go)
-- **不替换原件。** 共享结果依赖原始位置和修订。撤销授权后停止读取。原始对象重新上传后，旧修订不能继续导出。需要脱离原件时先导出完整目录。[路由测试](../api/router/capture_test.go)
-- **输入能力有边界。** 能识别文件头不保证能生成训练数据。预检要读取通道、数值、时间轴和必要机位。校验失败应指出对应输入，不创建算子任务。[格式边界测试](../api/service/dataset/internal/formats/convert_test.go)
-- **读取成本。** 原始容器的转换结果没有跨请求缓存，预检、复核、取片和导出可能重复解码。反复使用时可将已导出的 LeRobot 目录授予录制读取权限后重新登记。
+1. 登记、首次绑定或换绑时复核目录。原始容器的目录引用与待转换任务一起入库。直接输入 LeRobot 时读取索引和实际帧，拒绝损坏文件。
+2. [网关后台循环](../api/service/dataset/conversion.go)按工作台领取任务，QUEUED 进入 RUNNING。每个网关串行处理，每次转换限时五分钟，租约六分钟。进程退出后由下一次领取接管过期任务。
+3. [转换器](../api/service/dataset/internal/formats/convert.go)在事务外核对清单、通道和共同时间范围。[校验器](../api/service/dataset/internal/formats/lerobot/frames.go)读取实际帧，核对全局与局部序号、时间戳、任务编号和向量。提交前再查操作人、目录和租约。
+4. [仓储](../api/store/conversion.go)在七牛上传、回读并校验全部文件后，将索引与 READY 状态一起提交。转换失败进入 FAILED，成员可在详情重试。原件修订变化需要重新登记。数据库提交失败时事务整体回滚，过期后重领。
+5. 读取时复核原目录授权。已转换文件与源目录后续修改相互独立，读取不会触发重算。直接引用云端 LeRobot 的结果仍依赖源文件及统计修订。回收派生文件索引前检查所有登记和版本引用。删除登记不会删除云端对象。
+
+## 云端存储与恢复
+
+在「存储管理」启用一个七牛结果目录，授予该目录读取和写入权限。没有可用目录或存在多个启用目录时，自动写入会停止。已发布文件按原连接和路径读取。停用连接或更换目录会阻止后续读取。
+
+- 设备原始报文保存在 `managed/captures/<录制编号>/parts/`，设备只可访问自己的录制。封存文件写入同一录制下的 `lerobot/`。
+- 后台转换写入 `managed/datasets/<录制修订>/`。云端原生 LeRobot V3 保留原目录引用。
+- [读写服务](../api/service/internal/cloudfile/cloudfile.go)逐对象核验长度和 SHA-256。写入中断后，同内容对象可复用，遇到不同内容会停止。未提交的对象不对工作台发布，可能继续占用云端空间。请勿对仍被引用的目录设置过期删除。
+- PostgreSQL 中三张文件表只保存索引。旧表为空时由显式迁移移除正文列。若仍有文件，迁移拒绝执行，避免数据丢失。
+
+## 验收入口
+
+- [转换与导出](../api/router/capture_test.go)覆盖四种输入、缺少帧率、重试回执、重建服务、预览、导出与重新登记。
+- [租约与轨迹](../api/router/conversion_test.go)覆盖并发领取、过期接管、失败回滚、跨工作台隔离、共享产物引用、截断分片与统计变更。
+- [换绑与追加](../api/router/workflow_rebind_test.go)验证同一登记的不同绑定可分别追溯。多来源交付按 [完成清单](../api/service/dataset/README.md#使用导出文件) 中的来源键定位。
+- [云端验收](../api/router/cloud_storage_test.go)通过 `go test -tags cloudtest -count=1 -run '^TestCloudStorage$' ./api/router` 显式运行。需配置测试 PostgreSQL 的 `PILAS_TEST_DATABASE_URL` 和本机 `configs/acceptance.yaml` 的 `result`。使用临时 schema，向随机子目录上传合成测力分片、封存文件和测试 MCAP 的转换产物，完成后云端样本保留。

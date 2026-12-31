@@ -35,15 +35,16 @@ func (r *DatasetRepository) InsertWorkflowResult(
 	if err := r.InsertDataset(ctx, workspace, item); err != nil {
 		return err
 	}
-	row := entity.DatasetResult{WorkspaceID: workspace, DatasetID: item.ID, Snapshot: payload}
+	row := entity.DatasetVersion{WorkspaceID: workspace, DatasetID: item.ID, Snapshot: payload}
 	if err := r.database.Session(ctx).Create(&row).Error; err != nil {
 		return databaseError("写入固定录制索引", err)
 	}
 	for id, location := range sources {
-		source := entity.DatasetResultSource{
+		source := entity.DatasetVersionSource{
 			WorkspaceID:  workspace,
 			ResultID:     item.ID,
 			SourceID:     id,
+			ArtifactID:   artifactID(location),
 			ConnectionID: location.ConnectionID,
 			Bucket:       location.Bucket,
 			Prefix:       location.Prefix,
@@ -107,12 +108,12 @@ func (r *DatasetRepository) CheckWorkflowBinding(ctx context.Context, workspace,
 
 // resultIDs 查询当前工作台的固定结果登记，供目录标记和换绑检查使用。
 func (r *DatasetRepository) resultIDs(ctx context.Context, workspace string) *gorm.DB {
-	return r.database.Session(ctx).Model(&entity.DatasetResult{}).Where("workspace_id = ?", workspace).Select("dataset_id")
+	return r.database.Session(ctx).Model(&entity.DatasetVersion{}).Where("workspace_id = ?", workspace).Select("dataset_id")
 }
 
 // resultSources 只读取指定工作台结果的不可变目录，缺失时拒绝使用空目录。
 func (r *DatasetRepository) resultSources(ctx context.Context, workspace, id string) (map[string]storage.Location, error) {
-	var rows []entity.DatasetResultSource
+	var rows []entity.DatasetVersionSource
 	err := r.database.Session(ctx).Where("workspace_id = ? AND dataset_id = ?", workspace, id).Find(&rows).Error
 	if err != nil {
 		return nil, databaseError("读取录制来源", err)
@@ -123,6 +124,7 @@ func (r *DatasetRepository) resultSources(ctx context.Context, workspace, id str
 	sources := make(map[string]storage.Location, len(rows))
 	for _, row := range rows {
 		sources[row.SourceID] = storage.Location{
+			Artifact:     artifactValue(row.ArtifactID),
 			ConnectionID: row.ConnectionID,
 			Bucket:       row.Bucket,
 			Prefix:       row.Prefix,

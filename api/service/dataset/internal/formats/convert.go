@@ -29,7 +29,7 @@ func invalidFormat(message string) error {
 	return domain.Problem("INVALID_INPUT", "format", message)
 }
 
-// Convert 在当前请求内组装完整的 LeRobot 文件，任何通道失败都不返回半成品。
+// Convert 在后台任务中组装完整的 LeRobot 文件，任何通道失败都不返回半成品。
 func Convert(ctx context.Context, reader Reader, workspace string, root storage.Location, report Report, objects []storage.Object) (map[string][]byte, error) {
 	var meta metadata
 	files := make(map[string]storage.Object, len(objects))

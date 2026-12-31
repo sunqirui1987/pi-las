@@ -50,7 +50,7 @@ func (s *DatasetService) authorizeResult(ctx context.Context, workspace string, 
 			_, err := s.recordings.SharedFiles(ctx, workspace, id)
 			return err
 		}
-		return s.storage.AuthorizeRead(ctx, workspace, snapshot.Location)
+		return s.storage.AuthorizeRead(ctx, workspace, snapshot.Location.Original())
 	}
 	_, err := s.verifySources(ctx, workspace, snapshot, "")
 	return err

@@ -225,7 +225,7 @@ func (row workflowRunReceipt) view() entity.WorkflowRun {
 // receiptScope 在查询回执的同一快照核对工作台内的结果索引。
 func (r *WorkflowRunRepository) receiptScope(tx *gorm.DB, scope flowrun.Scope) *gorm.DB {
 	runTable := (entity.WorkflowRun{}).TableName()
-	result := tx.Model(&entity.DatasetResult{}).Select("1").
+	result := tx.Model(&entity.DatasetVersion{}).Select("1").
 		Where("workspace_id = ? AND dataset_id = "+runTable+".result_id", scope.Workspace)
 	return r.runScope(tx, scope).Select(runTable+".*, EXISTS (?) AS result_exists", result)
 }

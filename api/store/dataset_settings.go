@@ -43,6 +43,17 @@ func (r *DatasetRepository) UpdateRecording(ctx context.Context, workspaceID, da
 			}
 			return err
 		}
+		if err := r.queueConversion(tx, workspaceID, input.Location, input.Format); err != nil {
+			return err
+		}
+		var previous entity.Dataset
+		err := r.datasetDirectory(tx, workspaceID).Select("artifact_id").Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", datasetID).Take(&previous).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return dataset.DirectoryEditConflict()
+		}
+		if err != nil {
+			return databaseError("读取原录制引用", err)
+		}
 		origin := input.Metadata.Origin
 		if origin == nil {
 			origin = &dataset.Provenance{}
@@ -61,7 +72,8 @@ func (r *DatasetRepository) UpdateRecording(ctx context.Context, workspaceID, da
 				"prefix":        input.Location.Prefix,
 				"episodes":      episodeCount(input.Episodes),
 				"duration_ns":   input.DurationNS,
-				"format":        input.Format,
+				"format":        entity.DatasetFormat,
+				"artifact_id":   artifactID(input.Location),
 			})
 		if result.Error != nil {
 			return datasetNameError("更新录制登记", result.Error)
@@ -69,7 +81,7 @@ func (r *DatasetRepository) UpdateRecording(ctx context.Context, workspaceID, da
 		if result.RowsAffected != 1 {
 			return dataset.DirectoryEditConflict()
 		}
-		return nil
+		return r.releaseArtifacts(tx, workspaceID, previous, nil)
 	})
 }
 
@@ -87,7 +99,7 @@ func (r *DatasetRepository) DeleteDataset(ctx context.Context, workspaceID, data
 		}
 		if row.Source == string(dataset.SourceCapture) {
 			location := storage.CaptureLocation(datasetID)
-			for _, model := range []any{&entity.Dataset{}, &entity.DatasetResultSource{}} {
+			for _, model := range []any{&entity.Dataset{}, &entity.DatasetVersionSource{}} {
 				var count int64
 				err := r.database.Session(tx).Model(model).Where("workspace_id = ? AND connection_id = ? AND bucket = ? AND prefix = ?", workspaceID, location.ConnectionID, location.Bucket, location.Prefix).Count(&count).Error
 				if err != nil {
@@ -98,6 +110,15 @@ func (r *DatasetRepository) DeleteDataset(ctx context.Context, workspaceID, data
 				}
 			}
 		}
+		var artifacts []string
+		if row.Source == string(dataset.SourceKodo) && row.ConnectionID == "" {
+			err := r.database.Session(tx).Model(&entity.DatasetVersionSource{}).
+				Where("workspace_id = ? AND dataset_id = ? AND artifact_id IS NOT NULL", workspaceID, datasetID).
+				Pluck("artifact_id", &artifacts).Error
+			if err != nil {
+				return databaseError("读取结果文件引用", err)
+			}
+		}
 		result := r.datasetDirectory(tx, workspaceID).Where("id = ?", datasetID).Delete(&entity.Dataset{})
 		if result.Error != nil {
 			return databaseError("删除数据集", result.Error)
@@ -105,7 +126,7 @@ func (r *DatasetRepository) DeleteDataset(ctx context.Context, workspaceID, data
 		if result.RowsAffected != 1 {
 			return notFound("dataset_id")
 		}
-		return nil
+		return r.releaseArtifacts(tx, workspaceID, row, artifacts)
 	})
 }
 

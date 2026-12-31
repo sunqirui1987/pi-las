@@ -26,10 +26,14 @@ func NewDatasetRepository(database *Database) *DatasetRepository {
 
 // InsertDataset 在当前事务登记目录；工作台重名由数据库唯一索引裁决。
 func (r *DatasetRepository) InsertDataset(ctx context.Context, workspaceID string, item dataset.Dataset) error {
-	if item.Format == "" && item.Source == dataset.SourceKodo {
+	if err := r.queueConversion(ctx, workspaceID, item.Location, item.Format); err != nil {
+		return err
+	}
+	if item.Source != dataset.SourceUnbound {
 		item.Format = entity.DatasetFormat
 	}
 	row := entity.Dataset{
+		ArtifactID:   artifactID(item.Location),
 		WorkspaceID:  workspaceID,
 		Source:       string(item.Source),
 		Episodes:     item.Episodes,
@@ -55,6 +59,9 @@ func (r *DatasetRepository) InsertDataset(ctx context.Context, workspaceID strin
 
 // BindDataset 只替换未绑定记录的来源；并发请求最多一个提交成功。
 func (r *DatasetRepository) BindDataset(ctx context.Context, workspaceID, datasetID string, location storage.Location, episodes int, format string, origin dataset.Provenance, duration *int64) error {
+	if err := r.queueConversion(ctx, workspaceID, location, format); err != nil {
+		return err
+	}
 	result := r.database.Session(ctx).Model(&entity.Dataset{}).
 		Where("workspace_id = ? AND id = ? AND source = ?", workspaceID, datasetID, dataset.SourceUnbound).
 		Updates(map[string]any{
@@ -63,7 +70,8 @@ func (r *DatasetRepository) BindDataset(ctx context.Context, workspaceID, datase
 			"device":        origin.Device,
 			"recorded_at":   origin.RecordedAt,
 			"duration_ns":   duration,
-			"format":        format,
+			"format":        entity.DatasetFormat,
+			"artifact_id":   artifactID(location),
 			"connection_id": location.ConnectionID,
 			"bucket":        location.Bucket,
 			"prefix":        location.Prefix,
@@ -86,7 +94,7 @@ type datasetDetail struct {
 // Dataset 按工作空间同时查找登记和结果索引，避免并发删除时将结果误识别为源录制。
 func (r *DatasetRepository) Dataset(ctx context.Context, workspaceID, datasetID string) (dataset.Dataset, error) {
 	var row datasetDetail
-	snapshot := r.database.Session(ctx).Model(&entity.DatasetResult{}).Select("snapshot").
+	snapshot := r.database.Session(ctx).Model(&entity.DatasetVersion{}).Select("snapshot").
 		Where("workspace_id = ? AND dataset_id = ?", workspaceID, datasetID)
 	table := (entity.Dataset{}).TableName()
 	err := r.datasetDirectory(ctx, workspaceID).Model(&entity.Dataset{}).
@@ -111,6 +119,11 @@ func (r *DatasetRepository) Dataset(ctx context.Context, workspaceID, datasetID 
 		}
 		item.Result = &result
 		item.IsResult = true
+	}
+	if item.Location.Artifact != "" && !item.IsResult {
+		if err := r.loadConversions(ctx, workspaceID, []*dataset.Dataset{&item}); err != nil {
+			return dataset.Dataset{}, err
+		}
 	}
 	return item, nil
 }
@@ -140,6 +153,15 @@ func (r *DatasetRepository) Datasets(ctx context.Context, workspaceID, query str
 		item.IsResult = row.IsResult
 		items = append(items, item)
 	}
+	var converted []*dataset.Dataset
+	for i := range items {
+		if items[i].Location.Artifact != "" && !items[i].IsResult {
+			converted = append(converted, &items[i])
+		}
+	}
+	if err := r.loadConversions(ctx, workspaceID, converted); err != nil {
+		return nil, err
+	}
 	return items, nil
 }
 
@@ -164,7 +186,7 @@ func datasetFromEntity(row entity.Dataset) dataset.Dataset {
 		Episodes:    row.Episodes,
 		Name:        row.Name,
 		DisplayName: row.DisplayName,
-		Location:    storage.Location{ConnectionID: row.ConnectionID, Bucket: row.Bucket, Prefix: row.Prefix},
+		Location:    storage.Location{Artifact: artifactValue(row.ArtifactID), ConnectionID: row.ConnectionID, Bucket: row.Bucket, Prefix: row.Prefix},
 	}
 }
 

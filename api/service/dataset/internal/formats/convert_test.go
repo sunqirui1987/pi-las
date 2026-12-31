@@ -6,6 +6,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/formats/rosbag2"
 	"github.com/sunqirui1987/pi-las/api/storage"
 )
 
@@ -27,6 +28,15 @@ func TestRecordingChannels(t *testing.T) {
 	cancel()
 	if _, err := streams.channels(ctx, Report{}); !errors.Is(err, context.Canceled) {
 		t.Fatal("取消读取后仍继续解码")
+	}
+	// 声明了话题时，应完整匹配集合和序列化格式。
+	topic := rosbag2.Topic{Name: "/arm/force", Type: kind, Samples: 2, Encoding: "other"}
+	if _, err := streams.channels(t.Context(), Report{Topics: []rosbag2.Topic{topic}}); err == nil {
+		t.Fatal("清单声明非 CDR 不可运行")
+	}
+	topic.Encoding = "cdr"
+	if _, err := streams.channels(t.Context(), Report{Topics: []rosbag2.Topic{topic, topic}}); err == nil {
+		t.Fatal("重复声明的话题不能作为完整清单")
 	}
 	wrong := int64(3)
 	if _, err := streams.channels(t.Context(), Report{Messages: &wrong}); err == nil {

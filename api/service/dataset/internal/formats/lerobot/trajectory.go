@@ -1,4 +1,4 @@
-// 本文件读取网关生成的单 Episode 轨迹，状态和动作保持 info.json 中的轴序。
+// 本文件读取标准分片内指定的 Episode 轨迹，状态和动作保持 info.json 中的轴序。
 package lerobot
 
 import (
@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"io"
 	"maps"
+	"math"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/parquet-go/parquet-go"
@@ -65,6 +67,10 @@ func trajectoryFields(features map[string]feature, length int) ([]TrajectoryFeat
 		var names []string
 		if f.Type == "string" {
 			names = []string{"消息大小（字节）"}
+		} else if len(f.Names) == 0 || string(f.Names) == "null" {
+			for i := range vectorSize(f) {
+				names = append(names, key+"."+strconv.Itoa(i))
+			}
 		} else if err := json.Unmarshal(f.Names, &names); err != nil || len(names) != vectorSize(f) {
 			return nil, invalidDataset("轨迹轴名称与元数据不匹配")
 		}
@@ -98,7 +104,7 @@ func (f *TrajectoryFeature) appendFrame(values []parquet.Value) error {
 			continue
 		}
 		value := asNumber(v)
-		if !finite(value) || v.Kind() != parquet.Float {
+		if !finite(value) || math.Abs(value) > math.MaxFloat32 || (v.Kind() != parquet.Float && v.Kind() != parquet.Double) {
 			return invalidDataset("轨迹包含无效数值")
 		}
 		f.Values[i] = append(f.Values[i], float32(value))
@@ -116,7 +122,7 @@ func (r *Record) ReadTrajectory(ctx context.Context, reader ObjectReader, worksp
 		return Trajectory{}, err
 	}
 	file, err := parquet.OpenFile(bytes.NewReader(body), int64(len(body)), parquet.SkipBloomFilters(true))
-	if err != nil || file.NumRows() != r.Episode.Length {
+	if err != nil || file.NumRows() != r.shardLength {
 		return Trajectory{}, invalidDataset("轨迹行数与 Episode 不符")
 	}
 	columns := make(parquetColumns)
@@ -135,7 +141,7 @@ func (r *Record) ReadTrajectory(ctx context.Context, reader ObjectReader, worksp
 	}
 	rows := parquet.NewReader(file)
 	defer rows.Close()
-	if err := rows.SeekToRow(int64(start)); err != nil {
+	if err := rows.SeekToRow(r.shardStart + int64(start)); err != nil {
 		return Trajectory{}, invalidDataset("无法定位轨迹起始帧")
 	}
 	buffer := make([]parquet.Row, 1)
@@ -152,7 +158,7 @@ func (r *Record) ReadTrajectory(ctx context.Context, reader ObjectReader, worksp
 		frame := start + i
 		wrongEpisode := columns.integer(row, "episode_index") != r.Episode.Index
 		wrongFrame := columns.integer(row, "frame_index") != int64(frame)
-		if wrongEpisode || wrongFrame || !finite(stamp) || float32(stamp) != float32(frame)/float32(r.Episode.FPS) {
+		if wrongEpisode || wrongFrame || !finite(stamp) || !frameTimeMatches(stamp, int64(frame), r.Episode.FPS) {
 			return Trajectory{}, invalidDataset("轨迹帧与 Episode 时间轴不一致")
 		}
 		result.Timestamps = append(result.Timestamps, float32(stamp))

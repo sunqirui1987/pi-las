@@ -79,7 +79,7 @@ func (s *DatasetService) CommitImport(ctx context.Context, prepared PreparedImpo
 	}
 	item := Dataset{ID: domain.ID("ds_"), Name: prepared.name, Source: SourceUnbound}
 	if directory := prepared.directory; directory != nil {
-		if err := s.authorizeDirectory(ctx, directory.location); err != nil {
+		if err := s.authorizeDirectory(ctx, directory.location.Original()); err != nil {
 			return "", err
 		}
 		item.Location = directory.location

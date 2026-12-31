@@ -81,6 +81,9 @@ func (s *DatasetService) prepareDirectory(ctx context.Context, location storage.
 	if check.Revision != revision {
 		return PreparedDirectory{}, domain.Problem("INPUT_REVISION_CHANGED", "location", "目录在校验后发生变化，请重新校验")
 	}
+	if check.Format != leRobotFormat {
+		location.Artifact = check.Revision
+	}
 	return PreparedDirectory{
 		location:   location,
 		episodes:   check.Episodes,
@@ -105,7 +108,7 @@ func (s *DatasetService) authorizeDirectory(ctx context.Context, location storag
 	if err != nil {
 		return err
 	}
-	if !location.Valid() || strings.Contains(location.Prefix, "://") {
+	if location.Artifact != "" || !location.Valid() || strings.Contains(location.Prefix, "://") {
 		return domain.Problem("INVALID_INPUT", "location", "目录必须为非空规范路径，并以斜线结尾")
 	}
 	roots, err := s.storage.ReadLocations(ctx, identity.WorkspaceID)

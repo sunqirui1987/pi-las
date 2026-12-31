@@ -10,6 +10,8 @@ import (
 
 // Location 是对已授权空间和目录的引用，不含访问凭证。
 type Location struct {
+	// Artifact 仅由服务端固定，指向工作台内已转换的录制修订，不参与云端寻址。
+	Artifact     string `json:"artifact,omitempty"`
 	ConnectionID string `json:"connection_id"`
 	Bucket       string `json:"bucket"`
 	Prefix       string `json:"prefix"`
@@ -58,4 +60,15 @@ func CaptureLocation(datasetID string) Location {
 func (l Location) CaptureDataset() (string, bool) {
 	id := strings.TrimSuffix(l.Prefix, "/")
 	return id, l == CaptureLocation(id) && l.Valid() && !strings.Contains(id, "/")
+}
+
+// Original 返回实际授权的存储目录，产物编号只在服务内部传递。
+func (l Location) Original() Location {
+	l.Artifact = ""
+	return l
+}
+
+// CapturePrefix 只使用服务端签发的录制编号，隔离不同设备的云端对象。
+func CapturePrefix(recordingID string) string {
+	return "managed/captures/" + recordingID + "/"
 }

@@ -12,6 +12,8 @@ import (
 
 // datasetConsole 提供控制台所需的登记、换绑和预览操作；准备阶段不写登记。
 type datasetConsole interface {
+	// RetryConversion 重新排队仍然绑定且已失败的录制。
+	RetryConversion(context.Context, string, string) error
 	// UploadTestMedia 将受限的测试素材写入指定录制空间。
 	UploadTestMedia(context.Context, string, storage.TestMedia) (string, error)
 	// Quality 汇总已发布结果的标注覆盖情况。

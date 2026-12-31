@@ -37,6 +37,7 @@ const leRobotFormat = "LEROBOT_V3"
 type Dataset struct {
 	// Provenance 保留原件的设备名称和采集时刻。
 	Provenance
+	Conversion  *Conversion      `json:"conversion,omitempty"`
 	PreviewKind string           `json:"preview_kind,omitempty"`
 	DurationNS  *int64           `json:"duration_ns,omitempty"`
 	Format      string           `json:"format,omitempty"`
@@ -149,6 +150,7 @@ func (s *DatasetService) Delete(ctx context.Context, id string) error {
 // describe 向控制台展示实际来源。内部托管标识留在固定快照，不作为云端目录对外返回。
 func (item *Dataset) describe() {
 	item.PreviewKind = item.previewKind()
+	item.Location.Artifact = ""
 	if !item.IsResult {
 		return
 	}
@@ -162,6 +164,9 @@ func (item *Dataset) describe() {
 
 // previewKind 按内容与来源选择读取器，工作流选择不要求一定带视频。
 func (item Dataset) previewKind() string {
+	if item.Conversion != nil && item.Conversion.State != Ready {
+		return "containers"
+	}
 	if item.Format == leRobotFormat && item.Source != SourceUnbound {
 		return "episodes"
 	}
@@ -173,6 +178,9 @@ func (item Dataset) previewKind() string {
 
 // requireEpisodes 检查来源是否允许读取或转换，实际的通道和机位由索引决定。
 func (item Dataset) requireEpisodes() error {
+	if item.Conversion != nil && item.Conversion.State != Ready {
+		return domain.Problem("INVALID_INPUT", "format", "请先在数据集页面完成录制转换")
+	}
 	if item.IsResult && item.Result != nil && len(item.Result.Sources) > 0 {
 		return nil
 	}

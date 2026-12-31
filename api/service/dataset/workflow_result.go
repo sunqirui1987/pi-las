@@ -83,6 +83,16 @@ func (s *DatasetService) CaptureWorkflowInput(ctx context.Context, id string) (R
 	if len(samples) == 0 || len(samples) > MaxWorkflowEpisodes {
 		return ResultSnapshot{}, domain.Problem("DATASET_LIMIT", "dataset_id", "每次工作流运行需要 1 至 1000 条 Episode")
 	}
+	// 仅可变的云端原始登记需要检查新帧。固定版本按快照核对修订，导出时再检查实际交付的字节。
+	if !item.IsResult && item.Location.Artifact == "" && item.Source == SourceKodo {
+		records := make([]lerobot.Record, len(samples))
+		for i := range samples {
+			records[i] = samples[i].Record
+		}
+		if err := lerobot.ValidateFrames(read, samples[0].files, identity.WorkspaceID, item.InputLocation(), records); err != nil {
+			return ResultSnapshot{}, err
+		}
+	}
 	snapshot := ResultSnapshot{Location: item.InputLocation(), Samples: make([]PreviewSample, 0, len(samples))}
 	for _, sample := range samples {
 		snapshot.Samples = append(snapshot.Samples, sample.preview())

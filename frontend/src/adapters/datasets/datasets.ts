@@ -13,6 +13,13 @@ export type RecordingOrigin = { device?: string; recorded_at?: string };
 
 /** 待绑定记录没有位置；已有录制引用实际位置。 */
 export type Dataset = RecordingOrigin & {
+  conversion?: {
+    input_format: string;
+    state: "QUEUED" | "RUNNING" | "FAILED" | "READY";
+    attempts: number;
+    failure?: string;
+    revision: string;
+  };
   preview_kind?: "containers" | "episodes";
   duration_ns?: number;
   dataset_id: string;
@@ -218,9 +225,21 @@ export function bindDatasetDirectory(
   );
 }
 
-/** 工作流可以选用任意已绑定的数据集，实际执行仍需按计划预检。 */
+/** 工作流只消费已就绪的标准目录，拒绝仍在转换的容器。 */
 export function isReadableDataset(item: Dataset) {
-  return item.source !== "UNBOUND";
+  return (
+    item.source !== "UNBOUND" &&
+    item.preview_kind !== "containers" &&
+    (!item.conversion || item.conversion.state === "READY")
+  );
+}
+
+/** 以当前失败的源修订请求重新转换，保留请求幂等键。 */
+export function retryConversion(id: string, revision: string, key: string) {
+  return request<{ dataset_id: string }>(
+    endpoint() + "/" + encodeURIComponent(id) + "/conversion/retry",
+    jsonWrite("POST", key, { revision }),
+  );
 }
 
 /** 读取登记信息，不依赖 存储服务在线。 */

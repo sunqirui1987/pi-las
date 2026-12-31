@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sync"
 	"testing"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
@@ -25,6 +26,7 @@ type deliveryBucket struct {
 	root      storage.Location
 	files     map[string][]byte
 	interrupt bool
+	mu        sync.Mutex
 }
 
 // Targets 仅在本工作台列出指定的结果目录。
@@ -37,6 +39,8 @@ func (b *deliveryBucket) Targets(_ context.Context, workspace string) ([]storage
 
 // WriteResult 阻止错误的根目录、不一致的同名内容以及指定的模拟失败。
 func (b *deliveryBucket) WriteResult(_ context.Context, workspace string, root storage.Location, key string, data []byte) (bool, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	if workspace != domain.WorkspaceID || root != b.root {
 		return false, domain.Problem("NO_ALLOWED_ROUTE", "location", "目录不符")
 	}
@@ -51,6 +55,29 @@ func (b *deliveryBucket) WriteResult(_ context.Context, workspace string, root s
 	}
 	b.files[key] = bytes.Clone(data)
 	return false, nil
+}
+
+// newManagedBucket 显式使用可回读的内存结果存储，重建服务时沿用同一对象集。
+func newManagedBucket(source *datasetStorage) *deliveryBucket {
+	return &deliveryBucket{
+		datasetStorage: source,
+		root:           storage.Location{ConnectionID: "delivery", Bucket: "outputs", Prefix: "reviewed/"},
+		files:          make(map[string][]byte),
+	}
+}
+
+// ReadResult 按授权根读取托管对象，长度与摘要由业务层独立核对。
+func (b *deliveryBucket) ReadResult(_ context.Context, workspace string, root storage.Location, key string, limit int64) ([]byte, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if workspace != domain.WorkspaceID || root != b.root {
+		return nil, storage.NoReadRoute()
+	}
+	body, ok := b.files[key]
+	if !ok || int64(len(body)) > limit+1 {
+		return nil, domain.Problem("STORAGE_UNAVAILABLE", "file", "测试对象不可读取")
+	}
+	return bytes.Clone(body), nil
 }
 
 // TestExportRecovery 先中断导出，再核对重试复用、每项校验和以及重复导出。
@@ -89,8 +116,17 @@ func TestExportRecovery(t *testing.T) {
 		return workflowResponse[dataset.ExportReceipt](t, response, status)
 	}
 	export(input, http.StatusBadRequest)
-	export(result.ResultID, http.StatusConflict)
 	prefix := result.ResultID + "/"
+	// 对象清单保持不变，模拟交付时读到了等长但已损坏的正文。
+	key := "raw/episodes/" + framePath
+	original := bucket.bodies[key]
+	bucket.bodies[key] = make([]byte, len(original))
+	export(result.ResultID, http.StatusBadRequest)
+	if bucket.files[prefix+"_SUCCESS.json"] != nil {
+		t.Fatal("轨迹分片损坏时不能发布完成清单")
+	}
+	bucket.bodies[key] = original
+	export(result.ResultID, http.StatusConflict)
 	if len(bucket.files) != 2 || bucket.files[prefix+"_SUCCESS.json"] != nil {
 		t.Fatal("未完成时不应发布清单")
 	}

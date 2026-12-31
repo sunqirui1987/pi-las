@@ -48,11 +48,11 @@ func (s *DatasetService) PreviewDataset(ctx context.Context, id string, page int
 		return Preview{}, err
 	}
 	if item.previewKind() == "containers" {
-		check, err := s.CheckDirectory(ctx, item.Location)
+		check, err := s.CheckDirectory(ctx, item.Location.Original())
 		if err != nil {
 			return Preview{}, err
 		}
-		if check.Format != item.Format {
+		if item.Conversion == nil || check.Format != item.Conversion.Format || check.Revision != item.Location.Artifact {
 			return Preview{}, previewRevisionChanged()
 		}
 		result, start, end := previewPage(len(check.Containers), page)

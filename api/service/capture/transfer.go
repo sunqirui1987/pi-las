@@ -9,6 +9,8 @@ import (
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
+	"github.com/sunqirui1987/pi-las/api/service/internal/cloudfile"
+	"github.com/sunqirui1987/pi-las/api/storage"
 )
 
 // Progress 返回已确认片号的半开区间。
@@ -74,12 +76,50 @@ func (s *Service) PreparePart(ctx context.Context, p Part) (Prepared, error) {
 		return Prepared{}, err
 	}
 	for _, stream := range begin.Streams {
-		if stream.Key == p.Key {
-			part, err := p.validateSamples(stream)
-			return Prepared{part: part}, err
+		if stream.Key != p.Key {
+			continue
 		}
+		part, err := p.validateSamples(stream)
+		if err != nil {
+			return Prepared{}, err
+		}
+		return s.uploadPart(ctx, row, p, part)
 	}
 	return Prepared{}, invalid("key", "请使用已声明的通道")
+}
+
+// uploadPart 在外发前排除已知冲突和超限分片。并发写入在回执事务内再次裁决。
+func (s *Service) uploadPart(ctx context.Context, row entity.Capture, p Part, part entity.CapturePart) (Prepared, error) {
+	body, err := json.Marshal(p)
+	if err != nil {
+		return Prepared{}, err
+	}
+	existing, err := s.repo.Parts(ctx, row)
+	if err != nil {
+		return Prepared{}, err
+	}
+	root, err := cloudfile.Target(ctx, s.cloud, row.WorkspaceID)
+	if err != nil {
+		return Prepared{}, err
+	}
+	part.RecordingID = row.ID
+	part.WorkspaceID = row.WorkspaceID
+	part.Size = int64(len(body))
+	part.Digest = cloudfile.Digest(body)
+	part.ConnectionID = root.ConnectionID
+	part.Prefix = root.Prefix
+	part.Bucket = root.Bucket
+	if _, err := checkPart(row, existing, part); err != nil {
+		return Prepared{}, err
+	}
+	// 相同内容重传只会触发回读核验，冲突片不能覆盖已有对象。
+	key := storage.CapturePrefix(row.ID) + "parts/" + part.Digest + ".json"
+	ref, err := cloudfile.Write(ctx, s.cloud, row.WorkspaceID, root, key, body)
+	if err != nil {
+		return Prepared{}, err
+	}
+	part.CloudFile = ref
+	return Prepared{part: part}, nil
 }
 
 // Apply 持有行锁后重新校验状态，再与幂等回执一起提交。
@@ -111,7 +151,7 @@ func (s *Service) Apply(ctx context.Context, h Header, event any, prepared Prepa
 		row.StartedAt = e.RecordedAt
 		row.State = "RECEIVING"
 	case *Part:
-		if !receiving(previous) || prepared.part.Payload == nil {
+		if !receiving(previous) || prepared.part.Size <= 0 || prepared.part.RecordingID != row.ID || prepared.part.WorkspaceID != row.WorkspaceID {
 			return Reply{}, conflict()
 		}
 		if err := s.accept(ctx, &row, prepared.part); err != nil {
@@ -164,28 +204,38 @@ func (s *Service) accept(ctx context.Context, row *entity.Capture, part entity.C
 	if err != nil {
 		return err
 	}
+	duplicate, err := checkPart(*row, existing, part)
+	if err != nil || duplicate {
+		return err
+	}
+	row.Parts++
+	row.Bytes += part.Size
+	return s.repo.AddPart(ctx, &part)
+}
+
+// checkPart 保证同一采集不会跨结果目录，返回是否为可以复用的重复报文。
+func checkPart(row entity.Capture, existing []entity.CapturePart, part entity.CapturePart) (bool, error) {
 	for _, other := range existing {
+		if other.ConnectionID != part.ConnectionID || other.Prefix != part.Prefix || other.Bucket != part.Bucket {
+			return false, conflict()
+		}
 		if other.Channel != part.Channel {
 			continue
 		}
 		if other.Seq == part.Seq {
 			if other.Digest != part.Digest {
-				return conflict()
+				return false, conflict()
 			}
-			return nil
+			return true, nil
 		}
 		if other.Seq < part.Seq && other.EndNS > part.StartNS || other.Seq > part.Seq && other.StartNS < part.EndNS {
-			return conflict()
+			return false, conflict()
 		}
 	}
-	row.Parts++
-	row.Bytes += int64(len(part.Payload))
-	if row.Parts > maxParts || row.Bytes > 256<<20 {
-		return domain.Problem("DATASET_LIMIT", "", "单条录制最多 4096 片、256 MiB")
+	if row.Parts >= maxParts || row.Bytes+part.Size > 256<<20 {
+		return false, domain.Problem("DATASET_LIMIT", "", "单条录制最多 4096 片、256 MiB")
 	}
-	part.WorkspaceID = row.WorkspaceID
-	part.RecordingID = row.ID
-	return s.repo.AddPart(ctx, &part)
+	return false, nil
 }
 
 // verifyTotals 逐路核对尾片和总量，客户端不能缩小清单掩盖坏片。

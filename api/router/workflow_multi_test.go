@@ -277,7 +277,7 @@ func TestWorkflowMultiRollback(t *testing.T) {
 	countSources := func(want int64) {
 		t.Helper()
 		var count int64
-		err := db.WithContext(ctx).Model(&entity.DatasetResultSource{}).
+		err := db.WithContext(ctx).Model(&entity.DatasetVersionSource{}).
 			Where("workspace_id = ? AND dataset_id = ?", domain.WorkspaceID, item.ID).Count(&count).Error
 		if err != nil || count != want {
 			t.Fatalf("来源数 %d，期望 %d，错误 %v", count, want, err)

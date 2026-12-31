@@ -310,7 +310,7 @@ export function StorageConnectionEditor({
                 {item && !credentialsNeedUpdate
                   ? "可保留现有密钥；更换时请同时填写同一对 AK 和 SK。"
                   : isResult
-                    ? "填写对结果目录有写入权限的 AK 和 SK。保存时不会测试写入。"
+                    ? "填写对结果目录有读写权限的 AK 和 SK。上传后会回读校验。"
                     : "填写有权访问此空间的同一对 AK 和 SK。"}
               </p>
               <div className="storage-fields">

@@ -73,13 +73,21 @@ func (s *AccountService) ResetMemberPassword(ctx context.Context, userID, passwo
 	return err
 }
 
-// hashPassword 统一校验字符数和 bcrypt 字节上限，保留有效密码中的空格。
-func (s *AccountService) hashPassword(ctx context.Context, password string) ([]byte, error) {
+// validatePassword 统一检查控制台与部署终端的密码长度，保留有效密码中的空格。
+func validatePassword(password string) error {
 	if strings.TrimSpace(password) == "" {
-		return nil, domain.Problem("INVALID_INPUT", "password", "密码不能全为空白字符")
+		return domain.Problem("INVALID_INPUT", "password", "密码不能全为空白字符")
 	}
 	if utf8.RuneCountInString(password) < minPasswordRunes || len(password) > maxPasswordBytes {
-		return nil, domain.Problem("INVALID_INPUT", "password", "密码至少 12 个字符，且不超过 72 字节")
+		return domain.Problem("INVALID_INPUT", "password", "密码至少 12 个字符，且不超过 72 字节")
+	}
+	return nil
+}
+
+// hashPassword 控制网关并发散列额度，在占用槽位前先校验密码。
+func (s *AccountService) hashPassword(ctx context.Context, password string) ([]byte, error) {
+	if err := validatePassword(password); err != nil {
+		return nil, err
 	}
 	if err := s.acquirePasswordSlot(ctx); err != nil {
 		return nil, err
@@ -87,6 +95,11 @@ func (s *AccountService) hashPassword(ctx context.Context, password string) ([]b
 	defer func() {
 		<-s.passwordSlots
 	}()
+	return generatePasswordHash(password)
+}
+
+// generatePasswordHash 为已经校验的口令生成摘要，单次恢复进程只执行一次。
+func generatePasswordHash(password string) ([]byte, error) {
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
 		return nil, errors.New("无法生成账号密码摘要")

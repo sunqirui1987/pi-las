@@ -69,6 +69,9 @@ type datasetInfo struct {
 // Record 将 Episode 摘要和组成它的对象关联，首个对象是 Episode 索引分片。
 type Record struct {
 	trajectory  storage.Object
+	shardStart  int64
+	shardLength int64
+	taskCount   int64
 	features    map[string]feature
 	Robot       string
 	Annotations []Annotation
@@ -130,6 +133,9 @@ func Scan(ctx context.Context, reader ObjectReader, workspaceID string, location
 			if err != nil {
 				return err
 			}
+			if stats, ok := byKey[location.Prefix+"meta/stats.json"]; ok {
+				member.Objects = append(member.Objects, stats)
+			}
 			members = append(members, member)
 			return nil
 		})
@@ -140,7 +146,9 @@ func Scan(ctx context.Context, reader ObjectReader, workspaceID string, location
 	if int64(len(members)) != *info.Episodes {
 		return nil, invalidDataset("Episode 元数据与 total_episodes 不一致")
 	}
+	// 数据分片可能包含连续的多个 Episode，保存分片内偏移供轨迹窗口定位。
 	slices.SortFunc(members, func(a, b Record) int { return int(a.Episode.Index - b.Episode.Index) })
+	assignShardOffsets(members)
 	if len(members) > 0 && len(info.Robot) <= 120 && !strings.ContainsAny(info.Robot, "\r\n\x00") {
 		members[0].Robot = strings.TrimSpace(info.Robot)
 	}
@@ -175,12 +183,15 @@ func parseInfo(body []byte) (datasetInfo, []string, error) {
 	observed := len(cameras) > 0
 	for key, f := range info.Features {
 		if key == "observation.state" || key == "action" {
-			if vectorSize(f) == 0 {
-				return info, nil, invalidDataset("状态或动作向量维度无效")
+			if vectorSize(f) == 0 || (f.Type != "float32" && f.Type != "float64") {
+				return info, nil, invalidDataset("状态或动作须为一维 float32 或 float64 向量")
 			}
 			observed = true
 		}
-		if strings.HasPrefix(key, "observation.cdr.") && f.Type == "string" {
+		if strings.HasPrefix(key, "observation.cdr.") {
+			if f.Type != "string" || vectorSize(f) != 1 {
+				return info, nil, invalidDataset("消息特征须为单个字符串")
+			}
 			observed = true
 		}
 	}
@@ -269,12 +280,10 @@ func episodeFromRow(columns parquetColumns, row parquet.Row, info datasetInfo, c
 		frameStart:  start,
 		Annotations: annotations,
 	}
-	// 单条标准目录也可来自导出后重新登记。按文件布局核对，一条轨迹只对应一个 Episode。
-	if *info.Episodes == 1 && info.Features["timestamp"].Type == "float32" {
-		record.trajectory = data
-		record.features = info.Features
-		record.Episode.TrajectoryWindow = trajectoryWindow(info.Features)
-	}
+	record.trajectory = data
+	record.features = info.Features
+	record.taskCount = *info.Tasks
+	record.Episode.TrajectoryWindow = trajectoryWindow(info.Features)
 	return record, nil
 }
 

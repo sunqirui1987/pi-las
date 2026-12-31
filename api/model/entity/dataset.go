@@ -6,11 +6,14 @@ import "time"
 // DatasetNameIndex 是工作台内不区分大小写的登记名称唯一索引。
 const DatasetNameIndex = "pilas_datasets_unique_name"
 
-// DatasetFormat 为现有视频工作流使用的格式。
+// DatasetFormat 是所有就绪数据集的唯一格式。
 const DatasetFormat = "LEROBOT_V3"
 
 // Dataset 登记共享工作台的数据目录或待绑定记录，不保存对象正文。
 type Dataset struct {
+	ArtifactID *string         `gorm:"column:artifact_id;type:text;index"`
+	Artifact   *ConversionTask `gorm:"foreignKey:WorkspaceID,ArtifactID;references:WorkspaceID,Revision;constraint:OnDelete:RESTRICT"`
+
 	Device       *string    `gorm:"column:device;type:text"`
 	RecordedAt   *time.Time `gorm:"column:recorded_at;type:timestamptz"`
 	DurationNS   *int64     `gorm:"column:duration_ns;type:bigint"`
@@ -22,7 +25,7 @@ type Dataset struct {
 	ID           string     `gorm:"column:id;type:text;primaryKey;not null"`
 	Name         string     `gorm:"column:name;type:text;not null;uniqueIndex:pilas_datasets_unique_name,expression:lower(name),priority:2"`
 	DisplayName  string     `gorm:"column:display_name;type:text;not null"`
-	Format       string     `gorm:"column:format;type:text;not null;check:pilas_recording_format,(source = 'CAPTURE' AND format IN ('ROS2_CDR','JSONL','LEROBOT_V3')) OR (source = 'KODO' AND format IN ('LEROBOT_V3','MCAP','HDF5','SQLITE3','ROSBAG1')) OR (source = 'UNBOUND' AND format IN ('LEROBOT_V3',''))"`
+	Format       string     `gorm:"column:format;type:text;not null;check:pilas_recording_format,(source = 'CAPTURE' AND format = 'LEROBOT_V3') OR (source = 'KODO' AND format = 'LEROBOT_V3') OR (source = 'UNBOUND' AND format IN ('LEROBOT_V3',''))"`
 	ConnectionID string     `gorm:"column:connection_id;type:text;not null"`
 	Bucket       string     `gorm:"column:bucket;type:text;not null"`
 	Prefix       string     `gorm:"column:prefix;type:text;not null"`

@@ -3,8 +3,7 @@ package store
 
 import (
 	"context"
-	"crypto/sha256"
-	"fmt"
+
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 )
@@ -25,22 +24,9 @@ func (r *CaptureRepository) SaveFiles(ctx context.Context, files []entity.Captur
 // Files 以稳定路径顺序列举单条封存录制，供预览与下载共用。
 func (r *CaptureRepository) Files(ctx context.Context, row entity.Capture) ([]entity.CaptureFile, error) {
 	var files []entity.CaptureFile
-	err := r.database.Session(ctx).Omit("body").Where("workspace_id = ? AND recording_id = ?", row.WorkspaceID, row.ID).Order("path").Find(&files).Error
+	err := r.database.Session(ctx).Where("workspace_id = ? AND recording_id = ?", row.WorkspaceID, row.ID).Order("path").Find(&files).Error
 	if err != nil {
 		return nil, databaseError("列举采集数据集文件", err)
 	}
 	return files, nil
-}
-
-// FileBody 只返回与索引修订和大小一致的文件。
-func (r *CaptureRepository) FileBody(ctx context.Context, file entity.CaptureFile) ([]byte, error) {
-	var row entity.CaptureFile
-	err := r.database.Session(ctx).Select("body").Where("workspace_id = ? AND recording_id = ? AND path = ? AND digest = ?", file.WorkspaceID, file.RecordingID, file.Path, file.Digest).Take(&row).Error
-	if err != nil {
-		return nil, databaseError("读取采集数据集文件", err)
-	}
-	if int64(len(row.Body)) != file.Size || fmt.Sprintf("%x", sha256.Sum256(row.Body)) != file.Digest {
-		return nil, domain.Problem("CONFLICT", "", "录制文件摘要不符")
-	}
-	return row.Body, nil
 }

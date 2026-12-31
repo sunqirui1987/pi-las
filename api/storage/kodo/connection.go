@@ -16,7 +16,9 @@ import (
 
 // Connection 绑定共享源或专用结果根，原点由管理员分别授权。
 type Connection struct {
-	WorkspaceID string
+	// AllowedPrefix 限制设备可以访问的结果根下相对路径。
+	AllowedPrefix string
+	WorkspaceID   string
 	storage.Location
 	Purpose        storage.Purpose
 	ListOrigin     string

@@ -18,7 +18,8 @@ import {
   recordingDuration,
 } from "../../components/recording-time";
 import { PageHeading } from "../../components/page-heading";
-import { formatLabel, sourceLabel } from "./dataset-metadata";
+import { useConversion } from "./use-conversion";
+import { formatLabel, sourceLabel, statusLabel } from "./dataset-metadata";
 import { SampleBrowser } from "./sample-browser";
 import { DatasetBrowser } from "./dataset-preview";
 import { useResource } from "../shared/use-resource";
@@ -90,7 +91,8 @@ export function DatasetDetail({ id }: { id: string }) {
     (signal: AbortSignal) => getDataset(id, signal),
     [id],
   );
-  const { value: item, loading, error, retry } = useResource(load);
+  const { value: item, loading, error, retry, refresh } = useResource(load);
+  const conversion = useConversion(item, refresh);
   if (item?.preview_kind === "episodes") {
     return <DatasetBrowser key={id} id={id} item={item} />;
   }
@@ -130,6 +132,34 @@ export function DatasetDetail({ id }: { id: string }) {
       {item && item.source !== "UNBOUND" && (
         <>
           <RecordingOverview item={item} />
+          {item.conversion && (
+            <section className="card recording-overview" aria-live="polite">
+              <h2>
+                {statusLabel(item)} ·{" "}
+                {formatLabel(item.conversion.input_format)} → LeRobot V3
+              </h2>
+              {item.conversion.state === "FAILED" ? (
+                <>
+                  <p>{item.conversion.failure}</p>
+                  <p className="muted">
+                    原件有更新时请重新登记目录。若只是临时故障，可重试本次转换。
+                  </p>
+                  <button
+                    type="button"
+                    disabled={conversion.busy}
+                    onClick={() => void conversion.retry()}
+                  >
+                    重试转换
+                  </button>
+                  {conversion.error && (
+                    <Feedback kind="error">{conversion.error}</Feedback>
+                  )}
+                </>
+              ) : (
+                <p>完成后将自动显示 Episode 和可用轨迹。</p>
+              )}
+            </section>
+          )}
           <SampleBrowser id={id} key={id} />
         </>
       )}

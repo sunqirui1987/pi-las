@@ -58,7 +58,7 @@ require-test-db:
 	@test -n "$$PILAS_TEST_DATABASE_URL" || { printf '%s\n' '请设置 PILAS_TEST_DATABASE_URL 指向本地 PostgreSQL'; exit 1; }
 
 test-db: require-test-db
-	go test -count=1 -v ./api/cmd/internal/gateway ./api/router ./api/migration
+	go test -count=1 -v ./api/cmd/internal/gateway ./api/cmd/recover-admin ./api/router ./api/migration
 
 # 两个入口共用同一开发会话，日志直接显示在当前终端。
 run ui: dev

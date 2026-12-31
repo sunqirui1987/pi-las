@@ -209,12 +209,11 @@ func (p Part) validateSamples(stream Stream) (entity.CapturePart, error) {
 		}
 		previous = stamp
 	}
-	payload, err := json.Marshal(p)
-	if err != nil {
-		return entity.CapturePart{}, err
-	}
 	return entity.CapturePart{
-		Channel: p.Key, Seq: *p.Seq, StartNS: start, EndNS: end, Samples: p.Samples,
-		Payload: payload, Digest: fmt.Sprintf("%x", sha256.Sum256(payload)),
+		Channel: p.Key,
+		Seq:     *p.Seq,
+		StartNS: start,
+		EndNS:   end,
+		Samples: p.Samples,
 	}, nil
 }

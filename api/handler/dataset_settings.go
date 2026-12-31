@@ -57,3 +57,19 @@ func (h *DatasetHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		logging.FromContext(r.Context()).InfoContext(r.Context(), "dataset.delete_receipt", "dataset_id", id)
 	}
 }
+
+// RetryConversion 在回执事务内核对来源和失败状态，不接受客户端指定文件或存储位置。
+func (h *DatasetHandler) RetryConversion(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Revision string `json:"revision"`
+	}
+	if err := ReadForm(w, r, &input); err != nil {
+		Error(w, err)
+		return
+	}
+	id := r.PathValue("dataset_id")
+	commit := func(ctx context.Context) (datasetRegistered, error) {
+		return datasetRegistered{ID: id}, h.service.RetryConversion(ctx, id, input.Revision)
+	}
+	writeOnce(w, r, h.receipts, "dataset.retry_conversion", id, http.StatusOK, input, commit)
+}

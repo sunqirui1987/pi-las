@@ -10,6 +10,8 @@ import (
 
 // Repository 以工作台范围持久化目录引用。
 type Repository interface {
+	// ConversionRepository 管理原始录制到标准文件的持久化状态。
+	ConversionRepository
 	// InsertWorkflowResult 登记固定结果与 Episode 标注。
 	InsertWorkflowResult(context.Context, string, Dataset, ResultSnapshot) error
 	// CheckWorkflowBinding 事务内验证录制目录仍是受理时的位置。
@@ -64,7 +66,6 @@ type DatasetService struct {
 	storage         Storage
 	writer          ResultWriter
 	recordings      RecordingReader
-	conversionSlots chan struct{}
 	videoSlots      chan struct{}
 	trajectorySlots chan struct{}
 }
@@ -76,7 +77,6 @@ func NewDatasetService(repository Repository, storage Storage, writer ResultWrit
 		recordings:      recordings,
 		writer:          writer,
 		storage:         storage,
-		conversionSlots: make(chan struct{}, 1),
 		videoSlots:      make(chan struct{}, parallelPreviewVideos),
 		trajectorySlots: make(chan struct{}, 2),
 	}

@@ -43,9 +43,9 @@ func (s *DatasetService) readRecordingSamples(ctx context.Context, workspaceID s
 	return samples, nil
 }
 
-// sampleFor 以目录和 Episode 编号生成标识；对象变化只影响修订摘要。
+// sampleFor 以标准目录、产物和 Episode 编号生成标识；对象变化只影响修订摘要。
 func sampleFor(location storage.Location, record lerobot.Record) recordingSample {
-	identity := fmt.Sprintf("%q/%q/%q/%d", location.ConnectionID, location.Bucket, location.Prefix, record.Episode.Index)
+	identity := fmt.Sprintf("%q/%q/%q/%q/%d", location.ConnectionID, location.Bucket, location.Prefix, location.Artifact, record.Episode.Index)
 	revision := identity
 	for _, part := range record.Objects {
 		revision += fmt.Sprintf("/%q/%q/%d/%d", part.Key, part.Hash, part.PutTime, part.Size)

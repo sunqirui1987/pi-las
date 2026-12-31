@@ -1,5 +1,5 @@
 /** 画布运行固定各输入数据集与已确认修订，按原回执轮询。 */
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import {
   isReadableDataset,
   listDatasets,
@@ -14,17 +14,27 @@ import {
 } from "../../adapters/workflows/workflows";
 import { ApiError, type ApiProblem } from "../../adapters/shared/http";
 import { useResource } from "../shared/use-resource";
+import { converting } from "../datasets/use-conversion";
 import { useTaskRefresh } from "../shared/use-task-refresh";
 
 /** 按需要读取共享输入；待绑定登记不能发起运行。 */
 export function useWorkflowInputs() {
-  return useResource(loadWorkflowInputs);
+  const state = useResource(loadWorkflowInputs);
+  useTaskRefresh(
+    state.value?.some(converting) ? state.value : undefined,
+    state.refresh,
+  );
+  const value = useMemo(
+    () => state.value?.filter(isReadableDataset),
+    [state.value],
+  );
+  return { ...state, value };
 }
 
 /** 预载输入选项，节点按钮可在卡片上直接发起运行。 */
 async function loadWorkflowInputs(signal: AbortSignal) {
   const datasets = await listDatasets("", signal);
-  return datasets.items.filter(isReadableDataset);
+  return datasets.items;
 }
 
 /** 画布和运行详情只查询持久化状态，包括刷新后的同一编号。 */

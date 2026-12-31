@@ -15,13 +15,13 @@ import (
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/logging"
 	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/delivery"
-
 	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/formats/lerobot"
+	"github.com/sunqirui1987/pi-las/api/service/internal/cloudfile"
 	"github.com/sunqirui1987/pi-las/api/storage"
 )
 
 // ResultWriter 描述结果根授权与按内容核验的写入能力。
-type ResultWriter = delivery.Writer
+type ResultWriter = cloudfile.Store
 
 // ExportReceipt 返回本次交付统计。
 type ExportReceipt = delivery.Receipt
@@ -164,15 +164,21 @@ func (s *DatasetService) exportRecording(
 	}
 
 	// 不拷贝同前缀下的其他资料，只复制索引实际引用的分片与标准统计文件。
+	frames := lerobot.NewFrameIndex(records)
 	var info []byte
 	for _, object := range files.objects {
 		key := strings.TrimPrefix(object.Key, location.Prefix)
-		if !allowed[object.Key] && key != "meta/stats.json" {
+		if !allowed[object.Key] {
 			continue
 		}
 		body, err := files.ReadSmall(ctx, d.Workspace, location, object, maxVideoBytes)
 		if err != nil {
 			return err
+		}
+		if strings.HasPrefix(key, "data/") {
+			if err := frames.ValidateShard(ctx, object, body); err != nil {
+				return err
+			}
 		}
 		if key == "meta/info.json" {
 			info = body

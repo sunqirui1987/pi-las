@@ -3,9 +3,7 @@ package capture
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"maps"
 	"slices"
@@ -15,7 +13,9 @@ import (
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/logging"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
+	"github.com/sunqirui1987/pi-las/api/service/internal/cloudfile"
 	"github.com/sunqirui1987/pi-las/api/service/internal/lerobot"
+	"github.com/sunqirui1987/pi-las/api/storage"
 )
 
 // seal 为服务端结束清单附上实际生成的格式与文件数。
@@ -89,7 +89,7 @@ func (s *Service) buildFiles(ctx context.Context, row entity.Capture, parts []en
 			if count > 1000000 {
 				return nil, domain.Problem("DATASET_LIMIT", "streams", "单次采集最多处理一百万条消息")
 			}
-			body, err := s.repo.Payload(ctx, part)
+			body, err := cloudfile.Read(ctx, s.cloud, row.WorkspaceID, part.CloudFile)
 			if err != nil {
 				return nil, err
 			}
@@ -107,6 +107,13 @@ func (s *Service) buildFiles(ctx context.Context, row entity.Capture, parts []en
 	if err != nil {
 		return nil, err
 	}
+	root, err := cloudfile.Target(ctx, s.cloud, row.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	if len(parts) == 0 || parts[0].ConnectionID != root.ConnectionID || parts[0].Bucket != root.Bucket || parts[0].Prefix != root.Prefix {
+		return nil, conflict()
+	}
 	var files []entity.CaptureFile
 	total := 0
 	for _, path := range slices.Sorted(maps.Keys(bodies)) {
@@ -115,13 +122,15 @@ func (s *Service) buildFiles(ctx context.Context, row entity.Capture, parts []en
 		if total > 256<<20 {
 			return nil, domain.Problem("DATASET_LIMIT", "streams", "生成的数据集超过 256 MiB")
 		}
+		ref, err := cloudfile.Write(ctx, s.cloud, row.WorkspaceID, root, storage.CapturePrefix(row.ID)+"lerobot/"+path, body)
+		if err != nil {
+			return nil, err
+		}
 		files = append(files, entity.CaptureFile{
 			WorkspaceID: row.WorkspaceID,
 			RecordingID: row.ID,
 			Path:        path,
-			Size:        int64(len(body)),
-			Digest:      fmt.Sprintf("%x", sha256.Sum256(body)),
-			Body:        body,
+			CloudFile:   ref,
 		})
 	}
 	return files, nil

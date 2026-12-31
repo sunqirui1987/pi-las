@@ -281,7 +281,7 @@ func TestWorkflowRunRecovery(t *testing.T) {
 		t.Fatal("最近运行时间和状态必须来自同一条本人回执")
 	}
 	requireDirectoryRunStatus(t, accountCall(routes, http.MethodGet, consoleWorkflows, other, "", ""), flowID, "")
-	err = db.WithContext(ctx).Model(&entity.DatasetResult{}).Where("workspace_id = ?", domain.WorkspaceID).Count(&count).Error
+	err = db.WithContext(ctx).Model(&entity.DatasetVersion{}).Where("workspace_id = ?", domain.WorkspaceID).Count(&count).Error
 	if err != nil || count != 1 {
 		t.Fatalf("失败运行不应登记新结果，实际 %d：%v", count, err)
 	}

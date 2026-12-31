@@ -116,7 +116,7 @@ func (c *Channel) column() string {
 	}
 }
 
-// align 优先以最慢相机为时钟，无相机用最高标称采样率。允许同帧内的少量接收偏移。
+// align 优先以最慢相机为时钟，无相机用最高标称采样率。不同通道必须有共同的录制时刻。
 func align(channels []*Channel) (*episode, error) {
 	e := &episode{channels: channels, features: make(map[string]feature), stats: make(map[string][]moment)}
 	end := int64(math.MaxInt64)
@@ -137,7 +137,7 @@ func align(channels []*Channel) (*episode, error) {
 		hz = cameraHz
 	}
 	e.fps = max(1, min(1000, int(math.Round(hz))))
-	if end-e.start < -1000000000/int64(e.fps) {
+	if end < e.start {
 		return nil, domain.Problem("INVALID_SAMPLE", "streams", "采集通道没有共同的时间区间")
 	}
 	e.frames = 1 + max(0, int(math.Round(float64(end-e.start)*float64(e.fps)/1e9)))

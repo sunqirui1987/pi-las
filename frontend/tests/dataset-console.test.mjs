@@ -587,3 +587,64 @@ test("手填目录回车校验不会触发创建", async (t) => {
     false,
   );
 });
+
+/** 失败时展示容器摘要和原因，重试仅提交固定修订，已成功后切换到标准播放器。 */
+test("原始录制失败后可重试转换并切换到 LeRobot", async (t) => {
+  let retried = false;
+  const retryPath = "POST " + detail + "/conversion/retry";
+  const { calls } = mount(t, h(DatasetDetail, { id: "record" }), {
+    ["GET " + detail]: () => ({
+      ...dataset,
+      format: retried ? "LEROBOT_V3" : "MCAP",
+      preview_kind: retried ? "episodes" : "containers",
+      conversion: {
+        state: retried ? "READY" : "FAILED",
+        revision: "original",
+        attempts: 1,
+        input_format: "MCAP",
+        failure: retried ? "" : "读取原件失败",
+      },
+    }),
+    ["GET " + detail + "/preview"]: () =>
+      retried
+        ? {
+            format: "LEROBOT_V3",
+            empty: true,
+            samples: [],
+            page: 1,
+            page_size: 20,
+            total: 0,
+          }
+        : {
+            format: "MCAP",
+            samples: [],
+            page: 1,
+            page_size: 20,
+            total: 1,
+            containers: [
+              { name: "demo.mcap", size: 5024, detail: "MCAP 录制" },
+            ],
+            topics: [
+              {
+                name: "/camera",
+                type: "sensor_msgs/msg/Image",
+                encoding: "cdr",
+                samples: 17,
+              },
+            ],
+          },
+    [retryPath]: () => {
+      retried = true;
+      return { dataset_id: "record" };
+    },
+  });
+  await screen.findByText("读取原件失败");
+  await screen.findByText("demo.mcap");
+  screen.getByRole("table", { name: "ROS 2 话题清单" });
+  await click("重试转换");
+  await until(() => !screen.queryByText("读取原件失败"));
+  assert.deepEqual(calls.find((c) => c.key === retryPath).body, {
+    revision: "original",
+  });
+  await screen.findByText("LeRobot");
+});

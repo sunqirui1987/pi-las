@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
@@ -41,17 +42,7 @@ func (w *ResultWriter) Targets(ctx context.Context, workspace string) ([]storage
 
 // WriteResult 每次写入前对比现有内容。连接中断时由下一次导出核实远端，不在错误分支盲目补写。
 func (w *ResultWriter) WriteResult(ctx context.Context, workspace string, root storage.Location, relative string, body []byte) (bool, error) {
-	if !root.Valid() || !storage.ValidKey(relative) || len(root.Prefix+relative) > 1024 {
-		return false, domain.Problem("INVALID_INPUT", "location", "结果路径无效")
-	}
-	grant, err := w.grants.ResultConnection(ctx, workspace, root)
-	if err != nil {
-		return false, err
-	}
-	if grant.Purpose != storage.Result || grant.Location != root || grant.WorkspaceID != workspace {
-		return false, domain.Problem("NO_ALLOWED_ROUTE", "connection_id", "结果存储范围已变化")
-	}
-	endpoint, err := grant.parseS3Endpoint()
+	grant, endpoint, err := w.authorize(ctx, workspace, root, relative)
 	if err != nil {
 		return false, err
 	}
@@ -113,4 +104,57 @@ func (w *ResultWriter) verify(ctx context.Context, grant Connection, endpoint s3
 // writeFailure 只保留可供排查的安全分类，禁止输出签名请求和响应正文。
 func writeFailure(grant Connection, reason string, status int) error {
 	return logging.Diagnose(domain.Problem("STORAGE_UNAVAILABLE", "connection_id", "七牛结果写入或校验失败，可重新导出继续核验"), storageFailure(grant, "write_result", "s3", reason, status))
+}
+
+// authorize 每次读写均检查完整根，设备凭证只允许访问本次采集专属前缀。
+func (w *ResultWriter) authorize(ctx context.Context, workspace string, root storage.Location, relative string) (Connection, s3Endpoint, error) {
+	if root.Artifact != "" || !root.Valid() || !storage.ValidKey(relative) || len(root.Prefix+relative) > 1024 {
+		return Connection{}, s3Endpoint{}, domain.Problem("INVALID_INPUT", "location", "结果路径无效")
+	}
+	grant, err := w.grants.ResultConnection(ctx, workspace, root)
+	if err != nil {
+		return Connection{}, s3Endpoint{}, err
+	}
+	if grant.Purpose != storage.Result || grant.Location != root || grant.WorkspaceID != workspace || !strings.HasPrefix(relative, grant.AllowedPrefix) {
+		return Connection{}, s3Endpoint{}, domain.Problem("NO_ALLOWED_ROUTE", "connection_id", "结果存储范围已变化")
+	}
+	endpoint, err := grant.parseS3Endpoint()
+	if err != nil {
+		return Connection{}, s3Endpoint{}, err
+	}
+
+	return grant, endpoint, nil
+}
+
+// ReadResult 只读取已登记的有界对象，调用方继续校验内容摘要。
+func (w *ResultWriter) ReadResult(ctx context.Context, workspace string, root storage.Location, relative string, size int64) ([]byte, error) {
+	grant, endpoint, err := w.authorize(ctx, workspace, root, relative)
+	if err != nil {
+		return nil, err
+	}
+	if size <= 0 || size > 256<<20 {
+		return nil, domain.Problem("DATASET_LIMIT", "file", "对象长度超限")
+	}
+	req, err := endpoint.request(ctx, grant, root.Prefix+relative, http.MethodGet)
+	if err != nil {
+		return nil, readResultFailure(grant, "sign", 0)
+	}
+	response, err := w.client.Do(req)
+	if err != nil {
+		return nil, readResultFailure(grant, logging.NetworkReason(err), 0)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return nil, readResultFailure(grant, "get_rejected", response.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(response.Body, size+1))
+	if err != nil {
+		return nil, readResultFailure(grant, logging.NetworkReason(err), response.StatusCode)
+	}
+	return body, nil
+}
+
+// readResultFailure 保留读取阶段和上游状态，禁止输出私有路径或响应。
+func readResultFailure(grant Connection, reason string, status int) error {
+	return logging.Diagnose(domain.Problem("STORAGE_UNAVAILABLE", "connection_id", "读取七牛托管文件失败"), storageFailure(grant, "read_result", "s3", reason, status))
 }

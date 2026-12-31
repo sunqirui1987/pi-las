@@ -40,10 +40,12 @@ func TestMigrationConcurrency(t *testing.T) {
 	slices.Sort(tables)
 	want := []string{
 		"pilas_capture_files", "pilas_capture_parts", "pilas_captures",
-		"pilas_client_tokens", "pilas_dataset_result_sources", "pilas_dataset_results", "pilas_datasets", "pilas_kodo_connections",
+		"pilas_client_tokens", "pilas_dataset_version_sources", "pilas_dataset_versions", "pilas_datasets", "pilas_kodo_connections",
 		"pilas_las_connections", "pilas_model_connections", "pilas_operator_tasks", "pilas_operators", "pilas_receipts", "pilas_users",
 		"pilas_work_node_versions", "pilas_work_nodes", "pilas_workflow_definitions", "pilas_workflow_node_results", "pilas_workflow_releases", "pilas_workflow_run_inputs", "pilas_workflow_run_steps", "pilas_workflow_runs",
 	}
+	want = append(want, "pilas_recordings", "pilas_conversion_tasks", "pilas_dataset_files")
+	slices.Sort(want)
 	if !slices.Equal(tables, want) {
 		t.Fatalf("空库只应创建当前工作台表，实际：%v", tables)
 	}
@@ -157,7 +159,7 @@ func TestWorkflowSourcesUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	migrator := db.WithContext(ctx).Migrator()
-	if err := migrator.DropTable(&entity.WorkflowRunInput{}, &entity.DatasetResultSource{}); err != nil {
+	if err := migrator.DropTable(&entity.WorkflowRunInput{}, &entity.DatasetVersionSource{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := migration.Check(ctx, db); err == nil {
@@ -192,7 +194,7 @@ func TestWorkflowSourcesUpgrade(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := migration.Apply(ctx, db); err == nil || migrator.HasTable(&entity.WorkflowRunInput{}) || migrator.HasTable(&entity.DatasetResultSource{}) {
+	if err := migration.Apply(ctx, db); err == nil || migrator.HasTable(&entity.WorkflowRunInput{}) || migrator.HasTable(&entity.DatasetVersionSource{}) {
 		t.Fatal("不得在旧工作流仍在执行时升级")
 	}
 	changed := db.WithContext(ctx).Model(&entity.WorkflowRun{}).
@@ -331,5 +333,60 @@ func TestReceiverUpgrade(t *testing.T) {
 	}
 	if saved.State != "WAITING" || saved.Digest != row.Digest || saved.Device != "" || saved.StartedAt != nil || saved.Plan != nil {
 		t.Fatal("授权或未知来源被覆盖")
+	}
+}
+
+// TestCloudFileIndexes 复现空文件表，验证来源异常时整组回滚，并检查成功后只剩对象引用。
+func TestCloudFileIndexes(t *testing.T) {
+	ctx := t.Context()
+	db := testdb.Open(t).WithContext(ctx)
+	if err := migration.Apply(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	models := []any{&entity.CapturePart{}, &entity.CaptureFile{}, &entity.DatasetFile{}}
+	m := db.Migrator()
+	for _, model := range models {
+		stmt := &gorm.Statement{DB: db}
+		if err := stmt.Parse(model); err != nil {
+			t.Fatal(err)
+		}
+		for name, check := range stmt.Schema.ParseCheckConstraints() {
+			if check.Field != nil && (check.Field.Name == "Size" || check.Field.Name == "Digest") {
+				if err := m.DropConstraint(model, name); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		for _, column := range []string{"ConnectionID", "Bucket", "Prefix", "ObjectKey"} {
+			if err := m.DropColumn(model, column); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// 测试专用 DDL 复现已移除的正文列和旧约束，最后一个约束故意延迟添加。
+	for _, ddl := range []string{
+		"ALTER TABLE pilas_capture_parts DROP COLUMN size, ADD COLUMN payload bytea NOT NULL",
+		"ALTER TABLE pilas_capture_files ADD COLUMN body bytea NOT NULL, ADD CONSTRAINT pilas_capture_file_size CHECK(size > 0 AND size = octet_length(body))",
+		"ALTER TABLE pilas_dataset_files ADD COLUMN body bytea NOT NULL",
+	} {
+		if err := db.Exec(ddl).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if migration.Apply(ctx, db) == nil || !m.HasColumn(&entity.CapturePart{}, "payload") || m.HasColumn(&entity.CaptureFile{}, "object_key") {
+		t.Fatal("来源结构不完整时必须整组回滚")
+	}
+	if err := db.Exec("ALTER TABLE pilas_dataset_files ADD CONSTRAINT pilas_file_size CHECK(size > 0 AND size = octet_length(body))").Error; err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := migration.Apply(ctx, db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, model := range models {
+		if m.HasColumn(model, "body") || m.HasColumn(model, "payload") || !m.HasColumn(model, "object_key") {
+			t.Fatal("文件表必须只保存云端引用")
+		}
 	}
 }

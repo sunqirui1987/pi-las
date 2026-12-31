@@ -19,12 +19,14 @@ import (
 	"github.com/parquet-go/parquet-go"
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
+	"github.com/sunqirui1987/pi-las/api/service/account"
 	"github.com/sunqirui1987/pi-las/api/service/capture"
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
 	"github.com/sunqirui1987/pi-las/api/service/workflow/graph"
 	flowrun "github.com/sunqirui1987/pi-las/api/service/workflow/run"
 	"github.com/sunqirui1987/pi-las/api/storage"
+	"github.com/sunqirui1987/pi-las/api/store"
 )
 
 const devicePath = "/device/v1/capture"
@@ -42,7 +44,8 @@ func forcePart(seq, value int) string {
 // TestCaptureRecovery 核对鉴权、缺片恢复、并发重放、原件下载与共享数据集引用。
 func TestCaptureRecovery(t *testing.T) {
 	db := newMemberTestDatabase(t)
-	routes := assembleTestRoutes(t, db, newEpisodeStorage(t))
+	bucket := newManagedBucket(newEpisodeStorage(t))
+	routes := assembleTestRoutes(t, db, bucket)
 	token := "pi_capture_" + strings.Repeat("a", 64)
 	form := `{"name":"测试采集","token":"` + token + `"}`
 	requireStatus(t, call(routes, "POST", capturesPath, consoleToken, "https://other.test", "create", form), 403)
@@ -65,7 +68,7 @@ func TestCaptureRecovery(t *testing.T) {
 	requireStatus(t, send("bad", strings.Replace(forcePart(0, 2), "sha256\":\"", "sha256\":\"0", 1)), 422)
 	requireStatus(t, send("one", forcePart(1, 3)), 200)
 	requireStatus(t, send("finish", finishForce), 409)
-	routes = assembleTestRoutes(t, db, newEpisodeStorage(t))
+	routes = assembleTestRoutes(t, db, bucket)
 	status := send("", queryForce)
 	requireStatus(t, status, 200)
 	if !strings.Contains(status.Body.String(), `"confirmed_ranges":[[1,2]]`) {
@@ -134,16 +137,18 @@ func TestCaptureRecovery(t *testing.T) {
 	}
 	// 成员只能读取已封存的文件，控制台不提供上传分片的读取入口。
 	requireStatus(t, accountCall(routes, "GET", partURL, other, "", ""), 404)
-	changed := db.WithContext(t.Context()).Model(&entity.CapturePart{}).Where("workspace_id = ? AND recording_id = ? AND seq = ?", "workspace", item.ID, 1).Update("payload", []byte("{}"))
-	if changed.Error != nil || changed.RowsAffected != 1 {
-		t.Fatal("未准备损坏分片")
+	var part entity.CapturePart
+	if err := db.WithContext(t.Context()).Where("workspace_id = ? AND recording_id = ? AND seq = ?", "workspace", item.ID, 1).Take(&part).Error; err != nil {
+		t.Fatal(err)
 	}
+	bucket.files[part.ObjectKey] = []byte("{}")
 	// 原始传输片损坏不会改变已生成的轨迹。
 	requireStatus(t, accountCall(routes, "GET", trajectoryURL+"0", other, "", ""), 200)
-	bad := db.WithContext(t.Context()).Model(&entity.CaptureFile{}).Where("workspace_id = ? AND recording_id = ? AND path = ?", "workspace", item.ID, framePath).Updates(map[string]any{"body": []byte("bad"), "size": 3})
-	if bad.Error != nil || bad.RowsAffected != 1 {
-		t.Fatal("无法准备损坏的轨迹文件")
+	var file entity.CaptureFile
+	if err := db.WithContext(t.Context()).Where("workspace_id = ? AND recording_id = ? AND path = ?", "workspace", item.ID, framePath).Take(&file).Error; err != nil {
+		t.Fatal(err)
 	}
+	bucket.files[file.ObjectKey] = make([]byte, file.Size)
 	preview := workflowResponse[dataset.Preview](t, accountCall(routes, "GET", root+"/preview", other, "", ""), 200)
 	corrupted := strings.Replace(trajectoryURL, index.Samples[0].Revision, preview.Samples[0].Revision, 1)
 	requireStatus(t, accountCall(routes, "GET", corrupted+"0", other, "", ""), 409)
@@ -244,18 +249,61 @@ func TestNativeContainers(t *testing.T) {
 		request := testDatasetJSON(t, flowrun.Request{DatasetID: registered.ID, Revision: flow.Revision})
 		flowURL := consoleWorkflows + "/" + flow.ID
 		checkRun := workflowResponse[flowrun.Preflight](t, call(routes, "POST", flowURL+"/preflight", consoleToken, consoleOrigin, "", request), 200)
+		if checkRun.Runnable || len(checkRun.Issues) != 1 || checkRun.Issues[0].NodeID != "input" {
+			t.Fatal("未转换的原件不能直接运行")
+		}
+		// 重建服务实例，必须能从数据库继续此前登记的任务。
+		repo := store.NewDatasetRepository(store.NewDatabase(db))
+		accounts := account.NewAccountService(store.NewAccountRepository(store.NewDatabase(db)))
+		worker := dataset.NewConversionWorker(dataset.NewDatasetService(repo, fixture, fixture, nil), accounts)
+		convert := func() {
+			t.Helper()
+			ok, err := worker.ConvertNext(t.Context())
+			if err != nil || !ok {
+				t.Fatalf("未处理转换任务 %v", err)
+			}
+		}
+		convert()
+		detail := func() dataset.Dataset {
+			t.Helper()
+			return workflowResponse[dataset.Dataset](t, call(routes, "GET", consoleDatasets+"/"+registered.ID, consoleToken, "", "", ""), 200)
+		}
 		if ext == "h5" {
-			// 无时间信息时必须拒绝，补充显式帧率后才可以进入工作流。
-			if checkRun.Runnable || len(checkRun.Issues) != 1 || checkRun.Issues[0].NodeID != "input" || checkRun.Issues[0].Target != "format" {
-				t.Fatal("缺失帧率应定位到输入节点")
+			failed := detail()
+			if failed.Conversion == nil || failed.Conversion.State != dataset.Failed || !strings.Contains(failed.Conversion.Failure, "fps") {
+				t.Fatalf("缺少帧率应保留失败原因 %+v", failed.Conversion)
 			}
 			requireStatus(t, call(routes, "POST", flowURL+"/runs", consoleToken, consoleOrigin, ext, request), 422)
+			retryURL := consoleDatasets + "/" + registered.ID + "/conversion/retry"
+			payload := `{"revision":"` + failed.Conversion.Revision + `"}`
+			requireStatus(t, call(routes, "POST", retryURL, publicToken, consoleOrigin, "denied", payload), 401)
+			requireStatus(t, call(routes, "POST", retryURL, consoleToken, "https://other.example", "wrong-origin", payload), 403)
+			for range 2 {
+				requireStatus(t, call(routes, "POST", retryURL, consoleToken, consoleOrigin, "retry", payload), 200)
+			}
+			convert()
+			if detail().Conversion.Attempts != 2 {
+				t.Fatal("重试回执必须去重")
+			}
+			// 补充时钟形成新修订，需要重新登记。
 			sidecar := prefix + "pi_las.json"
 			metadata := `{"fps":10,"task":"推拉"}`
 			fixture.bodies[sidecar] = []byte(metadata)
 			fixture.objects = append(fixture.objects, storage.Object{Key: sidecar, Hash: digest(metadata), Size: int64(len(metadata)), PutTime: 1})
-			checkRun = workflowResponse[flowrun.Preflight](t, call(routes, "POST", flowURL+"/preflight", consoleToken, consoleOrigin, "", request), 200)
+			changed := call(routes, "POST", consoleDatasets+"/directory-check", consoleToken, consoleOrigin, "", `{"location":`+loc+`}`)
+			newInfo := workflowResponse[dataset.DirectoryCheck](t, changed, 200)
+			body = strings.Replace(strings.Replace(body, info.Revision, newInfo.Revision, 1), `"name":"h5"`, `"name":"补充帧率"`, 1)
+			created = call(routes, "POST", consoleDatasets, consoleToken, consoleOrigin, "new-h5", body)
+			registered.ID = workflowResponse[dataset.Dataset](t, created, 201).ID
+			previewURL = consoleDatasets + "/" + registered.ID + "/preview"
+			request = testDatasetJSON(t, flowrun.Request{DatasetID: registered.ID, Revision: flow.Revision})
+			convert()
 		}
+		ready := detail()
+		if ready.Conversion == nil || ready.Conversion.State != dataset.Ready || ready.Format != "LEROBOT_V3" {
+			t.Fatalf("转换没有生成就绪数据集 %+v", ready.Conversion)
+		}
+		checkRun = workflowResponse[flowrun.Preflight](t, call(routes, "POST", flowURL+"/preflight", consoleToken, consoleOrigin, "", request), 200)
 		if !checkRun.Runnable || checkRun.Episodes != 1 || checkRun.Steps != 0 {
 			t.Fatalf("%s 无法生成 LeRobot 索引 %+v", ext, checkRun.Issues)
 		}
@@ -267,14 +315,14 @@ func TestNativeContainers(t *testing.T) {
 			t.Fatalf("%s 结果未发布 %s", ext, finished.Code)
 		}
 		verifyConvertedRecording(t, routes, fixture, finished.ResultID, ext)
-		// 即使内容相同，原件重新上传后也不能凭已发布的结果重读新修订。
+		// 转换产物独立于原件，重新上传后仍交付原来的标准文件。
 		for i, object := range fixture.objects {
 			if object.Key == key {
 				fixture.objects[i].PutTime++
 			}
 		}
 		deliveryURL := consoleDatasets + "/" + finished.ResultID + "/export"
-		requireStatus(t, call(routes, "PUT", deliveryURL, consoleToken, consoleOrigin, "", `{"connection_id":"delivery"}`), 409)
+		requireStatus(t, call(routes, "PUT", deliveryURL, consoleToken, consoleOrigin, "", `{"connection_id":"delivery"}`), 200)
 		assertWorkflowTaskCount(t, db, 0)
 		list := call(routes, "GET", consoleDatasets, consoleToken, "", "", "")
 		if !strings.Contains(list.Body.String(), info.Format) {
@@ -289,7 +337,7 @@ func TestNativeContainers(t *testing.T) {
 			}
 			matched := false
 			for _, item := range result.Items {
-				if item.Format == "MCAP" && item.RecordedAt != nil && item.DurationNS != nil {
+				if item.Conversion != nil && item.Conversion.Format == "MCAP" && item.RecordedAt != nil && item.DurationNS != nil {
 					matched = item.RecordedAt.Equal(time.Unix(1704067200, 0)) && *item.DurationNS == 4500000000
 				}
 			}
@@ -303,7 +351,7 @@ func TestNativeContainers(t *testing.T) {
 			fixture.bodies[meta] = original
 		}
 		fixture.bodies[key][0] = 0
-		requireStatus(t, call(routes, "GET", previewURL, consoleToken, "", "", ""), 400)
+		requireStatus(t, call(routes, "GET", previewURL, consoleToken, "", "", ""), 200)
 		requireStatus(t, call(routes, "POST", consoleDatasets+"/directory-check", consoleToken, consoleOrigin, "", `{"location":`+loc+`}`), 400)
 	}
 }
@@ -407,7 +455,7 @@ func captureArchive(t *testing.T, response *httptest.ResponseRecorder) map[strin
 // TestCaptureVideoWorkflow 经设备入口写入 CDR，再由工作流重启读取已封存的相机和轨迹。
 func TestCaptureVideoWorkflow(t *testing.T) {
 	db := newMemberTestDatabase(t)
-	objects := newEpisodeStorage(t)
+	objects := newManagedBucket(newEpisodeStorage(t))
 	routes, _ := workflowFixture(t, db, objects)
 	token := "pi_capture_" + strings.Repeat("c", 64)
 	form := `{"name":"相机录制","token":"` + token + `"}`

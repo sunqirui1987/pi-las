@@ -66,7 +66,15 @@ func (r *recording) channels(ctx context.Context, report Report) ([]*lerobot.Cha
 	if report.Messages != nil && int64(r.count) != *report.Messages {
 		return nil, invalidFormat("消息总数与 ROS 2 清单不一致")
 	}
+	if len(report.Topics) > 0 && len(report.Topics) != len(r.topics) {
+		return nil, invalidFormat("话题集合与 ROS 2 清单不一致")
+	}
+	seen := map[string]bool{}
 	for _, topic := range report.Topics {
+		if seen[topic.Name] || topic.Encoding != "cdr" {
+			return nil, invalidFormat("ROS 2 清单中的话题重复或编码不符")
+		}
+		seen[topic.Name] = true
 		s := r.topics[topic.Name]
 		if s == nil || s.kind != topic.Type || int64(len(s.messages)) != topic.Samples {
 			return nil, invalidFormat("话题或消息数量与 ROS 2 清单不一致")

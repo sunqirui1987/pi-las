@@ -45,7 +45,6 @@ export function InputDatasetSettings({
   const entries = datasets.value ?? [];
   const selected = entries.find((item) => item.dataset_id === datasetID);
   const available = Boolean(selected);
-  const container = selected?.preview_kind === "containers";
   return (
     <>
       <ResourceFeedback {...datasets} />
@@ -73,12 +72,6 @@ export function InputDatasetSettings({
             ))}
           </select>
         </label>
-        {container && (
-          <small>
-            运行前将核对原始通道和时间轴，工作流仅输出 LeRobot
-            V3。视频节点还需要相机通道。
-          </small>
-        )}
         <label>
           同时处理的 Episode
           <select

@@ -110,6 +110,9 @@ func Inspect(ctx context.Context, reader Reader, workspace string, root storage.
 		if len(records) == 0 {
 			return Report{}, domain.Problem("NO_READABLE_SAMPLE", "location", "目录中没有可用的 Episode")
 		}
+		if err := lerobot.ValidateFrames(ctx, reader, workspace, root, records); err != nil {
+			return Report{}, err
+		}
 		report.Episodes = len(records)
 		report.Cameras = len(records[0].Episode.Cameras)
 		report.Device = records[0].Robot

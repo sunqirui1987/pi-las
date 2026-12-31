@@ -133,7 +133,7 @@ func (r *CaptureRepository) SaveCapture(ctx context.Context, row entity.Capture,
 // Parts 按通道和片号读取小型索引，查询状态与封存均不加载媒体。
 func (r *CaptureRepository) Parts(ctx context.Context, row entity.Capture) ([]entity.CapturePart, error) {
 	var parts []entity.CapturePart
-	err := r.database.Session(ctx).Omit("payload").Where("workspace_id = ? AND recording_id = ?", row.WorkspaceID, row.ID).Order("channel, seq").Find(&parts).Error
+	err := r.database.Session(ctx).Where("workspace_id = ? AND recording_id = ?", row.WorkspaceID, row.ID).Order("channel, seq").Find(&parts).Error
 	if err != nil {
 		return nil, databaseError("查询录制分片索引", err)
 	}
@@ -146,22 +146,6 @@ func (r *CaptureRepository) AddPart(ctx context.Context, part *entity.CapturePar
 		return databaseError("写入录制分片", err)
 	}
 	return nil
-}
-
-// Payload 按授权范围读取一个分片，下载及回放均校验持久化摘要。
-func (r *CaptureRepository) Payload(ctx context.Context, part entity.CapturePart) ([]byte, error) {
-	var row entity.CapturePart
-	err := r.database.Session(ctx).Select("payload", "digest").Where("workspace_id = ? AND recording_id = ? AND channel = ? AND seq = ?", part.WorkspaceID, part.RecordingID, part.Channel, part.Seq).Take(&row).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, notFound("seq")
-	}
-	if err != nil {
-		return nil, databaseError("读取录制分片", err)
-	}
-	if auth.TokenDigest(string(row.Payload)) != row.Digest || (part.Digest != "" && row.Digest != part.Digest) {
-		return nil, domain.Problem("CONFLICT", "", "原始分片摘要不符")
-	}
-	return row.Payload, nil
 }
 
 // SharedRecording 仅允许通过同一工作台仍存在的共享登记读取原件。

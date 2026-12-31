@@ -16,7 +16,7 @@ from deploy.docker.package import installer
 
 def verify(directory: Path, port: int) -> None:
     """验证首次迁移失败重试、普通启动与网关重建。清理范围仅限本次随机项目及其新建卷。"""
-    project = "pilas-check-" + secrets.token_hex(6)
+    project = "pi-las-" + secrets.token_hex(8)
     env = {
         k: v for k, v in os.environ.items() if not k.startswith(("PILAS_", "COMPOSE_"))
     }
@@ -26,6 +26,18 @@ def verify(directory: Path, port: int) -> None:
     # 使用本次构建通过验收后将发布的镜像，禁止测试阶段从 GHCR 拉取旧版本。
     env["PILAS_REGISTRY"] = "pi-las"
     env["PILAS_TAG"] = os.getenv("PILAS_VERIFY_TAG", "local")
+
+    # 管理命令从部署目录读取实例身份，不继承验收进程的环境覆盖。
+    tag = env["PILAS_TAG"]
+    if tag == "local":
+        # 未发布镜像只有 local 标签，在临时清单中绑定它，不放宽安装器版本校验。
+        manifest = directory / "docker-compose.yml"
+        manifest.write_text(manifest.read_text().replace("${PILAS_TAG:-local}", "local"))
+        tag = "v0.0.0-test"
+    (directory / ".env").write_text(
+        f"COMPOSE_PROJECT_NAME={project}\nPILAS_PORT={port}\n"
+        f"PILAS_REGISTRY=pi-las\nPILAS_TAG={tag}\n"
+    )
 
     def compose(*args: str, capture: bool = False, stdin=None) -> bytes:
         """固定项目、文件和环境，避免命中开发数据库。"""
@@ -103,6 +115,54 @@ def verify(directory: Path, port: int) -> None:
         if (result.returncode != 0) != expect_failure:
             raise RuntimeError(f"管理员设置返回意外状态 {result.returncode}")
 
+    replacement = secrets.token_hex(18) + "简# '\"$:"
+
+    def panel(action: str, *answers: str, fails: bool = False) -> bytes:
+        """在临时项目执行真实命令，不把输入或可能含口令的错误写进验收日志。"""
+        result = subprocess.run(
+            [directory / "bin/pi-las", action],
+            cwd=directory.parent,
+            env=env,
+            input=("\n".join(answers) + "\n").encode(),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=210,
+        )
+        for value in (password, replacement):
+            if value.encode() in result.stdout:
+                raise RuntimeError(f"{action} 回显了密码")
+        if (result.returncode != 0) != fails:
+            raise RuntimeError(f"{action} 返回意外状态 {result.returncode}")
+        return result.stdout
+
+    def verify_recovery() -> None:
+        """真实容器验证无原密码恢复，旧会话失效，邮箱及密码同步变化。"""
+        login = "/internal/auth/login"
+        changed = "recovered@example.test"
+        panel("doctor")
+        panel("stats")
+        # 仅在内存比较摘要，拒绝配置内容或原始连接串进入验收日志。
+        fingerprint = ("exec", "-T", "api", "sha256sum", "/config/config.yaml")
+        before = compose(*fingerprint, capture=True)
+        shown = panel("9")
+        if b"postgres://" in shown or "已隐藏".encode() not in shown or b"concurrency:" not in shown:
+            raise RuntimeError("配置展示未正确脱敏或缺少任务并发设置")
+        if before != compose(*fingerprint, capture=True):
+            raise RuntimeError("只读配置操作修改了文件")
+        request(login, 200, {"email": email, "password": password})
+        panel("admin", "", "invalid-email", replacement, replacement, "y", fails=True)
+        request("/internal/auth/me", 200)
+        panel("8", "", changed, replacement, replacement, "y")
+        request("/internal/auth/me", 401)
+        request(login, 401, {"email": email, "password": password})
+        request(login, 401, {"email": changed, "password": password})
+        request(login, 200, {"email": changed, "password": replacement})
+        panel("admin", changed, email, password, password, "y")
+        request("/internal/auth/me", 401)
+        logs = compose("logs", "api", "web", capture=True)
+        if any(value.encode() in logs for value in (password, replacement)):
+            raise RuntimeError("管理员密码出现在服务日志")
+
     def launch() -> None:
         """使用标准 Compose 启动全部服务，并等待控制台代理健康。"""
         compose("up", "-d", "--wait", "--wait-timeout", "120")
@@ -132,6 +192,7 @@ def verify(directory: Path, port: int) -> None:
         admin("too-short", expect_failure=True)
         admin(password)
         admin(secrets.token_hex(18))
+        verify_recovery()
         compose(
             "exec",
             "-T",
@@ -289,8 +350,23 @@ def verify(directory: Path, port: int) -> None:
         request("/internal/auth/me", 200)
         if keys() != before:
             raise RuntimeError("恢复备份后密钥发生变化")
+        panel("uninstall", "y")
+        if compose("ps", "-aq", capture=True):
+            raise RuntimeError("卸载后容器仍存在")
+        panel("reinstall", "y")
+        request("/internal/auth/me", 200)
+        if keys() != before:
+            raise RuntimeError("重装未复用网关密钥")
+        panel("purge", project, "y")
+        if not list(directory.glob("backup.*/pilas.dump")):
+            raise RuntimeError("删除前未保留备份")
+        volumes = subprocess.check_output(
+            ["docker", "volume", "ls", "-q", "--filter", f"label=com.docker.compose.project={project}"],
+            env=env,
+        )
+        if volumes:
+            raise RuntimeError("删除后仍有本项目卷")
         # 使用独立空卷验证预配管理员，无需再运行交互命令。
-        compose("down", "--volumes")
         seed = directory / "initial/config.yaml"
         seed.write_text(
             "admin:\n  name: Admin\n  email: smoke@example.test\n  password: "
@@ -337,7 +413,7 @@ def verify(directory: Path, port: int) -> None:
         else:
             raise RuntimeError("已有数据库缺配置未停止")
         print(
-            "已验证 Compose 预配管理员、配置复用、失败重试、普通启动、代理、同源认证、算子清单、FFmpeg、网关重建和空卷恢复。"
+            "已验证 Compose 预配管理员、配置复用、失败重试、普通启动、代理、同源认证、算子清单、FFmpeg、网关重建、空卷恢复、管理员终端恢复、卸载重装与数据卷删除。"
         )
     finally:
         compose("down", "--volumes", "--remove-orphans")

@@ -15,6 +15,9 @@ func schemaModels() []any {
 		&entity.ModelConnection{},
 		&entity.LASConnection{},
 		&entity.OperatorRegistration{},
+		&entity.Recording{},
+		&entity.ConversionTask{},
+		&entity.DatasetFile{},
 		&entity.Dataset{},
 		&entity.OperatorTask{},
 		&entity.Receipt{},
@@ -25,8 +28,8 @@ func schemaModels() []any {
 		&entity.WorkflowRun{},
 		&entity.WorkflowNodeResult{},
 		&entity.WorkflowRunStep{},
-		&entity.DatasetResult{},
+		&entity.DatasetVersion{},
 		&entity.WorkflowRunInput{},
-		&entity.DatasetResultSource{},
+		&entity.DatasetVersionSource{},
 	}
 }

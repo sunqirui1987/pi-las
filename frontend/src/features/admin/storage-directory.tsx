@@ -27,7 +27,7 @@ const sections = {
   result: {
     title: "结果存储",
     icon: Archive,
-    empty: "添加用于保存处理结果的七牛空间和目录。",
+    empty: "添加用于保存采集分片、LeRobot 文件和导出结果的七牛目录。",
   },
 };
 
@@ -50,7 +50,7 @@ export function StorageDirectory() {
     <div className="admin-workspace">
       <PageHeading
         title="存储管理"
-        description="分别配置用于读取录制和保存结果的目录。"
+        description="录制来源用于读取原件。设备采集和自动转换需要启用一个可读写的七牛结果目录。"
         action={<Link href="/datasets">前往数据集</Link>}
       />
       <ResourceFeedback {...settings} />

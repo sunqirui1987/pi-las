@@ -46,7 +46,7 @@ func (s *DatasetService) CommitBinding(ctx context.Context, id string, prepared 
 	if err != nil {
 		return err
 	}
-	if err := s.authorizeDirectory(ctx, prepared.location); err != nil {
+	if err := s.authorizeDirectory(ctx, prepared.location.Original()); err != nil {
 		return err
 	}
 	return s.repository.BindDataset(ctx, identity.WorkspaceID, id, prepared.location, prepared.episodes, prepared.format, Provenance{Device: prepared.device, RecordedAt: prepared.recordedAt}, prepared.durationNS)

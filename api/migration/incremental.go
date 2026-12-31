@@ -22,6 +22,12 @@ func applyIncremental(tx *gorm.DB, tables map[string]*tableShape) ([]string, err
 	if err != nil {
 		return nil, err
 	}
+	if parts := tables["pilas_capture_parts"]; parts != nil && parts.columns["payload"].dataType == "bytea" && tables["pilas_dataset_files"] != nil {
+		if err := migrateCloudIndexes(tx, tables); err != nil {
+			return nil, err
+		}
+		steps = append(steps, "cloud_file_indexes")
+	}
 	if users := tables["pilas_users"]; users != nil && users.indexes[singleAdminIndex] {
 		if err := removeSingleAdminIndex(tx, users); err != nil {
 			return nil, err
@@ -80,9 +86,9 @@ func applyIncremental(tx *gorm.DB, tables map[string]*tableShape) ([]string, err
 	}
 	// 来源明细成对引入。仅两张表均不存在且父表完整时允许升级，缺单表交给最终检查拒绝。
 	inputs := &entity.WorkflowRunInput{}
-	sources := &entity.DatasetResultSource{}
+	sources := &entity.DatasetVersionSource{}
 	if tables[inputs.TableName()] == nil && tables[sources.TableName()] == nil && tables["pilas_users"] != nil {
-		for _, parent := range []any{&entity.DatasetResult{}, &entity.WorkflowRun{}} {
+		for _, parent := range []any{&entity.DatasetVersion{}, &entity.WorkflowRun{}} {
 			stmt := &gorm.Statement{DB: tx}
 			if err := stmt.Parse(parent); err != nil {
 				return nil, migrationError("解析多输入来源表", err)
@@ -404,6 +410,67 @@ func upgradeReceiver(tx *gorm.DB, recordings, datasets *tableShape) error {
 	}
 	if err := m.CreateConstraint(&entity.Capture{}, "pilas_capture_duration"); err != nil {
 		return migrationError("新增录制时长约束", err)
+	}
+	return nil
+}
+
+// migrateCloudIndexes 只接受三张空的原文件表。已有正文不能在迁移事务中外发，直接拒绝并保留。
+func migrateCloudIndexes(tx *gorm.DB, tables map[string]*tableShape) error {
+	changes := []struct {
+		model    any
+		body     string
+		oldCheck string
+	}{
+		{&entity.CapturePart{}, "payload", ""},
+		{&entity.CaptureFile{}, "body", "pilas_capture_file_size"},
+		{&entity.DatasetFile{}, "body", "pilas_file_size"},
+	}
+	if tables["pilas_capture_files"] == nil {
+		return incompatible("缺少采集文件表")
+	}
+	// GORM 行锁无法锁住空表。只锁本次变更的三张表，禁止检查与 DDL 之间插入正文。
+	if err := tx.Exec("LOCK TABLE pilas_capture_parts, pilas_capture_files, pilas_dataset_files IN ACCESS EXCLUSIVE MODE").Error; err != nil {
+		return migrationError("锁定文件索引", err)
+	}
+	m := tx.Migrator()
+	for _, change := range changes {
+		stmt := &gorm.Statement{DB: tx}
+		if err := stmt.Parse(change.model); err != nil {
+			return migrationError("读取文件索引模型", err)
+		}
+		source := tables[stmt.Schema.Table]
+		if source.columns[change.body] != (columnShape{dataType: "bytea", notNull: true}) {
+			return incompatible("文件表来源字段不匹配")
+		}
+		var count int64
+		if err := tx.Model(change.model).Count(&count).Error; err != nil {
+			return migrationError("确认文件表为空", err)
+		}
+		if count != 0 {
+			return incompatible("存在未转存的文件，禁止移除正文列")
+		}
+		columns := []string{"ConnectionID", "Bucket", "Prefix", "ObjectKey"}
+		if change.oldCheck == "" {
+			columns = append(columns, "Size")
+		} else if source.constraints[change.oldCheck] != "c" {
+			return incompatible("原始文件长度约束缺失")
+		}
+		for _, field := range columns {
+			if err := m.AddColumn(change.model, field); err != nil {
+				return migrationError("添加云端引用列", err)
+			}
+		}
+		if err := m.DropColumn(change.model, change.body); err != nil {
+			return migrationError("移除空表正文列", err)
+		}
+		for name, check := range stmt.Schema.ParseCheckConstraints() {
+			if check.Field == nil || (check.Field.Name != "Size" && check.Field.Name != "Digest") {
+				continue
+			}
+			if err := m.CreateConstraint(change.model, name); err != nil {
+				return migrationError("设置文件索引约束", err)
+			}
+		}
 	}
 	return nil
 }

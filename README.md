@@ -32,7 +32,7 @@
 
 机器人团队要把多机位录制整理成训练数据，通常需要逐条切分动作、核对标注，再把结果和原始录制对齐。PI-LAS 把这些步骤放在同一个工作台里。
 
-- **统一录制格式。** 登记 LeRobot V3、MCAP、ROS 2 DB3、ROS 1 bag 或 HDF5 目录。将工作流输入直接连到输出，可以生成 LeRobot V3 结果。运行前请核对[通道与时间要求](prd/hardware-api.md#转换为-lerobot-v3)。
+- **统一录制格式。** 登记 LeRobot V3、MCAP、ROS 2 DB3、ROS 1 bag 或 HDF5 目录。原始容器登记后在后台转换一次。就绪后可在工作流复用 LeRobot V3 数据集。登记前请核对[通道与时间要求](prd/hardware-api.md#转换为-lerobot-v3)。
 - **批量生成初稿。** 在画布上连接物品识别、动作标注和操作步骤匹配，让视频模型逐条处理录制（Episode）。团队可以在下一批数据上复用同一套流程。
 - **对照视频校对。** 沿时间轴定位动作，切换机位核对细节，调整区间或修改描述。校对结果另存为新数据集，原始录制和上一版标注都会保留。
 - **把结果交给训练脚本。** 导出的 LeRobot V3 数据集保留录制与标注的对应关系。可以从 JSONL 逐条读取标注，也可以从 Parquet 读取每条录制的动作区间。
@@ -63,9 +63,14 @@ wget -O- https://raw.githubusercontent.com/sunqirui1987/pi-las/refs/heads/main/i
 
 ```sh
 pi-las info
+pi-las doctor
+pi-las config
+pi-las admin
 pi-las backup
 pi-las upgrade
 ```
+
+服务器菜单 8 可恢复管理员邮箱和密码，无需原密码，成功后旧会话失效。`pi-las reinstall` 同版本重装，`pi-las uninstall` 卸载服务，两者都保留数据卷。
 
 升级会重新查询最新发布，拉取成功后短暂停止应用、备份并迁移。源码领先于已发布镜像时不会自动降级。已有实例可[单独安装管理命令](deploy/README.md#命令行管理)。
 

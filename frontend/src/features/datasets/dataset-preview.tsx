@@ -162,7 +162,11 @@ export function DatasetBrowser({ id, item }: { id: string; item: Dataset }) {
             <dt>来源</dt>
             <dd>{result ? "工作流结果" : sourceLabel(item.source)}</dd>
             <dt>格式</dt>
-            <dd>{formatLabel(item.format)}</dd>
+            <dd>
+              {item.conversion &&
+                formatLabel(item.conversion.input_format) + " → "}
+              {formatLabel(item.format)}
+            </dd>
             <dt>采集设备</dt>
             <dd>{item.device || "未提供"}</dd>
             <dt>录制时间</dt>

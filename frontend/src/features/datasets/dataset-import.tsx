@@ -24,39 +24,6 @@ import { RecordingFormat, mismatchedFormat } from "./recording-format";
 import { useDatasetImport } from "./use-dataset-import";
 import "./dataset-import.css";
 
-const recordingFormats = [
-  {
-    id: "",
-    label: "自动识别",
-    hint: "",
-  },
-  {
-    id: "LEROBOT_V3",
-    label: "LeRobot · 多机位视频",
-    hint: "选择包含 meta、data 和 videos 的录制根目录。",
-  },
-  {
-    id: "MCAP",
-    label: "MCAP (.mcap)",
-    hint: "选择包含 .mcap 文件的目录。ROS 2 录制请保留 metadata.yaml。",
-  },
-  {
-    id: "SQLITE3",
-    label: "ROS 2 / SQLite3 (.db3)",
-    hint: "选择包含 .db3 文件的目录。请一并上传已有的 metadata.yaml。",
-  },
-  {
-    id: "ROSBAG1",
-    label: "ROS 1 bag (.bag)",
-    hint: "选择包含已写入索引的 .bag 文件的目录。",
-  },
-  {
-    id: "HDF5",
-    label: "HDF5 (.h5 / .hdf5)",
-    hint: "选择包含 .h5 或 .hdf5 文件的目录，保留原有层级。",
-  },
-];
-
 /** 已确认的目录不随浏览中的路径移动。 */
 export function DatasetImportDialog({
   onClose,
@@ -216,7 +183,7 @@ export function DatasetImportDialog({
             </select>
           </label>
           <p className="dataset-import-hint dataset-import-full">
-            登记保留原件。工作流统一输出 LeRobot V3。
+            原件保留。非 LeRobot 录制登记后自动转换，完成后可用于工作流。
           </p>
           <ResourceFeedback {...locations} />
           {locations.value && roots.length === 0 && (

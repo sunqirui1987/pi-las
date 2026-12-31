@@ -62,9 +62,14 @@ Run `pi-las` on the server for a numbered management menu, or use the commands d
 
 ```sh
 pi-las info
+pi-las doctor
+pi-las config
+pi-las admin
 pi-las backup
 pi-las upgrade
 ```
+
+Option 8 lets the server operator reset the administrator email and password without the old password. This ends the previous session. Both `pi-las reinstall` and `pi-las uninstall` preserve data volumes.
 
 Each upgrade checks the latest published build. It pulls images before briefly stopping the application for backup and migration. Newer source builds are never downgraded. [Add the command to an existing installation](deploy/README.md#命令行管理).
 

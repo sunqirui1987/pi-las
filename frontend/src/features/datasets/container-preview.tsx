@@ -23,10 +23,6 @@ export function ContainerPreview({
         </h2>
         <span>{data.total} 个文件</span>
       </header>
-      <p className="muted">
-        在工作流中将输入直接连接到输出，即可生成 LeRobot V3
-        数据集。运行前会核对通道和时间轴。
-      </p>
       <div className="recording-table">
         <table>
           <thead>

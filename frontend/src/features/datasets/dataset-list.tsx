@@ -28,6 +28,8 @@ import { DatasetImportDialog } from "./dataset-import";
 import { formatLabel, sourceLabel, statusLabel } from "./dataset-metadata";
 import { DatasetSettings, type DatasetAction } from "./dataset-settings";
 import { useResource } from "../shared/use-resource";
+import { useTaskRefresh } from "../shared/use-task-refresh";
+import { converting } from "./use-conversion";
 import "./dataset-list.css";
 
 const views = {
@@ -86,6 +88,7 @@ export function DatasetList() {
   const items = useResource(load);
   const filtered = Boolean(query.trim()) || view !== "all";
   const rows = items.value?.items;
+  useTaskRefresh(rows?.some(converting) ? rows : undefined, items.refresh);
   const visible = rows?.filter(
     (item) => view === "all" || category(item) === view,
   );
@@ -253,7 +256,8 @@ export function DatasetList() {
                     <td>
                       <span
                         className={
-                          item.source === "UNBOUND"
+                          item.source === "UNBOUND" ||
+                          item.preview_kind === "containers"
                             ? "pill"
                             : "pill pill-active"
                         }

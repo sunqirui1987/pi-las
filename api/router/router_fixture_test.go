@@ -154,7 +154,7 @@ func assemblePublishedRoutes(t *testing.T, db *gorm.DB, objects dataset.Storage,
 	if !ok {
 		writer = kodo.NewResultWriter(grants)
 	}
-	recordings := capture.NewService(captures, 0)
+	recordings := capture.NewService(captures, writer, 0)
 	datasets := dataset.NewDatasetService(repository, objects, writer, recordings)
 	datasetHandler := handler.NewDatasetHandler(datasets, receipts)
 	accounts := account.NewAccountService(store.NewAccountRepository(database))
