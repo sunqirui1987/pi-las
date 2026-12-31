@@ -5,12 +5,13 @@ import json
 import os
 from pathlib import Path
 import secrets
-import shutil
 import socket
 import subprocess
 import tempfile
 import urllib.error
 import urllib.request
+
+from deploy.docker.package import installer
 
 
 def verify(directory: Path, port: int) -> None:
@@ -20,8 +21,10 @@ def verify(directory: Path, port: int) -> None:
         k: v for k, v in os.environ.items() if not k.startswith(("PILAS_", "COMPOSE_"))
     }
 
-    command = ["docker", "compose", "-p", project, "-f", "compose.yaml"]
+    command = ["docker", "compose", "-p", project, "-f", "docker-compose.yml"]
     env["PILAS_PORT"] = str(port)
+    # 使用本次构建通过验收后将发布的镜像，禁止测试阶段从 GHCR 拉取旧版本。
+    env["PILAS_REGISTRY"] = "pi-las"
     env["PILAS_TAG"] = os.getenv("PILAS_VERIFY_TAG", "local")
 
     def compose(*args: str, capture: bool = False, stdin=None) -> bytes:
@@ -106,7 +109,7 @@ def verify(directory: Path, port: int) -> None:
 
     try:
         # 仅在临时项目替换迁移入口，验证失败时不开放应用，修复后可直接重试。
-        manifest = directory / "compose.yaml"
+        manifest = directory / "docker-compose.yml"
         original = manifest.read_text(encoding="utf-8")
         broken = original.replace(
             "\n  migrate:\n", '\n  migrate:\n    entrypoint: ["/bin/false"]\n'
@@ -341,19 +344,16 @@ def verify(directory: Path, port: int) -> None:
 
 
 def main() -> None:
-    """只复制公开的部署文件，临时生成随机账号和数据库密码。"""
-    source = Path(__file__).resolve().parents[1] / "deploy/docker"
+    """通过发布安装脚本生成真实部署目录，仅为本次验收分配独立项目和端口。"""
     with tempfile.TemporaryDirectory(prefix="pilas-check-") as temp:
-        directory = Path(temp)
-        for name in (
-            "compose.yaml",
-            "config.example.yaml",
-            "prepare.sh",
-            "admin.sh",
-            "init-db.sql",
-        ):
-            shutil.copyfile(source / name, directory / name)
-        (directory / "initial").mkdir(mode=0o755)
+        subprocess.run(
+            ["bash", "-s", "--", "--install-only"],
+            input=installer("sunqirui1987/pi-las", "v0.0.0-test"),
+            text=True,
+            cwd=temp,
+            check=True,
+        )
+        directory = Path(temp) / "pi-las"
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]

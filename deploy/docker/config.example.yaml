@@ -2,3 +2,7 @@
 listen_address: "0.0.0.0:8080"
 task_queue:
   concurrency: 4
+# 网关直接派生镜像内的 ROS 2 订阅进程，无需 Docker 守护进程权限。
+ros2:
+  runtime: native
+  domain_id: 0

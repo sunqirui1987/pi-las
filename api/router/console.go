@@ -35,6 +35,18 @@ func registerConsole(mux *http.ServeMux, origin string, handlers Handlers) {
 	}
 	mux.Handle("PUT /internal/auth/password", protected(accounts.ChangePassword))
 	registerAdmin(mux, handlers, platform)
+	if recordings := handlers.Captures; recordings != nil {
+		mux.Handle("GET /internal/captures", protected(recordings.List))
+		mux.Handle("POST /internal/captures", protected(recordings.Create))
+		mux.Handle("GET /internal/captures/ros2", protected(recordings.ReceiverOptions))
+		mux.Handle("POST /internal/captures/ros2", protected(recordings.LaunchROS))
+		mux.Handle("DELETE /internal/captures/{id}", protected(recordings.Delete))
+		mux.Handle("GET /internal/captures/{id}/download", protected(recordings.Download))
+		mux.Handle("POST /internal/captures/{id}/receiver", protected(recordings.Control))
+		mux.Handle("POST /internal/captures/{id}/register", protected(recordings.Register))
+		mux.Handle("GET /internal/datasets/{dataset_id}/download", protected(recordings.Download))
+		mux.Handle("GET /internal/datasets/{dataset_id}/recording/{channel}/{seq}", protected(recordings.PlaybackSamples))
+	}
 	if center := handlers.TaskCenter; center != nil {
 		mux.Handle(consoleTaskList, protected(center.List))
 		mux.Handle("POST /internal/tasks/hide", protected(center.Hide))
@@ -65,5 +77,6 @@ func registerConsole(mux *http.ServeMux, origin string, handlers Handlers) {
 	mux.Handle("DELETE /internal/datasets/{dataset_id}", protected(datasets.Delete))
 	mux.Handle("POST /internal/datasets/{dataset_id}/binding", protected(datasets.BindDirectory))
 	mux.Handle("GET /internal/datasets/{dataset_id}/preview", protected(datasets.PreviewDataset))
+	mux.Handle("GET /internal/datasets/{dataset_id}/preview/trajectory", protected(datasets.PreviewTrajectory))
 	mux.Handle("GET /internal/datasets/{dataset_id}/preview/video", protected(datasets.PreviewVideo))
 }

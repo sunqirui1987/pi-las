@@ -4,7 +4,7 @@ import type { ResultView } from "../../adapters/operators/catalog";
 import type { OperatorReceipt } from "../../adapters/operators/runs";
 import { EmptyState, Feedback } from "../../components/feedback";
 import { OperatorReport } from "./operator-report";
-import { OperatorCode } from "./operator-code";
+import { CodeBlock } from "../../components/code-block";
 import { formatJSON, formatJSONText, jsonObject } from "./operator-json";
 
 /** 将已保存的任务状态转为页面状态。 */
@@ -123,13 +123,13 @@ export function OperatorTestResult({
           )}
           {status === "COMPLETED" &&
             (annotation ? (
-              <OperatorCode
+              <CodeBlock
                 label="复制标注结果"
                 language="标注结果 · JSON"
                 code={formatJSON(annotation)}
               />
             ) : (
-              <OperatorCode
+              <CodeBlock
                 label="复制任务结果"
                 language="输出 JSON"
                 code={output}
@@ -138,7 +138,7 @@ export function OperatorTestResult({
           {responseJSON && (
             <details className="operator-doc-disclosure">
               <summary>完整任务回执 JSON</summary>
-              <OperatorCode
+              <CodeBlock
                 label="复制完整任务回执"
                 language="平台回执 · JSON"
                 code={formatJSONText(responseJSON)}
@@ -173,7 +173,7 @@ export function OperatorTestResult({
           {exampleOutput !== undefined && (
             <details className="operator-doc-disclosure">
               <summary>查看示例输出</summary>
-              <OperatorCode
+              <CodeBlock
                 label="复制示例输出"
                 language="示例 · JSON"
                 code={formatJSON(exampleOutput)}

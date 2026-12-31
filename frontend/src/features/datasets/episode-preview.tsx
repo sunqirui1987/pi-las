@@ -22,6 +22,7 @@ import { changeKey, reviewTimeline } from "./result-draft";
 import { Modal } from "../../components/modal";
 import { AnnotationReview } from "./annotation-review";
 import type { ReviewDraft } from "./use-result-review";
+import { EpisodeTrajectory } from "./episode-trajectory";
 import { EpisodeTimeline } from "./episode-timeline";
 import { useDatasetVideo } from "./use-dataset-video";
 import { useEpisodePlayback } from "./use-episode-playback";
@@ -60,7 +61,11 @@ export function EpisodePreview({
       ].slice(0, multiViewLimit)
     : selectedCameras;
   const duration = episode.length / episode.fps;
-  const playback = useEpisodePlayback(duration, episode.fps);
+  const playback = useEpisodePlayback(
+    duration,
+    episode.fps,
+    !cameras.length && !!episode.trajectory_window,
+  );
   // 播放时复用摘要，不随每次进度更新重新解析物品与动作。
   const track = useMemo(
     () => reviewTimeline(sample, draft?.changes),
@@ -122,7 +127,7 @@ export function EpisodePreview({
           </div>
         </dl>
       </header>
-      {cameras.length ? (
+      {cameras.length || episode.trajectory_window ? (
         <>
           <section className="dataset-playback" aria-label="录制播放器">
             {cameras.length > 1 && (
@@ -162,18 +167,36 @@ export function EpisodePreview({
                 个机位。选择其他机位可单独查看。
               </p>
             )}
-            <div className="dataset-video-grid" data-multi={multi}>
-              {visibleCameras.map((camera) => (
-                <CameraVideo
-                  key={camera.camera_key}
+            <div
+              className="dataset-media"
+              data-split={
+                visibleCameras.length === 1 && !!episode.trajectory_window
+              }
+            >
+              {visibleCameras.length > 0 && (
+                <div className="dataset-video-grid" data-multi={multi}>
+                  {visibleCameras.map((camera) => (
+                    <CameraVideo
+                      key={camera.camera_key}
+                      id={id}
+                      sample={sample}
+                      camera={camera}
+                      onRefresh={onRefresh}
+                      onAttach={playback.attach}
+                      onTime={playback.update}
+                    />
+                  ))}
+                </div>
+              )}
+              {!!episode.trajectory_window && (
+                <EpisodeTrajectory
                   id={id}
                   sample={sample}
-                  camera={camera}
+                  windowSize={episode.trajectory_window}
+                  time={playback.time}
                   onRefresh={onRefresh}
-                  onAttach={playback.attach}
-                  onTime={playback.update}
                 />
-              ))}
+              )}
             </div>
             <div
               className="dataset-transport"
@@ -239,6 +262,7 @@ export function EpisodePreview({
       )}
       <EpisodeTimeline
         segments={track}
+        showEmpty={!episode.trajectory_window}
         duration={duration}
         fps={episode.fps}
         time={playback.time}
@@ -337,7 +361,9 @@ function CameraVideo({
   return (
     <figure className="dataset-video-tile">
       <figcaption>
-        <span>{label}</span>
+        <span title={key}>
+          {sample.episode.trajectory_window ? key : label}
+        </span>
         {media.url && document.fullscreenEnabled && (
           <button
             type="button"

@@ -3,30 +3,28 @@ package dataset
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/json"
-	"fmt"
-	"io/fs"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
-	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/lerobot"
+	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/directory"
+	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/formats"
 	"github.com/sunqirui1987/pi-las/api/storage"
 )
 
 // DirectoryCheck 返回录制概况和本次校验的目录修订。
-type DirectoryCheck struct {
-	Episodes int    `json:"episodes"`
-	Cameras  int    `json:"cameras"`
-	Revision string `json:"input_revision"`
-}
+type DirectoryCheck = formats.Report
 
 // PreparedDirectory 是已在事务外复核、可用于提交的目录引用。
 type PreparedDirectory struct {
-	location storage.Location
-	episodes int
+	device     string
+	recordedAt *time.Time
+	durationNS *int64
+	format     string
+	location   storage.Location
+	episodes   int
 }
 
 // directoryRevision 只接受服务端生成的十六进制目录摘要。
@@ -64,23 +62,33 @@ func (s *DatasetService) CheckDirectory(ctx context.Context, location storage.Lo
 	}
 	read, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
-	objects, err := s.listObjects(read, identity.WorkspaceID, location)
+	objects, err := directory.List(read, s.storage, identity.WorkspaceID, location)
 	if err != nil {
 		return DirectoryCheck{}, err
 	}
-	return s.checkRecordingDirectory(read, identity.WorkspaceID, location, objects)
+	return directory.Check(read, s.storage, identity.WorkspaceID, location, objects)
 }
 
 // prepareDirectory 复查存储内容，拒绝使用过期的预检修订。
-func (s *DatasetService) prepareDirectory(ctx context.Context, location storage.Location, revision string) (PreparedDirectory, error) {
+func (s *DatasetService) prepareDirectory(ctx context.Context, location storage.Location, revision, expectedFormat string) (PreparedDirectory, error) {
 	check, err := s.CheckDirectory(ctx, location)
 	if err != nil {
 		return PreparedDirectory{}, err
 	}
+	if expectedFormat != "" && expectedFormat != check.Format {
+		return PreparedDirectory{}, domain.Problem("INVALID_INPUT", "expected_format", "所选数据格式与目录内容不一致，请重新选择")
+	}
 	if check.Revision != revision {
 		return PreparedDirectory{}, domain.Problem("INPUT_REVISION_CHANGED", "location", "目录在校验后发生变化，请重新校验")
 	}
-	return PreparedDirectory{location: location, episodes: check.Episodes}, nil
+	return PreparedDirectory{
+		location:   location,
+		episodes:   check.Episodes,
+		device:     check.Device,
+		recordedAt: check.RecordedAt,
+		durationNS: check.DurationNS,
+		format:     check.Format,
+	}, nil
 }
 
 // validateDirectorySelection 校验显式选中的目录和预检修订。
@@ -110,46 +118,4 @@ func (s *DatasetService) authorizeDirectory(ctx context.Context, location storag
 		}
 	}
 	return storage.NoReadRoute()
-}
-
-// checkRecordingDirectory 校验录制结构与对象修订，防止预检后登记不同的录制。
-func (s *DatasetService) checkRecordingDirectory(ctx context.Context, workspaceID string, location storage.Location, objects []storage.Object) (DirectoryCheck, error) {
-	for _, object := range objects {
-		path, ok := strings.CutPrefix(object.Key, location.Prefix)
-		if !ok || !validRecordingPath(path) {
-			return DirectoryCheck{}, domain.Problem("INVALID_INPUT", "location", "录制目录包含无效的对象路径")
-		}
-		if strings.HasSuffix(path, "/meta/info.json") {
-			return DirectoryCheck{}, domain.Problem("INVALID_INPUT", "location", "所选目录包含嵌套录制，请选择单份录制的根目录")
-		}
-	}
-	records, err := lerobot.Scan(ctx, s.storage, workspaceID, location, objects)
-	if err != nil {
-		return DirectoryCheck{}, err
-	}
-	if len(records) == 0 {
-		return DirectoryCheck{}, domain.Problem("NO_READABLE_SAMPLE", "location", "目录中没有可用的 Episode")
-	}
-	check := DirectoryCheck{Episodes: len(records), Cameras: len(records[0].Episode.Cameras)}
-	digest := sha256.New()
-	encoder := json.NewEncoder(digest)
-	if err := encoder.Encode(location); err != nil {
-		return DirectoryCheck{}, err
-	}
-	// 列举结果已按键排序；每个对象都复查修订，包括非 Episode 对象。
-	for _, object := range objects {
-		if err := s.storage.Verify(ctx, workspaceID, location, object); err != nil {
-			return DirectoryCheck{}, err
-		}
-		if err := encoder.Encode(object); err != nil {
-			return DirectoryCheck{}, err
-		}
-	}
-	check.Revision = fmt.Sprintf("%x", digest.Sum(nil))
-	return check, nil
-}
-
-// validRecordingPath 拒绝无效的录制相对路径。
-func validRecordingPath(path string) bool {
-	return path != "." && len(path) <= 768 && fs.ValidPath(path) && !strings.ContainsRune(path, '\\')
 }

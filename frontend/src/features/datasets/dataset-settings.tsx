@@ -8,6 +8,7 @@ import type {
 } from "../../adapters/datasets/datasets";
 import { ConfirmDialog } from "../../components/confirm-dialog";
 import { Feedback } from "../../components/feedback";
+import { RecordingOriginFields, useRecordingOrigin } from "./recording-origin";
 import { Modal } from "../../components/modal";
 import { ResourceFeedback } from "../../components/resource-feedback";
 import { locationLabel } from "./dataset-directory-picker";
@@ -100,6 +101,7 @@ function DatasetEditDialog({
   recording?: RecordingEdit;
 }) {
   const { save } = useDatasetSettings(item.dataset_id);
+  const origin = useRecordingOrigin(item);
   const [name, setName] = useState(item.name);
   const [displayName, setDisplayName] = useState(item.display_name ?? "");
   const [busy, setBusy] = useState(false);
@@ -120,6 +122,7 @@ function DatasetEditDialog({
       await save({
         name: name.trim(),
         display_name: displayName.trim(),
+        origin: recording?.unchanged ? origin.origin : undefined,
         directory: recording?.binding && {
           ...recording.binding,
           previous_location: recording.original,
@@ -181,6 +184,19 @@ function DatasetEditDialog({
               onChange={(event) => setDisplayName(event.target.value)}
             />
           </label>
+          {recording?.unchanged && (
+            <RecordingOriginFields
+              device={origin.device}
+              time={origin.time}
+              onDevice={origin.setDevice}
+              onTime={origin.setTime}
+            />
+          )}
+          {recording && !recording.unchanged && (
+            <p className="dataset-import-full muted">
+              更换目录后清除原设备和录制时间，可在保存后重新补充。
+            </p>
+          )}
           {item.location && (
             <p className="dataset-import-hint dataset-import-full">
               当前目录：{locationLabel(item.location)}

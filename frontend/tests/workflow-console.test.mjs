@@ -570,3 +570,42 @@ test("导入失败区分事务回滚和未确认的创建结果", async (t) => {
   await click("返回列表");
   assert.equal(calls.filter((c) => c.key === submit).length, 2);
 });
+
+/** 非视频源也通过相同的工作流预览入口读取文件摘要。 */
+test("画布读取 MCAP 容器和 ROS 话题清单", async (t) => {
+  editor(t, {
+    "GET /internal/datasets": {
+      items: [
+        {
+          dataset_id: "d",
+          name: "抓取",
+          format: "MCAP",
+          source: "KODO",
+          preview_kind: "containers",
+        },
+      ],
+    },
+    "GET /internal/datasets/d/preview": {
+      format: "MCAP",
+      samples: [],
+      page: 1,
+      page_size: 20,
+      total: 1,
+      containers: [{ name: "demo.mcap", size: 5024, detail: "MCAP 录制" }],
+      topics: [
+        {
+          name: "/camera",
+          type: "sensor_msgs/msg/Image",
+          encoding: "cdr",
+          samples: 17,
+        },
+      ],
+    },
+  });
+  await screen.findByLabelText("运行概览");
+  await click("添加节点");
+  await click("输入与输出");
+  await click("数据集预览");
+  await screen.findByText("demo.mcap");
+  screen.getByRole("table", { name: "ROS 2 话题清单" });
+});

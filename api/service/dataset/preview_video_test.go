@@ -14,13 +14,14 @@ import (
 
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/logging"
-	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/lerobot"
+	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/formats/lerobot"
+	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/media"
 )
 
 // busyVideoService 占满全部名额，模拟已有两条工作流同时裁剪。
 func busyVideoService(t *testing.T) *DatasetService {
 	t.Helper()
-	service := NewDatasetService(nil, nil, nil)
+	service := NewDatasetService(nil, nil, nil, nil)
 	for range parallelPreviewVideos {
 		if err := service.acquireVideoSlot(t.Context(), false); err != nil {
 			t.Fatal(err)
@@ -100,7 +101,7 @@ func TestWindowDecodedFrames(t *testing.T) {
 	bounds := []float64{0, 106.9 / 14, 2 * 106.9 / 14, 16}
 	total := 0
 	for i, end := range bounds[1:] {
-		clip, err := extractEpisodeClip(t.Context(), source, lerobot.CameraSegment{From: bounds[i], To: end})
+		clip, err := media.ExtractEpisodeClip(t.Context(), source, lerobot.CameraSegment{From: bounds[i], To: end})
 		if err != nil {
 			t.Fatal(err)
 		}

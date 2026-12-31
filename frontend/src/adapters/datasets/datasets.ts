@@ -1,4 +1,5 @@
 /** 连接控制台数据集接口。 */
+import type { RecordingIndex } from "./recording";
 import { jsonBody, jsonWrite, request, send } from "../shared/http";
 
 /** 目录引用只包含业务位置，不含地址或凭证。 */
@@ -8,30 +9,39 @@ export type DatasetLocation = {
   prefix: string;
 };
 
+/** 现场设备和带时区的采集起点，未提供时保持为空。 */
+export type RecordingOrigin = { device?: string; recorded_at?: string };
+
 /** 待绑定记录没有位置；已有录制引用实际位置。 */
-export type Dataset = {
+export type Dataset = RecordingOrigin & {
+  preview_kind?: "recording" | "containers" | "episodes";
+  duration_ns?: number;
   dataset_id: string;
   name: string;
   display_name?: string;
   location?: DatasetLocation;
-  source: "KODO" | "UNBOUND";
+  source: "KODO" | "UNBOUND" | "CAPTURE";
+  format?: string;
   episodes?: number;
   is_result?: boolean;
 };
 
 /** 选中的目录必须带上预检修订。 */
 export type DirectoryBinding = {
+  expected_format?: string;
   location: DatasetLocation;
   input_revision: string;
 };
 
-/** 未选目录时只提交名称。 */
+/** 云目录登记必须提交预检确认的位置和修订。 */
 export type DirectoryImport = {
+  origin?: RecordingOrigin;
   name: string;
-} & (DirectoryBinding | { location?: never; input_revision?: never });
+} & DirectoryBinding;
 
 /** 录制换绑携带原位置和已校验的新位置，以拒绝覆盖其他成员的换绑。 */
 export type DatasetEdit = {
+  origin?: RecordingOrigin;
   name: string;
   display_name: string;
   directory?: DirectoryBinding & { previous_location: DatasetLocation };
@@ -39,6 +49,11 @@ export type DatasetEdit = {
 
 /** 校验通过后返回真实 Episode 数和目录修订。 */
 export type DirectoryCheck = {
+  detail?: string;
+  recorded_at?: string;
+  duration_ns?: number;
+  format?: string;
+  files?: number;
   episodes: number;
   cameras: number;
   input_revision: string;
@@ -68,6 +83,7 @@ export type Episode = {
   length: number;
   fps: number;
   cameras: EpisodeCamera[];
+  trajectory_window?: number;
   tasks?: string[];
   action_segments?: ActionSegment[];
 };
@@ -93,12 +109,48 @@ export type PreviewSample = {
 
 /** 一页 Episode 概要，不下发轨迹正文、源地址或凭证。 */
 export type DatasetPreview = {
+  format?: string;
+  recording?: RecordingIndex;
+  containers?: { name: string; size: number; detail: string }[];
+  topics?: { name: string; type: string; encoding: string; samples: number }[];
   samples: PreviewSample[];
   empty: boolean;
   page: number;
   total: number;
   page_size: number;
 };
+
+/** 每个特征按元数据轴序排列，同一轴的所有帧连续存放。 */
+export type TrajectoryFeature = {
+  key: string;
+  names: string[];
+  values: number[][];
+};
+
+/** 窗口中的时间戳是相对 Episode 起点的秒数。 */
+export type EpisodeTrajectory = {
+  start: number;
+  timestamps: number[];
+  features: TrajectoryFeature[];
+};
+
+/** 只发出当前登记和修订下的帧请求，服务端解析实际 Parquet 路径。 */
+export function getEpisodeTrajectory(
+  id: string,
+  sample: PreviewSample,
+  start: number,
+  signal: AbortSignal,
+) {
+  const query = new URLSearchParams({
+    episode: String(sample.episode.episode_index),
+    input_revision: sample.input_revision,
+    start: String(start),
+  });
+  return request<EpisodeTrajectory>(
+    endpoint() + "/" + encodeURIComponent(id) + "/preview/trajectory?" + query,
+    { signal },
+  );
+}
 
 /** 构造共享数据集请求地址。 */
 function endpoint() {
@@ -148,7 +200,7 @@ export function checkDatasetDirectory(
   });
 }
 
-/** 创建待绑定数据集或直接引用已校验的存储目录。 */
+/** 引用已校验的存储目录创建数据集。 */
 export function importDirectory(input: DirectoryImport, key: string) {
   return request<{ dataset_id: string }>(
     endpoint(),
@@ -168,9 +220,9 @@ export function bindDatasetDirectory(
   );
 }
 
-/** 判断登记是否已绑定可预览的录制。 */
+/** 工作流可以选用任意已绑定的数据集，实际执行仍需按计划预检。 */
 export function isReadableDataset(item: Dataset) {
-  return item.source === "KODO";
+  return item.source !== "UNBOUND";
 }
 
 /** 读取登记信息，不依赖 存储服务在线。 */
@@ -281,4 +333,9 @@ export function resultQuality(id: string, signal: AbortSignal) {
     actions: number;
     inspect: number[];
   }>(endpoint() + "/" + encodeURIComponent(id) + "/quality", { signal });
+}
+
+/** 按仍有效的工作台登记下载原件，不能通过此入口访问个人记录。 */
+export function datasetDownloadURL(id: string) {
+  return "/internal/datasets/" + encodeURIComponent(id) + "/download";
 }

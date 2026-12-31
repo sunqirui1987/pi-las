@@ -21,6 +21,7 @@ import (
 	"github.com/sunqirui1987/pi-las/api/router"
 	"github.com/sunqirui1987/pi-las/api/service/account"
 	"github.com/sunqirui1987/pi-las/api/service/admin"
+	"github.com/sunqirui1987/pi-las/api/service/capture"
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
 	"github.com/sunqirui1987/pi-las/api/service/operator"
 	"github.com/sunqirui1987/pi-las/api/service/operator/builtin"
@@ -33,7 +34,6 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
 	flowrun "github.com/sunqirui1987/pi-las/api/service/workflow/run"
 	"github.com/sunqirui1987/pi-las/api/service/worknode"
-
 	"github.com/sunqirui1987/pi-las/api/storage/kodo"
 	"github.com/sunqirui1987/pi-las/api/store"
 	"github.com/sunqirui1987/pi-las/api/testutil/greeting"
@@ -147,13 +147,15 @@ func assemblePublishedRoutes(t *testing.T, db *gorm.DB, objects dataset.Storage,
 		t.Fatal(err)
 	}
 	receipts := store.NewReceiptRepository(database)
+	captures := store.NewCaptureRepository(database)
 	repository := store.NewDatasetRepository(database)
 	// 只有显式实现交付接口的存储替身才接管结果写入。
 	writer, ok := objects.(dataset.ResultWriter)
 	if !ok {
 		writer = kodo.NewResultWriter(grants)
 	}
-	datasets := dataset.NewDatasetService(repository, objects, writer)
+	recordings := capture.NewService(captures, 0)
+	datasets := dataset.NewDatasetService(repository, objects, writer, recordings)
 	datasetHandler := handler.NewDatasetHandler(datasets, receipts)
 	accounts := account.NewAccountService(store.NewAccountRepository(database))
 	connections := admin.NewConnectionService(grants, provider, lake, testKodoRegions{})
@@ -179,6 +181,8 @@ func assemblePublishedRoutes(t *testing.T, db *gorm.DB, objects dataset.Storage,
 		OperatorTasks: handler.NewOperatorTaskHandler(tasks, receipts),
 		TaskCenter:    handler.NewTaskCenterHandler(taskcenter.NewService(store.NewTaskCenterRepository(database), catalog), receipts),
 		Datasets:      datasetHandler,
+		Devices:       captures,
+		Captures:      handler.NewCaptureHandler(recordings, datasets, receipts),
 		Workflows:     workflowHandler,
 	}), pool
 }

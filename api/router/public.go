@@ -16,6 +16,9 @@ func registerPublic(mux *http.ServeMux, authenticator *auth.ClientAuthenticator,
 	protected := func(next http.HandlerFunc) http.Handler {
 		return clientIdentity(authenticator, next)
 	}
+	if handlers.Captures != nil && handlers.Devices != nil {
+		mux.Handle("POST /device/v1/capture", deviceIdentity(handlers.Devices, handlers.Captures.Receive))
+	}
 	if handlers.OperatorTasks != nil {
 		mux.Handle("POST /v1/operators/submit", protected(handlers.OperatorTasks.Submit(operatortask.ClientTask)))
 		mux.Handle(clientOperatorPoll, protected(handlers.OperatorTasks.Poll(operatortask.ClientTask)))

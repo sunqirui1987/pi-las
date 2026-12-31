@@ -1,6 +1,12 @@
 /** 在表单内逐层浏览源目录，浏览路径与最终选择分别保存。 */
 import { ChevronRight, Folder, FolderOpen } from "lucide-react";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { DatasetLocation } from "../../adapters/datasets/datasets";
 import { Feedback } from "../../components/feedback";
 import type { RecordingDirectorySource } from "./recording-directory";
@@ -17,10 +23,14 @@ export function DatasetDirectoryPicker({
   selected,
   listChildren,
   onSelect,
+  children,
 }: {
+  children: ReactNode;
   root: DatasetLocation;
   selected?: DatasetLocation;
+  /** 按当前路径读取子目录。 */
   listChildren: RecordingDirectorySource["listChildren"];
+  /** 使用当前浏览位置并触发录制预检。 */
   onSelect: (location: DatasetLocation) => void;
 }) {
   const id = useId();
@@ -32,7 +42,9 @@ export function DatasetDirectoryPicker({
 
   // 换层会卸载原目录按钮，将键盘焦点移到新路径的面包屑。
   useLayoutEffect(() => {
-    if (browsing !== undefined) currentCrumb.current?.focus();
+    if (browsing !== undefined) {
+      currentCrumb.current?.focus();
+    }
   }, [browsing]);
 
   /** 收起浏览面板时把焦点还给当前操作按钮。 */
@@ -43,27 +55,23 @@ export function DatasetDirectoryPicker({
 
   return (
     <div className="dataset-import-folder-field">
-      <div className="dataset-folder-card">
-        <FolderOpen size={21} aria-hidden />
-        <div className="dataset-folder-copy">
-          <strong>{selected ? locationLabel(selected) : "未选择目录"}</strong>
-          <span>选择包含 meta、data 和 videos 的录制根目录。</span>
-        </div>
+      <div className="dataset-directory-entry">
+        {children}
         <button
           ref={launcher}
           type="button"
           aria-expanded={browsing !== undefined}
           aria-controls={id}
           onClick={() => {
-            if (browsing !== undefined) close();
-            else setBrowsing(selected?.prefix ?? root.prefix);
+            if (browsing !== undefined) {
+              close();
+              return;
+            }
+            setBrowsing(selected?.prefix ?? root.prefix);
           }}
         >
-          {browsing !== undefined
-            ? "收起目录"
-            : selected
-              ? "更换目录"
-              : "浏览目录"}
+          <FolderOpen size={16} aria-hidden />
+          {browsing !== undefined ? "收起目录" : "浏览目录"}
         </button>
       </div>
       {browsing !== undefined && (
@@ -123,13 +131,16 @@ function DirectoryChildren({
   onNavigate,
 }: {
   location: DatasetLocation;
+  /** 按当前路径读取子目录。 */
   listChildren: RecordingDirectorySource["listChildren"];
+  /** 切换目录层级，不更改已确认位置。 */
   onNavigate: (path: string) => void;
 }) {
   const page = useDirectoryPages(location, listChildren);
-  if (page.first.loading)
+  if (page.first.loading) {
     return <Feedback kind="loading">正在读取子目录…</Feedback>;
-  if (page.first.error)
+  }
+  if (page.first.error) {
     return (
       <Feedback
         kind="error"
@@ -142,6 +153,8 @@ function DirectoryChildren({
         {page.first.error}
       </Feedback>
     );
+  }
+  const loadLabel = page.error ? "重试加载更多" : "加载更多目录";
   return (
     <>
       {page.prefixes.length > 0 ? (
@@ -168,11 +181,7 @@ function DirectoryChildren({
           disabled={page.busy}
           onClick={() => void page.loadMore()}
         >
-          {page.busy
-            ? "正在加载…"
-            : page.error
-              ? "重试加载更多"
-              : "加载更多目录"}
+          {page.busy ? "正在加载…" : loadLabel}
         </button>
       )}
     </>

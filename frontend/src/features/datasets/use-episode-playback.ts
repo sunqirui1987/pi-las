@@ -1,11 +1,15 @@
 /** 用同一 Episode 相对时间控制当前加载的机位；源分片时间不参与同步。 */
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 /** 两个片段的画面有明显漂移时才重新定位，避免持续触发解码。 */
 const driftTolerance = 0.15;
 
 /** 绑定一组无原生控件的视频，用最长的可播片段作为播放时钟。 */
-export function useEpisodePlayback(duration: number, fps: number) {
+export function useEpisodePlayback(
+  duration: number,
+  fps: number,
+  timelineOnly = false,
+) {
   const videos = useRef(new Map<string, HTMLVideoElement>());
   const position = useRef(0);
   const speed = useRef(1);
@@ -35,6 +39,37 @@ export function useEpisodePlayback(duration: number, fps: number) {
     }
     return master;
   }
+
+  // 视频的 timeupdate 频率低于采样率。跟随机位时钟刷新轨迹，纯数值录制才用单调时钟。
+  useEffect(() => {
+    if (!playing) {
+      return;
+    }
+    let previous = performance.now();
+    const timer = window.setInterval(
+      () => {
+        if (!running.current) {
+          return;
+        }
+        const now = performance.now();
+        const elapsed = (now - previous) / 1000;
+        previous = now;
+        const next = timelineOnly
+          ? position.current + elapsed * speed.current
+          : leader()?.currentTime;
+        if (next === undefined) {
+          return;
+        }
+        position.current = Math.min(next, duration);
+        setTime(position.current);
+        if (position.current >= duration) {
+          pause();
+        }
+      },
+      1000 / Math.min(60, Math.max(fps, 20)),
+    );
+    return () => window.clearInterval(timer);
+  }, [duration, fps, pause, playing, timelineOnly]);
 
   /** 机位元数据就绪后从当前时间加入；移除时释放该元素。 */
   const attach = useCallback(
@@ -98,17 +133,19 @@ export function useEpisodePlayback(duration: number, fps: number) {
   /** 逐帧定位以录制帧率为单位，先暂停以便检查当前画面。 */
   function step(delta: number) {
     pause();
-    seek((Math.round(position.current * fps) + delta) / fps);
+    const last = Math.round(duration * fps) - 1;
+    const current = Math.min(last, Math.floor(position.current * fps + 1e-6));
+    seek(Math.min(last, current + delta) / fps);
   }
 
   /** 同时启动已就绪的机位；未加载的机位在就绪后追到当前位置。 */
   function play() {
     const master = leader();
-    if (!master) {
+    if (!master && !timelineOnly) {
       return;
     }
     setError("");
-    if (position.current >= master.duration - 0.001) {
+    if (position.current >= (master?.duration ?? duration) - 0.001) {
       seek(0);
     }
     running.current = true;
@@ -163,7 +200,7 @@ export function useEpisodePlayback(duration: number, fps: number) {
     time,
     rate,
     playing,
-    ready,
+    ready: timelineOnly || ready > 0,
     error,
     attach,
     pause,

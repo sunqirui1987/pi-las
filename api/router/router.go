@@ -10,6 +10,8 @@ import (
 
 // Handlers 保存入口已装配的 HTTP 处理器，不负责创建业务依赖。
 type Handlers struct {
+	Captures      *handler.CaptureHandler
+	Devices       auth.DeviceLookup
 	Connections   *handler.ConnectionHandler
 	Accounts      *handler.AccountHandler
 	Setup         *handler.SetupHandler

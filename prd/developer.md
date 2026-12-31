@@ -1,4 +1,8 @@
-# 独立算子 API 接入
+# 开发者接入
+
+机器人设备上传、启动 ROS 2 接收器与发射器联调见[采集 API](hardware-api.md)。设备使用单次录制凭证，与算子服务令牌分开。
+
+## 独立算子 API 接入
 
 管理员签发的服务令牌可直接调用全部已发布算子。客户请求携带 `Authorization: Bearer <令牌>` 和 `Content-Type: application/json`。网关启动后提供以下接口。
 

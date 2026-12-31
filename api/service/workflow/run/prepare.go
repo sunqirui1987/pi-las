@@ -134,6 +134,12 @@ func (s *Service) resolveData(ctx context.Context, plan *graph.Plan, input Reque
 	for _, node := range plan.Inputs {
 		snapshot, err := s.datasets.CaptureWorkflowInput(ctx, ids[node])
 		if err != nil {
+			var problem *domain.Error
+			if errors.As(err, &problem) && problem.Code == "INVALID_INPUT" && problem.Field == "format" {
+				issue := domain.Problem("INVALID_GRAPH", "format", "该数据集可在画布预览。当前工作流需要带 Episode 视频索引的输入，无法直接处理原始录制。")
+				issue.NodeID = node
+				return graph.Data{}, issue
+			}
 			return graph.Data{}, err
 		}
 		inputs[node] = snapshot

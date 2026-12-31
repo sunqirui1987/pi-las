@@ -3,13 +3,12 @@ package dataset
 
 import (
 	"context"
-	"encoding/json"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
+	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/review"
 )
 
 // Correction 只允许按原有 Episode 和标注 ID 修改值或移除标注。
@@ -76,12 +75,12 @@ func correctSamples(samples []PreviewSample, changes []Correction) error {
 			return domain.Problem("INVALID_INPUT", "id", "标注不存在")
 		}
 		item := &sample.Annotations[i]
-		action := isAction(*item)
+		action := review.IsAction(*item)
 		if change.Remove {
 			sample.Annotations = slices.Delete(sample.Annotations, i, i+1)
 		} else {
 			text := strings.TrimSpace(*change.Text)
-			if err := validateCorrection(*item, text, float64(sample.Episode.Length)/sample.Episode.FPS); err != nil {
+			if err := review.ValidateCorrection(*item, text, float64(sample.Episode.Length)/sample.Episode.FPS); err != nil {
 				return err
 			}
 			if action {
@@ -99,115 +98,6 @@ func correctSamples(samples []PreviewSample, changes []Correction) error {
 				sample.PrimaryAction = ""
 			} else if err := sample.ApplyActionSummary(item.Text); err != nil {
 				return err
-			}
-		}
-	}
-	return nil
-}
-
-// isAction 使用字段声明及可独立识别的动作摘要确定轨道来源。
-func isAction(item Annotation) bool {
-	if item.Kind != "" {
-		return item.Kind == "actions"
-	}
-	var value struct {
-		Task     string          `json:"task_description"`
-		Segments json.RawMessage `json:"segments"`
-	}
-	return json.Unmarshal([]byte(item.Text), &value) == nil && value.Task != "" && value.Segments != nil
-}
-
-// reviewSpan 校验人工填写的时间窗和候选说明，允许合法的空列表。
-type reviewSpan struct {
-	Start       *float64 `json:"start"`
-	End         *float64 `json:"end"`
-	Description string   `json:"description"`
-	Arm         string   `json:"arm"`
-	Evidence    string   `json:"evidence"`
-}
-
-// valid 要求秒数在该条播放区间内，零秒起点有效。
-func (span reviewSpan) valid(seconds float64) bool {
-	return span.Start != nil && span.End != nil && *span.Start >= 0 && *span.Start < *span.End && *span.End <= seconds
-}
-
-// reviewValue 只检查与标注业务相关的字段，不解释自定义算子文本。
-type reviewValue struct {
-	Task     string       `json:"task_description"`
-	Segments []reviewSpan `json:"segments"`
-	Objects  []struct {
-		Category  string `json:"category"`
-		Instances []struct {
-			ID           string       `json:"id"`
-			Name         string       `json:"name"`
-			Description  string       `json:"description"`
-			Interactions []reviewSpan `json:"interactions"`
-		} `json:"instances"`
-	} `json:"objects"`
-}
-
-// reviewedObjectID 与交互物品识别约定的编号保持一致。
-var reviewedObjectID = regexp.MustCompile(`^obj_[0-9]{3,}$`)
-
-// validateCorrection 保留原结构，拒绝非法时间、重复实例或破坏下游解析的修改。
-func validateCorrection(item Annotation, text string, duration float64) error {
-	invalid := domain.Problem("INVALID_INPUT", "text", "请检查标注格式、物品编号、时间范围和必填字段")
-	if text == "" || len(text) > 64<<10 || strings.ContainsRune(text, 0) {
-		return invalid
-	}
-	// 自定义算子允许文本。结构化输出校对后应保留顶层集合类型。
-	original := strings.TrimSpace(item.Text)
-	if json.Valid([]byte(original)) && (original[0] == '{' || original[0] == '[') && text[0] != original[0] {
-		return invalid
-	}
-	var before, after reviewValue
-	if json.Unmarshal([]byte(item.Text), &before) != nil {
-		if json.Valid([]byte(item.Text)) && !json.Valid([]byte(text)) {
-			return invalid
-		}
-		return nil
-	}
-	if json.Unmarshal([]byte(text), &after) != nil {
-		return invalid
-	}
-	if isAction(item) && strings.TrimSpace(after.Task) == "" {
-		return invalid
-	}
-	if before.Segments != nil {
-		if after.Segments == nil {
-			return invalid
-		}
-		previous := 0.0
-		for _, span := range after.Segments {
-			if !span.valid(duration) || *span.Start < previous || strings.TrimSpace(span.Description) == "" {
-				return invalid
-			}
-			previous = *span.Start
-		}
-	}
-	if before.Objects == nil {
-		return nil
-	}
-	if after.Objects == nil {
-		return invalid
-	}
-	ids := make(map[string]bool)
-	categories := make(map[string]bool)
-	for _, group := range after.Objects {
-		name := strings.TrimSpace(group.Category)
-		if name == "" || categories[name] || len(group.Instances) == 0 {
-			return invalid
-		}
-		categories[name] = true
-		for _, obj := range group.Instances {
-			if ids[obj.ID] || !reviewedObjectID.MatchString(obj.ID) || strings.TrimSpace(obj.Name) == "" || strings.TrimSpace(obj.Description) == "" || len(obj.Interactions) == 0 {
-				return invalid
-			}
-			ids[obj.ID] = true
-			for _, span := range obj.Interactions {
-				if !span.valid(duration) || strings.TrimSpace(span.Evidence) == "" || !slices.Contains([]string{"left_arm", "right_arm", "both_arms", "unknown"}, span.Arm) {
-					return invalid
-				}
 			}
 		}
 	}
@@ -255,8 +145,7 @@ func (s *DatasetService) Quality(ctx context.Context, id string) (Quality, error
 		}
 		result.Actions += len(sample.Episode.ActionSegments)
 		for _, entry := range sample.Annotations {
-			var value reviewValue
-			if strings.TrimSpace(entry.Text) == "" || json.Unmarshal([]byte(entry.Text), &value) == nil && (value.Objects != nil && len(value.Objects) == 0 || value.Segments != nil && len(value.Segments) == 0) {
+			if review.NeedsInspection(entry.Text) {
 				inspect = true
 			}
 		}

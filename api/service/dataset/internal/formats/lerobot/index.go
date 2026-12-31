@@ -37,22 +37,25 @@ type CameraSegment struct {
 
 // Episode 是可公开的索引摘要，不含对象地址和轨迹正文。
 type Episode struct {
-	Index          int64           `json:"episode_index"`
-	Length         int64           `json:"length"`
-	FPS            float64         `json:"fps"`
-	Cameras        []CameraSegment `json:"cameras"`
-	Tasks          []string        `json:"tasks,omitempty"`
-	ActionSegments []ActionSegment `json:"action_segments,omitempty"`
+	TrajectoryWindow int             `json:"trajectory_window,omitempty"`
+	Index            int64           `json:"episode_index"`
+	Length           int64           `json:"length"`
+	FPS              float64         `json:"fps"`
+	Cameras          []CameraSegment `json:"cameras"`
+	Tasks            []string        `json:"tasks,omitempty"`
+	ActionSegments   []ActionSegment `json:"action_segments,omitempty"`
 }
 
 // feature 只读取解析向量维度和视频键所需字段。
 type feature struct {
-	Type  string `json:"dtype"`
-	Shape []int  `json:"shape"`
+	Names json.RawMessage `json:"names"`
+	Type  string          `json:"dtype"`
+	Shape []int           `json:"shape"`
 }
 
 // datasetInfo 是本服务消费的 v3 元数据，未知字段不外发。
 type datasetInfo struct {
+	Robot     string             `json:"robot_type"`
 	Version   string             `json:"codebase_version"`
 	FPS       float64            `json:"fps"`
 	Episodes  *int64             `json:"total_episodes"`
@@ -65,6 +68,9 @@ type datasetInfo struct {
 
 // Record 将 Episode 摘要和组成它的对象关联，首个对象是 Episode 索引分片。
 type Record struct {
+	trajectory  storage.Object
+	features    map[string]feature
+	Robot       string
 	Annotations []Annotation
 	Episode     Episode
 	Objects     []storage.Object
@@ -135,6 +141,9 @@ func Scan(ctx context.Context, reader ObjectReader, workspaceID string, location
 		return nil, invalidDataset("Episode 元数据与 total_episodes 不一致")
 	}
 	slices.SortFunc(members, func(a, b Record) int { return int(a.Episode.Index - b.Episode.Index) })
+	if len(members) > 0 && len(info.Robot) <= 120 && !strings.ContainsAny(info.Robot, "\r\n\x00") {
+		members[0].Robot = strings.TrimSpace(info.Robot)
+	}
 	return members, validateFrameRanges(members, *info.Frames)
 }
 
@@ -144,7 +153,7 @@ func parseInfo(body []byte) (datasetInfo, []string, error) {
 	if err := json.Unmarshal(body, &info); err != nil || info.Version != "v3.0" {
 		return info, nil, invalidDataset("meta/info.json 必须声明 LeRobot v3.0")
 	}
-	if info.FPS <= 0 || info.FPS > 1000 || info.DataPath != dataTemplate || info.VideoPath != videoTemplate {
+	if info.FPS <= 0 || info.FPS > 1000 || info.DataPath != dataTemplate {
 		return info, nil, invalidDataset("FPS 或分片路径模板无效")
 	}
 	if info.Episodes == nil || *info.Episodes < 0 || *info.Episodes > MaxEpisodes || info.Frames == nil || *info.Frames < 0 || info.Tasks == nil || *info.Tasks < 0 || *info.Tasks > MaxEpisodes {
@@ -160,8 +169,23 @@ func parseInfo(body []byte) (datasetInfo, []string, error) {
 		}
 		cameras = append(cameras, key)
 	}
-	if len(cameras) == 0 || len(cameras) > 32 || vectorSize(info.Features["observation.state"]) == 0 || vectorSize(info.Features["action"]) == 0 {
-		return info, nil, invalidDataset("需要视频相机和有效的一维状态、动作向量")
+	if len(cameras) > 32 || (len(cameras) > 0 || info.VideoPath != "") && info.VideoPath != videoTemplate {
+		return info, nil, invalidDataset("相机数量或视频路径模板无效")
+	}
+	observed := len(cameras) > 0
+	for key, f := range info.Features {
+		if key == "observation.state" || key == "action" {
+			if vectorSize(f) == 0 {
+				return info, nil, invalidDataset("状态或动作向量维度无效")
+			}
+			observed = true
+		}
+		if strings.HasPrefix(key, "observation.cdr.") && f.Type == "string" {
+			observed = true
+		}
+	}
+	if !observed {
+		return info, nil, invalidDataset("缺少相机、状态、动作或消息特征")
 	}
 	slices.Sort(cameras)
 	return info, cameras, nil
@@ -239,7 +263,18 @@ func episodeFromRow(columns parquetColumns, row parquet.Row, info datasetInfo, c
 	if err != nil {
 		return Record{}, err
 	}
-	return Record{Episode: episode, Objects: objects, frameStart: start, Annotations: annotations}, nil
+	record := Record{
+		Episode:     episode,
+		Objects:     objects,
+		frameStart:  start,
+		Annotations: annotations,
+	}
+	if _, managed := location.CaptureDataset(); managed {
+		record.trajectory = data
+		record.features = info.Features
+		record.Episode.TrajectoryWindow = trajectoryWindow(info.Features)
+	}
+	return record, nil
 }
 
 // episodeTaskLabels 从 SDK 的 Episode 索引读取可选任务文本，仅显示有界摘要。

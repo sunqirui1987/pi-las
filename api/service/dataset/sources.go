@@ -39,6 +39,10 @@ func (ref InputRevision) matches(current ResultSnapshot) bool {
 // authorizeResult 每次预览和校对统计都重验全部原目录，不使用第一路的授权代替其他路。
 func (s *DatasetService) authorizeResult(ctx context.Context, workspace string, snapshot ResultSnapshot) error {
 	if len(snapshot.Sources) == 0 {
+		if id, ok := snapshot.Location.CaptureDataset(); ok {
+			_, err := s.recordings.SharedFiles(ctx, workspace, id)
+			return err
+		}
 		return s.storage.AuthorizeRead(ctx, workspace, snapshot.Location)
 	}
 	return s.verifySources(ctx, workspace, snapshot)

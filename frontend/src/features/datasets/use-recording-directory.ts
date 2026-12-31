@@ -14,10 +14,9 @@ import {
   type RecordingDirectorySource,
 } from "./recording-directory";
 
-/** 换绑必须携带原位置；登记和首次绑定可在未启用目录时跳过校验。 */
+/** 换绑必须携带原位置，登记和首次绑定均须重新预检。 */
 type DirectoryMode =
-  | { kind: "new"; enabled: boolean }
-  | { kind: "edit"; original: DatasetLocation };
+  { kind: "new" } | { kind: "edit"; original: DatasetLocation };
 
 /** 手填路径不等于已选择位置；只有主动校验或浏览确认才固定位置。 */
 type DirectoryDraft = {
@@ -44,10 +43,8 @@ export interface RecordingDirectoryState {
   selectRoot(rootID: string): void;
   /** 修改相对路径并作废旧预检；输入本身不会确认该目录。 */
   editPath(path: string): void;
-  /** 只接受所选来源下的位置，确认后发起 LeRobot 预检。 */
+  /** 只接受所选来源下的位置，确认后发起原始格式预检。 */
   selectDirectory(location: DatasetLocation): void;
-  /** 保留已选来源，清除目录及对应校验状态。 */
-  clearDirectory(): void;
 }
 
 /** 清除过期校验，只有当前来源和位置的修订可提交。 */
@@ -55,23 +52,18 @@ export function useRecordingDirectory(
   source: RecordingDirectorySource,
   mode: DirectoryMode,
 ): RecordingDirectoryState {
-  const enabled = mode.kind === "edit" || mode.enabled;
   const original = mode.kind === "edit" ? mode.original : undefined;
   const loadRoots = useCallback(
-    (signal: AbortSignal) =>
-      enabled ? source.listRoots(signal) : Promise.resolve(undefined),
-    [enabled, source],
+    (signal: AbortSignal) => source.listRoots(signal),
+    [source],
   );
   const locations = useResource(loadRoots);
   const [draft, setDraft] = useState<DirectoryDraft>();
   const roots = locations.value?.items ?? [];
   const originalRoot =
     original && roots.find((root) => containsDirectory(root, original));
-  const defaultRoot = original
-    ? originalRoot
-    : roots.length === 1
-      ? roots[0]
-      : undefined;
+  const onlyRoot = roots.length === 1 ? roots[0] : undefined;
+  const defaultRoot = original ? originalRoot : onlyRoot;
   const root = draft
     ? roots.find((item) => item.connection_id === draft.rootID)
     : defaultRoot;
@@ -107,22 +99,21 @@ export function useRecordingDirectory(
 
   /** 手填路径的每次修改都作废之前的确认。 */
   function editPath(path: string) {
-    if (root) setDraft({ rootID: root.connection_id, path });
+    if (root) {
+      setDraft({ rootID: root.connection_id, path });
+    }
   }
 
   /** 手填确认和浏览确认走同一套授权范围与预检。 */
   function selectDirectory(location: DatasetLocation) {
-    if (!root || !containsDirectory(root, location)) return;
+    if (!root || !containsDirectory(root, location)) {
+      return;
+    }
     setDraft({
       rootID: root.connection_id,
       path: location.prefix.slice(root.prefix.length),
       selected: location,
     });
-  }
-
-  /** 暂不绑定时保留已选来源，清除目录和校验状态。 */
-  function clearDirectory() {
-    setDraft((previous) => previous && { rootID: previous.rootID, path: "" });
   }
 
   return {
@@ -140,6 +131,5 @@ export function useRecordingDirectory(
     selectRoot,
     editPath,
     selectDirectory,
-    clearDirectory,
   };
 }

@@ -4,6 +4,7 @@ package dataset
 import (
 	"context"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -12,8 +13,31 @@ import (
 	"github.com/sunqirui1987/pi-las/api/storage"
 )
 
+// Provenance 表示来自设备端或成员明确填写的录制信息，缺失时不推算。
+type Provenance struct {
+	Device     string     `json:"device,omitempty"`
+	RecordedAt *time.Time `json:"recorded_at,omitempty"`
+}
+
+// validate 拒绝不可显示的设备标识与明显错误的现场时间。
+func (p Provenance) validate() error {
+	if p.Device != "" && (!validDatasetName(p.Device) || strings.TrimSpace(p.Device) == "") {
+		return domain.Problem("INVALID_INPUT", "device", "请核对设备名称")
+	}
+	if p.RecordedAt != nil && (p.RecordedAt.Year() < 1970 || p.RecordedAt.After(time.Now().Add(5*time.Minute))) {
+		return domain.Problem("INVALID_INPUT", "recorded_at", "录制时间超出有效范围")
+	}
+	return nil
+}
+
 // Dataset 暴露登记元数据，不包含 Kodo 授权原点或凭证。
 type Dataset struct {
+	// Provenance 保留原件的设备名称和采集时刻。
+	Provenance
+	PreviewKind string           `json:"preview_kind,omitempty"`
+	DurationNS  *int64           `json:"duration_ns,omitempty"`
+	Format      string           `json:"format,omitempty"`
+	RecordingID *string          `json:"-"`
 	IsResult    bool             `json:"is_result,omitempty"`
 	Result      *ResultSnapshot  `json:"-"`
 	Source      Source           `json:"source"`
@@ -28,6 +52,8 @@ type Dataset struct {
 type Source string
 
 const (
+	// SourceCapture 引用设备封存的录制，按登记格式选择播放器。
+	SourceCapture Source = "CAPTURE"
 	// SourceKodo 表示登记后仍从原目录读取。
 	SourceKodo Source = "KODO"
 	// SourceUnbound 表示仅登记名称，尚未绑定录制目录。
@@ -40,7 +66,14 @@ func (s *DatasetService) List(ctx context.Context, query string) ([]Dataset, err
 	if err != nil {
 		return nil, err
 	}
-	return s.repository.Datasets(ctx, identity.WorkspaceID, query)
+	items, err := s.repository.Datasets(ctx, identity.WorkspaceID, query)
+	if err != nil {
+		return nil, err
+	}
+	for i := range items {
+		items[i].PreviewKind = items[i].previewKind()
+	}
+	return items, nil
 }
 
 // Detail 读取当前工作台的数据集登记元数据，不访问 Kodo。
@@ -49,13 +82,19 @@ func (s *DatasetService) Detail(ctx context.Context, id string) (Dataset, error)
 	if err != nil {
 		return Dataset{}, err
 	}
-	return s.repository.Dataset(ctx, identity.WorkspaceID, id)
+	item, err := s.repository.Dataset(ctx, identity.WorkspaceID, id)
+	if err != nil {
+		return Dataset{}, err
+	}
+	item.PreviewKind = item.previewKind()
+	return item, nil
 }
 
 // Metadata 指定登记名称和可选显示名称，空显示名称恢复按登记名称展示。
 type Metadata struct {
-	Name        string `json:"name"`
-	DisplayName string `json:"display_name"`
+	Origin      *Provenance `json:"origin,omitempty"`
+	Name        string      `json:"name"`
+	DisplayName string      `json:"display_name"`
 }
 
 // Normalized 对两个名称去除首尾空白，确保等效提交共用幂等摘要。
@@ -79,6 +118,11 @@ func (s *DatasetService) UpdateMetadata(ctx context.Context, id string, input Me
 
 // validateMetadata 对重命名与目录编辑应用相同的名称约束。
 func validateMetadata(input Metadata) error {
+	if input.Origin != nil {
+		if err := input.Origin.validate(); err != nil {
+			return err
+		}
+	}
 	if !validDatasetName(input.Name) {
 		return domain.Problem("INVALID_INPUT", "name", "请输入不超过 120 个字符的数据集名称")
 	}
@@ -97,10 +141,34 @@ func (s *DatasetService) Delete(ctx context.Context, id string) error {
 	return s.repository.DeleteDataset(ctx, identity.WorkspaceID, id)
 }
 
-// requireReadable 拒绝预览尚未绑定录制目录的登记。
-func (item Dataset) requireReadable() error {
+// previewKind 按内容与来源选择读取器，工作流选择不要求一定带视频。
+func (item Dataset) previewKind() string {
+	if item.Format == "LEROBOT_V3" && item.Source != SourceUnbound {
+		return "episodes"
+	}
+	switch item.Source {
+	case SourceCapture:
+		return "recording"
+	case SourceKodo:
+		if item.Format == "" {
+			return "episodes"
+		}
+		return "containers"
+	default:
+		return ""
+	}
+}
+
+// requireEpisodes 限制实际需要视频索引的操作，不用于数据集选择和通用预览。
+func (item Dataset) requireEpisodes() error {
 	if item.IsResult && item.Result != nil && len(item.Result.Sources) > 0 {
 		return nil
+	}
+	if item.Source == SourceCapture && item.Format == "LEROBOT_V3" {
+		return nil
+	}
+	if item.Source != SourceUnbound && item.previewKind() != "episodes" {
+		return domain.Problem("INVALID_INPUT", "format", "当前处理需要可读取的 Episode 视频索引，请选择支持视频预览的录制")
 	}
 	if item.Source != SourceKodo || !item.Location.Valid() {
 		return domain.Problem("NO_ALLOWED_ROUTE", "location", "数据集尚未绑定可读的录制目录")

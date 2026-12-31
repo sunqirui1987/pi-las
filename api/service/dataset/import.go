@@ -12,9 +12,11 @@ import (
 
 // DirectoryImport 是控制台引用录制目录的表单。
 type DirectoryImport struct {
-	Revision string            `json:"input_revision,omitempty"`
-	Name     string            `json:"name"`
-	Location *storage.Location `json:"location,omitempty"`
+	ExpectedFormat string            `json:"expected_format,omitempty"`
+	Origin         *Provenance       `json:"origin,omitempty"`
+	Revision       string            `json:"input_revision,omitempty"`
+	Name           string            `json:"name"`
+	Location       *storage.Location `json:"location,omitempty"`
 }
 
 // Normalized 修整名称，但不修改大小写敏感的对象路径。
@@ -26,6 +28,7 @@ func (d DirectoryImport) Normalized() DirectoryImport {
 // PreparedImport 保存待提交的名称和可选的已复核目录。
 type PreparedImport struct {
 	name      string
+	origin    *Provenance
 	directory *PreparedDirectory
 }
 
@@ -37,22 +40,30 @@ func (s *DatasetService) ValidateImport(ctx context.Context, input DirectoryImpo
 	if !validDatasetName(input.Name) {
 		return domain.Problem("INVALID_INPUT", "name", "请输入不超过 120 个字符的数据集名称")
 	}
-	if input.Location == nil && input.Revision == "" {
+	if input.Origin != nil {
+		if input.Location == nil {
+			return domain.Problem("INVALID_INPUT", "origin", "请先选择录制目录")
+		}
+		if err := input.Origin.validate(); err != nil {
+			return err
+		}
+	}
+	if input.Location == nil && input.Revision == "" && input.ExpectedFormat == "" {
 		return nil
 	}
 	if input.Location == nil {
-		return domain.Problem("INVALID_INPUT", "location", "请选择 LeRobot V3 数据集根目录")
+		return domain.Problem("INVALID_INPUT", "location", "请选择录制数据集根目录")
 	}
 	return s.validateDirectorySelection(ctx, *input.Location, input.Revision)
 }
 
 // PrepareImport 在回执事务外复核所选录制；只登记名称时不访问存储。
 func (s *DatasetService) PrepareImport(ctx context.Context, input DirectoryImport) (PreparedImport, error) {
-	prepared := PreparedImport{name: input.Name}
+	prepared := PreparedImport{name: input.Name, origin: input.Origin}
 	if input.Location == nil {
 		return prepared, nil
 	}
-	directory, err := s.prepareDirectory(ctx, *input.Location, input.Revision)
+	directory, err := s.prepareDirectory(ctx, *input.Location, input.Revision, input.ExpectedFormat)
 	if err != nil {
 		return PreparedImport{}, err
 	}
@@ -73,7 +84,21 @@ func (s *DatasetService) CommitImport(ctx context.Context, prepared PreparedImpo
 		}
 		item.Location = directory.location
 		item.Source = SourceKodo
-		item.Episodes = &directory.episodes
+		item.Device = directory.device
+		item.RecordedAt = directory.recordedAt
+		item.DurationNS = directory.durationNS
+		if prepared.origin != nil {
+			if prepared.origin.RecordedAt != nil {
+				item.RecordedAt = prepared.origin.RecordedAt
+			}
+			if prepared.origin.Device != "" {
+				item.Device = prepared.origin.Device
+			}
+		}
+		item.Format = directory.format
+		if directory.episodes > 0 {
+			item.Episodes = &directory.episodes
+		}
 	}
 	if err := s.repository.InsertDataset(ctx, identity.WorkspaceID, item); err != nil {
 		return "", err

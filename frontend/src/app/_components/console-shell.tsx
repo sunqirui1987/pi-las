@@ -8,6 +8,7 @@ import {
   GitBranch,
   KeyRound,
   LogOut,
+  RadioTower,
   SquarePen,
 } from "lucide-react";
 import Link from "next/link";
@@ -23,6 +24,7 @@ const workspaceLinks = [
   { id: "workflows", label: "工作流", icon: GitBranch },
   { id: "operators", label: "算子广场", icon: Boxes },
   { id: "datasets", label: "数据集", icon: Database },
+  { id: "capture-api", label: "数据采集 API", icon: RadioTower },
 ] as const;
 
 /** 所有业务页面共用工作台外壳。 */

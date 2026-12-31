@@ -3,12 +3,40 @@ import type { Dataset } from "../../adapters/datasets/datasets";
 
 /** 按服务端登记类型显示来源。 */
 export function sourceLabel(source: Dataset["source"]) {
-  if (source === "KODO") return "录制目录";
+  if (source === "CAPTURE") {
+    return "设备采集";
+  }
+  if (source === "KODO") {
+    return "录制目录";
+  }
   return "—";
 }
 
 /** 根据服务端登记类型显示可用状态。 */
 export function statusLabel(item: Dataset) {
-  if (item.source === "UNBOUND") return "待绑定";
+  if (item.source === "UNBOUND") {
+    return "待绑定";
+  }
+  if (item.format && item.format !== "LEROBOT_V3") {
+    return "原始录制";
+  }
   return "可用";
+}
+
+/** 将原始容器或消息编码标记展示为用户熟悉的格式名称。 */
+export function formatLabel(format?: string) {
+  switch (format) {
+    case "ROS2_CDR":
+      return "ROS 2 CDR";
+    case "ROSBAG1":
+      return "ROS bag 1";
+    case "SQLITE3":
+      return "SQLite3 (.db3)";
+    case "LEROBOT_V3":
+      return "LeRobot";
+    case undefined:
+      return "未识别";
+    default:
+      return format;
+  }
 }

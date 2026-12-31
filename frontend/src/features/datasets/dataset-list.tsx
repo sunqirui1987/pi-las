@@ -19,9 +19,13 @@ import {
   SearchField,
 } from "../../components/collection-panel";
 import { EmptyState, Feedback } from "../../components/feedback";
+import {
+  recordingTime,
+  recordingDuration,
+} from "../../components/recording-time";
 import { PageHeading } from "../../components/page-heading";
 import { DatasetImportDialog } from "./dataset-import";
-import { sourceLabel, statusLabel } from "./dataset-metadata";
+import { formatLabel, sourceLabel, statusLabel } from "./dataset-metadata";
 import { DatasetSettings, type DatasetAction } from "./dataset-settings";
 import { useResource } from "../shared/use-resource";
 import "./dataset-list.css";
@@ -115,7 +119,7 @@ export function DatasetList() {
     <>
       <PageHeading
         title="数据集"
-        description="管理 LeRobot V3 录制并查看工作流结果。"
+        description="管理设备采集、云端原始录制和工作流结果。"
         action={
           <button
             ref={addButton}
@@ -124,7 +128,7 @@ export function DatasetList() {
             aria-haspopup="dialog"
             onClick={() => setAdding(true)}
           >
-            <Plus size={16} aria-hidden /> 登记录制
+            <Plus size={16} aria-hidden /> 新建数据集
           </button>
         }
       />
@@ -194,7 +198,7 @@ export function DatasetList() {
             description={
               filtered
                 ? undefined
-                : "选择「登记录制」，从授权目录读取已有录制。"
+                : "选择「新建数据集」导入云端录制，或前往「数据采集 API」接入设备。"
             }
             action={
               filtered && (
@@ -214,7 +218,9 @@ export function DatasetList() {
               <thead>
                 <tr>
                   <th>名称</th>
-                  <th>来源</th>
+                  <th>来源 / 格式</th>
+                  <th>采集设备</th>
+                  <th>录制时间</th>
                   <th>Episode 数</th>
                   <th>状态</th>
                   <th>操作</th>
@@ -228,8 +234,22 @@ export function DatasetList() {
                     </td>
                     <td>
                       {item.is_result ? "工作流结果" : sourceLabel(item.source)}
+                      {item.source !== "UNBOUND" && (
+                        <div className="muted">{formatLabel(item.format)}</div>
+                      )}
                     </td>
-                    <td>{item.episodes ?? "—"}</td>
+                    <td className="dataset-device">
+                      <span>{item.device || "未提供"}</span>
+                    </td>
+                    <td className="dataset-time">
+                      {recordingTime(item.recorded_at)}
+                      {item.duration_ns && (
+                        <div className="muted">
+                          {recordingDuration(item.duration_ns)}
+                        </div>
+                      )}
+                    </td>
+                    <td className="dataset-count">{item.episodes ?? "—"}</td>
                     <td>
                       <span
                         className={

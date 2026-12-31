@@ -22,7 +22,7 @@ const sections = {
   recording: {
     title: "录制来源",
     icon: HardDrive,
-    empty: "授权包含 LeRobot V3 录制的目录。",
+    empty: "授权包含机器人录制的目录。",
   },
   result: {
     title: "结果存储",

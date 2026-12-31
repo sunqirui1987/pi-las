@@ -1,13 +1,16 @@
-// 本文件为普通录制与工作流结果生成 Episode 概览，不读取媒体正文。
+// 本文件按内容选择设备通道、容器摘要或 Episode 索引，媒体正文按需读取。
 package dataset
 
 import (
 	"context"
 	"encoding/json"
-	"github.com/sunqirui1987/pi-las/api/domain"
 
 	"github.com/sunqirui1987/pi-las/api/auth"
-	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/lerobot"
+	"github.com/sunqirui1987/pi-las/api/domain"
+	"github.com/sunqirui1987/pi-las/api/service/capture"
+	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/formats"
+	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/formats/lerobot"
+	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/formats/rosbag2"
 )
 
 // previewSamples 是预览页最多返回的 Episode 数量。
@@ -25,14 +28,18 @@ type PreviewSample struct {
 
 // Preview 是完整索引的一个有界页面，不读取视频和轨迹正文。
 type Preview struct {
-	Samples  []PreviewSample `json:"samples"`
-	Empty    bool            `json:"empty"`
-	Page     int             `json:"page"`
-	Total    int             `json:"total"`
-	PageSize int             `json:"page_size"`
+	Recording  *capture.Playback       `json:"recording,omitempty"`
+	Containers []formats.ContainerFile `json:"containers,omitempty"`
+	Topics     []rosbag2.Topic         `json:"topics,omitempty"`
+	Format     string                  `json:"format,omitempty"`
+	Samples    []PreviewSample         `json:"samples"`
+	Empty      bool                    `json:"empty"`
+	Page       int                     `json:"page"`
+	Total      int                     `json:"total"`
+	PageSize   int                     `json:"page_size"`
 }
 
-// PreviewDataset 返回指定的 Episode 页，读取授权在每个请求内重新检查。
+// PreviewDataset 返回指定数据集的原生预览，读取授权在每个请求内重新检查。
 func (s *DatasetService) PreviewDataset(ctx context.Context, id string, page int) (Preview, error) {
 	identity, err := auth.RequireMember(ctx)
 	if err != nil {
@@ -42,7 +49,30 @@ func (s *DatasetService) PreviewDataset(ctx context.Context, id string, page int
 	if err != nil {
 		return Preview{}, err
 	}
-	if err := item.requireReadable(); err != nil {
+	switch item.previewKind() {
+	case "recording":
+		index, err := s.recordings.Playback(ctx, id)
+		if err != nil {
+			return Preview{}, err
+		}
+
+		return Preview{Format: item.Format, Recording: &index, Samples: []PreviewSample{}, Page: 1, PageSize: previewSamples, Total: len(index.Streams)}, nil
+	case "containers":
+		check, err := s.CheckDirectory(ctx, item.Location)
+		if err != nil {
+			return Preview{}, err
+		}
+		if check.Format != item.Format {
+			return Preview{}, previewRevisionChanged()
+		}
+		result, start, end := previewPage(len(check.Containers), page)
+		result.Format = item.Format
+		result.Samples = []PreviewSample{}
+		result.Containers = check.Containers[start:end]
+		result.Topics = check.Topics
+		return result, nil
+	}
+	if err := item.requireEpisodes(); err != nil {
 		return Preview{}, err
 	}
 	read, cancel := context.WithTimeout(ctx, readTimeout)
@@ -53,11 +83,13 @@ func (s *DatasetService) PreviewDataset(ctx context.Context, id string, page int
 		}
 		return resultPage(*item.Result, page), nil
 	}
-	samples, err := s.readRecordingSamples(read, identity.WorkspaceID, item.Location)
+	samples, err := s.readRecordingSamples(read, identity.WorkspaceID, item.InputLocation())
 	if err != nil {
 		return Preview{}, err
 	}
-	return recordingPage(samples, page), nil
+	result := recordingPage(samples, page)
+	result.Format = item.Format
+	return result, nil
 }
 
 // recordingPage 按 Episode 顺序投影录制索引；空录制返回空数组。

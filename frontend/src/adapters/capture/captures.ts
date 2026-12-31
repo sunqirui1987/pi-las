@@ -1,0 +1,97 @@
+/** 采集控制台只使用登录会话。设备程序独立使用 Bearer 凭证。 */
+import { jsonWrite, request } from "../shared/http";
+
+const root = "/internal/captures";
+
+/** 个人采集记录不含可用于上报的凭证。 */
+export type Recording = {
+  id: string;
+  name: string;
+  device?: string;
+  recorded_at?: string;
+  duration_ns?: number;
+  dataset_id?: string;
+  managed: boolean;
+  format?: string;
+  topics?: Topic[];
+  failure?: string;
+  state:
+    | "LAUNCHING"
+    | "FAILED"
+    | "STARTING"
+    | "STOPPING"
+    | "WAITING"
+    | "RECEIVING"
+    | "SEALED"
+    | "ABORTED"
+    | "EXPIRED";
+  parts: number;
+  bytes: number;
+  expires_at: string;
+};
+
+/** 查询当前成员的个人采集进度。 */
+export function listRecordings(signal: AbortSignal) {
+  return request<Recording[]>(root, { signal });
+}
+
+/** 创建录制，设备明文仅在本次同源请求中提交。 */
+export function createRecording(name: string, token: string, key: string) {
+  return request<Recording>(root, jsonWrite("POST", key, { name, token }));
+}
+
+/** 对同一封存原件最多登记一次。 */
+export function registerRecording(id: string, name: string, key: string) {
+  return request<{ dataset_id: string }>(
+    root + "/" + encodeURIComponent(id) + "/register",
+    jsonWrite("POST", key, { name }),
+  );
+}
+
+/** 按实际输出格式下载本人已封存的数据集。 */
+export function recordingURL(id: string) {
+  return root + "/" + encodeURIComponent(id) + "/download";
+}
+
+/** 原子撤销凭证并删除没有共享引用的个人原件。 */
+export function deleteRecording(id: string, key: string) {
+  return request<unknown>(root + "/" + encodeURIComponent(id), {
+    method: "DELETE",
+    headers: { "Idempotency-Key": key },
+  });
+}
+
+/** 只提交当前成员的订阅意图，网关将等待进程排空尾片。 */
+export function controlReceiver(id: string, action: "stop", key: string) {
+  return request<unknown>(
+    root + "/" + encodeURIComponent(id) + "/receiver",
+    jsonWrite("POST", key, { action }),
+  );
+}
+
+/** 明确声明动作话题，封存时按通道标称频率对齐。 */
+export type Topic = {
+  topic: string;
+  message_type: string;
+  hz: number;
+  action?: boolean;
+};
+
+/** 获取网关实际配置的 DDS 域和允许加载的消息类型。 */
+export function receiverOptions(signal: AbortSignal) {
+  return request<{
+    domain_id: number;
+    types: string[];
+    action_types: string[];
+  }>(root + "/ros2", {
+    signal,
+  });
+}
+
+/** 只提交订阅计划，实际进程状态以采集列表为准。 */
+export function launchReceiver(
+  plan: { name: string; device: string; seconds: number; streams: Topic[] },
+  key: string,
+) {
+  return request<Recording>(root + "/ros2", jsonWrite("POST", key, plan));
+}

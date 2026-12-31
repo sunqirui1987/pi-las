@@ -21,6 +21,7 @@ const maxConfigBytes = 1 << 20
 
 // fileConfig 定义共享文件结构；各命令只返回自己使用的字段。
 type fileConfig struct {
+	ROS2             ROS2Settings      `yaml:"ros2"`
 	DatabaseURL      string            `yaml:"database_url"`
 	ListenAddress    string            `yaml:"listen_address"`
 	AdminSetupDigest string            `yaml:"admin_setup_digest"`

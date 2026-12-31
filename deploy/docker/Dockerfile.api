@@ -19,18 +19,14 @@ COPY api ./api
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/ ./api/cmd/server ./api/cmd/migrate
 
-# 预览和工作流在同一网关裁剪视频。安装证书和探针，构建时验证编码能力。
-FROM docker.m.daocloud.io/library/debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
-# 精简镜像没有 CA 包，首次访问 HTTPS 镜像时复用构建阶段的系统证书。
-COPY --from=tools /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
-RUN sed -i 's|^URIs: .*/\(debian[^/]*\)$|URIs: https://mirrors.aliyun.com/\1 https://mirrors.tuna.tsinghua.edu.cn/\1|' /etc/apt/sources.list.d/debian.sources \
-    && apt-get -o Acquire::Retries=3 update \
-    && apt-get -o Acquire::Retries=3 install -y --no-install-recommends ca-certificates curl \
-    && rm -rf /var/lib/apt/lists/*
+# 继承 Jazzy 的环境加载入口，让非特权网关直接派生 ROS 2 接收器。
+FROM docker.m.daocloud.io/library/ros:jazzy-ros-core@sha256:885b17f20c86b1217a9d4f4caee65069828fa0141d8d64e1bb3b85fa8af61765
+ENV HOME=/tmp PYTHONDONTWRITEBYTECODE=1 FASTDDS_BUILTIN_TRANSPORTS=UDPv4
 COPY --from=media --chmod=755 /src/.pilas/tools/bin/ffmpeg /usr/local/bin/ffmpeg
 WORKDIR /app
 COPY --from=build /out/ /usr/local/bin/
 USER 10001:10001
+RUN /ros_entrypoint.sh python3 -c "import rclpy; from sensor_msgs.msg import JointState, Image" && curl --version
 RUN ffmpeg -v error -f lavfi -i color=size=32x32 -frames:v 1 -c:v libx264 -f null -
 EXPOSE 8080
 CMD ["server", "-config", "/app/config.yaml"]

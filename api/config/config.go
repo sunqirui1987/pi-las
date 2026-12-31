@@ -8,8 +8,15 @@ import (
 	"strings"
 )
 
+// ROS2Settings 限定网关启动的只读订阅进程运行方式和 DDS 域。
+type ROS2Settings struct {
+	Runtime  string `yaml:"runtime"`
+	DomainID int    `yaml:"domain_id"`
+}
+
 // Config 是网关启动所需的连接、监听与并发配置。
 type Config struct {
+	ROS2             ROS2Settings
 	DatabaseURL      string
 	ListenAddress    string
 	ConsoleOrigin    string
@@ -40,11 +47,18 @@ func Load(path string) (Config, error) {
 	if origin != "same-origin" && !validOrigin(origin) {
 		return Config{}, errors.New("console_origin 必须是 same-origin、HTTPS 原点，或本地回环 HTTP 原点，不含路径或参数")
 	}
+	if file.ROS2.Runtime == "" {
+		file.ROS2.Runtime = "native"
+	}
+	if (file.ROS2.Runtime != "native" && file.ROS2.Runtime != "docker") || file.ROS2.DomainID < 0 || file.ROS2.DomainID > 101 {
+		return Config{}, errors.New("ros2.runtime 仅支持 native 或 docker，domain_id 范围为 0 到 101")
+	}
 	concurrency, err := file.TaskQueue.concurrency()
 	if err != nil {
 		return Config{}, err
 	}
 	return Config{
+		ROS2:             file.ROS2,
 		TaskConcurrency:  concurrency,
 		DatabaseURL:      file.DatabaseURL,
 		ListenAddress:    address,

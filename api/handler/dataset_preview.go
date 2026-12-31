@@ -51,3 +51,21 @@ func (h *DatasetHandler) PreviewVideo(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	http.ServeContent(w, r, "episode.mp4", time.Time{}, bytes.NewReader(clip))
 }
+
+// PreviewTrajectory 返回指定 Episode 起始帧之后的有界数据窗口，轨迹不能进入共享缓存。
+func (h *DatasetHandler) PreviewTrajectory(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	query := r.URL.Query()
+	episode, err := strconv.Atoi(query.Get("episode"))
+	if err != nil || episode < 0 {
+		Error(w, domain.Problem("INVALID_INPUT", "episode", "Episode 编号必须是非负整数"))
+		return
+	}
+	start, err := strconv.Atoi(query.Get("start"))
+	if err != nil || start < 0 {
+		Error(w, domain.Problem("INVALID_INPUT", "start", "请提供非负起始帧"))
+		return
+	}
+	result, err := h.service.PreviewTrajectory(r.Context(), r.PathValue("dataset_id"), episode, query.Get("input_revision"), start)
+	respondResult(w, http.StatusOK, result, err)
+}

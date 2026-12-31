@@ -39,6 +39,7 @@ func TestMigrationConcurrency(t *testing.T) {
 	}
 	slices.Sort(tables)
 	want := []string{
+		"pilas_capture_files", "pilas_capture_parts", "pilas_captures",
 		"pilas_client_tokens", "pilas_dataset_result_sources", "pilas_dataset_results", "pilas_datasets", "pilas_kodo_connections",
 		"pilas_las_connections", "pilas_model_connections", "pilas_operator_tasks", "pilas_operators", "pilas_receipts", "pilas_users",
 		"pilas_work_node_versions", "pilas_work_nodes", "pilas_workflow_definitions", "pilas_workflow_node_results", "pilas_workflow_releases", "pilas_workflow_run_inputs", "pilas_workflow_run_steps", "pilas_workflow_runs",
@@ -212,5 +213,123 @@ func TestWorkflowSourcesUpgrade(t *testing.T) {
 	}
 	if err := migration.Apply(ctx, db); err == nil || migrator.HasTable(&entity.WorkflowRunInput{}) {
 		t.Fatal("部分缺表必须拒绝自动补建")
+	}
+}
+
+// TestRecordingUpgrade 重建单格式来源约束，检查旧登记保留、异常回滚与单表缺失拒绝。
+func TestRecordingUpgrade(t *testing.T) {
+	ctx := t.Context()
+	db := testdb.Open(t).WithContext(ctx)
+	if err := migration.Apply(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	row := entity.Dataset{
+		WorkspaceID:  "workspace",
+		ID:           "ds_keep",
+		Source:       "KODO",
+		Name:         "保留录制",
+		Format:       "LEROBOT_V3",
+		ConnectionID: "existing",
+		Bucket:       "original",
+		Prefix:       "raw/",
+	}
+	if err := db.Create(&row).Error; err != nil {
+		t.Fatal("创建测试登记失败")
+	}
+	m := db.Migrator()
+	for _, name := range []string{"Recording", "pilas_recording_binding", "pilas_recording_format"} {
+		if err := m.DropConstraint(&row, name); err != nil {
+			t.Fatal("移除新增约束失败")
+		}
+	}
+	for _, column := range []string{"RecordingID", "Device", "RecordedAt", "DurationNS"} {
+		if err := m.DropColumn(&row, column); err != nil {
+			t.Fatal("移除录制引用失败")
+		}
+	}
+	if err := m.DropTable(&entity.CaptureFile{}, &entity.CapturePart{}, &entity.Capture{}); err != nil {
+		t.Fatal("恢复旧版结构失败")
+	}
+	// 测试夹具复现旧版具名约束，正式迁移只操作注册实体。
+	if err := db.Exec(`ALTER TABLE pilas_datasets
+ ADD CONSTRAINT pilas_dataset_binding_state CHECK (source IN ('KODO','UNBOUND') AND (source <> 'UNBOUND' OR (episodes IS NULL AND connection_id = '' AND bucket = '' AND prefix = ''))),
+ ADD CONSTRAINT pilas_dataset_format CHECK (format = 'LEROBOT_V3'),
+ ADD COLUMN unexpected boolean`).Error; err != nil {
+		t.Fatal("恢复来源约束失败")
+	}
+	if migration.Apply(ctx, db) == nil || m.HasTable(&entity.Capture{}) || m.HasColumn(&row, "RecordingID") {
+		t.Fatal("结构漂移时应回滚设备表和引用列")
+	}
+	if err := m.DropColumn(&row, "unexpected"); err != nil {
+		t.Fatal("移除漂移列失败")
+	}
+	for range 2 {
+		if err := migration.Apply(ctx, db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var saved entity.Dataset
+	if err := db.Where("workspace_id = ? AND id = ?", row.WorkspaceID, row.ID).Take(&saved).Error; err != nil || saved != row {
+		t.Fatal("旧录制登记丢失或被改变")
+	}
+	if err := m.DropTable(&entity.CapturePart{}); err != nil {
+		t.Fatal("移除分片表失败")
+	}
+	if migration.Apply(ctx, db) == nil || m.HasTable(&entity.CapturePart{}) {
+		t.Fatal("单独缺少分片表不能自动重建")
+	}
+}
+
+// TestReceiverUpgrade 模拟已接入设备的工作台，校验缺列组合与原始授权保留。
+func TestReceiverUpgrade(t *testing.T) {
+	ctx := t.Context()
+	db := testdb.Open(t).WithContext(ctx)
+	if err := migration.Apply(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	user := entity.User{ID: "sender", Email: "sender@example.test", Role: "user", PasswordHash: []byte("fixture")}
+	if err := db.Create(&user).Error; err != nil {
+		t.Fatal(err)
+	}
+	row := entity.Capture{
+		WorkspaceID: "workspace",
+		ID:          "rec_keep",
+		Owner:       user.ID,
+		Name:        "已有设备",
+		Digest:      "fixture",
+		State:       "WAITING",
+		ExpiresAt:   time.Now().Add(time.Hour),
+	}
+	if err := db.Create(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	m := db.Migrator()
+	for _, name := range []string{"Device", "StartedAt", "DurationNS", "Plan", "Failure", "LeaseUntil"} {
+		if err := m.DropColumn(&row, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"Device", "RecordedAt"} {
+		if err := m.DropColumn(&entity.Dataset{}, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if migration.Apply(ctx, db) == nil || m.HasColumn(&row, "Plan") {
+		t.Fatal("部分升级时不应创建订阅字段")
+	}
+	if err := m.DropColumn(&entity.Dataset{}, "DurationNS"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := migration.Apply(ctx, db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var saved entity.Capture
+	if err := db.Where("workspace_id = ? AND id = ?", row.WorkspaceID, row.ID).Take(&saved).Error; err != nil {
+		t.Fatal(err)
+	}
+	if saved.State != "WAITING" || saved.Digest != row.Digest || saved.Device != "" || saved.StartedAt != nil || saved.Plan != nil {
+		t.Fatal("授权或未知来源被覆盖")
 	}
 }

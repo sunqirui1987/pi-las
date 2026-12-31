@@ -10,7 +10,7 @@ import {
 import { OperatorExampleSelect } from "./operator-example-select";
 import { OperatorDemo, OperatorLimits } from "./operator-demo";
 import { OperatorReport } from "./operator-report";
-import { OperatorCode } from "./operator-code";
+import { CodeBlock } from "../../components/code-block";
 import { formatJSON, jsonObject } from "./operator-json";
 
 /** 文档内两个操作共用算子 ID，只有 Submit 发送业务输入。 */
@@ -302,7 +302,7 @@ export function OperatorApiGuide({
       {body && (
         <section className="operator-subsection" id="api-request">
           <h3>请求正文</h3>
-          <OperatorCode
+          <CodeBlock
             key={operation + template}
             language="请求正文 · JSON"
             label={"复制 " + title + " 请求 JSON"}
@@ -348,7 +348,7 @@ export function OperatorApiGuide({
               "向管理员获取服务令牌。"
             )}
           </p>
-          <OperatorCode
+          <CodeBlock
             language="Bash · 通用环境变量"
             label="复制通用环境变量"
             code={environment}
@@ -400,12 +400,12 @@ export function OperatorApiGuide({
         )}
         {body ? (
           <div className="operator-api-code-list" key={operation + template}>
-            <OperatorCode
+            <CodeBlock
               language="Bash · 当前操作环境变量"
               label={"复制 " + title + " 环境变量"}
               code={operationEnvironment}
             />
-            <OperatorCode
+            <CodeBlock
               language="Bash · cURL"
               label={"复制 " + title + " cURL"}
               code={curlExample(path, operation, body)}
@@ -434,7 +434,7 @@ export function OperatorApiGuide({
           </ul>
         )}
         {!submit && item.output_hint && <p>{item.output_hint}</p>}
-        <OperatorCode
+        <CodeBlock
           key={operation + template}
           language="返回 JSON 示例"
           label={"复制 " + title + " 返回 JSON"}

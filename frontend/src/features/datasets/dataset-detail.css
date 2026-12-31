@@ -1,0 +1,110 @@
+/* 原始录制的摘要跟随工作台可用宽度排版，长设备名和存储路径允许折行。 */
+a.recording-download {
+  font-size: 0.875rem;
+  flex-shrink: 0;
+}
+.recording-overview.card {
+  container-type: inline-size;
+  padding: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.recording-overview header,
+.recording-overview h2,
+.recording-facts dt,
+.recording-location,
+.recording-location span {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.recording-overview header {
+  justify-content: space-between;
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid var(--border);
+}
+.recording-overview h2 {
+  margin: 0;
+  font-size: 1rem;
+  gap: 0.65rem;
+}
+.recording-overview svg {
+  flex-shrink: 0;
+}
+.recording-facts {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.3fr 0.85fr;
+  margin: 0;
+  padding: 1.5rem 0;
+}
+.recording-facts > div {
+  padding: 0 1.25rem;
+  min-width: 0;
+}
+.recording-facts > div + div {
+  border-left: 1px solid var(--border);
+}
+.recording-facts dt,
+.recording-location span {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+}
+.recording-facts dd {
+  margin: 0.45rem 0 0;
+  font-size: 1rem;
+  font-weight: 550;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.recording-location {
+  align-items: flex-start;
+  border-top: 1px solid var(--border);
+  padding: 0.85rem 1.25rem;
+  margin: 0;
+}
+.recording-location {
+  flex-wrap: wrap;
+  column-gap: 1.25rem;
+}
+.recording-location code {
+  font-size: 0.8125rem;
+  line-height: 1.6;
+}
+@container (max-width: 49rem) {
+  .recording-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 1.3rem;
+    padding-block: 1.25rem;
+  }
+  .recording-facts > div:nth-child(odd) {
+    border-left: 0;
+  }
+}
+@container (max-width: 29rem) {
+  .recording-overview header,
+  .recording-location {
+    padding: 0.9rem 1rem;
+  }
+  .recording-facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.9rem;
+    padding-block: 1rem;
+  }
+  .recording-facts > div {
+    display: grid;
+    align-items: baseline;
+    padding: 0 1rem;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.65rem;
+  }
+  .recording-facts > div + div {
+    border-left: 0;
+  }
+  .recording-facts dd {
+    margin: 0;
+    font-size: 0.875rem;
+    text-align: right;
+    text-wrap: balance;
+  }
+}

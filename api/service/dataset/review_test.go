@@ -5,6 +5,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/review"
 )
 
 // TestCorrectionFormats 以真实物品识别示例构造无效修订，另验证文本和动作类型边界。
@@ -15,7 +17,7 @@ func TestCorrectionFormats(t *testing.T) {
 	}
 	source := string(data)
 	original := Annotation{Text: source}
-	if err := validateCorrection(original, source, 6); err != nil {
+	if err := review.ValidateCorrection(original, source, 6); err != nil {
 		t.Fatal(err)
 	}
 	for _, change := range [][2]string{
@@ -26,7 +28,7 @@ func TestCorrectionFormats(t *testing.T) {
 		{"objects", "removed"},
 		{"interactions", "removed"},
 	} {
-		if validateCorrection(original, strings.Replace(source, change[0], change[1], 1), 6) == nil {
+		if review.ValidateCorrection(original, strings.Replace(source, change[0], change[1], 1), 6) == nil {
 			t.Errorf("未拒绝错误字段 %s", change[0])
 		}
 	}
@@ -44,7 +46,7 @@ func TestCorrectionFormats(t *testing.T) {
 		{`{"segments":[]}`, `{"segments":[{"start":0,"end":1,"description":""}]}`, false},
 		{`{"task_description":"任务","segments":[]}`, `{"segments":[]}`, false},
 	} {
-		if err := validateCorrection(Annotation{Text: tc.before}, tc.after, 1); (err == nil) != tc.valid {
+		if err := review.ValidateCorrection(Annotation{Text: tc.before}, tc.after, 1); (err == nil) != tc.valid {
 			t.Errorf("修订判定错误 %q", tc.after)
 		}
 	}

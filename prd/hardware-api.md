@@ -1,0 +1,112 @@
+# 采集 API 与 ROS 2
+
+所有登录成员可从工作台左侧栏进入「数据采集 API」，也可从「新建数据集 → 设备采集」进入同一页面。「我的 ROS 2 采集」与「我的 API 采集」分别列出本人订阅与上传记录，两页均有开发文档。采集完成后选择「登记数据集」建立共享引用。设备采集统一生成 LeRobot v3，云端导入保留原格式。视频节点仍需真实机位。
+
+## 网关接收 ROS 2
+
+1. 在「ROS 2」点击「启动 ROS 2 接收器」，填写名称、设备和录制秒数。弹窗显示网关实际使用的 `ROS_DOMAIN_ID`。选择 1 至 8 个不同的绝对话题、标准消息类型及标称频率。填写实际发布频率，供封存时对齐。
+2. 点击「启动接收」。网关领取计划并启动独立的只读进程。订阅建立后显示「等待消息」，收到首个分片后显示「接收中」。发布端只需运行自己的 ROS 2 节点，不需要平台凭证。
+3. 到达指定时长或点击「停止接收并封存」后，网关核验每路分片。任一路没有收到消息就不会封存。订阅采用传感器 QoS，可能因网络或处理速度丢帧，封存只说明已收到的数据自洽。重要录制请对照发布端计数。
+4. 封存后下载 LeRobot ZIP 或登记。接收端的相对单调时钟用于帧对齐，发布端时间戳仍保留在原始消息中。
+
+### 在本机运行发射器
+
+已有设备时，在现场 ROS 2 环境用 `ros2 topic list -t` 核对话题和类型，按实际话题填写接收器，移除未使用的默认通道。网关不运行发射器。
+
+联调可保留默认两路订阅。在页面点击「下载本地发射器」，进入保存 [ros_publisher.py](../frontend/public/samples/ros_publisher.py) 的目录，按页面显示的域编号选择以下一种方式运行。
+
+**Docker** 适合本机没有 ROS 2 或提示 `No module named 'rclpy'` 的情况。启动 Docker，使用支持 host 网络的环境。此命令从当前目录读取脚本，在容器内使用 ROS 2 依赖。
+
+```bash
+docker run --rm --init -i --network host -e ROS_DOMAIN_ID=0 -e FASTDDS_BUILTIN_TRANSPORTS=UDPv4 ros:jazzy-ros-core python3 -u - < ros_publisher.py
+```
+
+如果你有 PI-LAS 源码，也可以在 **pi-las 仓库根目录** 执行 `ROS_DOMAIN_ID=0 make ros-publisher`。其他目录缺少对应的 Makefile 目标时，使用上面的 Docker 命令即可。
+
+**原生 Python** 仅用于已经加载 ROS 2 且当前解释器可以导入 rclpy 和 sensor_msgs 的终端。
+
+```bash
+ROS_DOMAIN_ID=0 python3 ros_publisher.py
+```
+
+本地服务持续以 20 Hz 发布同时间戳的 `/pilas_sim/joint_states`（JointState）与 `/pilas_sim/front`（Image），只发送示例关节反馈和灰度图像。可在接收器之前或之后启动。停止接收只结束本次录制，在本地终端按 Ctrl+C 才会停止发射。
+
+### 运行环境
+
+本机网关在 `configs/config.yaml` 配置以下字段。使用本机解释器时先加载 ROS 2 环境再启动网关。已有工作台升级前备份并显式执行 `make migrate`，随后 `make run`。Docker Compose 部署按[升级说明](../deploy/README.md)执行增量迁移。源码 API 镜像自带 ROS 2 Jazzy，容器内使用 native。
+
+```yaml
+ros2:
+  runtime: native
+  domain_id: 0
+```
+
+未安装 ROS 2 的开发机可选择 `runtime: docker`，由宿主网关调用 Docker CLI 启动预先安装的 `ros:jazzy-ros-core`。网关不会自动拉取镜像或切换运行方式。Docker 模式使用 host 网络和 UDP，Docker Desktop 与宿主机的 DDS 多播可能不通。可在同一 Docker 引擎中手动运行上述本地命令。
+
+部署时仅将工作台允许成员读取的设备接入该域。域编号范围为 0 到 101，所有网关副本应使用相同配置。跨网络需配置 DDS 发现和数据传输，仅开放网页端口无法接收远端 DDS 消息。每个网关最多同时运行两个进程，单次订阅 1 至 3600 秒。启动计划有效 2 小时。网关失联超过 20 秒时，运行中的录制结算为中断，不自动重新订阅。按日志中的 `recording_id` 核对领取、订阅和结算。
+
+## 设备通过 HTTP 上传
+
+成员在「API 上传 → 创建上传凭证」生成仅用于一条录制的设备凭证，24 小时有效。凭证仅创建时展示，禁用发起成员或删除记录会撤销后续写入。设备不能登记数据集。生产环境使用 HTTPS，凭证不放入 URL、源码或日志。
+
+所有操作向 `POST /device/v1/capture` 提交 JSON，携带 `Authorization: Bearer <设备凭证>`。除 status 外的操作均须提供 `Idempotency-Key`。同一次写入在有效授权下用同键同参重试，24 小时内返回原回执，同键异参返回 409。所有报文包含 `op` 和 `capture_id`，后者限 1 至 80 个英文字母、数字、下划线或短横线，同一条录制始终使用相同编号。
+
+| 操作   | 请求内容                                                         | 成功结果                                |
+| ------ | ---------------------------------------------------------------- | --------------------------------------- |
+| begin  | task、clock、streams，可提供 device 和 RFC 3339 格式 recorded_at | 201，RECEIVING                          |
+| part   | key、从 0 开始的 seq、start_ns、end_ns、samples、sha256、jsonl   | 200，返回片号、字节数和摘要             |
+| status | 仅公共字段                                                       | 200，返回状态与各通道已确认片号半开区间 |
+| finish | duration_ns、逐路 key / parts / samples 及空数组 gaps            | 200，SEALED                             |
+| abort  | reason 固定为 OPERATOR_CANCELLED                                 | 200，ABORTED                            |
+
+声明 1 至 32 个通道，每路填写唯一 key、kind、encoding、hz 和固定为 true 的 required。所有声明的通道都必须有数据。数值通道用 `jsonl` 和有序 fields（name、unit、dtype，支持 float32 和 float64），消息通道用 `cdr`、topic 和 message_type。下例为单路测力录制，完整可复制请求和回执见控制台「API 上传 → 查看接口文档与 cURL 示例」。
+
+```json
+{
+  "op": "begin",
+  "capture_id": "trial-008",
+  "task": "夹爪测力",
+  "device": "gripper-01",
+  "clock": "collector_monotonic",
+  "streams": [
+    {
+      "key": "grip_force",
+      "kind": "force",
+      "encoding": "jsonl",
+      "hz": 1,
+      "required": true,
+      "fields": [{ "name": "force", "unit": "N", "dtype": "float32" }]
+    }
+  ]
+}
+```
+
+每片 `jsonl` 为 UTF-8 字符串，每条样本以换行结束，摘要为原始字符串字节的 SHA-256 小写十六进制值。数值样本如 `{"t_ns":"0","values":[2.1]}`。所有相对纳秒值为非负十进制字符串，同通道严格递增，分片区间左闭右开且不能重叠。分片可乱序，已确认的片号不能覆盖。收到 `409 PARTS_MISSING` 先查询 status，补齐缺片后重试 finish。禁止将漏采伪装为已传完。
+
+单个请求最多 16 MiB，单片原始文本最多 8 MiB、10 万行。单条录制存储的分片报文总计最多 256 MiB、4096 片。每位成员最多保留 32 条采集。已登记的原件在共享引用解除前不能删除。
+
+## 采集输出
+
+设备 API 的 finish 成功回执和封存后的 status 均返回 `format: "LEROBOT_V3"`。
+
+ROS 2 和设备 API 共用封存流程。一次采集生成一份单 Episode 的 LeRobot v3 数据集。下载解压后根目录含 `meta/info.json`、`meta/stats.json`、`meta/tasks.parquet`、`meta/episodes/`、`data/` 及通道声明 `meta/streams.json`，有相机时另含 `videos/`。封存失败不会登记半成品。云端导入不经过这一步。
+
+- 每路按相对纳秒排序。以最慢相机的标称频率为准，无相机用最高通道频率，取整并限制在 1 至 1000 FPS。在各路共同的时间区间内按最近样本对齐，同一帧内允许接收偏移。不同频率会导致样本复用或跳过，详情按封存后的帧回放，时间轴从首帧的 0 秒开始，接收器等待消息的时间不计入 Episode。每条录制最多生成 10 万帧，文件合计最多 256 MiB。
+- 数值通道按声明顺序合并为 `observation.state`。仅将 ROS 2 订阅时勾选「写为动作指令」或设备 API 明确标记 `kind: "action"` 的数值通道写入 `action`。特征使用 float32，字段名含通道键。没有控制指令时省略动作列，不能直接用于要求动作标签的训练。
+- ROS 2 关节状态按非空的位置、速度、力矩数组写入，关节顺序、维度和机位尺寸须保持一致。另支持 Float32、Float64、Twist、PoseStamped、WrenchStamped 和 IMU 数值。其他消息按通道写入 `observation.cdr.<key>` 字符串特征，可按 `meta/streams.json` 的类型解码 Base64 CDR。
+- Image 支持 mono8、8UC1、rgb8、bgr8、rgba8 和 bgra8，CompressedImage 支持 JPEG 和 PNG。FFmpeg 按机位生成 H.264 MP4，特征名为 `observation.images.<key>`。空通道、无共同时间范围、无法解码或长度变化会阻止封存。
+
+## 云目录格式识别
+
+「新建数据集 → 云端目录」允许自动识别或指定预期格式。指定格式只约束预检结果，不能改变原件。目录中混合多种格式、声明与实际格式不一致或预检后对象变化都将阻止登记。现场上传的 JSONL 和 ROS 2 CDR 封存后，从对应的个人采集列表选择「登记数据集」。
+
+| 格式                                                                        | 读取边界                                                                              |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| LeRobot                                                                     | 读取视频目录结构、Parquet 索引和 Episode 引用，支持原有视频工作流                     |
+| [MCAP](https://mcap.dev/spec)                                               | 校验首尾记录、摘要偏移，统计记录在尾部窗口内时读取通道数、消息量与起止时刻            |
+| ROS 1 bag                                                                   | 读取 V2.0 文件头的连接数、块数和索引位置                                              |
+| ROS 2 清单                                                                  | 解析录制根下的 metadata.yaml，核对 MCAP 或 DB3 分片集合，读取声明的起点、时长和消息量 |
+| [SQLite3](https://www.sqlite.org/fileformat2.html)                          | 核对 .db3 文件的页大小、页数、模式版本和根页结构，不执行 SQL                          |
+| [HDF5](https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t3.html) | 读取超级块版本 0 至 3，核对 4 或 8 字节地址、文件长度和根组地址，不假设动作字段布局   |
+
+每个文件最多读取 64 KiB 头部，较大的 MCAP 另读取 64 KiB 尾部，存储下载端须支持 HTTP Range。ROS 2 清单上限 1 MiB。多文件时仅显示首文件解析摘要或全局清单信息。容器检查无法证明传感器消息、数据集内部每个数组或每一帧均有效。

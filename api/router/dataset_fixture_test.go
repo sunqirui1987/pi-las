@@ -318,3 +318,15 @@ func (s *datasetStorage) UploadTestMedia(ctx context.Context, workspace string, 
 	}
 	return "https://fixture.example.test/video.mp4?token=private-test-token", nil
 }
+
+// ReadRange 模拟按指定对象修订读取有限字节区间。
+func (s *datasetStorage) ReadRange(ctx context.Context, workspace string, location storage.Location, object storage.Object, offset, length int64) ([]byte, error) {
+	data, err := s.ReadSmall(ctx, workspace, location, object, object.Size)
+	if err != nil {
+		return nil, err
+	}
+	if offset < 0 || length <= 0 || offset > int64(len(data))-length {
+		return nil, storage.NoReadRoute()
+	}
+	return data[offset : offset+length], nil
+}

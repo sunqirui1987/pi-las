@@ -1,11 +1,16 @@
 /** 装配录制目录与当前样本，分页和筛选不会改变数据集登记。 */
-import { Film, CloudUpload, Info, Save } from "lucide-react";
+import { Download, Film, CloudUpload, Info, Save } from "lucide-react";
 import { useCallback, useState } from "react";
 import { PageHeading } from "../../components/page-heading";
 import { Modal } from "../../components/modal";
-import { sourceLabel, statusLabel } from "./dataset-metadata";
+import {
+  recordingDuration,
+  recordingTime,
+} from "../../components/recording-time";
+import { formatLabel, sourceLabel, statusLabel } from "./dataset-metadata";
 import {
   getDatasetPreview,
+  datasetDownloadURL,
   type Dataset,
 } from "../../adapters/datasets/datasets";
 import { EmptyState, Feedback } from "../../components/feedback";
@@ -16,9 +21,21 @@ import { useResultReview } from "./use-result-review";
 import "./dataset-preview.css";
 import "./result-review.css";
 
+/** 托管录制不暴露内部对象路径，云端目录仅使用登记返回的位置。 */
+function storageLabel(item: Dataset) {
+  if (item.source === "CAPTURE" && !item.is_result) {
+    return "网关托管 · LeRobot";
+  }
+  if (item.location) {
+    return item.location.bucket + " / " + item.location.prefix;
+  }
+  return item.is_result ? "多来源结果 · 分来源导出" : "尚未绑定存储目录";
+}
+
 /** 在存储信息下展示样本库和录制回放，独立反馈录制索引错误。 */
 export function DatasetBrowser({ id, item }: { id: string; item: Dataset }) {
   const result = !!item.is_result;
+  const capture = item.source === "CAPTURE" && !result;
   const [dialog, setDialog] = useState<"storage" | "save" | "export">();
   const review = useResultReview(id, result);
   const quality = review.quality.value;
@@ -31,6 +48,7 @@ export function DatasetBrowser({ id, item }: { id: string; item: Dataset }) {
     [id, page],
   );
   const { value: preview, loading, error, retry } = useResource(load);
+  const singleCapture = capture && preview?.total === 1;
   const sample =
     preview?.samples.find((item) => item.episode.episode_index === jump) ??
     preview?.samples.find((item) => item.sample_id === sampleID) ??
@@ -55,32 +73,46 @@ export function DatasetBrowser({ id, item }: { id: string; item: Dataset }) {
           title={item.display_name || item.name}
           back={{ href: "/datasets", label: "返回数据集" }}
           action={
-            result &&
-            (review.count > 0 ? (
-              <button
-                className="primary"
-                type="button"
-                onClick={() => setDialog("save")}
-              >
-                <Save size={16} />
-                保存修改 · {review.count}
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="primary"
-                onClick={() => setDialog("export")}
-              >
-                <CloudUpload size={16} />
-                导出到七牛云
-              </button>
-            ))
+            <>
+              {capture && (
+                <a
+                  href={datasetDownloadURL(id)}
+                  download
+                  className="primary icon-button recording-download"
+                >
+                  <Download size={16} aria-hidden />
+                  下载 LeRobot
+                </a>
+              )}
+              {result &&
+                (review.count > 0 ? (
+                  <button
+                    className="primary"
+                    type="button"
+                    onClick={() => setDialog("save")}
+                  >
+                    <Save size={16} />
+                    保存修改 · {review.count}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="primary"
+                    onClick={() => setDialog("export")}
+                  >
+                    <CloudUpload size={16} />
+                    导出到七牛云
+                  </button>
+                ))}
+            </>
           }
         />
         <div className="dataset-summary">
           <span className="dataset-ready">{statusLabel(item)}</span>
           <span>{result ? "工作流结果" : sourceLabel(item.source)}</span>
-          <span>LeRobot V3</span>
+          <span>{formatLabel(item.format)}</span>
+          {item.device && <span>{item.device}</span>}
+          {item.recorded_at && <span>{recordingTime(item.recorded_at)}</span>}
           {quality && (
             <>
               <span className="dataset-coverage">
@@ -139,15 +171,19 @@ export function DatasetBrowser({ id, item }: { id: string; item: Dataset }) {
             <dt>来源</dt>
             <dd>{result ? "工作流结果" : sourceLabel(item.source)}</dd>
             <dt>格式</dt>
-            <dd>LeRobot V3</dd>
+            <dd>{formatLabel(item.format)}</dd>
+            <dt>采集设备</dt>
+            <dd>{item.device || "未提供"}</dd>
+            <dt>录制时间</dt>
+            <dd>{recordingTime(item.recorded_at)}</dd>
+            {capture && item.duration_ns !== undefined && (
+              <>
+                <dt>采集耗时</dt>
+                <dd>{recordingDuration(item.duration_ns)}</dd>
+              </>
+            )}
             <dt>存储目录</dt>
-            <dd>
-              {item.location
-                ? item.location.bucket + " / " + item.location.prefix
-                : result
-                  ? "多来源结果 · 分来源导出"
-                  : "尚未绑定存储目录"}
-            </dd>
+            <dd>{storageLabel(item)}</dd>
           </dl>
         </Modal>
       )}
@@ -262,18 +298,24 @@ export function DatasetBrowser({ id, item }: { id: string; item: Dataset }) {
         <EmptyState icon={Film} title="此数据集没有录制 Episode" />
       )}
       {preview && sample && (
-        <div className="dataset-browser-layout">
-          <EpisodeLibrary
-            preview={preview}
-            selectedID={sample.sample_id}
-            query={query}
-            onQuery={setQuery}
-            onSelect={(value) => {
-              setJump(undefined);
-              setSampleID(value);
-            }}
-            onPage={changePage}
-          />
+        <div
+          className={
+            singleCapture ? "dataset-single-capture" : "dataset-browser-layout"
+          }
+        >
+          {!singleCapture && (
+            <EpisodeLibrary
+              preview={preview}
+              selectedID={sample.sample_id}
+              query={query}
+              onQuery={setQuery}
+              onSelect={(value) => {
+                setJump(undefined);
+                setSampleID(value);
+              }}
+              onPage={changePage}
+            />
+          )}
           <EpisodePreview
             draft={result ? review.draft : undefined}
             key={JSON.stringify([sample.sample_id, sample.input_revision])}

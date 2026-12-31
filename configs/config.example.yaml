@@ -5,6 +5,11 @@ listen_address: "127.0.0.1:8080"
 # 开发监听地址。同端口 localhost 与回环 IP 均可登录，HTTPS 反代须保留原始 Host。
 console_origin: "http://127.0.0.1:3000"
 
+# native 使用已加载 ROS 2 环境的 python3。docker 仅使用已安装的 ros:jazzy-ros-core 镜像。
+ros2:
+  runtime: native
+  domain_id: 0
+
 # 算子、工作流和子算子共用，默认 8，允许 1 到 64。
 task_queue:
   concurrency: 8

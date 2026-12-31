@@ -1,5 +1,5 @@
-// 本文件从共享视频中提取限定时间窗的预览片段。
-package dataset
+// Package media 从共享视频中提取限定时间窗的预览片段。
+package media
 
 import (
 	"context"
@@ -11,7 +11,7 @@ import (
 
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/logging"
-	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/lerobot"
+	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/formats/lerobot"
 )
 
 const (
@@ -23,11 +23,11 @@ const (
 	microsPerSecond = 1000000
 )
 
-// validateClipWindow 校验以秒计的半开区间，预览不截断超长视频。
-func validateClipWindow(camera lerobot.CameraSegment) error {
+// ValidateClipWindow 校验以秒计的半开区间，预览不截断超长视频。
+func ValidateClipWindow(camera lerobot.CameraSegment) error {
 	const maxSourceSeconds = 24 * 60 * 60
 	if math.IsNaN(camera.From) || math.IsNaN(camera.To) || camera.From < 0 || camera.To <= camera.From || camera.To > maxSourceSeconds {
-		return invalidVideo()
+		return InvalidVideo()
 	}
 	if camera.To-camera.From > maxClipSeconds {
 		return domain.Problem("VIDEO_TOO_LONG", "camera_key", "单个 Episode 的相机片段不能超过 120 秒")
@@ -35,8 +35,8 @@ func validateClipWindow(camera lerobot.CameraSegment) error {
 	return nil
 }
 
-// extractEpisodeClip 在源 PTS 的半开区间内解码，去掉音频、数据、字幕和源元数据。
-func extractEpisodeClip(ctx context.Context, body []byte, camera lerobot.CameraSegment) ([]byte, error) {
+// ExtractEpisodeClip 在源 PTS 的半开区间内解码，去掉音频、数据、字幕和源元数据。
+func ExtractEpisodeClip(ctx context.Context, body []byte, camera lerobot.CameraSegment) ([]byte, error) {
 	ffmpeg, err := exec.LookPath("ffmpeg")
 	if err != nil {
 		return nil, ffmpegUnavailable(err)
@@ -72,7 +72,7 @@ func extractEpisodeClip(ctx context.Context, body []byte, camera lerobot.CameraS
 		return nil, mediaFileError("stat_extracted_clip", err)
 	}
 	if info.Size() <= 0 {
-		return nil, invalidVideo()
+		return nil, InvalidVideo()
 	}
 	if info.Size() > maxClipBytes {
 		return nil, domain.Problem("VIDEO_TOO_LARGE", "camera_key", "Episode 视频片段超过 12 MiB")
@@ -92,7 +92,7 @@ func ffmpegUnavailable(err error) error {
 
 // mediaProcessError 记录退出状态或取消，禁止收集 FFmpeg 的参数或 stderr。
 func mediaProcessError(ctx context.Context, operation string, err error) error {
-	result := invalidVideo()
+	result := InvalidVideo()
 	if contextErr := ctx.Err(); contextErr != nil {
 		result = contextErr
 		err = contextErr
@@ -102,10 +102,10 @@ func mediaProcessError(ctx context.Context, operation string, err error) error {
 
 // mediaFileError 记录暂存阶段的 I/O 类别，不写入路径或媒体数据。
 func mediaFileError(operation string, err error) error {
-	return logging.Diagnose(invalidVideo(), logging.Failure{Component: "ffmpeg", Operation: operation, Reason: logging.FileReason(err)})
+	return logging.Diagnose(InvalidVideo(), logging.Failure{Component: "ffmpeg", Operation: operation, Reason: logging.FileReason(err)})
 }
 
-// invalidVideo 隐藏对象、暂存目录和解码器的原始错误。
-func invalidVideo() error {
+// InvalidVideo 隐藏对象、暂存目录和解码器的原始错误。
+func InvalidVideo() error {
 	return domain.Problem("VIDEO_INVALID", "camera_key", "无法从该相机的 Episode 时间窗提取有效画面")
 }

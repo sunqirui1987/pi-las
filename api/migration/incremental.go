@@ -42,6 +42,42 @@ func applyIncremental(tx *gorm.DB, tables map[string]*tableShape) ([]string, err
 			steps = append(steps, "workflow_resume_origin")
 		}
 	}
+	// 只接受整组缺失的旧结构，部分缺失交给最终校验拒绝，其他结构漂移会回滚本次 DDL。
+	recording := &entity.Capture{}
+	part := &entity.CapturePart{}
+	if tables[recording.TableName()] == nil && tables[part.TableName()] == nil && tables["pilas_users"] != nil {
+		if err := tx.Migrator().CreateTable(recording, part); err != nil {
+			return nil, migrationError("创建设备录制与分片表", err)
+		}
+		if err := upgradeRecordings(tx, tables["pilas_datasets"]); err != nil {
+			return nil, err
+		}
+		steps = append(steps, "device_capture")
+	} else if previous := tables[recording.TableName()]; previous != nil && tables[part.TableName()] != nil {
+		if _, exists := previous.columns["plan"]; !exists {
+			if err := upgradeReceiver(tx, previous, tables["pilas_datasets"]); err != nil {
+				return nil, err
+			}
+			steps = append(steps, "ros2_receiver")
+		}
+	}
+	// 存量录制保留其已登记的原始格式。只有完整录制结构可新增派生文件。
+	if tables["pilas_users"] != nil && tables["pilas_capture_files"] == nil {
+		m := tx.Migrator()
+		if !m.HasTable(recording) || !m.HasTable(part) || !m.HasConstraint(&entity.Dataset{}, "pilas_recording_format") {
+			return nil, incompatible("缺少录制表或格式约束")
+		}
+		if err := m.CreateTable(&entity.CaptureFile{}); err != nil {
+			return nil, migrationError("创建采集文件表", err)
+		}
+		if err := m.DropConstraint(&entity.Dataset{}, "pilas_recording_format"); err != nil {
+			return nil, migrationError("移除原录制格式约束", err)
+		}
+		if err := m.CreateConstraint(&entity.Dataset{}, "pilas_recording_format"); err != nil {
+			return nil, migrationError("允许采集生成 LeRobot", err)
+		}
+		steps = append(steps, "capture_lerobot_files")
+	}
 	// 来源明细成对引入。仅两张表均不存在且父表完整时允许升级，缺单表交给最终检查拒绝。
 	inputs := &entity.WorkflowRunInput{}
 	sources := &entity.DatasetResultSource{}
@@ -265,5 +301,109 @@ func addResumeOrigin(tx *gorm.DB, table *tableShape) error {
 		delete(source.columns, "center_batch")
 	}
 	*table = source
+	return nil
+}
+
+// upgradeRecordings 仅升级带旧版具名约束且尚无设备引用的登记表，保留所有登记及目录。
+func upgradeRecordings(tx *gorm.DB, table *tableShape) error {
+	if table == nil || table.constraints["pilas_dataset_format"] != "c" || table.constraints["pilas_dataset_binding_state"] != "c" {
+		return incompatible("数据集来源约束不符合已发布结构")
+	}
+	if _, exists := table.columns["recording_id"]; exists {
+		return incompatible("数据集录制引用结构不完整")
+	}
+	model := &entity.Dataset{}
+	m := tx.Migrator()
+	for _, column := range []string{"RecordingID", "Device", "RecordedAt", "DurationNS"} {
+		if err := m.AddColumn(model, column); err != nil {
+			return migrationError("增加录制来源信息", err)
+		}
+	}
+	for _, name := range []string{"pilas_dataset_format", "pilas_dataset_binding_state"} {
+		if err := m.DropConstraint(model, name); err != nil {
+			return migrationError("替换原有单格式约束", err)
+		}
+	}
+	for _, name := range []string{"Recording", "pilas_recording_binding", "pilas_recording_format"} {
+		if err := m.CreateConstraint(model, name); err != nil {
+			return migrationError("创建录制来源约束", err)
+		}
+	}
+	if err := m.CreateIndex(model, "pilas_recording_link"); err != nil {
+		return migrationError("创建原件引用索引", err)
+	}
+	return nil
+}
+
+// upgradeReceiver 仅升级已支持设备上传、但未引入订阅与录制时间的完整来源结构。
+func upgradeReceiver(tx *gorm.DB, recordings, datasets *tableShape) error {
+	if datasets == nil {
+		return incompatible("缺少数据集登记表")
+	}
+	changes := []struct {
+		model      any
+		source     *tableShape
+		columns    []string
+		constraint string
+	}{
+		{
+			model:      &entity.Capture{},
+			source:     recordings,
+			columns:    []string{"Device", "StartedAt", "DurationNS", "Plan", "Failure", "LeaseUntil"},
+			constraint: "pilas_capture_state",
+		},
+		{
+			model:      &entity.Dataset{},
+			source:     datasets,
+			columns:    []string{"Device", "RecordedAt", "DurationNS"},
+			constraint: "pilas_recording_format",
+		},
+	}
+	for _, change := range changes {
+		stmt := &gorm.Statement{DB: tx}
+		if err := stmt.Parse(change.model); err != nil {
+			return migrationError("解析录制来源结构", err)
+		}
+		// 只在内存副本补齐预期差异，任何部分升级或额外列都拒绝写入。
+		source := *change.source
+		source.columns = maps.Clone(source.columns)
+		source.constraints = maps.Clone(source.constraints)
+		for _, name := range change.columns {
+			field := stmt.Schema.FieldsByName[name]
+			if _, exists := source.columns[field.DBName]; exists {
+				return incompatible("录制来源信息已部分存在")
+			}
+			source.columns[field.DBName] = columnShape{
+				dataType: postgresType(tx.Dialector.DataTypeOf(field)),
+				notNull:  field.NotNull,
+			}
+		}
+		if change.source == recordings {
+			if _, exists := source.constraints["pilas_capture_duration"]; exists {
+				return incompatible("录制时长约束已存在")
+			}
+			source.constraints["pilas_capture_duration"] = "c"
+		}
+		if err := source.check(tx, stmt.Schema); err != nil {
+			return err
+		}
+	}
+	m := tx.Migrator()
+	for _, change := range changes {
+		for _, column := range change.columns {
+			if err := m.AddColumn(change.model, column); err != nil {
+				return migrationError("增加订阅计划与录制信息", err)
+			}
+		}
+		if err := m.DropConstraint(change.model, change.constraint); err != nil {
+			return migrationError("移除旧录制约束", err)
+		}
+		if err := m.CreateConstraint(change.model, change.constraint); err != nil {
+			return migrationError("更新录制约束", err)
+		}
+	}
+	if err := m.CreateConstraint(&entity.Capture{}, "pilas_capture_duration"); err != nil {
+		return migrationError("新增录制时长约束", err)
+	}
 	return nil
 }

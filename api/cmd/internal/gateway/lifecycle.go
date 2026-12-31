@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/sunqirui1987/pi-las/api/logging"
@@ -91,4 +92,18 @@ func serve(ctx context.Context, server *http.Server, listener net.Listener) erro
 		}
 		return gatewayFailure(err, "shutdown_http", listenFailureReason(err), "")
 	}
+}
+
+// workerGroup 让任务执行与 ROS 接收复用网关的退出时限。
+type workerGroup []backgroundWorker
+
+// Serve 仅在所有后台循环都已释放资源后返回。
+func (workers workerGroup) Serve(ctx context.Context) {
+	var group sync.WaitGroup
+	for _, worker := range workers {
+		group.Go(func() {
+			worker.Serve(ctx)
+		})
+	}
+	group.Wait()
 }

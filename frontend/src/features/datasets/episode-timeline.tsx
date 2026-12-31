@@ -8,6 +8,7 @@ import { clock } from "./episode-time";
 /** 时间轴接收以秒为单位的播放位置与录制时长。 */
 type TimelineProps = {
   segments?: ActionSegment[];
+  showEmpty?: boolean;
   duration: number;
   fps: number;
   time: number;
@@ -18,6 +19,7 @@ type TimelineProps = {
 /** 在共用刻度下突出动作分段，定位作用于所有已加载的画面。 */
 export function EpisodeTimeline({
   segments,
+  showEmpty = true,
   duration,
   fps,
   time,
@@ -67,9 +69,11 @@ export function EpisodeTimeline({
             onSeek={onSeek}
           />
         ) : (
-          <p className="dataset-action-caption muted">
-            此 Episode 暂无动作标注。
-          </p>
+          showEmpty && (
+            <p className="dataset-action-caption muted">
+              此 Episode 暂无动作标注。
+            </p>
+          )
         )}
       </div>
     </section>

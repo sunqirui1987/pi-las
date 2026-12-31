@@ -1,3 +1,4 @@
+// 本文件使用本地存储夹具验证签名读取与对象修订，不发送真实云端请求。
 package kodo
 
 import (
@@ -19,7 +20,7 @@ import (
 
 // TestReadObjects 使用本地 TLS 验证目录列举、对象查验和下载签名，不访问真实七牛。
 func TestReadObjects(t *testing.T) {
-	const body = "test-record"
+	const body = "test-record-header-and-data"
 	location := storage.Location{ConnectionID: "test", Bucket: "bucket", Prefix: "raw/"}
 	object := storage.Object{Key: "raw/样本.jsonl", Hash: "expected-etag", PutTime: 10, Size: int64(len(body))}
 	var changed atomic.Bool
@@ -58,6 +59,15 @@ func TestReadObjects(t *testing.T) {
 				return
 			}
 			w.Header().Set("ETag", strconv.Quote(object.Hash))
+			if r.Header.Get("Range") == "bytes=0-15" {
+				w.Header().Set("Content-Range", "bytes 0-15/"+strconv.Itoa(len(body)))
+				w.Header().Set("Content-Length", "16")
+				w.WriteHeader(http.StatusPartialContent)
+				if _, err := io.WriteString(w, body[:16]); err != nil {
+					t.Error("分段读取测试对象失败")
+				}
+				return
+			}
 			w.Header().Set("Content-Length", strconv.FormatInt(object.Size, 10))
 			if r.Method == http.MethodGet {
 				if _, err := io.WriteString(w, body); err != nil {
@@ -90,6 +100,10 @@ func TestReadObjects(t *testing.T) {
 	data, err := client.ReadSmall(t.Context(), grant.WorkspaceID, location, object, 1024)
 	if err != nil || string(data) != body {
 		t.Fatal("已授权的对象应按固定修订读取")
+	}
+	header, err := client.ReadRange(t.Context(), grant.WorkspaceID, location, object, 0, 16)
+	if err != nil || string(header) != body[:16] {
+		t.Fatal("按固定修订读取容器签名失败")
 	}
 	if err := client.CheckMedia(t.Context(), grant.WorkspaceID, location, object); err != nil {
 		t.Fatal(err)

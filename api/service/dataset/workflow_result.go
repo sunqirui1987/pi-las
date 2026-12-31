@@ -8,7 +8,7 @@ import (
 
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
-	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/lerobot"
+	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/formats/lerobot"
 	"github.com/sunqirui1987/pi-las/api/storage"
 )
 
@@ -55,7 +55,7 @@ func (s *DatasetService) CaptureWorkflowInput(ctx context.Context, id string) (R
 	if err != nil {
 		return ResultSnapshot{}, err
 	}
-	if err := item.requireReadable(); err != nil {
+	if err := item.requireEpisodes(); err != nil {
 		return ResultSnapshot{}, err
 	}
 	read, cancel := context.WithTimeout(ctx, readTimeout)
@@ -66,14 +66,14 @@ func (s *DatasetService) CaptureWorkflowInput(ctx context.Context, id string) (R
 		}
 		return *item.Result, nil
 	}
-	samples, err := s.readRecordingSamples(read, identity.WorkspaceID, item.Location)
+	samples, err := s.readRecordingSamples(read, identity.WorkspaceID, item.InputLocation())
 	if err != nil {
 		return ResultSnapshot{}, err
 	}
 	if len(samples) == 0 || len(samples) > MaxWorkflowEpisodes {
 		return ResultSnapshot{}, domain.Problem("DATASET_LIMIT", "dataset_id", "每次工作流运行需要 1 至 1000 条 Episode")
 	}
-	snapshot := ResultSnapshot{Location: item.Location, Samples: make([]PreviewSample, 0, len(samples))}
+	snapshot := ResultSnapshot{Location: item.InputLocation(), Samples: make([]PreviewSample, 0, len(samples))}
 	for _, sample := range samples {
 		snapshot.Samples = append(snapshot.Samples, sample.preview())
 	}

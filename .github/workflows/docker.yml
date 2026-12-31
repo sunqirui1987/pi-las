@@ -34,6 +34,8 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: 验证版本安装包与管道启动
+        run: python3 -m unittest scripts.test_installer
       - name: 从国内镜像安装 Go 和 Node.js
         run: |
           python3 deploy/build/toolchains.py
@@ -131,3 +133,46 @@ jobs:
             docker push "$image"
           done
           printf 'PILAS_REGISTRY=%s\nPILAS_TAG=%s\n' "$prefix" "$version" >> "$GITHUB_STEP_SUMMARY"
+
+  # 只有版本标签的两份镜像都推送成功后，才允许写入对应的 Release。
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: 打包同版本 Compose 文件与安装入口
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/release"
+          python3 -m deploy.docker.package "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" > "$RUNNER_TEMP/release/install.sh"
+          cd "$RUNNER_TEMP/release"
+          bash -n install.sh
+          sha256sum install.sh > install.sh.sha256
+      - name: 创建版本发布并附上安装命令
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/release"
+          export GH_REPO="$GITHUB_REPOSITORY"
+          tag="$GITHUB_REF_NAME"
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/install.sh"
+          printf 'Linux AMD64 · Docker Compose v2.30+\n\n```sh\nwget -O- %s | bash\n```\n' "$url" > notes.md
+          # 已在 GitHub 创建的版本只补充附件，保留发布说明和已上传的文件。
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" install.sh install.sh.sha256
+          else
+            options=()
+            if [[ "$tag" == *-* ]]; then
+              options+=(--prerelease)
+            fi
+            gh release create "$tag" --verify-tag --title "PI-LAS $tag" \
+              --notes-file notes.md "${options[@]}" install.sh install.sh.sha256
+          fi
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"

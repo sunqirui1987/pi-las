@@ -35,6 +35,7 @@ export function loginDestination(role: Account["role"], currentURL: string) {
   const section = target.pathname.split("/")[1];
   const permitted =
     (role === "platform_admin" && isAdminPath(target.pathname)) ||
+    target.pathname === "/capture-api" ||
     ["operators", "datasets", "storage", "workflows"].includes(section);
   return permitted ? target.pathname + target.search + target.hash : fallback;
 }

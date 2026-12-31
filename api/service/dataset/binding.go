@@ -9,10 +9,11 @@ import (
 	"github.com/sunqirui1987/pi-las/api/storage"
 )
 
-// DirectoryBinding 指定目录和 LeRobot 预检修订。
+// DirectoryBinding 指定目录、可选的预期格式和预检修订。
 type DirectoryBinding struct {
-	Location storage.Location `json:"location"`
-	Revision string           `json:"input_revision"`
+	ExpectedFormat string           `json:"expected_format,omitempty"`
+	Location       storage.Location `json:"location"`
+	Revision       string           `json:"input_revision"`
 }
 
 // ValidateBinding 在回执重放前校验共享身份、登记存在性和现行目录授权。
@@ -36,7 +37,7 @@ func (s *DatasetService) PrepareBinding(ctx context.Context, id string, input Di
 	if item.Source != SourceUnbound {
 		return PreparedDirectory{}, BindingConflict()
 	}
-	return s.prepareDirectory(ctx, input.Location, input.Revision)
+	return s.prepareDirectory(ctx, input.Location, input.Revision, input.ExpectedFormat)
 }
 
 // CommitBinding 在回执事务内重新授权，并以条件更新裁决并发绑定。
@@ -48,7 +49,7 @@ func (s *DatasetService) CommitBinding(ctx context.Context, id string, prepared 
 	if err := s.authorizeDirectory(ctx, prepared.location); err != nil {
 		return err
 	}
-	return s.repository.BindDataset(ctx, identity.WorkspaceID, id, prepared.location, prepared.episodes)
+	return s.repository.BindDataset(ctx, identity.WorkspaceID, id, prepared.location, prepared.episodes, prepared.format, Provenance{Device: prepared.device, RecordedAt: prepared.recordedAt}, prepared.durationNS)
 }
 
 // BindingConflict 表示已有目录或记录的用途不允许绑定。
@@ -72,10 +73,12 @@ type DirectoryEdit struct {
 
 // RecordingEdit 是仓储原子提交所需的名称、位置与校验结果。
 type RecordingEdit struct {
-	Metadata Metadata
-	Previous storage.Location
-	Location storage.Location
-	Episodes int
+	DurationNS *int64
+	Metadata   Metadata
+	Previous   storage.Location
+	Location   storage.Location
+	Format     string
+	Episodes   int
 }
 
 // ValidateEditDirectory 在重放回执前检查当前的新源授权，不访问云端对象。
@@ -103,15 +106,20 @@ func (s *DatasetService) PrepareEditDirectory(ctx context.Context, id string, in
 	if directory == nil || item.Source != SourceKodo || item.IsResult || item.Location != directory.Previous {
 		return RecordingEdit{}, DirectoryEditConflict()
 	}
-	prepared, err := s.prepareDirectory(ctx, directory.Location, directory.Revision)
+	prepared, err := s.prepareDirectory(ctx, directory.Location, directory.Revision, "")
 	if err != nil {
 		return RecordingEdit{}, err
 	}
+	if input.Origin == nil {
+		input.Origin = &Provenance{Device: prepared.device, RecordedAt: prepared.recordedAt}
+	}
 	return RecordingEdit{
-		Metadata: input.Metadata,
-		Previous: directory.Previous,
-		Location: prepared.location,
-		Episodes: prepared.episodes,
+		DurationNS: prepared.durationNS,
+		Metadata:   input.Metadata,
+		Previous:   directory.Previous,
+		Location:   prepared.location,
+		Episodes:   prepared.episodes,
+		Format:     prepared.format,
 	}, nil
 }
 

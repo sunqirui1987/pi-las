@@ -1,0 +1,218 @@
+// Package capture 按成员授权接收通道并封存 LeRobot 数据集，不向设备发送控制命令。
+package capture
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/sunqirui1987/pi-las/api/auth"
+	"github.com/sunqirui1987/pi-las/api/domain"
+	"github.com/sunqirui1987/pi-las/api/model/entity"
+)
+
+// Repository 与幂等仓储共享事务，设备写入在锁定录制后进行。
+type Repository interface {
+	// SaveFiles 与封存状态原子提交生成文件。
+	SaveFiles(context.Context, []entity.CaptureFile) error
+	// Files 只读取已授权录制的文件索引。
+	Files(context.Context, entity.Capture) ([]entity.CaptureFile, error)
+	// FileBody 按固定文件修订读取正文。
+	FileBody(context.Context, entity.CaptureFile) ([]byte, error)
+	// Control 按发起人和当前状态提交订阅启停意图。
+	Control(context.Context, auth.Identity, string, string, string) error
+	// CreateCapture 限额内创建单次授权。
+	CreateCapture(context.Context, *entity.Capture) error
+	// Registered 查询本人记录对应的共享登记。
+	Registered(context.Context, auth.Identity) (map[string]string, error)
+	// Captures 列出本人创建的记录。
+	Captures(context.Context, auth.Identity) ([]entity.Capture, error)
+	// DeleteCapture 撤销并清理本人未登记的记录。
+	DeleteCapture(context.Context, auth.Identity, string) error
+	// Recording 按操作人或设备范围查询，写事务内锁定录制。
+	Recording(context.Context, auth.Identity, string) (entity.Capture, error)
+	// SaveCapture 保存状态、清单与接收进度。
+	SaveCapture(context.Context, entity.Capture, string) error
+	// Parts 返回有序的分片索引。
+	Parts(context.Context, entity.Capture) ([]entity.CapturePart, error)
+	// AddPart 持久化已校验的分片。
+	AddPart(context.Context, *entity.CapturePart) error
+	// Payload 提取已授权分片的原始报文并校验摘要。
+	Payload(context.Context, entity.CapturePart) ([]byte, error)
+	// SharedRecording 查询仍由共享数据集引用的封存原件。
+	SharedRecording(context.Context, string, string) (entity.Capture, error)
+}
+
+// Service 维护录制仓储与网关的 DDS 域。
+type Service struct {
+	builders chan struct{}
+	repo     Repository
+	domainID int
+}
+
+// NewService 注入网关已有的工作台事务仓储。
+func NewService(repo Repository, domainID int) *Service {
+	return &Service{builders: make(chan struct{}, 2), repo: repo, domainID: domainID}
+}
+
+// Summary 为成员提供可刷新进度，不含凭证、原始样本和授权摘要。
+type Summary struct {
+	Format     string     `json:"format,omitempty"`
+	Topics     []Topic    `json:"topics,omitempty"`
+	Device     string     `json:"device,omitempty"`
+	RecordedAt *time.Time `json:"recorded_at,omitempty"`
+	DurationNS *int64     `json:"duration_ns,omitempty"`
+	Managed    bool       `json:"managed"`
+	Failure    string     `json:"failure,omitempty"`
+	DatasetID  string     `json:"dataset_id,omitempty"`
+	ID         string     `json:"id"`
+	Name       string     `json:"name"`
+	State      string     `json:"state"`
+	Parts      int        `json:"parts"`
+	Bytes      int64      `json:"bytes"`
+	ExpiresAt  time.Time  `json:"expires_at"`
+}
+
+// summary 仅将未完成且凭证失效的录制标记为过期。
+func summary(row entity.Capture) Summary {
+	var request plan
+	state := row.State
+	if len(row.Plan) > 0 && json.Unmarshal(row.Plan, &request) != nil {
+		state = "FAILED"
+	}
+	var topics []Topic
+	for _, stream := range request.Streams {
+		topics = append(topics, Topic{
+			Action:      stream.Kind == "action",
+			Topic:       stream.Topic,
+			MessageType: stream.MessageType,
+			Hz:          stream.Hz,
+		})
+	}
+	if time.Now().After(row.ExpiresAt) && state != "SEALED" && state != "ABORTED" && state != "FAILED" {
+		state = "EXPIRED"
+	}
+	return Summary{
+		Format:     outputFormat(row),
+		Topics:     topics,
+		ID:         row.ID,
+		Name:       row.Name,
+		Device:     row.Device,
+		RecordedAt: row.StartedAt,
+		DurationNS: row.DurationNS,
+		Managed:    len(row.Plan) > 0,
+		Failure:    row.Failure,
+		State:      state,
+		Parts:      row.Parts,
+		Bytes:      row.Bytes,
+		ExpiresAt:  row.ExpiresAt,
+	}
+}
+
+// validText 拒绝空白、控制字符与超长文本。
+func validText(value string, limit int) bool {
+	return strings.TrimSpace(value) != "" && !strings.ContainsFunc(value, unicode.IsControl) && utf8.RuneCountInString(value) <= limit
+}
+
+// Create 只接收经过凭证格式校验的摘要。
+func (s *Service) Create(ctx context.Context, name, digest string) (Summary, error) {
+	actor, err := auth.RequireMember(ctx)
+	if err != nil {
+		return Summary{}, err
+	}
+	if !validText(name, 80) {
+		return Summary{}, invalid("name", "请输入不超过 80 字的采集名称")
+	}
+	row := entity.Capture{
+		WorkspaceID: actor.WorkspaceID,
+		ID:          domain.ID("rec_"),
+		Owner:       actor.Subject,
+		Name:        strings.TrimSpace(name),
+		Digest:      digest,
+		State:       "WAITING",
+		ExpiresAt:   time.Now().Add(24 * time.Hour),
+	}
+	if err := s.repo.CreateCapture(ctx, &row); err != nil {
+		return Summary{}, err
+	}
+	return summary(row), nil
+}
+
+// List 返回当前成员的采集列表。
+func (s *Service) List(ctx context.Context) ([]Summary, error) {
+	actor, err := auth.RequireMember(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.repo.Captures(ctx, actor)
+	if err != nil {
+		return nil, err
+	}
+	registered, err := s.repo.Registered(ctx, actor)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]Summary, 0, len(rows))
+	for _, row := range rows {
+		item := summary(row)
+		item.DatasetID = registered[row.ID]
+		result = append(result, item)
+	}
+	return result, nil
+}
+
+// Delete 删除个人记录，已有共享引用时由外键拒绝。
+func (s *Service) Delete(ctx context.Context, id string) error {
+	actor, err := auth.RequireMember(ctx)
+	if err != nil {
+		return err
+	}
+	return s.repo.DeleteCapture(ctx, actor, id)
+}
+
+// Sealed 核验发起人及封存状态，提供登记所需的设备与录制信息。
+func (s *Service) Sealed(ctx context.Context, id string) (Summary, string, error) {
+	actor, err := auth.RequireMember(ctx)
+	if err != nil {
+		return Summary{}, "", err
+	}
+	row, err := s.repo.Recording(ctx, actor, id)
+	if err != nil {
+		return Summary{}, "", err
+	}
+	if outputFormat(row) == entity.DatasetFormat {
+		return summary(row), entity.DatasetFormat, nil
+	}
+	var begin Begin
+	if err := json.Unmarshal(row.Declaration, &begin); err != nil {
+		return Summary{}, "", err
+	}
+	for _, stream := range begin.Streams {
+		if stream.Encoding == "cdr" {
+			return summary(row), "ROS2_CDR", nil
+		}
+	}
+	return summary(row), "JSONL", nil
+}
+
+// receiving 停止请求后仍允许设备排空缓存并提交最终清单。
+func receiving(state string) bool {
+	return state == "RECEIVING" || state == "STOPPING"
+}
+
+// Control 只允许对本人启动的接收器发送有限的订阅意图。
+func (s *Service) Control(ctx context.Context, id, action string) error {
+	actor, err := auth.RequireMember(ctx)
+	if err != nil {
+		return err
+	}
+	switch action {
+	case "stop":
+		return s.repo.Control(ctx, actor, id, "RECEIVING", "STOPPING")
+	default:
+		return invalid("action", "只支持停止接收")
+	}
+}

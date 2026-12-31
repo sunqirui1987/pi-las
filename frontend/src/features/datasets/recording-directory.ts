@@ -18,7 +18,7 @@ export interface RecordingDirectorySource {
     marker: string,
     signal: AbortSignal,
   ): Promise<DirectoryPage>;
-  /** 校验 LeRobot V3 录制目录并返回可供绑定的预检修订，不创建登记。 */
+  /** 校验 录制目录并返回可供绑定的预检修订，不创建登记。 */
   check(
     location: DatasetLocation,
     signal: AbortSignal,

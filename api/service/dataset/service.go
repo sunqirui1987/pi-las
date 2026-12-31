@@ -4,7 +4,8 @@ package dataset
 import (
 	"context"
 
-	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/lerobot"
+	"github.com/sunqirui1987/pi-las/api/service/capture"
+	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/formats/lerobot"
 	"github.com/sunqirui1987/pi-las/api/storage"
 )
 
@@ -23,7 +24,7 @@ type Repository interface {
 	// DeleteDataset 删除指定登记。
 	DeleteDataset(context.Context, string, string) error
 	// BindDataset 仅填充尚未绑定的登记；并发绑定至多一项提交成功。
-	BindDataset(context.Context, string, string, storage.Location, int) error
+	BindDataset(context.Context, string, string, storage.Location, int, string, Provenance, *int64) error
 	// Dataset 按范围和标识读取登记，找不到时返回资源错误。
 	Dataset(context.Context, string, string) (Dataset, error)
 	// Datasets 按范围查询登记列表，可按名称筛选。
@@ -38,6 +39,8 @@ type Storage interface {
 	lerobot.ObjectReader
 	// Verify 拒绝已替换或删除的对象。
 	Verify(context.Context, string, storage.Location, storage.Object) error
+	// ReadRange 读取固定修订的有限字节区间，参数为偏移和长度。
+	ReadRange(context.Context, string, storage.Location, storage.Object, int64, int64) ([]byte, error)
 	// ReadLocations 返回该范围当前可选的源目录和连接标识，不包含密钥。
 	ReadLocations(context.Context, string) ([]storage.Location, error)
 	// ListDirectories 分页浏览授权位置的直接子目录，游标只延续原目录的列举。
@@ -48,20 +51,34 @@ type Storage interface {
 	List(context.Context, string, storage.Location, string) ([]storage.Object, string, error)
 }
 
+// RecordingReader 仅提供已授权的封存录制索引，不负责设备控制。
+type RecordingReader interface {
+	// SharedFiles 列举当前共享录制的生成文件。
+	SharedFiles(context.Context, string, string) ([]storage.Object, error)
+	// SharedFile 按路径和修订读取指定文件。
+	SharedFile(context.Context, string, string, storage.Object, int64) ([]byte, error)
+	// Playback 取得共享引用下的通道声明与相对时间索引。
+	Playback(context.Context, string) (capture.Playback, error)
+}
+
 // DatasetService 装配目录访问与持久化，不拥有底层连接。
 type DatasetService struct {
-	repository Repository
-	storage    Storage
-	writer     ResultWriter
-	videoSlots chan struct{}
+	repository      Repository
+	storage         Storage
+	writer          ResultWriter
+	recordings      RecordingReader
+	videoSlots      chan struct{}
+	trajectorySlots chan struct{}
 }
 
 // NewDatasetService 注入工作台仓储和读适配器；构造时不访问外部存储。
-func NewDatasetService(repository Repository, storage Storage, writer ResultWriter) *DatasetService {
+func NewDatasetService(repository Repository, storage Storage, writer ResultWriter, recordings RecordingReader) *DatasetService {
 	return &DatasetService{
-		repository: repository,
-		writer:     writer,
-		storage:    storage,
-		videoSlots: make(chan struct{}, parallelPreviewVideos),
+		repository:      repository,
+		recordings:      recordings,
+		writer:          writer,
+		storage:         storage,
+		videoSlots:      make(chan struct{}, parallelPreviewVideos),
+		trajectorySlots: make(chan struct{}, 2),
 	}
 }

@@ -1,0 +1,30 @@
+rosbag2_bagfile_information:
+  compression_format: ''
+  compression_mode: ''
+  custom_data: null
+  duration:
+    nanoseconds: 4500000000
+  files:
+  - duration:
+      nanoseconds: 4500000000
+    message_count: 2
+    path: sample.db3
+    starting_time:
+      nanoseconds_since_epoch: 1704067200000000000
+  message_count: 2
+  relative_file_paths:
+  - sample.db3
+  ros_distro: rosbags
+  starting_time:
+    nanoseconds_since_epoch: 1704067200000000000
+  storage_identifier: sqlite3
+  topics_with_message_count:
+  - message_count: 2
+    topic_metadata:
+      name: /force
+      offered_qos_profiles: []
+      serialization_format: cdr
+      type: std_msgs/msg/Float64
+      type_description_hash:
+        RIHS01_705ba9c3d1a09df43737eb67095534de36fd426c0587779bda2bc51fe790182a
+  version: 9

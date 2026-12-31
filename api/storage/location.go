@@ -48,3 +48,14 @@ func ValidKey(key string) bool {
 func NoReadRoute() error {
 	return domain.Problem("NO_ALLOWED_ROUTE", "location", "没有获准的目录读取路径")
 }
+
+// CaptureLocation 仅由服务端根据共享登记生成，不能用作云目录登记或客户端自选存储。
+func CaptureLocation(datasetID string) Location {
+	return Location{ConnectionID: "pilas-capture", Bucket: "recordings", Prefix: datasetID + "/"}
+}
+
+// CaptureDataset 识别托管录制的单段登记编号，具体权限由共享引用校验。
+func (l Location) CaptureDataset() (string, bool) {
+	id := strings.TrimSuffix(l.Prefix, "/")
+	return id, l == CaptureLocation(id) && l.Valid() && !strings.Contains(id, "/")
+}

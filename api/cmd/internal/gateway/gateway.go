@@ -18,6 +18,8 @@ import (
 	"github.com/sunqirui1987/pi-las/api/router"
 	"github.com/sunqirui1987/pi-las/api/service/account"
 	"github.com/sunqirui1987/pi-las/api/service/admin"
+	"github.com/sunqirui1987/pi-las/api/service/capture"
+	"github.com/sunqirui1987/pi-las/api/service/capture/ros2"
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
 	"github.com/sunqirui1987/pi-las/api/service/operator"
 	"github.com/sunqirui1987/pi-las/api/service/operator/builtin"
@@ -30,7 +32,6 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
 	flowrun "github.com/sunqirui1987/pi-las/api/service/workflow/run"
 	"github.com/sunqirui1987/pi-las/api/service/worknode"
-
 	"github.com/sunqirui1987/pi-las/api/storage/kodo"
 	"github.com/sunqirui1987/pi-las/api/store"
 )
@@ -97,6 +98,8 @@ func Run(ctx context.Context, configPath string, force, dev bool) (err error) {
 	}
 	bindings := store.NewOperatorBindingRepository(modelConnections, lake)
 	receipts := store.NewReceiptRepository(database)
+	captures := store.NewCaptureRepository(database)
+	recordings := capture.NewService(captures, cfg.ROS2.DomainID)
 	videoModel := chatcompletions.NewVideoModel(modelConnections, modelconnection.NewHTTPClient())
 	registry := store.NewOperatorRegistry(database)
 	lakeClient := las.NewClient(lake, modelconnection.NewHTTPClient(), net.DefaultResolver)
@@ -123,7 +126,7 @@ func Run(ctx context.Context, configPath string, force, dev bool) (err error) {
 	}
 	objects := kodo.NewClient(grants)
 	repository := store.NewDatasetRepository(database)
-	datasets := dataset.NewDatasetService(repository, objects, kodo.NewResultWriter(grants))
+	datasets := dataset.NewDatasetService(repository, objects, kodo.NewResultWriter(grants), recordings)
 	datasetHandler := handler.NewDatasetHandler(datasets, receipts)
 	tasks := operatortask.NewTaskService(taskCatalog, bindings, store.NewOperatorTaskRepository(database), accounts, tokens, datasets)
 	nodes, err := worknode.NewService(tasks, published)
@@ -141,6 +144,8 @@ func Run(ctx context.Context, configPath string, force, dev bool) (err error) {
 		OperatorTasks: handler.NewOperatorTaskHandler(tasks, receipts),
 		TaskCenter:    handler.NewTaskCenterHandler(taskcenter.NewService(store.NewTaskCenterRepository(database), taskCatalog), receipts),
 		Datasets:      datasetHandler,
+		Devices:       captures,
+		Captures:      handler.NewCaptureHandler(recordings, datasets, receipts),
 		Workflows:     handler.NewWorkflowHandler(flows, nodes, runs, receipts),
 	}
 	if cfg.AdminSetupDigest != "" {
@@ -166,7 +171,9 @@ func Run(ctx context.Context, configPath string, force, dev bool) (err error) {
 	}
 	queue := store.NewTaskQueueRepository(database)
 	workers := taskqueue.NewPool(queue, tasks, runs, cfg.TaskConcurrency)
-	return serveStack(ctx, server, listener, workers, frontend)
+	process := ros2.NewProcess(cfg.ROS2.Runtime, cfg.ROS2.DomainID)
+	receivers := capture.NewReceiver(captures, recordings, database, process)
+	return serveStack(ctx, server, listener, workerGroup{workers, receivers}, frontend)
 }
 
 // gatewayFailure 补充入口操作，保留依赖已提供的诊断。detail 只接受已审计的本地文案。

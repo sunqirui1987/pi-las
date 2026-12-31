@@ -1,0 +1,167 @@
+// 本文件读取网关生成的单 Episode 轨迹，状态和动作保持 info.json 中的轴序。
+package lerobot
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/parquet-go/parquet-go"
+	"github.com/sunqirui1987/pi-las/api/storage"
+)
+
+// Trajectory 按帧号和时间锁定一个窗口，列内的第零项对应 Start。
+type Trajectory struct {
+	Start      int                 `json:"start"`
+	Timestamps []float32           `json:"timestamps"`
+	Features   []TrajectoryFeature `json:"features"`
+}
+
+// TrajectoryFeature 的每一行对应一个轴的连续采样，未解码消息只公开长度。
+type TrajectoryFeature struct {
+	Key    string      `json:"key"`
+	Names  []string    `json:"names"`
+	Values [][]float32 `json:"values"`
+}
+
+// trajectoryKeys 将状态和控制指令分开，扩展消息按键稳定排列。
+func trajectoryKeys(features map[string]feature) []string {
+	var keys []string
+	for _, key := range []string{"observation.state", "action"} {
+		if _, ok := features[key]; ok {
+			keys = append(keys, key)
+		}
+	}
+	for _, key := range slices.Sorted(maps.Keys(features)) {
+		if strings.HasPrefix(key, "observation.cdr.") {
+			keys = append(keys, key)
+		}
+	}
+	return keys
+}
+
+// trajectoryWindow 按列宽限制每次响应最多包含约 26 万个数值，纯视频无需取轨迹。
+func trajectoryWindow(features map[string]feature) int {
+	width := 0
+	for _, key := range trajectoryKeys(features) {
+		width += vectorSize(features[key])
+	}
+	if width == 0 {
+		return 0
+	}
+	return min(maxFramesPerEpisode, (1<<18)/(width+1))
+}
+
+// trajectoryFields 为封存时声明的轴分配有界空间，禁止按消息里的长度任意扩容。
+func trajectoryFields(features map[string]feature, length int) ([]TrajectoryFeature, error) {
+	var fields []TrajectoryFeature
+	for _, key := range trajectoryKeys(features) {
+		f := features[key]
+		var names []string
+		if f.Type == "string" {
+			names = []string{"消息大小（字节）"}
+		} else if err := json.Unmarshal(f.Names, &names); err != nil || len(names) != vectorSize(f) {
+			return nil, invalidDataset("轨迹轴名称与元数据不匹配")
+		}
+		values := make([][]float32, len(names))
+		for i := range values {
+			values[i] = make([]float32, 0, length)
+		}
+		fields = append(fields, TrajectoryFeature{Key: key, Names: names, Values: values})
+	}
+	return fields, nil
+}
+
+// appendFrame 按固定列宽读取标量或 LIST，拒绝缺列、空值和损坏的帧。
+func (f *TrajectoryFeature) appendFrame(values []parquet.Value) error {
+	if len(values) != len(f.Values) {
+		return invalidDataset("轨迹维度与元数据不匹配")
+	}
+	for i, v := range values {
+		if strings.HasPrefix(f.Key, "observation.cdr.") {
+			if v.Kind() != parquet.ByteArray {
+				return invalidDataset("消息特征编码无效")
+			}
+			raw := v.ByteArray()
+			decoded := base64.StdEncoding.DecodedLen(len(raw))
+			if bytes.HasSuffix(raw, []byte("==")) {
+				decoded -= 2
+			} else if bytes.HasSuffix(raw, []byte("=")) {
+				decoded--
+			}
+			f.Values[i] = append(f.Values[i], float32(decoded))
+			continue
+		}
+		value := asNumber(v)
+		if !finite(value) || v.Kind() != parquet.Float {
+			return invalidDataset("轨迹包含无效数值")
+		}
+		f.Values[i] = append(f.Values[i], float32(value))
+	}
+	return nil
+}
+
+// ReadTrajectory 只读取共享索引所引用的固定文件，单个托管轨迹分片最多 192 MiB。
+func (r *Record) ReadTrajectory(ctx context.Context, reader ObjectReader, workspace string, location storage.Location, start int) (Trajectory, error) {
+	if start < 0 || start >= int(r.Episode.Length) || r.Episode.TrajectoryWindow <= 0 {
+		return Trajectory{}, invalidDataset("轨迹帧范围无效")
+	}
+	body, err := reader.ReadSmall(ctx, workspace, location, r.trajectory, 192<<20)
+	if err != nil {
+		return Trajectory{}, err
+	}
+	file, err := parquet.OpenFile(bytes.NewReader(body), int64(len(body)), parquet.SkipBloomFilters(true))
+	if err != nil || file.NumRows() != r.Episode.Length {
+		return Trajectory{}, invalidDataset("轨迹行数与 Episode 不符")
+	}
+	columns := make(parquetColumns)
+	for i, path := range file.Schema().Columns() {
+		columns[path[0]] = i
+	}
+	length := min(r.Episode.TrajectoryWindow, int(r.Episode.Length)-start)
+	fields, err := trajectoryFields(r.features, length)
+	if err != nil {
+		return Trajectory{}, err
+	}
+	result := Trajectory{
+		Start:      start,
+		Features:   fields,
+		Timestamps: make([]float32, 0, length),
+	}
+	rows := parquet.NewReader(file)
+	defer rows.Close()
+	if err := rows.SeekToRow(int64(start)); err != nil {
+		return Trajectory{}, invalidDataset("无法定位轨迹起始帧")
+	}
+	buffer := make([]parquet.Row, 1)
+	for i := range length {
+		if err := ctx.Err(); err != nil {
+			return Trajectory{}, err
+		}
+		n, err := rows.ReadRows(buffer)
+		if n != 1 || err != nil && err != io.EOF {
+			return Trajectory{}, invalidDataset("无法读取轨迹帧")
+		}
+		row := buffer[0]
+		stamp := columns.number(row, "timestamp")
+		frame := start + i
+		wrongEpisode := columns.integer(row, "episode_index") != r.Episode.Index
+		wrongFrame := columns.integer(row, "frame_index") != int64(frame)
+		if wrongEpisode || wrongFrame || !finite(stamp) || float32(stamp) != float32(frame)/float32(r.Episode.FPS) {
+			return Trajectory{}, invalidDataset("轨迹帧与 Episode 时间轴不一致")
+		}
+		result.Timestamps = append(result.Timestamps, float32(stamp))
+		for j := range result.Features {
+			field := &result.Features[j]
+			if err := field.appendFrame(columns.values(row, field.Key)); err != nil {
+				return Trajectory{}, err
+			}
+		}
+	}
+	return result, nil
+}

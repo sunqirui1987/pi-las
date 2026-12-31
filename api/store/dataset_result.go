@@ -72,6 +72,18 @@ func (r *DatasetRepository) CheckWorkflowBinding(ctx context.Context, workspace,
 		}
 	}
 	for _, root := range locations {
+		if source, ok := root.CaptureDataset(); ok {
+			var recording entity.Dataset
+			err := r.datasetDirectory(ctx, workspace).Clauses(clause.Locking{Strength: "SHARE"}).
+				Where("id = ? AND source = ? AND format = ?", source, dataset.SourceCapture, entity.DatasetFormat).Take(&recording).Error
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return storage.NoReadRoute()
+			}
+			if err != nil {
+				return databaseError("复核采集登记", err)
+			}
+			continue
+		}
 		if err := lockRecordingRoot(readableKodoConnections(ctx, r.database.Session(ctx), workspace), root); err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return storage.NoReadRoute()
@@ -87,7 +99,7 @@ func (r *DatasetRepository) CheckWorkflowBinding(ctx context.Context, workspace,
 	if err != nil {
 		return databaseError("复核输入目录绑定", err)
 	}
-	if datasetFromEntity(row).Location != location {
+	if datasetFromEntity(row).InputLocation() != location {
 		return domain.Problem("INPUT_REVISION_CHANGED", "dataset_id", "输入数据集目录已换绑，请重新发起")
 	}
 	return nil

@@ -56,8 +56,10 @@ type datasetConsole interface {
 	UpdateMetadata(context.Context, string, dataset.Metadata) error
 	// Delete 删除共享登记及其结果索引，保留存储中的录制。
 	Delete(context.Context, string) error
-	// PreviewDataset 读取一页 Episode；已发布结果按固定清单展示，不更新快照。
+	// PreviewDataset 读取录制通道、容器摘要或一页 Episode；已发布结果按固定清单展示，不更新快照。
 	PreviewDataset(context.Context, string, int) (dataset.Preview, error)
+	// PreviewTrajectory 按 Episode、索引修订和起始帧读取状态与动作。
+	PreviewTrajectory(context.Context, string, int, string, int) (dataset.Trajectory, error)
 	// PreviewVideo 只返回指定修订中某个 Episode 的机位片段。
 	PreviewVideo(context.Context, string, dataset.VideoSelection) ([]byte, error)
 }

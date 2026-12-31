@@ -9,7 +9,7 @@ const features = [
   {
     icon: Database,
     title: "多视角录制",
-    text: "接入 LeRobot V3 数据集，同步播放多个机位的画面，逐帧查看同一次操作。",
+    text: "接入多种机器人数据集，同步播放多个机位的画面，逐帧查看同一次操作。",
   },
   {
     icon: ScanLine,

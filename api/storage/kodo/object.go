@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -159,6 +160,11 @@ func (c *Client) CheckMedia(ctx context.Context, workspaceID string, location st
 
 // download 按实时授权选择签名协议，返回读到的响应、已授权连接和路由；调用者关闭 Body。
 func (c *Client) download(ctx context.Context, workspaceID string, location storage.Location, object storage.Object, method string) (*http.Response, Connection, string, error) {
+	return c.downloadRange(ctx, workspaceID, location, object, method, "")
+}
+
+// downloadRange 只对已授权的对象请求内部构造的单一字节范围。
+func (c *Client) downloadRange(ctx context.Context, workspaceID string, location storage.Location, object storage.Object, method, interval string) (*http.Response, Connection, string, error) {
 	grant, err := c.connection(ctx, workspaceID, location)
 	if err != nil {
 		return nil, Connection{}, "", err
@@ -185,6 +191,9 @@ func (c *Client) download(ctx context.Context, workspaceID string, location stor
 	if err != nil {
 		return nil, Connection{}, "", downloadRouteError(grant, operation, route, "request_preparation_failed")
 	}
+	if interval != "" {
+		request.Header.Set("Range", "bytes="+interval)
+	}
 	client := *c.http
 	// 完整录制和结果对象允许较长的正文传输，管理请求仍保持短超时。
 	if method == http.MethodGet && object.Size > 8<<20 {
@@ -198,7 +207,11 @@ func (c *Client) download(ctx context.Context, workspaceID string, location stor
 		response.Body.Close()
 		return nil, Connection{}, "", logging.Diagnose(revisionChanged(), storageFailure(grant, operation, route, "upstream_revision_changed", response.StatusCode))
 	}
-	if response.StatusCode != http.StatusOK {
+	expected := http.StatusOK
+	if interval != "" {
+		expected = http.StatusPartialContent
+	}
+	if response.StatusCode != expected {
 		response.Body.Close()
 		return nil, Connection{}, "", storageReadError(grant, operation, route, "upstream_status", response.StatusCode)
 	}
@@ -270,4 +283,32 @@ func (c *Client) manage(ctx context.Context, grant Connection, origin, operation
 // revisionChanged 返回不包含私有地址或对象内容的修订错误。
 func revisionChanged() error {
 	return domain.Problem("INPUT_REVISION_CHANGED", "input_revision", "快照对应的原始对象修订已不可读")
+}
+
+// ReadRange 只允许解析器读取不超过 64 KiB 的已授权对象区间，禁止忽略范围从头加载大文件。
+func (c *Client) ReadRange(ctx context.Context, workspace string, location storage.Location, object storage.Object, offset, length int64) ([]byte, error) {
+	if offset < 0 || length < 1 || length > 64<<10 || offset > object.Size-length {
+		return nil, domain.Problem("INVALID_INPUT", "object", "容器读取范围无效")
+	}
+	if length == object.Size {
+		return c.ReadSmall(ctx, workspace, location, object, length)
+	}
+	if err := c.Verify(ctx, workspace, location, object); err != nil {
+		return nil, err
+	}
+	interval := fmt.Sprintf("%d-%d", offset, offset+length-1)
+	response, grant, route, err := c.downloadRange(ctx, workspace, location, object, http.MethodGet, interval)
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+	expected := fmt.Sprintf("bytes %s/%d", interval, object.Size)
+	if response.Header.Get("Content-Range") != expected || response.ContentLength != length {
+		return nil, storageReadError(grant, "验证容器字节范围", route, "size_mismatch", response.StatusCode)
+	}
+	data := make([]byte, length)
+	if _, err := io.ReadFull(response.Body, data); err != nil {
+		return nil, storageReadError(grant, "读取容器区间", route, logging.NetworkReason(err), response.StatusCode)
+	}
+	return data, c.Verify(ctx, workspace, location, object)
 }

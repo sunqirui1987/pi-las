@@ -26,6 +26,9 @@ func NewDatasetRepository(database *Database) *DatasetRepository {
 
 // InsertDataset 在当前事务登记目录；工作台重名由数据库唯一索引裁决。
 func (r *DatasetRepository) InsertDataset(ctx context.Context, workspaceID string, item dataset.Dataset) error {
+	if item.Format == "" && item.Source == dataset.SourceKodo {
+		item.Format = entity.DatasetFormat
+	}
 	row := entity.Dataset{
 		WorkspaceID:  workspaceID,
 		Source:       string(item.Source),
@@ -33,10 +36,16 @@ func (r *DatasetRepository) InsertDataset(ctx context.Context, workspaceID strin
 		ID:           item.ID,
 		Name:         item.Name,
 		DisplayName:  item.DisplayName,
-		Format:       entity.DatasetFormat,
+		Format:       item.Format,
+		RecordingID:  item.RecordingID,
+		RecordedAt:   item.RecordedAt,
+		DurationNS:   item.DurationNS,
 		ConnectionID: item.Location.ConnectionID,
 		Bucket:       item.Location.Bucket,
 		Prefix:       item.Location.Prefix,
+	}
+	if item.Device != "" {
+		row.Device = &item.Device
 	}
 	if err := r.database.Session(ctx).Create(&row).Error; err != nil {
 		return datasetNameError("登记数据集", err)
@@ -45,12 +54,16 @@ func (r *DatasetRepository) InsertDataset(ctx context.Context, workspaceID strin
 }
 
 // BindDataset 只替换未绑定记录的来源；并发请求最多一个提交成功。
-func (r *DatasetRepository) BindDataset(ctx context.Context, workspaceID, datasetID string, location storage.Location, episodes int) error {
+func (r *DatasetRepository) BindDataset(ctx context.Context, workspaceID, datasetID string, location storage.Location, episodes int, format string, origin dataset.Provenance, duration *int64) error {
 	result := r.database.Session(ctx).Model(&entity.Dataset{}).
 		Where("workspace_id = ? AND id = ? AND source = ?", workspaceID, datasetID, dataset.SourceUnbound).
 		Updates(map[string]any{
 			"source":        string(dataset.SourceKodo),
-			"episodes":      episodes,
+			"episodes":      episodeCount(episodes),
+			"device":        origin.Device,
+			"recorded_at":   origin.RecordedAt,
+			"duration_ns":   duration,
+			"format":        format,
 			"connection_id": location.ConnectionID,
 			"bucket":        location.Bucket,
 			"prefix":        location.Prefix,
@@ -138,12 +151,27 @@ func (r *DatasetRepository) datasetDirectory(ctx context.Context, workspaceID st
 
 // datasetFromEntity 只投影可供业务使用的目录引用，不返回数据库行。
 func datasetFromEntity(row entity.Dataset) dataset.Dataset {
+	origin := dataset.Provenance{RecordedAt: row.RecordedAt}
+	if row.Device != nil {
+		origin.Device = *row.Device
+	}
 	return dataset.Dataset{
+		Provenance:  origin,
+		DurationNS:  row.DurationNS,
 		ID:          row.ID,
+		Format:      row.Format,
 		Source:      dataset.Source(row.Source),
 		Episodes:    row.Episodes,
 		Name:        row.Name,
 		DisplayName: row.DisplayName,
 		Location:    storage.Location{ConnectionID: row.ConnectionID, Bucket: row.Bucket, Prefix: row.Prefix},
 	}
+}
+
+// episodeCount 原生容器未经语义解析时数量未知，不把文件数当作操作数。
+func episodeCount(n int) *int {
+	if n <= 0 {
+		return nil
+	}
+	return &n
 }

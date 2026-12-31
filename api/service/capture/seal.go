@@ -1,0 +1,165 @@
+// 本文件在事务外按不可变分片生成数据集，行锁内复核清单并提交文件与封存回执。
+package capture
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/sunqirui1987/pi-las/api/domain"
+	"github.com/sunqirui1987/pi-las/api/logging"
+	"github.com/sunqirui1987/pi-las/api/model/entity"
+	"github.com/sunqirui1987/pi-las/api/service/capture/internal/lerobot"
+)
+
+// seal 为服务端结束清单附上实际生成的格式与文件数。
+type seal struct {
+	// Finish 固定已校验的通道清单。
+	Finish
+	Format string `json:"format"`
+	Files  int    `json:"files"`
+}
+
+// outputFormat 只根据已提交的封存清单判定输出，历史录制不推断成新格式。
+func outputFormat(row entity.Capture) string {
+	var manifest seal
+	if json.Unmarshal(row.Manifest, &manifest) != nil {
+		return ""
+	}
+	return manifest.Format
+}
+
+// PrepareFinish 在幂等重放检查后生成文件，不占用数据库事务或录制行锁。
+func (s *Service) PrepareFinish(ctx context.Context, finish Finish) (Prepared, error) {
+	row, err := s.load(ctx, finish.Header)
+	if err != nil {
+		return Prepared{}, err
+	}
+	if !receiving(row.State) {
+		return Prepared{}, conflict()
+	}
+	parts, err := s.repo.Parts(ctx, row)
+	if err != nil {
+		return Prepared{}, err
+	}
+	if err := verifyTotals(row, parts, finish); err != nil {
+		return Prepared{}, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
+	defer cancel()
+	select {
+	case s.builders <- struct{}{}:
+		defer func() {
+			<-s.builders
+		}()
+	case <-ctx.Done():
+		return Prepared{}, ctx.Err()
+	}
+	logger := logging.FromContext(ctx).With("recording_id", row.ID)
+	files, err := s.buildFiles(ctx, row, parts)
+	if err != nil {
+		logger.LogAttrs(ctx, slog.LevelWarn, "capture.generation_failed", logging.ErrorAttrs(err)...)
+		return Prepared{}, err
+	}
+	logger.InfoContext(ctx, "capture.files_prepared", "files", len(files))
+	return Prepared{files: files}, nil
+}
+
+// buildFiles 逐片校验摘要，按声明顺序拼接特征，避免通道名排序改变状态列含义。
+func (s *Service) buildFiles(ctx context.Context, row entity.Capture, parts []entity.CapturePart) ([]entity.CaptureFile, error) {
+	var begin Begin
+	if err := json.Unmarshal(row.Declaration, &begin); err != nil {
+		return nil, err
+	}
+	var channels []*lerobot.Channel
+	var count int
+	for _, stream := range begin.Streams {
+		channel := &lerobot.Channel{Key: stream.Key, Hz: stream.Hz, Action: stream.Kind == "action"}
+		for _, part := range parts {
+			if part.Channel != stream.Key {
+				continue
+			}
+			count += part.Samples
+			if count > 1000000 {
+				return nil, domain.Problem("DATASET_LIMIT", "streams", "单次采集最多处理一百万条消息")
+			}
+			body, err := s.repo.Payload(ctx, part)
+			if err != nil {
+				return nil, err
+			}
+			if err := appendPart(ctx, channel, stream, body); err != nil {
+				return nil, err
+			}
+		}
+		channels = append(channels, channel)
+	}
+	bodies, err := lerobot.Build(ctx, begin.Device, begin.Task, channels)
+	if err != nil {
+		return nil, err
+	}
+	bodies["meta/streams.json"], err = json.Marshal(begin.Streams)
+	if err != nil {
+		return nil, err
+	}
+	var files []entity.CaptureFile
+	total := 0
+	for _, path := range slices.Sorted(maps.Keys(bodies)) {
+		body := bodies[path]
+		total += len(body)
+		if total > 256<<20 {
+			return nil, domain.Problem("DATASET_LIMIT", "streams", "生成的数据集超过 256 MiB")
+		}
+		files = append(files, entity.CaptureFile{
+			WorkspaceID: row.WorkspaceID,
+			RecordingID: row.ID,
+			Path:        path,
+			Size:        int64(len(body)),
+			Digest:      fmt.Sprintf("%x", sha256.Sum256(body)),
+			Body:        body,
+		})
+	}
+	return files, nil
+}
+
+// appendPart 将已验证的数值和 CDR 解成观测，任何不一致都拒绝整份数据集。
+func appendPart(ctx context.Context, c *lerobot.Channel, stream Stream, body []byte) error {
+	var part Part
+	if err := json.Unmarshal(body, &part); err != nil {
+		return err
+	}
+	names := make([]string, len(stream.Fields))
+	for i, f := range stream.Fields {
+		names[i] = f.Name
+	}
+	for line := range strings.SplitSeq(strings.TrimSuffix(part.JSONL, "\n"), "\n") {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		var row struct {
+			Time   string    `json:"t_ns"`
+			Values []float64 `json:"values"`
+			CDR    string    `json:"cdr_base64"`
+		}
+		if err := json.Unmarshal([]byte(line), &row); err != nil {
+			return err
+		}
+		sample := lerobot.Sample{Values: row.Values, Names: names}
+		if stream.Encoding == "cdr" {
+			var err error
+			sample, err = lerobot.Decode(stream.MessageType, row.CDR)
+			if err != nil {
+				return err
+			}
+		}
+		if err := c.Add(nanoseconds(row.Time), sample); err != nil {
+			return err
+		}
+	}
+	return nil
+}

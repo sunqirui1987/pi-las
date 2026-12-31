@@ -1,0 +1,143 @@
+/* 单机位与轨迹并排，窄屏和多机位保留播放器宽度。 */
+.dataset-media {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  min-width: 0;
+}
+.dataset-single-capture {
+  min-width: 0;
+}
+.dataset-playback {
+  container-type: inline-size;
+  grid-template-columns: minmax(0, 1fr);
+}
+@container (min-width: 42rem) {
+  .dataset-media[data-split="true"] {
+    grid-template-columns: minmax(0, 1.45fr) minmax(18rem, 1fr);
+  }
+  .dataset-media[data-split="true"] .dataset-video-tile {
+    display: grid;
+    align-items: center;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .dataset-media[data-split="true"] .dataset-video-stage {
+    aspect-ratio: 4/3;
+    max-height: clamp(15rem, calc(100dvh - 22rem), 33rem);
+  }
+}
+.episode-trajectory {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--border);
+  background: var(--ground);
+  border-radius: var(--card-radius);
+  padding: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.8rem;
+}
+.episode-trajectory > header,
+.episode-trajectory strong,
+.trajectory-pages,
+.trajectory-range,
+.trajectory-features {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+.episode-trajectory > header,
+.trajectory-pages,
+.trajectory-range {
+  justify-content: space-between;
+  color: var(--muted);
+}
+.episode-trajectory strong {
+  color: var(--text);
+  font-size: 0.91rem;
+}
+.episode-trajectory button {
+  min-height: 1.8rem;
+  padding: 0.3rem 0.48rem;
+  font-size: 0.79rem;
+}
+.trajectory-features {
+  margin: 0.7rem 0;
+}
+.trajectory-features button {
+  font-family: monospace;
+  color: var(--muted);
+  background: transparent;
+}
+.trajectory-features button[aria-pressed="true"] {
+  color: var(--text);
+  background: var(--soft);
+  border-color: var(--border-strong);
+}
+.trajectory-trace {
+  --trace-color: var(--active);
+}
+.trajectory-trace[data-action="true"] {
+  --trace-color: var(--success);
+}
+.trajectory-plot {
+  position: relative;
+  margin: 0 0.32rem;
+  height: clamp(5rem, 10cqi, 10rem);
+  color: var(--trace-color);
+}
+.trajectory-plot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.trajectory-plot span {
+  position: absolute;
+  inset-block: 0;
+  width: 1px;
+  background: currentColor;
+}
+.trajectory-plot i {
+  position: absolute;
+  border-radius: 50%;
+  width: 0.56rem;
+  height: 0.56rem;
+  background: currentColor;
+  transform: translate(-50%, -50%);
+}
+.trajectory-range {
+  font-size: 0.73rem;
+  margin: 0.15rem 0 0.55rem;
+}
+.trajectory-axes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.12rem;
+  max-height: 10rem;
+  overflow: auto;
+}
+.trajectory-axes button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.45rem;
+  background: transparent;
+  border: 1px solid transparent;
+  text-align: left;
+  color: var(--muted);
+  padding: 0.42rem;
+}
+.trajectory-axes button:hover,
+.trajectory-axes button[aria-pressed="true"] {
+  background: var(--control);
+  color: var(--text);
+}
+.trajectory-axes button[aria-pressed="true"] code {
+  color: var(--trace-color);
+}
+.trajectory-axes button:focus-visible {
+  outline-offset: -2px;
+}
+.trajectory-pages {
+  margin-top: 0.5rem;
+}

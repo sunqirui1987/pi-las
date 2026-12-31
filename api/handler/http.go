@@ -145,11 +145,11 @@ func errorStatus(code string) int {
 		return http.StatusForbidden
 	case "NOT_FOUND":
 		return http.StatusNotFound
-	case "CONFLICT", "INPUT_REVISION_CHANGED", "WORKFLOW_ACTIVE", "UPSTREAM_CACHE_MISSING":
+	case "PARTS_MISSING", "CONFLICT", "INPUT_REVISION_CHANGED", "WORKFLOW_ACTIVE", "UPSTREAM_CACHE_MISSING":
 		return http.StatusConflict
 	case "LOGIN_BUSY", "VIDEO_BUSY":
 		return http.StatusTooManyRequests
-	case "INVALID_GRAPH", "INVALID_PARAMETER", "DATASET_LIMIT", "NO_READABLE_SAMPLE", "VIDEO_INVALID", "VIDEO_TOO_LONG", "VIDEO_TOO_LARGE":
+	case "INVALID_SAMPLE", "INVALID_GRAPH", "INVALID_PARAMETER", "DATASET_LIMIT", "NO_READABLE_SAMPLE", "VIDEO_INVALID", "VIDEO_TOO_LONG", "VIDEO_TOO_LARGE":
 		return http.StatusUnprocessableEntity
 	case "VIDEO_UNAVAILABLE":
 		return http.StatusServiceUnavailable

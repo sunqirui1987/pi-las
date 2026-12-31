@@ -4,7 +4,7 @@
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { PageHeading } from "../../components/page-heading";
-import { OperatorCode } from "./operator-code";
+import { CodeBlock } from "../../components/code-block";
 import {
   definitionCode,
   schemaCode,
@@ -60,7 +60,7 @@ function SourceFile({
         <code>{name}</code>
         <span>{description}</span>
       </summary>
-      <OperatorCode language="Go" label={"复制 " + name} code={code} />
+      <CodeBlock language="Go" label={"复制 " + name} code={code} />
     </details>
   );
 }
@@ -98,12 +98,12 @@ export function OperatorDevelopmentGuide() {
               子目录。保留双引号和空格，文件中只写业务数据。
             </p>
             <div className="guide-pair">
-              <OperatorCode
+              <CodeBlock
                 language="examples/input.json"
                 label="复制输入示例"
                 code={inputExample}
               />
-              <OperatorCode
+              <CodeBlock
                 language="examples/output.json"
                 label="复制输出示例"
                 code={outputExample}
@@ -195,7 +195,7 @@ export function OperatorDevelopmentGuide() {
             <p>
               在仓库根目录运行以下命令。测试通过后再接入发布清单，便于区分业务错误和装配错误。
             </p>
-            <OperatorCode
+            <CodeBlock
               language="Shell"
               label="复制单元测试命令"
               code={
@@ -214,7 +214,7 @@ export function OperatorDevelopmentGuide() {
               。 把下面一项追加到 <code>releases()</code>{" "}
               返回的切片里。迁移和网关都会离线校验契约与示例，构造函数不得访问外部服务。
             </p>
-            <OperatorCode
+            <CodeBlock
               language="builtin/tasks.go · releases()"
               label="复制发布项"
               code={releaseCode}
@@ -246,7 +246,7 @@ export function OperatorDevelopmentGuide() {
               准备好前端依赖，将 <code>PILAS_TEST_DATABASE_URL</code> 指向本地
               PostgreSQL。数据库测试会创建并清理临时 schema。
             </p>
-            <OperatorCode
+            <CodeBlock
               language="Shell"
               label="复制发布检查命令"
               code={
@@ -258,7 +258,7 @@ export function OperatorDevelopmentGuide() {
               指向目标开发库，再执行登记并启动网关。<code>make migrate</code>{" "}
               会写入数据库，<code>make run</code> 只核对结构和登记。
             </p>
-            <OperatorCode
+            <CodeBlock
               language="Shell"
               label="复制登记与启动命令"
               code={"make migrate && make run"}

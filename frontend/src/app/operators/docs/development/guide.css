@@ -132,7 +132,7 @@
 .guide-source[open] summary svg {
   transform: rotate(90deg);
 }
-.guide-source .operator-code {
+.guide-source .code-block {
   border-width: 1px 0 0;
   border-radius: 0;
   background: var(--surface);

@@ -5,6 +5,7 @@ import { ArrowUpRight, History, Play } from "lucide-react";
 import type { Dataset } from "../../adapters/datasets/datasets";
 import type { Run } from "../../adapters/workflows/workflows";
 import { ResourceFeedback } from "../../components/resource-feedback";
+import { formatLabel } from "../datasets/dataset-metadata";
 import { runStatusText } from "./run-status";
 
 /** 选择可读取的数据集并提交当前画布。 */
@@ -42,7 +43,11 @@ export function InputDatasetSettings({
   onRun: () => void;
 }) {
   const entries = datasets.value ?? [];
-  const available = entries.some((item) => item.dataset_id === datasetID);
+  const selected = entries.find((item) => item.dataset_id === datasetID);
+  const available = Boolean(selected);
+  const raw =
+    selected?.preview_kind === "containers" ||
+    selected?.preview_kind === "recording";
   return (
     <>
       <ResourceFeedback {...datasets} />
@@ -64,37 +69,47 @@ export function InputDatasetSettings({
             {entries.map((item) => (
               <option key={item.dataset_id} value={item.dataset_id}>
                 {item.display_name || item.name}
+                {item.format && " · " + formatLabel(item.format)}
                 {item.is_result ? "（工作流结果）" : ""}
               </option>
             ))}
           </select>
         </label>
-        <label>
-          同时处理的 Episode
-          <select
-            value={parallelism}
-            disabled={busy}
-            onChange={(event) => onParallelism(Number(event.target.value))}
-          >
-            {[1, 2, 3, 4].map((n) => (
-              <option key={n} value={n}>
-                {n} 条{n === 1 ? " · 逐条执行" : ""}
-              </option>
-            ))}
-          </select>
-        </label>
-        <small>
-          视频标注每 8 秒左右分段调用，按原时间轴合并。并发仅影响不同 Episode。
-        </small>
-        {!!episodes?.length && (
-          <details className="studio-input-episodes">
-            <summary>本次输入 · {episodes.length} 条 Episode</summary>
-            <ul>
-              {episodes.map((id) => (
-                <li key={id}>Episode {id}</li>
-              ))}
-            </ul>
-          </details>
+        {raw ? (
+          <small>
+            可用「数据集预览」查看原件。当前工作流运行需要 Episode 视频索引。
+          </small>
+        ) : (
+          <>
+            <label>
+              同时处理的 Episode
+              <select
+                value={parallelism}
+                disabled={busy}
+                onChange={(event) => onParallelism(Number(event.target.value))}
+              >
+                {[1, 2, 3, 4].map((n) => (
+                  <option key={n} value={n}>
+                    {n} 条{n === 1 ? " · 逐条执行" : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <small>
+              视频标注每 8 秒左右分段调用，按原时间轴合并。并发仅影响不同
+              Episode。
+            </small>
+            {!!episodes?.length && (
+              <details className="studio-input-episodes">
+                <summary>本次输入 · {episodes.length} 条 Episode</summary>
+                <ul>
+                  {episodes.map((id) => (
+                    <li key={id}>Episode {id}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </>
         )}
         {available && (
           <Link href={"/datasets/" + datasetID} onNavigate={onNavigate}>
@@ -109,7 +124,7 @@ export function InputDatasetSettings({
         <button
           className="studio-primary-action"
           type="submit"
-          disabled={!available || busy || !!datasets.error}
+          disabled={!available || raw || busy || !!datasets.error}
         >
           <Play size={14} aria-hidden /> {action}
         </button>

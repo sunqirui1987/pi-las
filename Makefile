@@ -107,3 +107,11 @@ verify-operators:
 # 使用临时 schema 和显式云服务替身，缺少数据库不得跳过。
 verify-operators-mock: require-test-db
 	go test -count=1 -v ./api/router -run '^TestOperatorAcceptance$$'
+
+# 用户独立启动本地 ROS 2 发射服务。工作台启动和测试均不依赖此目标。
+.PHONY: ros-publisher
+ros-publisher:
+	docker run --rm --init -i --network host \
+		-e ROS_DOMAIN_ID="$${ROS_DOMAIN_ID:-0}" -e FASTDDS_BUILTIN_TRANSPORTS=UDPv4 \
+		-v "$(CURDIR)/frontend/public/samples/ros_publisher.py:/ros_publisher.py:ro" \
+		ros:jazzy-ros-core python3 -u /ros_publisher.py

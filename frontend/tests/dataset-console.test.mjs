@@ -23,6 +23,7 @@ const dataset = {
   location: { ...root, prefix: "raw/table/" },
   episodes: 2,
   source: "KODO",
+  preview_kind: "episodes",
 };
 const path = "/internal/datasets";
 const detail = path + "/record";
@@ -82,7 +83,7 @@ test("浏览子目录、校验并重试登记", async (t) => {
     },
     "/datasets",
   );
-  await click("登记录制");
+  await click("新建数据集");
   await click("浏览目录");
   await click("加载更多目录");
   offline = false;
@@ -108,20 +109,22 @@ test("浏览子目录、校验并重试登记", async (t) => {
   );
 });
 
-/** 暂不绑定无需预检，只提交名称。 */
-test("先登记空目录数据集", async (t) => {
-  const { calls, navigation } = mount(
-    t,
-    h(List.default),
-    { ...listRoutes, ["POST " + path]: dataset },
-    "/datasets",
-  );
-  await click("登记录制");
+/** 设备采集跳转到独立页面，禁止仅填写名称就创建数据集。 */
+test("新建数据集只提交已校验目录，设备采集直接打开采集 API", async (t) => {
+  const { calls } = mount(t, h(List.default), listRoutes, "/datasets");
+  await click("新建数据集");
+  await screen.findByLabelText("录制目录");
+  assert.equal(screen.queryByText("暂不绑定"), null);
   fill('[placeholder="例如：桌面抓取"]', "整理任务");
-  fireEvent.click(element("dialog input[type=checkbox]"));
-  confirmDialog();
-  await until(() => navigation.length === 1);
-  assert.deepEqual(calls.at(-1).body, { name: "整理任务" });
+  assert.equal(element('dialog button[type="submit"]').disabled, true);
+  fireEvent.submit(element("dialog form"));
+  const link = screen.getByRole("link", { name: "设备采集" });
+  assert.equal(link.getAttribute("href"), "/capture-api");
+  assert.equal(link.closest("dialog"), element("dialog"));
+  assert.equal(
+    calls.some((call) => call.key.startsWith("POST ")),
+    false,
+  );
 });
 
 /** 绑定前旧修订作废，输入改动后不能把旧校验结果提交给另一个路径。 */
@@ -132,7 +135,12 @@ test("未绑定的数据集从详情页绑定录制", async (t) => {
     h(DatasetDetail, { id: "record" }),
     {
       ...listRoutes,
-      ["GET " + detail]: { ...dataset, location: undefined, source: "UNBOUND" },
+      ["GET " + detail]: {
+        ...dataset,
+        location: undefined,
+        source: "UNBOUND",
+        preview_kind: undefined,
+      },
       [directoryCheck]: () => failure(422, "目录未就绪"),
       [bind]: dataset,
     },
@@ -397,7 +405,12 @@ test("按数据集来源筛选与直接绑定", async (t) => {
             is_result: true,
             name: "处理结果",
           },
-          { dataset_id: "empty", name: "等候录制", source: "UNBOUND" },
+          {
+            dataset_id: "empty",
+            name: "等候录制",
+            source: "UNBOUND",
+            preview_kind: undefined,
+          },
         ],
       },
     },
@@ -508,4 +521,62 @@ test("候选 SOP 以步骤和时间展示", async (t) => {
   await screen.findByText("移动绿瓶");
   await click(/0:01.00 – 0:02.00/);
   assert.equal(element("input[type=range]").value, "1");
+});
+
+/** 格式选择仅用来约束识别结果，切换到匹配格式才允许原样登记。 */
+test("登记多格式目录拒绝误标", async (t) => {
+  const { calls } = mount(
+    t,
+    h(List.default),
+    {
+      ...listRoutes,
+      [directoryCheck]: {
+        format: "MCAP",
+        detail: "1 个通道 · 2 条消息",
+        files: 1,
+        input_revision: "rev-1",
+        episodes: 0,
+        cameras: 0,
+      },
+      ["POST " + path]: { dataset_id: "native" },
+    },
+    "/datasets",
+  );
+  await click("新建数据集");
+  await screen.findByPlaceholderText("例如：project1/");
+  const selector = screen.getByLabelText("数据格式");
+  fireEvent.change(selector, { target: { value: "HDF5" } });
+  fill(directoryInput, "recording/");
+  await click("校验目录");
+  await screen.findByText(/目录实际为 MCAP/);
+  assert.equal(element('dialog button[type="submit"]').disabled, true);
+  fireEvent.change(selector, { target: { value: "MCAP" } });
+  await screen.findByText("1 个通道 · 2 条消息");
+  confirmDialog();
+  await until(() => calls.some((c) => c.key === "POST " + path));
+  assert.equal(
+    calls.find((c) => c.key === "POST " + path).body.expected_format,
+    "MCAP",
+  );
+});
+
+/** 回车只预检当前路径，手填名称保留，编辑路径后旧修订立即失效。 */
+test("手填目录回车校验不会触发创建", async (t) => {
+  const { calls } = mount(t, h(List.default), listRoutes, "/datasets");
+  await click("新建数据集");
+  const input = await screen.findByLabelText("录制目录");
+  assert.equal(screen.queryByRole("button", { name: "校验目录" }), null);
+  fill('[placeholder="例如：桌面抓取"]', "手填名称");
+  fill(directoryInput, "table");
+  fireEvent.keyDown(input, { key: "Enter" });
+  await screen.findByText(/校验通过/);
+  assert.equal(screen.getByLabelText("数据集名称").value, "手填名称");
+  assert.equal(element('dialog button[type="submit"]').disabled, false);
+  fill(directoryInput, "other/");
+  assert.equal(screen.queryByText(/校验通过/), null);
+  assert.equal(element('dialog button[type="submit"]').disabled, true);
+  assert.equal(
+    calls.some((call) => call.key === "POST " + path),
+    false,
+  );
 });

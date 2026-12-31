@@ -1,6 +1,6 @@
 /** 管理新增数据集的提交与重试，不触发运行。 */
-import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useRef, useState } from "react";
 import {
   bindDatasetDirectory,
   importDirectory,
@@ -39,15 +39,20 @@ export function useDatasetImport(onBound?: () => void) {
 
   /** 新增成功直接进入数据集详情，失败保留选择。 */
   async function submit(submission: DatasetSubmission) {
-    if (active.current) return;
+    if (active.current) {
+      return;
+    }
     active.current = true;
     setBusy(true);
     setError("");
     try {
       key.current ||= crypto.randomUUID();
       const item = await createDataset(submission, key.current);
-      if (submission.mode === "binding") onBound?.();
-      else router.push("/datasets/" + encodeURIComponent(item.dataset_id));
+      if (submission.mode === "binding") {
+        onBound?.();
+      } else {
+        router.push("/datasets/" + encodeURIComponent(item.dataset_id));
+      }
     } catch (failure) {
       setError(
         failure instanceof Error ? failure.message : "新增失败，请重试。",

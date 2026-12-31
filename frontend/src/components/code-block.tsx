@@ -1,9 +1,10 @@
 /** 展示和复制代码示例或任务结果；不读取剪贴板。 */
+import "./code-block.css";
 import { Copy } from "lucide-react";
 import { useState } from "react";
 
 /** 标记示例语言，并为复制成功或失败提供反馈。 */
-export function OperatorCode({
+export function CodeBlock({
   language,
   code,
   label,
@@ -29,8 +30,8 @@ export function OperatorCode({
   }
 
   return (
-    <div className="operator-code">
-      <div className="operator-code-bar">
+    <div className="code-block">
+      <div className="code-block-bar">
         <span>{language}</span>
         <button
           className="icon-button"
@@ -44,7 +45,7 @@ export function OperatorCode({
       <pre tabIndex={0} aria-label={label.replace("复制", "")}>
         <code>{code}</code>
       </pre>
-      <span className="operator-copy-status" role="status">
+      <span className="code-copy-status" role="status">
         {status}
       </span>
     </div>

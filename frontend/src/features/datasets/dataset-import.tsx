@@ -2,12 +2,14 @@
 
 /** 从对应入口登记录制或绑定目录。 */
 import Link from "next/link";
+import { Cloud, RadioTower, ChevronDown, ArrowUpRight } from "lucide-react";
 import { useId, useState } from "react";
 import {
   type Dataset,
   type DatasetLocation,
 } from "../../adapters/datasets/datasets";
 import { Feedback } from "../../components/feedback";
+import { RecordingOriginFields, useRecordingOrigin } from "./recording-origin";
 import { Modal } from "../../components/modal";
 import { ResourceFeedback } from "../../components/resource-feedback";
 import { useAccount } from "../accounts/session-boundary";
@@ -18,8 +20,42 @@ import {
 } from "./recording-directory-field";
 import { consoleRecordingSource } from "./recording-directory";
 import { useRecordingDirectory } from "./use-recording-directory";
+import { formatLabel } from "./dataset-metadata";
 import { useDatasetImport } from "./use-dataset-import";
 import "./dataset-import.css";
+
+const recordingFormats = [
+  {
+    id: "",
+    label: "自动识别",
+    hint: "",
+  },
+  {
+    id: "LEROBOT_V3",
+    label: "LeRobot · 多机位视频",
+    hint: "选择包含 meta、data 和 videos 的录制根目录。",
+  },
+  {
+    id: "MCAP",
+    label: "MCAP (.mcap)",
+    hint: "选择包含 .mcap 文件的目录。ROS 2 录制请保留 metadata.yaml。",
+  },
+  {
+    id: "SQLITE3",
+    label: "ROS 2 / SQLite3 (.db3)",
+    hint: "选择包含 .db3 文件的目录。请一并上传已有的 metadata.yaml。",
+  },
+  {
+    id: "ROSBAG1",
+    label: "ROS 1 bag (.bag)",
+    hint: "选择包含已写入索引的 .bag 文件的目录。",
+  },
+  {
+    id: "HDF5",
+    label: "HDF5 (.h5 / .hdf5)",
+    hint: "选择包含 .h5 或 .hdf5 文件的目录，保留原有层级。",
+  },
+];
 
 /** 已确认的目录不随浏览中的路径移动。 */
 export function DatasetImportDialog({
@@ -27,48 +63,48 @@ export function DatasetImportDialog({
   binding,
   onBound,
 }: {
+  /** 取消登记并丢弃草稿。 */
   onClose: () => void;
   binding?: Dataset;
+  /** 首次绑定后通知原页面刷新。 */
   onBound?: () => void;
 }) {
   const formId = useId();
   const account = useAccount();
   const action = useDatasetImport(onBound);
-  const [name, setName] = useState("");
-  const [editedName, setEditedName] = useState(false);
-  const [skip, setSkip] = useState(false);
+  const [editedName, setEditedName] = useState<string>();
+  const origin = useRecordingOrigin();
   const recording = useRecordingDirectory(consoleRecordingSource, {
     kind: "new",
-    enabled: !skip,
   });
-  const locations = recording.locations;
-  const roots = locations.value?.items ?? [];
-  const root = recording.root;
-  const directory = recording.binding;
-  const directoryReady = Boolean(directory);
-  const storageReady = skip || directoryReady;
-  const enabled = Boolean(
-    binding ? directoryReady : name.trim() && storageReady,
-  );
-  const locationLabelText = "录制来源";
-  const submitLabel = binding ? "绑定目录" : "登记录制";
+  const { locations, roots, root } = recording;
+  const folder = recording.selected?.prefix.slice(0, -1).split("/").at(-1);
+  const name = editedName ?? folder?.slice(0, 120) ?? "";
+  const [expected, setExpected] = useState("");
+  const emptyRoot = locations.loading ? "正在读取…" : "暂无可选位置";
+  const hint = recordingFormats.find((item) => item.id === expected)?.hint;
+  const actual = recording.checked.value?.format;
+  const mismatch = Boolean(expected && actual && actual !== expected);
+  const directory =
+    recording.binding && !mismatch
+      ? { ...recording.binding, expected_format: expected || undefined }
+      : undefined;
+  const enabled = Boolean(directory && (binding || name.trim()));
+  const title = binding ? "绑定目录" : "新建数据集";
+  const submitLabel = binding ? "绑定目录" : "创建数据集";
 
   /** 浏览选择和手填校验共用同一个目录状态。 */
   function selectDirectory(location: DatasetLocation) {
     recording.selectDirectory(location);
-    if (!editedName) {
-      setName(
-        location.prefix.slice(0, -1).split("/").at(-1)?.slice(0, 120) ?? "",
-      );
-    }
     action.reset();
   }
 
-  /** 只发送目录引用；目录登记附带最近一次有效预检。 */
+  /** 云端录制只提交校验通过的目录引用，设备录制统一在采集页登记。 */
   function submit() {
-    if (!enabled) return;
+    if (!enabled || !directory) {
+      return;
+    }
     if (binding) {
-      if (!directory) return;
       void action.submit({
         mode: "binding",
         id: binding.dataset_id,
@@ -76,25 +112,17 @@ export function DatasetImportDialog({
       });
       return;
     }
-    const base = { name: name.trim() };
-    if (skip) {
-      void action.submit({ mode: "directory", input: base });
-      return;
-    }
-    if (!directory) return;
     void action.submit({
       mode: "directory",
-      input: { ...base, ...directory },
+      input: { name: name.trim(), ...directory, origin: origin.origin },
     });
   }
 
   return (
     <Modal
-      title={submitLabel}
+      title={title}
       description={
-        binding
-          ? `为「${binding.name}」选择已有的 LeRobot V3 录制根目录。`
-          : "引用七牛存储中的 LeRobot V3 录制，保留原目录结构。"
+        binding ? `为「${binding.name}」选择已有的录制根目录。` : undefined
       }
       onClose={onClose}
       busy={action.busy}
@@ -126,6 +154,22 @@ export function DatasetImportDialog({
         <fieldset disabled={action.busy} className="dataset-import-fields">
           {!binding && (
             <>
+              <div className="dataset-import-source dataset-import-full">
+                <strong>
+                  <Cloud size={17} aria-hidden />
+                  云端目录
+                </strong>
+                {!action.busy && (
+                  <Link
+                    href="/capture-api"
+                    title="前往数据采集 API，封存后登记数据集"
+                  >
+                    <RadioTower size={16} aria-hidden />
+                    设备采集
+                    <ArrowUpRight size={15} aria-hidden />
+                  </Link>
+                )}
+              </div>
               <label className="dataset-import-field dataset-import-full">
                 数据集名称
                 <input
@@ -135,123 +179,115 @@ export function DatasetImportDialog({
                   placeholder="例如：桌面抓取"
                   value={name}
                   onChange={(event) => {
-                    setName(event.target.value);
-                    setEditedName(true);
+                    setEditedName(event.target.value);
                     action.reset();
                   }}
                 />
               </label>
             </>
           )}
-          {!binding && (
-            <label className="dataset-import-skip dataset-import-full">
-              <input
-                type="checkbox"
-                checked={skip}
-                onChange={(event) => {
-                  setSkip(event.target.checked);
-                  recording.clearDirectory();
+          <label className="dataset-import-field">
+            数据格式
+            <select
+              value={expected}
+              onChange={(event) => {
+                setExpected(event.target.value);
+                action.reset();
+              }}
+            >
+              {recordingFormats.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="dataset-import-field">
+            录制来源
+            <select
+              value={root?.connection_id ?? ""}
+              disabled={roots.length === 0}
+              onChange={(event) => {
+                recording.selectRoot(event.target.value);
+                action.reset();
+              }}
+            >
+              {!root && (
+                <option value="">
+                  {roots.length ? "请选择存储位置" : emptyRoot}
+                </option>
+              )}
+              {roots.map((item) => (
+                <option key={item.connection_id} value={item.connection_id}>
+                  {locationLabel(item)}
+                </option>
+              ))}
+            </select>
+          </label>
+          {hint && <p className="dataset-import-hint">{hint}</p>}
+          <ResourceFeedback {...locations} />
+          {locations.value && roots.length === 0 && (
+            <p className="dataset-import-hint">
+              暂无可用的录制来源。
+              {account.role === "platform_admin" ? (
+                <Link href="/admin/storage">前往存储管理配置</Link>
+              ) : (
+                "请联系管理员在存储管理中配置。"
+              )}
+            </p>
+          )}
+          {root && (
+            <>
+              <RecordingDirectoryField
+                root={root}
+                selected={recording.selected}
+                relativePath={recording.path}
+                entered={recording.entered}
+                listChildren={recording.listChildren}
+                checkAvailable
+                onPathChange={(path) => {
+                  recording.editPath(path);
                   action.reset();
                 }}
+                onSelect={selectDirectory}
               />
-              暂不绑定目录
-            </label>
-          )}
-          {!skip && (
-            <>
-              <label className="dataset-import-field dataset-import-full">
-                {locationLabelText}
-                <select
-                  value={root?.connection_id ?? ""}
-                  disabled={roots.length === 0}
-                  onChange={(event) => {
-                    recording.selectRoot(event.target.value);
-                    if (!editedName) setName("");
+              {mismatch && (
+                <Feedback kind="error">
+                  目录实际为 {formatLabel(actual)}
+                  ，与所选格式不符。请切换数据格式或更换目录。
+                </Feedback>
+              )}
+              {recording.candidate && !mismatch && (
+                <DirectoryStatus
+                  checked={recording.checked}
+                  onRecheck={() => {
+                    recording.checked.retry();
                     action.reset();
                   }}
-                >
-                  {!root && (
-                    <option value="">
-                      {locations.loading
-                        ? "正在读取…"
-                        : roots.length
-                          ? "请选择存储位置"
-                          : "暂无可选位置"}
-                    </option>
-                  )}
-                  {roots.map((item) => (
-                    <option key={item.connection_id} value={item.connection_id}>
-                      {locationLabel(item)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <ResourceFeedback {...locations} />
-              {locations.value && roots.length === 0 && (
-                <p className="dataset-import-hint">
-                  暂无可用的{locationLabelText}。
-                  {account.role === "platform_admin" ? (
-                    <Link href="/admin/storage">前往存储管理配置</Link>
-                  ) : (
-                    "请联系管理员在存储管理中配置。"
-                  )}
-                </p>
-              )}
-              {root && (
-                <>
-                  <RecordingDirectoryField
-                    root={root}
-                    selected={recording.selected}
-                    relativePath={recording.path}
-                    entered={recording.entered}
-                    listChildren={recording.listChildren}
-                    checkAvailable
-                    onPathChange={(path) => {
-                      recording.editPath(path);
-                      action.reset();
-                    }}
-                    onSelect={selectDirectory}
-                  />
-                  {recording.candidate && (
-                    <DirectoryStatus
-                      checked={recording.checked}
-                      onRecheck={() => {
-                        recording.checked.retry();
-                        action.reset();
-                      }}
-                    />
-                  )}
-                </>
+                />
               )}
             </>
           )}
-          {skip ? (
-            <p className="dataset-import-hint">
-              可以稍后从详情绑定。绑定后才能预览。
-            </p>
-          ) : (
-            <details className="dataset-import-full dataset-upload-guide">
-              <summary>本地录制怎么上传？</summary>
-              <ol>
-                <li>在七牛对象存储控制台打开录制来源对应的空间和前缀。</li>
-                <li>
-                  给这份录制取一个子目录名，例如 <code>project1/</code>。
-                  将本地录制根中的 <code>meta/</code>、<code>data/</code> 和{" "}
-                  <code>videos/</code> 按原结构上传到这个子目录，不用打包。
-                </li>
-                <li>
-                  回到这里输入 <code>project1/</code>
-                  ，校验后登记。以所选录制来源为准，例如{" "}
-                  <code>pi-las-input / input/project1/meta/info.json</code>。
-                </li>
-              </ol>
-              <a
-                href="https://github.com/sunqirui1987/pi-las/blob/main/data/README.md#upload-to-kodo"
-                target="_blank"
-                rel="noreferrer"
-              >
-                查看目录结构和 qshell 上传命令（新窗口）
-              </a>
+          {root && !binding && (
+            <details className="dataset-import-full dataset-import-options">
+              <summary>
+                <ChevronDown size={16} aria-hidden />
+                采集设备与录制时间（可选）
+              </summary>
+              <div className="dataset-import-fields">
+                <RecordingOriginFields
+                  device={origin.device}
+                  time={origin.time}
+                  onDevice={(value) => {
+                    origin.setDevice(value);
+                    action.reset();
+                  }}
+                  onTime={(value) => {
+                    origin.setTime(value);
+                    action.reset();
+                  }}
+                />
+              </div>
             </details>
           )}
         </fieldset>
