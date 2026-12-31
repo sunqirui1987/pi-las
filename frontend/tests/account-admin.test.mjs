@@ -220,16 +220,21 @@ test("管理员筛选用户、直接添加和停用账号", async (t) => {
 });
 
 /** 工作台成员可以创建令牌，创建后列表刷新且不提供撤销操作。 */
-test("成员在工作台生成 API Key 并仅查看一次明文", async (t) => {
+test("成员在工作台生成 API Key 并持续查看自己的完整密钥", async (t) => {
   const tokens = [];
   const { navigation } = mount(
     t,
     h(Keys.default),
     {
       "GET /internal/auth/me": member,
-      "GET /internal/tokens": () => tokens,
+      "POST /internal/tokens/display": () => tokens,
       "POST /internal/tokens": ({ body }) => {
-        tokens.push({ id: "token", name: body.name });
+        tokens.push({
+          id: "token",
+          name: body.name,
+          state: "visible",
+          secret: "member-once",
+        });
         return { ...tokens[0], secret: "member-once" };
       },
     },
@@ -237,43 +242,76 @@ test("成员在工作台生成 API Key 并仅查看一次明文", async (t) => {
   );
   await screen.findByText("暂无 API Key");
   const link = screen.getByRole("link", { name: "API Keys" });
-  assert.equal(link.closest("nav").getAttribute("aria-label"), "工作台");
+  assert.equal(link.closest("nav").getAttribute("aria-label"), "通用");
   assert.equal(link.getAttribute("href"), "/api-keys");
   assert.equal(link.getAttribute("aria-current"), "page");
   assert.equal(screen.queryByRole("link", { name: "平台管理" }), null);
   await click("生成 API Key");
   fill("[name=name]", "采集程序");
   fireEvent.submit(element("dialog form"));
-  await screen.findByText("member-once");
+  await screen.findByText("API Key 已生成");
   await click("完成");
   await screen.findByText("采集程序");
+  assert.ok(await screen.findByText("member-once"));
+  assert.ok(screen.getByRole("button", { name: "复制 采集程序 的 API Key" }));
+  await click("隐藏");
   assert.equal(screen.queryByText("member-once"), null);
-  assert.equal(screen.queryByRole("button", { name: "撤销 API Key" }), null);
+  await click("显示");
+  assert.ok(screen.getByText("member-once"));
+  assert.equal(screen.queryByRole("button", { name: "删除" }), null);
   assert.equal(screen.queryByRole("columnheader", { name: "操作" }), null);
   assert.deepEqual(navigation, []);
 });
 
 /** 管理员也使用工作台入口创建令牌，撤销需要二次确认。 */
-test("管理员生成和撤销服务令牌", async (t) => {
+test("管理员核验旧 Key 后可以查看，删除前二次确认", async (t) => {
+  let saved = false;
   const { calls } = mount(
     t,
     h(Keys.default),
     {
-      "GET /internal/tokens": [{ id: "token", name: "标注管线" }],
+      "POST /internal/tokens/display": () => [
+        {
+          id: "token",
+          name: "标注管线",
+          state: saved ? "visible" : "missing",
+          secret: saved ? "test-original" : undefined,
+        },
+      ],
       "POST /internal/tokens": { secret: "temporary-value" },
+      "PUT /internal/admin/tokens/token/secret": () => {
+        saved = true;
+      },
       "DELETE /internal/admin/tokens/token": undefined,
     },
     "/api-keys",
   );
   await screen.findByText("标注管线");
+  await click("显示");
+  await screen.findByText("显示 API Key");
+  await click("生成新 Key");
+  await screen.findByText("API Key 名称");
+  await click("取消");
+  assert.ok(!calls.some((c) => c.key.startsWith("DELETE")));
+  await click("显示");
+  fill("dialog input", "test-original");
+  await click("核验并显示");
+  await screen.findByText("test-original");
+  await until(() => !document.querySelector("dialog"));
+  assert.deepEqual(calls.find((c) => c.key.endsWith("/secret")).body, {
+    secret: "test-original",
+  });
   await click("生成 API Key");
   fill("[name=name]", "质检");
   fireEvent.submit(element("dialog form"));
   await screen.findByText("API Key 已生成");
   await click("关闭弹窗");
   assert.doesNotMatch(document.body.textContent, /temporary-value/);
-  await click("撤销 API Key");
-  await click("确认撤销");
+  await click("删除");
+  await click("取消");
+  assert.ok(!calls.some((c) => c.key.startsWith("DELETE")));
+  await click("删除");
+  await click("确认删除");
   await until(() => calls.some((c) => c.key.startsWith("DELETE")));
 });
 

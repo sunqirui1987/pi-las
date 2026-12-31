@@ -3,8 +3,11 @@ package admin
 
 import (
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"strings"
 	"time"
 	"unicode"
@@ -15,9 +18,13 @@ import (
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 )
 
-// ClientTokens 持久化统一客户 API Key 的摘要和类别。
+// ClientTokens 持久化统一客户 API Key 的认证摘要和展示密文。
 type ClientTokens interface {
-	// Insert 保存客户令牌摘要和类型，明文由签发方在提交成功后单次返回。
+	// Display 在工作台内读取展示信息，绝不返回其他普通成员的密文。
+	Display(context.Context, auth.Identity, string) ([]entity.ClientToken, error)
+	// Restore 仅在旧摘要与资源均匹配时补存密文。
+	Restore(context.Context, string, string, string, []byte) error
+	// Insert 保存客户令牌摘要和密文。
 	Insert(context.Context, *entity.ClientToken) error
 	// List 查询当前范围的令牌元数据，不读取摘要。
 	List(context.Context, string) ([]entity.ClientToken, error)
@@ -28,11 +35,23 @@ type ClientTokens interface {
 // ClientTokenService 管理令牌的签发与撤销，不管理控制台会话。
 type ClientTokenService struct {
 	tokens ClientTokens
+	cipher cipher.AEAD
 }
 
 // NewClientTokenService 复用 Bearer 认证查询使用的令牌仓储。
-func NewClientTokenService(tokens ClientTokens) *ClientTokenService {
-	return &ClientTokenService{tokens: tokens}
+func NewClientTokenService(tokens ClientTokens, key []byte) (*ClientTokenService, error) {
+	if len(key) != 32 {
+		return nil, errors.New("工作台凭证加密需要 32 字节密钥")
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	box, err := cipher.NewGCMWithRandomNonce(block)
+	if err != nil {
+		return nil, err
+	}
+	return &ClientTokenService{tokens: tokens, cipher: box}, nil
 }
 
 // Token 是工作台成员可列出的令牌元数据。
@@ -42,7 +61,7 @@ type Token struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// IssuedToken 只在创建成功时返回一次明文。
+// IssuedToken 只用于签发响应，不把凭证放入选择器。
 type IssuedToken struct {
 	Token
 	Secret string `json:"secret"`
@@ -87,10 +106,12 @@ func (s *ClientTokenService) Issue(ctx context.Context, name string) (IssuedToke
 	secret := auth.ClientTokenPrefix + base64.RawURLEncoding.EncodeToString(entropy[:])
 	row := entity.ClientToken{
 		ID:          domain.ID("tok_"),
+		Owner:       actor.Subject,
 		WorkspaceID: actor.WorkspaceID,
 		Name:        name,
 		Digest:      auth.TokenDigest(secret),
 	}
+	row.SecretCipher = s.cipher.Seal(nil, nil, []byte(secret), keyContext(row))
 	if err := s.tokens.Insert(ctx, &row); err != nil {
 		return IssuedToken{}, err
 	}

@@ -17,6 +17,10 @@ import (
 
 // Repository 与幂等仓储共享事务，设备写入在锁定录制后进行。
 type Repository interface {
+	// BindCapture 只更新本人有效上传的 Key 关联。
+	BindCapture(context.Context, auth.Identity, string, string) error
+	// DeviceIdentity 只把匹配的客户身份限定到一条有效录制。
+	DeviceIdentity(context.Context, auth.Identity, string) (auth.Identity, error)
 	// SaveFiles 与封存状态原子提交生成文件索引。
 	SaveFiles(context.Context, []entity.CaptureFile) error
 	// Files 只读取已授权录制的文件索引。
@@ -45,6 +49,7 @@ type Repository interface {
 
 // Service 维护录制仓储与网关的 DDS 域。
 type Service struct {
+	keys     auth.KeyResolver
 	builders chan struct{}
 	repo     Repository
 	cloud    cloudfile.Store
@@ -52,8 +57,9 @@ type Service struct {
 }
 
 // NewService 注入网关已有的工作台事务仓储。
-func NewService(repo Repository, cloud cloudfile.Store, domainID int) *Service {
+func NewService(repo Repository, cloud cloudfile.Store, keys auth.KeyResolver, domainID int) *Service {
 	return &Service{
+		keys:     keys,
 		builders: make(chan struct{}, 2),
 		repo:     repo,
 		cloud:    cloud,
@@ -63,6 +69,7 @@ func NewService(repo Repository, cloud cloudfile.Store, domainID int) *Service {
 
 // Summary 为成员提供可刷新进度，不含凭证、原始样本和授权摘要。
 type Summary struct {
+	APIKeyID   *string    `json:"api_key_id,omitempty"`
 	Format     string     `json:"format,omitempty"`
 	Topics     []Topic    `json:"topics,omitempty"`
 	Device     string     `json:"device,omitempty"`
@@ -99,6 +106,7 @@ func summary(row entity.Capture) Summary {
 		state = "EXPIRED"
 	}
 	return Summary{
+		APIKeyID:   row.APIKeyID,
 		Format:     outputFormat(row),
 		Topics:     topics,
 		ID:         row.ID,
@@ -120,8 +128,17 @@ func validText(value string, limit int) bool {
 	return strings.TrimSpace(value) != "" && !strings.ContainsFunc(value, unicode.IsControl) && utf8.RuneCountInString(value) <= limit
 }
 
-// Create 只接收经过凭证格式校验的摘要。
-func (s *Service) Create(ctx context.Context, name, digest string) (Summary, error) {
+// RecordingIdentity 在读取正文和重放回执前，核对当前 Key 的录制关联。
+func (s *Service) RecordingIdentity(ctx context.Context, id string) (auth.Identity, error) {
+	actor, err := auth.RequireAPIKey(ctx)
+	if err != nil {
+		return auth.Identity{}, err
+	}
+	return s.repo.DeviceIdentity(ctx, actor, id)
+}
+
+// Create 绑定有效工作台 Key，只保存公开编号。
+func (s *Service) Create(ctx context.Context, name, keyID string) (Summary, error) {
 	actor, err := auth.RequireMember(ctx)
 	if err != nil {
 		return Summary{}, err
@@ -129,12 +146,15 @@ func (s *Service) Create(ctx context.Context, name, digest string) (Summary, err
 	if !validText(name, 80) {
 		return Summary{}, invalid("name", "请输入不超过 80 字的采集名称")
 	}
+	if err := auth.CheckKey(ctx, s.keys, actor, keyID); err != nil {
+		return Summary{}, err
+	}
 	row := entity.Capture{
 		WorkspaceID: actor.WorkspaceID,
 		ID:          domain.ID("rec_"),
 		Owner:       actor.Subject,
 		Name:        strings.TrimSpace(name),
-		Digest:      digest,
+		APIKeyID:    &keyID,
 		State:       "WAITING",
 		ExpiresAt:   time.Now().Add(24 * time.Hour),
 	}
@@ -142,6 +162,18 @@ func (s *Service) Create(ctx context.Context, name, digest string) (Summary, err
 		return Summary{}, err
 	}
 	return summary(row), nil
+}
+
+// Bind 允许录制发起人更换已撤销的 Key 或为已有录制补充关联。
+func (s *Service) Bind(ctx context.Context, id, keyID string) error {
+	actor, err := auth.RequireMember(ctx)
+	if err != nil {
+		return err
+	}
+	if err := auth.CheckKey(ctx, s.keys, actor, keyID); err != nil {
+		return err
+	}
+	return s.repo.BindCapture(ctx, actor, id, keyID)
 }
 
 // List 返回当前成员的采集列表。

@@ -19,10 +19,6 @@ const config: NextConfig = {
     return [
       { source: "/internal/:path*", destination: gateway + "/internal/:path*" },
       { source: "/v1/:path*", destination: gateway + "/v1/:path*" },
-      {
-        source: "/device/v1/capture",
-        destination: gateway + "/device/v1/capture",
-      },
       { source: "/healthz", destination: gateway + "/healthz" },
     ];
   },

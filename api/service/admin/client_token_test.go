@@ -23,6 +23,16 @@ func (r *tokenRepository) Insert(_ context.Context, token *entity.ClientToken) e
 	return nil
 }
 
+// Display 复用捕获的密文验证同一工作台成员可见范围。
+func (r *tokenRepository) Display(context.Context, auth.Identity, string) ([]entity.ClientToken, error) {
+	return []entity.ClientToken{*r.inserted}, nil
+}
+
+// Restore 不参与签发测试。
+func (r *tokenRepository) Restore(context.Context, string, string, string, []byte) error {
+	return nil
+}
+
 // List 返回空列表。
 func (r *tokenRepository) List(context.Context, string) ([]entity.ClientToken, error) {
 	return nil, nil
@@ -36,7 +46,10 @@ func (r *tokenRepository) Revoke(context.Context, string, string) error {
 // TestIssueCreatesUnifiedClientKey 验证签发接口按工作台保存摘要且使用统一客户格式。
 func TestIssueCreatesUnifiedClientKey(t *testing.T) {
 	repository := &tokenRepository{}
-	service := NewClientTokenService(repository)
+	service, err := NewClientTokenService(repository, make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
 	ctx := auth.WithIdentity(t.Context(), auth.Identity{
 		Subject:     "admin",
 		WorkspaceID: domain.WorkspaceID,
@@ -52,6 +65,18 @@ func TestIssueCreatesUnifiedClientKey(t *testing.T) {
 	}
 	if repository.inserted == nil || repository.inserted.WorkspaceID != domain.WorkspaceID {
 		t.Fatal("签发行未保存工作台范围")
+	}
+	if len(repository.inserted.SecretCipher) == 0 || strings.Contains(string(repository.inserted.SecretCipher), issued.Secret) {
+		t.Fatal("未保存独立密文")
+	}
+	list, err := service.Display(ctx, "")
+	if err != nil || list[0].Secret != issued.Secret {
+		t.Fatal("无法重新读取已签发凭证")
+	}
+	repository.inserted.SecretCipher[0] ^= 1
+	list, err = service.Display(ctx, "")
+	if err != nil || list[0].Secret != "" || list[0].State != "unavailable" {
+		t.Fatal("损坏密文必须拒绝显示")
 	}
 	if repository.inserted.Digest != auth.TokenDigest(issued.Secret) {
 		t.Fatal("签发行必须保存凭证摘要")

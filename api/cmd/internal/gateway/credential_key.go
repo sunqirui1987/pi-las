@@ -12,6 +12,7 @@ import (
 )
 
 const (
+	clientKeyFile          = "client-token.key"
 	kodoKeyFile            = "kodo.key"
 	lasConnectionKeyFile   = "las-connection.key"
 	modelConnectionKeyFile = "model-connection.key"
@@ -63,7 +64,11 @@ func openCredentialKey(configPath, keyFile string, initialize bool) ([]byte, err
 	}
 	if _, err := root.Lstat(keyFile); errors.Is(err, os.ErrNotExist) {
 		// 首次生成全套材料后，任何一把丢失都必须由备份恢复。
-		if _, readyErr := root.Lstat("keys.ready"); !errors.Is(readyErr, os.ErrNotExist) {
+		marker := "keys.ready"
+		if keyFile == clientKeyFile {
+			marker = "client-token.ready"
+		}
+		if _, readyErr := root.Lstat(marker); !errors.Is(readyErr, os.ErrNotExist) {
 			return nil, fmt.Errorf("网关密钥 %s 缺失，请恢复备份", keyFile)
 		}
 		if err := installCredentialKey(root, keyFile); err != nil {
@@ -131,8 +136,16 @@ func readCredentialKey(root *os.Root, keyFile string) ([]byte, error) {
 	return key, nil
 }
 
-// sealCredentialKeys 在三把密钥均已加载且服务尚未接入请求时，持久化首次生成完成标记。
+// sealCredentialKeys 单独标记工作台密钥，已有部署首次升级不会覆盖原来的三把密钥。
 func sealCredentialKeys(configPath string) error {
+	if err := markKeysReady(configPath, "keys.ready"); err != nil {
+		return err
+	}
+	return markKeysReady(configPath, "client-token.ready")
+}
+
+// markKeysReady 在启用请求前持久化已安装标记，之后密钥缺失必须恢复原备份。
+func markKeysReady(configPath, name string) error {
 	path, err := filepath.EvalSymlinks(configPath)
 	if err != nil {
 		return errors.New("无法定位网关私有状态目录")
@@ -142,7 +155,7 @@ func sealCredentialKeys(configPath string) error {
 		return errors.New("无法打开网关私有状态目录")
 	}
 	defer root.Close()
-	marker, err := root.OpenFile("keys.ready", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	marker, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if errors.Is(err, os.ErrExist) {
 		return nil
 	}

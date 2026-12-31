@@ -33,5 +33,6 @@ func schemaModels() []any {
 		&entity.DatasetVersionSource{},
 		&entity.DatasetBatch{},
 		&entity.DatasetPartition{},
+		&entity.TrainingPlan{},
 	}
 }

@@ -367,6 +367,11 @@ func TestMemberTokens(t *testing.T) {
 		event["route"] != "POST /internal/tokens" || event["status"] != float64(http.StatusCreated) {
 		t.Fatal("令牌创建日志缺少请求编号、操作人或结果")
 	}
+	saved := call(routes, "POST", path+"/display", consoleToken, consoleOrigin, "", "")
+	requireStatus(t, saved, 200)
+	if !strings.Contains(saved.Body.String(), issued.Secret) || strings.Contains(saved.Body.String(), digest(issued.Secret)) {
+		t.Fatal("创建人应可读取自己的原值，不能取得认证摘要")
+	}
 	for _, private := range []string{consoleToken, issued.Name, issued.Secret, digest(issued.Secret)} {
 		if strings.Contains(logs.String(), private) {
 			t.Fatal("令牌创建日志泄露凭证或请求内容")

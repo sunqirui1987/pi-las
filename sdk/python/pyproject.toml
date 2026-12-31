@@ -1,0 +1,18 @@
+# SDK 在训练机读取本地目录或按需请求发布的分片，PyTorch 由训练环境按硬件选择。
+[build-system]
+requires = ["uv_build>=0.12,<0.13"]
+build-backend = "uv_build"
+
+[project]
+name = "pilas-dataset"
+version = "0.3.0"
+description = "PI-LAS 本地 LeRobot V3 数据与训练计划读取器"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.26", "pyarrow>=16", "filelock>=3.13"]
+
+[project.optional-dependencies]
+video = ["av>=13"]
+test = ["pytest>=8", "av>=13"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]

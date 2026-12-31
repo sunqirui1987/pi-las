@@ -1,10 +1,22 @@
 # 开发者接入
 
-机器人设备上传、启动 ROS 2 接收器与发射器联调见[采集 API](hardware-api.md)。设备使用单次录制凭证，与算子服务令牌分开。
+## 统一 API Key
+
+从「通用 → API Keys」创建 Key。创建人和平台管理员可在该页查看完整值，旧 Key 只有摘要时可由管理员核验原值后补存。外部程序使用环境变量 `PILAS_BASE_URL` 和 `PILAS_API_KEY`，所有请求携带 `Authorization: Bearer $PILAS_API_KEY`。训练调用页为 Key 创建人和管理员显示已关联的完整 Key。分享或保存示例前点击「改用环境变量」。不要将密钥写入 URL、源码或日志。凭证可复用，撤销会影响使用它的所有程序。浏览器会话与外部调用分开。
+
+| 场景 | 请求 | 资源范围 |
+| --- | --- | --- |
+| [数据采集](hardware-api.md) | `POST /v1/captures/{recording_id}` | 本人建立录制时关联 Key，设备使用工作台返回的录制编号和现场 capture_id。未过期且未结束时可换绑 |
+| 算子 | `POST /v1/operators/submit` 和 `POST /v1/operators/poll` | 使用同一把 Key 提交并查询 |
+| [训练 SDK](../sdk/python/README.md) | `GET /v1/training/{plan_id}/manifest` | 发布后关联 Key，按固定版本读取清单 |
+| 示例包 | `GET /v1/training/{plan_id}/kit` | 获取不含原始数据与密钥的 ZIP |
+| 训练分片 | `GET /v1/training/{plan_id}/{alias}/{part}` | alias 取清单中的来源别名，part 为 index 或索引返回的分片编号，支持 Range、If-Range、ETag 和 X-Content-SHA256 |
+
+无效或已撤销的 Key 返回 401。访问未关联的录制、训练发布或不存在的资源返回 404。来源版本变化返回 409。已导出的本地 LeRobot V3 无需联网。ROS 2 发布器通过 DDS 发送消息，手动接收和停止操作使用工作台会话。
 
 ## 独立算子 API 接入
 
-所有启用成员均可在「工作台 → API Keys」生成服务令牌，直接调用全部已发布算子。明文只显示一次，请及时保存。如需撤销，请联系平台管理员。客户请求携带 `Authorization: Bearer <令牌>` 和 `Content-Type: application/json`。网关启动后提供以下接口。
+所有启用成员均可在「通用 → API Keys」生成服务令牌，直接调用全部已发布算子。如需撤销，请联系平台管理员。客户请求携带 `Authorization: Bearer <令牌>` 和 `Content-Type: application/json`。网关启动后提供以下接口。
 
 | 操作   | 路径                        | 请求与响应                                                                        |
 | ------ | --------------------------- | --------------------------------------------------------------------------------- |

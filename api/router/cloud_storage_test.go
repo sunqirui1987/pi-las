@@ -85,12 +85,12 @@ func TestCloudStorage(t *testing.T) {
 	source.bodies["raw/cloud/one.mcap"] = raw
 	source = storageFromBodies(source.bodies)
 	routes := assembleTestRoutes(t, db, source)
-	token := "pi_capture_" + strings.Repeat("b", 64)
-	form := `{"name":"云端测力验收","token":"` + token + `"}`
+	token := publicToken
+	form := `{"name":"云端测力验收","api_key_id":"client"}`
 	created := call(routes, "POST", capturesPath, consoleToken, consoleOrigin, "create", form)
 	item := workflowResponse[capture.Summary](t, created, 201)
 	for i, body := range []string{beginForce, forcePart(0, 2), forcePart(1, 3), finishForce} {
-		response := call(routes, "POST", devicePath, token, "", domain.ID("request_"), body)
+		response := call(routes, "POST", devicePath+item.ID, token, "", domain.ID("request_"), body)
 		if response.Code != 200 && !(i == 0 && response.Code == 201) {
 			t.Fatalf("采集事件 %d 失败，状态 %d", i, response.Code)
 		}

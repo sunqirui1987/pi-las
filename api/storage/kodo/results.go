@@ -106,7 +106,7 @@ func writeFailure(grant Connection, reason string, status int) error {
 	return logging.Diagnose(domain.Problem("STORAGE_UNAVAILABLE", "connection_id", "七牛结果写入或校验失败，可重新导出继续核验"), storageFailure(grant, "write_result", "s3", reason, status))
 }
 
-// authorize 每次读写均检查完整根，设备凭证只允许访问本次采集专属前缀。
+// authorize 每次读写均检查完整根，录制上下文只允许访问本次采集专属前缀。
 func (w *ResultWriter) authorize(ctx context.Context, workspace string, root storage.Location, relative string) (Connection, s3Endpoint, error) {
 	if root.Artifact != "" || !root.Valid() || !storage.ValidKey(relative) || len(root.Prefix+relative) > 1024 {
 		return Connection{}, s3Endpoint{}, domain.Problem("INVALID_INPUT", "location", "结果路径无效")

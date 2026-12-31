@@ -26,6 +26,8 @@ type Identity struct {
 	WorkspaceID string
 	Kind        Kind
 	Admin       bool
+	// DeviceKeyID 仅在外部上传限定到录制后保留原调用方，用于提交前复核换绑。
+	DeviceKeyID string
 }
 
 // identityKey 隔离认证上下文键。

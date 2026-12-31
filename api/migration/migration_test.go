@@ -41,7 +41,7 @@ func TestMigrationConcurrency(t *testing.T) {
 	want := []string{
 		"pilas_capture_files", "pilas_capture_parts", "pilas_captures",
 		"pilas_client_tokens", "pilas_dataset_version_sources", "pilas_dataset_versions", "pilas_datasets", "pilas_kodo_connections",
-		"pilas_las_connections", "pilas_model_connections", "pilas_operator_tasks", "pilas_operators", "pilas_receipts", "pilas_users",
+		"pilas_las_connections", "pilas_model_connections", "pilas_operator_tasks", "pilas_operators", "pilas_receipts", "pilas_training_plans", "pilas_users",
 		"pilas_work_node_versions", "pilas_work_nodes", "pilas_workflow_definitions", "pilas_workflow_node_results", "pilas_workflow_releases", "pilas_workflow_run_inputs", "pilas_workflow_run_steps", "pilas_workflow_runs",
 	}
 	want = append(want, "pilas_dataset_batches", "pilas_dataset_partitions", "pilas_recordings", "pilas_conversion_tasks", "pilas_dataset_files")
@@ -298,7 +298,6 @@ func TestReceiverUpgrade(t *testing.T) {
 		ID:          "rec_keep",
 		Owner:       user.ID,
 		Name:        "已有设备",
-		Digest:      "fixture",
 		State:       "WAITING",
 		ExpiresAt:   time.Now().Add(time.Hour),
 	}
@@ -331,7 +330,7 @@ func TestReceiverUpgrade(t *testing.T) {
 	if err := db.Where("workspace_id = ? AND id = ?", row.WorkspaceID, row.ID).Take(&saved).Error; err != nil {
 		t.Fatal(err)
 	}
-	if saved.State != "WAITING" || saved.Digest != row.Digest || saved.Device != "" || saved.StartedAt != nil || saved.Plan != nil {
+	if saved.State != "WAITING" || saved.APIKeyID != nil || saved.Device != "" || saved.StartedAt != nil || saved.Plan != nil {
 		t.Fatal("授权或未知来源被覆盖")
 	}
 }

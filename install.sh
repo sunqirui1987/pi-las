@@ -235,14 +235,39 @@ prepare_backup() {
     printf '本次备份：%s\n' "$backup"
 }
 
+# verify_gateway_keys 按同一快照的令牌表结构核验归档，防止密钥和标记同时丢失时误判为首次升级。
+verify_gateway_keys() {
+    local archive=$1 schema=$2 entries name size
+    local -a keys=(kodo.key model-connection.key las-connection.key)
+    local -a markers=(.volume keys.ready)
+    entries=$(tar -tf "$archive") || return 1
+    if [[ $schema != *"CREATE TABLE public.pilas_client_tokens ("* ]]; then
+        return 1
+    fi
+    if [[ $schema == *"secret_cipher bytea"* || $entries == *"./client-token."* ]]; then
+        keys+=(client-token.key)
+        markers+=(client-token.ready)
+    fi
+    for name in "${markers[@]}" "${keys[@]}"; do
+        grep -Fxq "./$name" <<< "$entries" || return 1
+    done
+    # 只统计密钥长度，内容不进入 shell 变量、日志或命令行。
+    for name in "${keys[@]}"; do
+        size=$(tar -xOf "$archive" "./$name" | wc -c) || return 1
+        if (( size != 32 )); then
+            return 1
+        fi
+    done
+}
+
 # backup_instance 使用 PostgreSQL 一致性快照和只读密钥归档，不导出七牛对象。
 backup_instance() {
-    local backup=$1
+    local backup=$1 schema
     docker compose exec -T postgres pg_dump -U postgres -Fc pilas > "$backup/pilas.dump"
-    docker compose exec -T postgres pg_restore --list < "$backup/pilas.dump" >/dev/null
+    schema=$(docker compose exec -T postgres pg_restore --schema-only --table=pilas_client_tokens -f - < "$backup/pilas.dump")
     docker compose run --rm --no-deps -T --entrypoint tar prepare -C /keys -cf - . > "$backup/keys.tar"
-    if [[ $(tar -tf "$backup/keys.tar" | grep -c '\.key$') -ne 3 ]]; then
-        echo '网关密钥备份不完整，操作中止。' >&2
+    if ! verify_gateway_keys "$backup/keys.tar" "$schema"; then
+        echo '无法核实令牌表结构、网关密钥或就绪标记，操作中止。' >&2
         return 1
     fi
 }
@@ -769,7 +794,7 @@ write_command() {
         printf '#!/usr/bin/env bash\n# PI-LAS 实例管理命令，由安装脚本生成。\nset -euo pipefail\n'
         printf 'readonly repository=%q\n' "$repository"
         declare -f check_docker clean_environment latest_release main_revision download_release \
-            check_instance instance_info compare_release copy_release backup_instance \
+            check_instance instance_info compare_release copy_release verify_gateway_keys backup_instance \
             prepare_backup restore_release switch_release lock_instance upgrade_instance \
             confirm_action recover_admin download_test_data show_config diagnose_instance list_backups purge_instance \
             show_access show_panel panel_loop manage_instance

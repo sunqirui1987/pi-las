@@ -1,0 +1,1071 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PI-LAS · 数据训练 API 设计评审</title>
+    <style>
+      /* 本地设计评审页。切换帧只显示随文提供的实录，不请求工作台或训练服务。 */
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        --blue: #0955cf;
+        --ink: #102344;
+        --muted: #526782;
+        --line: #d6e2f1;
+        --green: #007461;
+        color: var(--ink);
+        background: #e9eef6;
+        font:
+          17px/1.55 -apple-system,
+          "PingFang SC",
+          "Microsoft YaHei",
+          sans-serif;
+      }
+      body,
+      h1,
+      h2,
+      h3,
+      p,
+      figure {
+        margin: 0;
+      }
+      main {
+        max-width: 1320px;
+        margin: auto;
+        padding: 24px 20px;
+      }
+      section {
+        position: relative;
+        background: white;
+        padding: 42px 56px;
+        min-height: 760px;
+        margin: 0 auto 26px;
+        display: flex;
+        flex-direction: column;
+        gap: 26px;
+      }
+      header,
+      footer,
+      .spread {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 18px;
+      }
+      header {
+        color: var(--blue);
+        font-weight: 650;
+        letter-spacing: 1px;
+        font-size: 15px;
+      }
+      header b {
+        background: var(--blue);
+        color: white;
+        padding: 5px 10px;
+        margin-right: 16px;
+        letter-spacing: 1.5px;
+      }
+      header span:last-child,
+      footer {
+        color: var(--muted);
+        font-size: 14px;
+      }
+      h1,
+      h2 {
+        font-size: 40px;
+        letter-spacing: -1px;
+        line-height: 1.3;
+        margin-bottom: 8px;
+      }
+      h3 {
+        font-size: 23px;
+        line-height: 1.35;
+        margin-bottom: 10px;
+      }
+      p {
+        color: var(--muted);
+      }
+      a {
+        color: var(--blue);
+        text-underline-offset: 4px;
+      }
+      footer {
+        margin-top: auto;
+        border-top: 1px solid var(--line);
+        padding-top: 15px;
+      }
+      .flow {
+        display: grid;
+        grid-template-columns: 1fr 42px 1.24fr 42px 1.12fr;
+        align-items: stretch;
+      }
+      .flow article,
+      .route {
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 23px;
+      }
+      .flow article {
+        background: #f6f9fe;
+      }
+      .flow .sdk {
+        background: linear-gradient(135deg, #124fc2, #073b9a);
+        color: white;
+        border-color: transparent;
+      }
+      .sdk p,
+      .sdk .tag {
+        color: #daebff;
+      }
+      .tag {
+        font:
+          600 14px/1.4 ui-monospace,
+          Menlo,
+          monospace;
+        color: var(--blue);
+        display: block;
+        margin-bottom: 12px;
+        letter-spacing: 0.5px;
+      }
+      .arrow {
+        display: grid;
+        place-items: center;
+        color: var(--blue);
+        font-size: 32px;
+      }
+      .source img {
+        display: block;
+        width: 100%;
+        height: 132px;
+        object-fit: cover;
+        object-position: 50% 43%;
+        border-radius: 8px;
+        margin: 14px 0;
+      }
+      .source p,
+      .route p,
+      .sdk p {
+        font-size: 16px;
+      }
+      .sdk div {
+        padding: 14px 0 12px;
+        border-top: 1px solid #ffffff45;
+      }
+      .sdk div:last-child {
+        padding-bottom: 0;
+      }
+      .sdk strong {
+        font-size: 19px;
+        display: block;
+        margin-bottom: 4px;
+      }
+      .routes {
+        display: grid;
+        gap: 14px;
+      }
+      .route {
+        padding: 20px 21px;
+      }
+      .route h3 {
+        font-size: 21px;
+      }
+      .route .tag {
+        margin-bottom: 7px;
+      }
+      .loop {
+        display: flex;
+        align-items: center;
+        background: #eaf7f2;
+        padding: 17px 24px;
+        gap: 26px;
+        border-radius: 10px;
+        color: #005e52;
+      }
+      .loop b {
+        white-space: nowrap;
+        font-size: 19px;
+      }
+      .loop p {
+        color: #175a51;
+        font-size: 16px;
+      }
+      .frames {
+        position: relative;
+        min-width: 0;
+      }
+      input {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        opacity: 0;
+      }
+      nav {
+        display: flex;
+        gap: 8px;
+      }
+      label {
+        display: block;
+        cursor: pointer;
+        border: 1px solid var(--line);
+        padding: 8px 16px;
+        font-size: 15px;
+        border-radius: 7px;
+        color: var(--muted);
+      }
+      #f90:checked ~ .spread [for="f90"],
+      #f150:checked ~ .spread [for="f150"],
+      #f235:checked ~ .spread [for="f235"] {
+        background: var(--blue);
+        border-color: var(--blue);
+        color: white;
+      }
+      #f90:focus-visible ~ .spread [for="f90"],
+      #f150:focus-visible ~ .spread [for="f150"],
+      #f235:focus-visible ~ .spread [for="f235"] {
+        outline: 3px solid #e8a700;
+        outline-offset: 3px;
+      }
+      .shot {
+        display: none;
+        grid-template-columns: 1.35fr 1fr 1.3fr;
+        gap: 16px;
+        margin: 18px 0;
+        align-items: stretch;
+      }
+      #f90:checked ~ .s90,
+      #f150:checked ~ .s150,
+      #f235:checked ~ .s235 {
+        display: grid;
+      }
+      figure {
+        position: relative;
+      }
+      figure img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        border-radius: 10px;
+      }
+      figcaption {
+        position: absolute;
+        left: 12px;
+        top: 12px;
+        background: #0a1734d9;
+        color: white;
+        border-radius: 5px;
+        padding: 4px 10px;
+        font:
+          14px/1.45 Menlo,
+          monospace;
+      }
+      .info {
+        background: #f0f5fc;
+        padding: 18px 22px;
+        border-radius: 10px;
+        display: flex;
+        justify-content: center;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .info p {
+        font-size: 15px;
+      }
+      .values {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+      }
+      .values b {
+        display: block;
+        font-size: 31px;
+        line-height: 1.3;
+        font-variant-numeric: tabular-nums;
+      }
+      .values div:last-child {
+        color: var(--blue);
+      }
+      .tape {
+        display: grid;
+        grid-template-columns: 130fr 84fr 110fr;
+        border-radius: 7px;
+        overflow: hidden;
+        text-align: center;
+        color: #435777;
+        font-size: 15px;
+        background: #e5ecf6;
+      }
+      .tape span {
+        padding: 9px 0;
+      }
+      .tape span:nth-child(2) {
+        background: #0a7865;
+        color: white;
+      }
+      .note {
+        font-size: 15px;
+        margin-top: 12px;
+      }
+      code {
+        font:
+          15px Menlo,
+          monospace;
+      }
+      @media screen and (max-width: 1080px) {
+        section {
+          padding: 30px;
+          gap: 20px;
+        }
+        .flow {
+          grid-template-columns: 1fr 30px 1.2fr;
+        }
+        .routes {
+          grid-template-columns: 1fr 1fr;
+          grid-column: 1/-1;
+        }
+        .arrow:nth-child(4) {
+          grid-column: 1/-1;
+          transform: rotate(90deg);
+        }
+        .shot {
+          grid-template-columns: 1.35fr 1fr;
+        }
+        .info {
+          grid-column: 1/-1;
+        }
+        .spread {
+          align-items: flex-start;
+          flex-direction: column;
+        }
+      }
+      @media screen and (max-width: 680px) {
+        main {
+          padding: 0;
+        }
+        section {
+          padding: 22px 18px;
+        }
+        h1,
+        h2 {
+          font-size: 29px;
+        }
+        header {
+          font-size: 12px;
+          letter-spacing: 0;
+        }
+        header b {
+          display: block;
+          width: max-content;
+          margin-bottom: 6px;
+        }
+        header span:last-child {
+          white-space: nowrap;
+        }
+        .flow,
+        .routes,
+        .shot {
+          grid-template-columns: 1fr;
+        }
+        .arrow {
+          transform: rotate(90deg);
+        }
+        .loop,
+        footer {
+          flex-direction: column;
+          align-items: flex-start;
+          gap: 8px;
+        }
+        label {
+          font-size: 13px;
+          padding: 7px 10px;
+        }
+        nav {
+          flex-wrap: wrap;
+        }
+        .tape {
+          font-size: 12px;
+        }
+      }
+      @page {
+        size: 1280px 780px;
+        margin: 0;
+      }
+      @media print {
+        * {
+          print-color-adjust: exact;
+          -webkit-print-color-adjust: exact;
+        }
+        main {
+          padding: 0;
+        }
+        section {
+          height: 780px;
+          break-after: page;
+          margin: 0;
+        }
+        section:last-child {
+          break-after: auto;
+        }
+        nav,
+        .screen {
+          display: none;
+        }
+        .shot {
+          display: none !important;
+        }
+        .s150 {
+          display: grid !important;
+        }
+      }
+      /* 纯文档原型用选中状态计算示范总数，只在本页切换接入说明。 */
+      main {
+        counter-reset: sets episodes training validation frames;
+      }
+      #workspace {
+        gap: 21px;
+      }
+      #workspace h1,
+      #download h2 {
+        font-size: 34px;
+      }
+      #workspace .spread p {
+        font-size: 16px;
+      }
+      .hero-action,
+      .download-action {
+        display: inline-block;
+        text-decoration: none;
+        white-space: nowrap;
+        background: var(--blue);
+        padding: 11px 20px;
+        border-radius: 8px;
+        color: white;
+        font-size: 16px;
+        font-weight: 600;
+      }
+      .plan-grid {
+        display: grid;
+        grid-template-columns: 1.85fr 1fr;
+        gap: 22px;
+        align-items: start;
+      }
+      .choices,
+      .plan-details,
+      .deliveries article {
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        overflow: hidden;
+      }
+      .choices h3,
+      .plan-details h3 {
+        font-size: 19px;
+        margin: 0;
+      }
+      .choices h3 {
+        padding: 16px 20px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .choices h3 span {
+        font-weight: 400;
+        font-size: 14px;
+        color: var(--muted);
+      }
+      .dataset {
+        display: grid;
+        gap: 14px;
+        align-items: center;
+        grid-template-columns: 18px 78px minmax(120px, 1fr) 108px 90px;
+        text-align: left;
+        font-size: 15px;
+        color: var(--ink);
+        border: none;
+        border-top: 1px solid var(--line);
+        border-radius: 0;
+        padding: 13px 18px;
+      }
+      .dataset img {
+        width: 78px;
+        height: 46px;
+        object-fit: cover;
+        border-radius: 6px;
+      }
+      .dataset small {
+        display: block;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .dataset input {
+        position: static;
+        width: 17px;
+        height: 17px;
+        opacity: 1;
+        accent-color: var(--blue);
+        margin: 0;
+      }
+      .dataset:has(:checked) {
+        counter-increment: sets 1 episodes 8 training 6 validation 2 frames
+          var(--count);
+        background: #f1f6ff;
+      }
+      .dataset:has(:focus-visible) {
+        outline: 2px solid var(--blue);
+        outline-offset: -3px;
+      }
+      .dataset em {
+        font-style: normal;
+        color: var(--green);
+        font-size: 14px;
+        text-align: right;
+      }
+      .choices .total {
+        background: #f6f8fc;
+        padding: 14px 20px;
+        color: var(--blue);
+        font-weight: 600;
+        font-size: 15px;
+        border-top: 1px solid var(--line);
+      }
+      .total::after {
+        content: counter(sets) " 个数据集　·　" counter(episodes) " 条示范　·　"
+          counter(frames) " 帧";
+      }
+      .plan-details {
+        padding: 18px 20px;
+      }
+      .model-tabs {
+        display: flex;
+        gap: 6px;
+        margin: 15px 0 12px;
+        flex-wrap: wrap;
+      }
+      .model-tabs label {
+        font-size: 14px;
+        padding: 6px 10px;
+      }
+      #torch:checked ~ .model-tabs [for="torch"],
+      #ling:checked ~ .model-tabs [for="ling"],
+      #pi:checked ~ .model-tabs [for="pi"] {
+        background: #ebf2ff;
+        border-color: var(--blue);
+        color: var(--blue);
+      }
+      #torch:focus-visible ~ .model-tabs [for="torch"],
+      #ling:focus-visible ~ .model-tabs [for="ling"],
+      #pi:focus-visible ~ .model-tabs [for="pi"] {
+        outline: 2px solid var(--blue);
+        outline-offset: 2px;
+      }
+      .template,
+      .zero,
+      .wait {
+        display: none;
+      }
+      #torch:checked ~ .torch,
+      #ling:checked ~ .ling,
+      #pi:checked ~ .pi,
+      .plan-details:has(#pi:checked) .wait,
+      .plan-grid:not(:has(.dataset :checked)) .zero {
+        display: block;
+      }
+      .plan-details p {
+        font-size: 15px;
+        min-height: 48px;
+      }
+      .plan-details .pi {
+        color: #905214;
+      }
+      .split {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        font-size: 14px;
+        color: var(--muted);
+        margin: 14px 0 12px;
+        border-top: 1px solid var(--line);
+        padding-top: 12px;
+      }
+      .split b {
+        display: block;
+        font-size: 28px;
+        color: var(--ink);
+      }
+      .split .train::after {
+        content: counter(training) " 条";
+      }
+      .split .validation::after {
+        content: counter(validation) " 条";
+      }
+      .plan-details .note {
+        font-size: 13px;
+      }
+      .download-action,
+      .wait,
+      .zero {
+        width: 100%;
+        text-align: center;
+        font-size: 15px;
+        margin-top: 16px;
+        padding: 10px;
+        border-radius: 7px;
+      }
+      .wait,
+      .zero {
+        background: #edf1f6;
+        color: #53617c;
+      }
+      .plan-grid:not(:has(.dataset :checked)) .download-action,
+      .plan-grid:not(:has(.dataset :checked)) .wait,
+      .plan-details:has(#pi:checked) .download-action {
+        display: none;
+      }
+      .deliveries {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 18px;
+      }
+      .deliveries article {
+        padding: 20px;
+      }
+      .deliveries h3 {
+        font-size: 20px;
+        margin-bottom: 7px;
+      }
+      .deliveries p,
+      .terminal p {
+        font-size: 16px;
+      }
+      .terminal {
+        display: grid;
+        grid-template-columns: 1.35fr 1fr;
+        gap: 22px;
+        align-items: center;
+      }
+      .terminal pre {
+        border-radius: 12px;
+        padding: 21px;
+        background: #102344;
+        color: #f3f7ff;
+        margin: 0;
+        line-height: 1.6;
+        overflow: auto;
+        min-width: 0;
+      }
+      .terminal pre span {
+        color: #72e6c4;
+      }
+      .terminal h3 {
+        font-size: 20px;
+      }
+      .terminal p + p {
+        margin-top: 11px;
+      }
+      @media screen and (max-width: 1150px) {
+        .plan-grid,
+        .terminal {
+          grid-template-columns: 1fr;
+        }
+      }
+      @media screen and (max-width: 760px) {
+        .dataset {
+          grid-template-columns: 18px 58px 1fr;
+          gap: 8px;
+          padding: 11px;
+        }
+        .dataset img {
+          width: 58px;
+          height: 42px;
+        }
+        .dataset span:nth-last-child(2),
+        .dataset em {
+          grid-column: 3;
+          text-align: left;
+        }
+        .dataset span:nth-last-child(2) small {
+          display: inline;
+          margin-left: 12px;
+        }
+        .deliveries {
+          grid-template-columns: 1fr;
+        }
+        .choices h3 {
+          flex-wrap: wrap;
+          gap: 6px;
+        }
+        #workspace h1,
+        #download h2 {
+          font-size: 27px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <section id="workspace">
+        <header>
+          <span><b>PI-LAS</b> 工作台 &nbsp; / &nbsp; 数据训练 API</span
+          ><span>01 / 04</span>
+        </header>
+        <div class="spread">
+          <div>
+            <h1>数据训练 API</h1>
+            <p>选择数据集，下载 Python SDK，在自己的训练机上接入模型。</p>
+          </div>
+          <a class="hero-action" href="#download">↓ &nbsp; 下载 Python SDK</a>
+        </div>
+        <div class="plan-grid">
+          <div class="choices">
+            <h3>
+              选择数据集
+              <span>SO-101 &nbsp; · &nbsp; 双机位 &nbsp; · &nbsp; 30 FPS</span>
+            </h3>
+            <label class="dataset" style="--count: 2936"
+              ><input type="checkbox" checked /><img
+                src="vla-frames/front-150.jpg"
+                alt=""
+              /><span
+                ><strong>蓝色方块入盒</strong><small>原始录制 · v1</small></span
+              ><span>8 条示范<small>2,936 帧</small></span
+              ><em>6 维动作</em></label
+            >
+            <label class="dataset" style="--count: 2244"
+              ><input type="checkbox" /><img
+                src="vla-frames/task-2.jpg"
+                alt=""
+              /><span
+                ><strong>翻开耳机盒</strong><small>原始录制 · v1</small></span
+              ><span>8 条示范<small>2,244 帧</small></span
+              ><em>6 维动作</em></label
+            >
+            <label class="dataset" style="--count: 3646"
+              ><input type="checkbox" checked /><img
+                src="vla-frames/task-3.jpg"
+                alt=""
+              /><span
+                ><strong>放笔入杯</strong><small>原始录制 · v1</small></span
+              ><span>8 条示范<small>3,646 帧</small></span
+              ><em>6 维动作</em></label
+            >
+            <label class="dataset" style="--count: 3112"
+              ><input type="checkbox" /><img
+                src="vla-frames/task-4.jpg"
+                alt=""
+              /><span><strong>推盒</strong><small>原始录制 · v1</small></span
+              ><span>8 条示范<small>3,112 帧</small></span
+              ><em>6 维动作</em></label
+            >
+            <div class="total">已选 &nbsp;</div>
+          </div>
+          <div class="plan-details">
+            <h3>对接训练模型</h3>
+            <input type="radio" name="model" id="torch" checked /><input
+              type="radio"
+              name="model"
+              id="ling"
+            /><input type="radio" name="model" id="pi" />
+            <div class="model-tabs">
+              <label for="torch">PyTorch</label
+              ><label for="ling">LingBot-VLA</label><label for="pi">π0.7</label>
+            </div>
+            <p class="template torch">
+              在训练脚本中用 DataLoader
+              读取双机位图像、任务指令、状态和连续动作。
+            </p>
+            <p class="template ling">
+              准备本地 V3
+              目录、机器人配置与训练集统计。模板须通过离线试训后开放。
+            </p>
+            <p class="template pi">
+              等待确认训练器、权重和动作编码。可先使用通用 Python
+              接口核对原始样本。
+            </p>
+            <div class="split">
+              <div>训练集<b class="train"></b></div>
+              <div>验证集<b class="validation"></b></div>
+            </div>
+            <p class="note">
+              示例按每个任务 6 条训练、2
+              条验证划分。实际生成前还会检查重复示范与控制语义。
+            </p>
+            <a class="download-action" href="#download">预览训练接入包 →</a
+            ><span class="wait">π0.7 暂未适配</span
+            ><span class="zero">请先选择数据集</span>
+          </div>
+        </div>
+        <div class="loop">
+          <b>快速接入</b>
+          <p>
+            选择版本 → 核对样本 → 下载接入包和所需数据 →
+            在训练机上读取第一批样本
+          </p>
+        </div>
+        <footer>
+          <span
+            >交互评审稿 · 可以多选数据或切换模板。下载操作仅展示内容，不会安装
+            SDK 或提交训练。</span
+          ><a href="#sample" class="screen">查看同步实录 ↓</a
+          ><span>实录 © lsalomme · CC BY 4.0</span>
+        </footer>
+      </section>
+      <section id="download">
+        <header>
+          <span><b>PI-LAS</b> 数据训练 API &nbsp; / &nbsp; 快速接入</span
+          ><span>02 / 04</span>
+        </header>
+        <div>
+          <h2>训练机需要下载什么？</h2>
+          <p>
+            SDK
+            按版本安装一次。每次选好数据后，只更新接入包和本地缺少的数据文件。
+          </p>
+        </div>
+        <div class="deliveries">
+          <article>
+            <span class="tag">01 &nbsp; SDK</span>
+            <h3>Python 安装包</h3>
+            <p>
+              包含版本化
+              wheel、校验摘要和安装说明。断网环境另选对应平台的依赖包。
+            </p>
+          </article>
+          <article>
+            <span class="tag">02 &nbsp; PLAN</span>
+            <h3>本次训练接入包</h3>
+            <p>
+              包含
+              plan.json、检查脚本和模型配置示例。记录具体版本和划分，不含凭证。
+            </p>
+          </article>
+          <article>
+            <span class="tag">03 &nbsp; DATA</span>
+            <h3>LeRobot V3 数据</h3>
+            <p>
+              按来源分别下载，保留视频、轨迹与索引。已有相同版本时直接指定挂载目录。
+            </p>
+          </article>
+        </div>
+        <div class="terminal">
+          <pre><code><span># 拟议 Python 接口 · 读取本次选择</span>
+from pilas_dataset import TrainingPlan
+
+with TrainingPlan.open(
+    "plan.json", root="./data"
+) as plan:
+    train = plan.windows(split="train")
+    sample = train[0]
+    print(sample.actions.shape)</code></pre>
+          <div>
+            <h3>先检查一批，再开始微调</h3>
+            <p>
+              运行接入包中的
+              check_data.py，核对版本、来源、时间戳和实际输入形状。
+            </p>
+            <p>
+              以 SO-101 为例，预测 16 步动作，每步 6 维，样本的动作形状应为 (16,
+              6)。
+            </p>
+            <p>
+              检查通过后，使用自己的模型权重和训练命令。数据、计算与检查点均留在本地。
+            </p>
+          </div>
+        </div>
+        <footer>
+          <span>接口与文件名为设计示例，当前不提供实际 SDK 下载。</span
+          ><a class="screen" href="#workspace">返回选择数据集 ↑</a
+          ><a class="screen" href="#overview">查看对接架构 ↓</a>
+        </footer>
+      </section>
+
+      <section id="overview">
+        <header>
+          <span><b>PI-LAS</b> 数据训练 API · 训练机架构</span
+          ><span>03 / 04</span>
+        </header>
+        <div>
+          <h1>从 LeRobot V3 到机器人策略训练</h1>
+          <p>
+            训练机用同一套 SDK 读取已下载的数据。自研脚本直接取样，已有 V3
+            读取器的模型可以复用本地目录。
+          </p>
+        </div>
+        <div class="flow">
+          <article class="source">
+            <span class="tag">01 &nbsp; 已有交付</span>
+            <h3>标准数据集</h3>
+            <img
+              src="vla-frames/front-150.jpg"
+              alt="SO-101 从桌面抓起蓝色方块"
+            />
+            <p>
+              双机位视频、任务指令、关节状态与控制指令，附带动作分段和质检标注。
+            </p>
+          </article>
+          <div class="arrow" aria-hidden="true">→</div>
+          <article class="sdk">
+            <span class="tag">02 &nbsp; 建议先做</span>
+            <h3>Dataset Python SDK</h3>
+            <div>
+              <strong>核对导出目录</strong>
+              <p>校验完成清单，恢复多来源示范顺序。</p>
+            </div>
+            <div>
+              <strong>按帧读取</strong>
+              <p>按时间对齐图像、语言、状态与动作。</p>
+            </div>
+            <div>
+              <strong>准备训练样本</strong>
+              <p>按完整示范划分数据，生成动作窗口或模型需要的本地目录。</p>
+            </div>
+          </article>
+          <div class="arrow" aria-hidden="true">→</div>
+          <div class="routes">
+            <div class="route">
+              <span class="tag">A &nbsp; 返回样本</span>
+              <h3>自研 VLA 训练脚本</h3>
+              <p>
+                直接按索引取样，交给 DataLoader
+                组批。模型侧负责分词、图像处理与动作编码。
+              </p>
+            </div>
+            <div class="route">
+              <span class="tag">B &nbsp; 返回目录与配置</span>
+              <h3>灵波 LingBot-VLA</h3>
+              <p>
+                复用本地 V3 读取器，提供机器人特征映射、训练集统计和训练路径。
+              </p>
+            </div>
+          </div>
+        </div>
+        <div class="loop">
+          <b>训练机 · 本地执行</b>
+          <p>
+            读出一批样本 → 在自有 GPU 上微调 → 回载策略并评测 →
+            将失败片段送回复核或补采
+          </p>
+        </div>
+        <footer>
+          <span
+            >π0.7
+            待确认训练接口与可用权重，暂不开放训练。图中为拟议接入方式。</span
+          ><a class="screen" href="#sample">查看一帧真实样本 ↓</a
+          ><span>实录 © lsalomme · CC BY 4.0</span>
+        </footer>
+      </section>
+      <section id="sample">
+        <header>
+          <span><b>PI-LAS</b> 训练样本示例 · SO-101</span><span>04 / 04</span>
+        </header>
+        <div>
+          <h2>同一帧里，机器人看到了什么、要做什么？</h2>
+          <p>
+            任务指令 &nbsp; Place the blue cube in the box &nbsp; / &nbsp;
+            把蓝色方块放进盒子
+          </p>
+        </div>
+        <div class="frames" role="group" aria-label="切换实录帧">
+          <input type="radio" name="frame" id="f90" />
+          <input type="radio" name="frame" id="f150" checked />
+          <input type="radio" name="frame" id="f235" />
+          <div class="spread">
+            <strong
+              >Episode 0 &nbsp; · &nbsp; 324 帧 &nbsp; · &nbsp; 30 FPS</strong
+            >
+            <nav aria-label="示范中的三个时刻">
+              <label for="f90">90 帧 · 接近</label
+              ><label for="f150">150 帧 · 抓取</label
+              ><label for="f235">235 帧 · 放下</label>
+            </nav>
+          </div>
+          <div class="shot s90">
+            <figure>
+              <img src="vla-frames/front-90.jpg" alt="正面视角，夹爪接近蓝块" />
+              <figcaption>front</figcaption>
+            </figure>
+            <figure>
+              <img src="vla-frames/wrist-90.jpg" alt="腕部视角，第 90 帧" />
+              <figcaption>wrist</figcaption>
+            </figure>
+            <div class="info">
+              <strong>第 90 帧 &nbsp; / &nbsp; 3.00 秒</strong>
+              <div class="values">
+                <div>夹爪实测值<b>24.55</b></div>
+                <div>夹爪目标值<b>26.19</b></div>
+              </div>
+              <p>夹爪已张开，正向蓝块靠近。</p>
+            </div>
+          </div>
+          <div class="shot s150">
+            <figure>
+              <img
+                src="vla-frames/front-150.jpg"
+                alt="正面视角，夹爪抓住蓝块"
+              />
+              <figcaption>front</figcaption>
+            </figure>
+            <figure>
+              <img src="vla-frames/wrist-150.jpg" alt="腕部视角，第 150 帧" />
+              <figcaption>wrist</figcaption>
+            </figure>
+            <div class="info">
+              <strong>第 150 帧 &nbsp; / &nbsp; 5.00 秒</strong>
+              <div class="values">
+                <div>夹爪实测值<b>13.35</b></div>
+                <div>夹爪目标值<b>2.67</b></div>
+              </div>
+              <p>蓝块挡住夹爪闭合，实测开度和控制目标出现差异。</p>
+            </div>
+          </div>
+          <div class="shot s235">
+            <figure>
+              <img
+                src="vla-frames/front-235.jpg"
+                alt="正面视角，蓝块已在盒内"
+              />
+              <figcaption>front</figcaption>
+            </figure>
+            <figure>
+              <img src="vla-frames/wrist-235.jpg" alt="腕部视角，第 235 帧" />
+              <figcaption>wrist</figcaption>
+            </figure>
+            <div class="info">
+              <strong>第 235 帧 &nbsp; / &nbsp; 7.83 秒</strong>
+              <div class="values">
+                <div>夹爪实测值<b>16.32</b></div>
+                <div>夹爪目标值<b>7.76</b></div>
+              </div>
+              <p>动作分段说明任务进展，具体控制量仍由轨迹提供。</p>
+            </div>
+          </div>
+          <div class="tape">
+            <span>接触前</span><span>人工标记抓取</span><span>松开后</span>
+          </div>
+          <p class="note">
+            抓取区间为第 130 至 213
+            帧。上方数值取自状态与动作向量的第六维，沿用记录刻度。语言和动作段可辅助理解，不能代替控制指令。
+          </p>
+        </div>
+        <div class="loop">
+          <b>一次取样示例</b>
+          <p>
+            以第 150 帧为起点，输入双机位图像、任务指令与 6 维状态，学习第
+            150–165 帧的 16 × 6 个动作值。窗口长度由训练模板决定。
+          </p>
+        </div>
+        <footer>
+          <span
+            >来源为
+            <a
+              href="https://github.com/sunqirui1987/pi-las/releases/tag/test-data-v1"
+              >PI-LAS 公开样例</a
+            >
+            · lsalomme ·
+            <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>
+            · 原片经转码与抽帧，显示值保留两位小数。</span
+          ><a class="screen" href="#workspace">回到数据训练 API ↑</a>
+        </footer>
+      </section>
+    </main>
+  </body>
+</html>

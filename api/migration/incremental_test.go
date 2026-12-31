@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/logging"
@@ -316,5 +317,169 @@ func TestBatchUpgrade(t *testing.T) {
 	}
 	if migration.Apply(ctx, db) == nil || db.Migrator().HasTable(&entity.DatasetPartition{}) {
 		t.Fatal("不得自动修复未知的残缺结构")
+	}
+}
+
+// TestTrainingUpgrade 从完整批次结构增量建立计划表，网关检查不会隐式补表。
+func TestTrainingUpgrade(t *testing.T) {
+	ctx := t.Context()
+	db := testdb.Open(t).WithContext(ctx)
+	if err := migration.Apply(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrator().DropTable(&entity.TrainingPlan{}); err != nil {
+		t.Fatal(err)
+	}
+	if migration.Check(ctx, db) == nil {
+		t.Fatal("启动应拒绝缺失的计划表")
+	}
+	for range 2 {
+		if err := migration.Apply(ctx, db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := migration.Check(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// previousTraining 仅用于还原带有专用训练凭证的来源结构。
+type previousTraining struct {
+	entity.TrainingPlan
+	AccessDigest *string    `gorm:"column:access_digest;type:char(64)"`
+	ExpiresAt    *time.Time `gorm:"column:expires_at;type:timestamptz"`
+}
+
+// TestTrainingAccessUpgrade 确认升级旧发布保留记录，且不会默认为旧发布发放训练机授权。
+func TestTrainingAccessUpgrade(t *testing.T) {
+	ctx := t.Context()
+	db := testdb.Open(t).WithContext(ctx)
+	if err := migration.Apply(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	row := entity.TrainingPlan{
+		WorkspaceID: "workspace", ID: "saved", Subject: "owner", Manifest: []byte(`{"version":1}`),
+	}
+	if err := db.Create(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrator().DropColumn(&entity.TrainingPlan{}, "APIKeyID"); err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"AccessDigest", "ExpiresAt"} {
+		if err := db.Migrator().AddColumn(&previousTraining{}, field); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := migration.Apply(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	var got entity.TrainingPlan
+	if err := db.Where("workspace_id = ? AND id = ?", row.WorkspaceID, row.ID).Take(&got).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got.Subject != row.Subject || got.APIKeyID != nil || !bytes.Contains(got.Manifest, []byte("version")) || db.Migrator().HasColumn(&previousTraining{}, "AccessDigest") || db.Migrator().HasColumn(&previousTraining{}, "ExpiresAt") {
+		t.Fatal("旧发布被改写或自动授权")
+	}
+}
+
+// previousCapture 恢复历史采集授权列与工作台内唯一索引，仅用于迁移测试。
+type previousCapture struct {
+	WorkspaceID string `gorm:"column:workspace_id;type:text;uniqueIndex:pilas_capture_token,priority:1"`
+	Digest      string `gorm:"column:digest;type:text;not null;uniqueIndex:pilas_capture_token,priority:2"`
+}
+
+// TableName 指向真实迁移表，避免在测试中用原始 SQL 修改结构。
+func (previousCapture) TableName() string {
+	return "pilas_captures"
+}
+
+// TestCaptureKeyUpgrade 验证迁移移除旧摘要和索引，已有录制不会自动开放给任意 Key。
+func TestCaptureKeyUpgrade(t *testing.T) {
+	ctx := t.Context()
+	db := testdb.Open(t).WithContext(ctx)
+	if err := migration.Apply(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	m := db.Migrator()
+	if err := m.DropColumn(&entity.Capture{}, "APIKeyID"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.AddColumn(&previousCapture{}, "Digest"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.CreateIndex(&previousCapture{}, "pilas_capture_token"); err != nil {
+		t.Fatal(err)
+	}
+	user := entity.User{ID: "sender", Email: "key@example.test", Role: "user", PasswordHash: []byte("test")}
+	if err := db.Create(&user).Error; err != nil {
+		t.Fatal(err)
+	}
+	row := map[string]any{
+		"workspace_id": domain.WorkspaceID,
+		"id":           "rec_kept",
+		"owner":        user.ID,
+		"name":         "未完成录制",
+		"digest":       "test",
+		"state":        "WAITING",
+		"capture_id":   "",
+		"parts":        0,
+		"bytes":        0,
+		"created_at":   time.Now(),
+		"expires_at":   time.Now().Add(time.Hour),
+	}
+	if err := db.Model(&entity.Capture{}).Create(row).Error; err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := migration.Apply(ctx, db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var kept entity.Capture
+	if err := db.Where("workspace_id = ? AND id = ?", domain.WorkspaceID, "rec_kept").Take(&kept).Error; err != nil {
+		t.Fatal(err)
+	}
+	if kept.APIKeyID != nil || kept.Owner != user.ID || m.HasColumn(&previousCapture{}, "Digest") || m.HasIndex(&previousCapture{}, "pilas_capture_token") {
+		t.Fatal("原录制授权未正确迁移")
+	}
+}
+
+// TestClientKeyUpgrade 验证原摘要完整保留，半升级结构拒绝迁移，重复执行不改写记录。
+func TestClientKeyUpgrade(t *testing.T) {
+	ctx := t.Context()
+	db := testdb.Open(t).WithContext(ctx)
+	if err := migration.Apply(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	row := entity.ClientToken{
+		ID:          "client",
+		WorkspaceID: domain.WorkspaceID,
+		Digest:      strings.Repeat("a", 64),
+		Name:        "采集",
+	}
+	if err := db.Create(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrator().DropColumn(&row, "SecretCipher"); err != nil {
+		t.Fatal(err)
+	}
+	if migration.Apply(ctx, db) == nil || db.Migrator().HasColumn(&row, "SecretCipher") {
+		t.Fatal("不应自动修复残缺结构")
+	}
+	if err := db.Migrator().DropColumn(&row, "Owner"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := migration.Apply(ctx, db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var kept entity.ClientToken
+	if err := db.Where("workspace_id = ? AND id = ?", row.WorkspaceID, row.ID).Take(&kept).Error; err != nil {
+		t.Fatal(err)
+	}
+	if kept.Digest != row.Digest || kept.Owner != "" || kept.SecretCipher != nil {
+		t.Fatal("旧 Key 的认证摘要或展示信息不正确")
 	}
 }

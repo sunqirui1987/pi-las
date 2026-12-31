@@ -1,4 +1,6 @@
 /** 成员创建采集授权、监看实际回执、下载和登记原件。 */
+import { KeyDialog } from "../api-keys/key-dialog";
+import { KeyPicker } from "../api-keys/key-picker";
 import { useState } from "react";
 import { ReceiverDialog } from "./receiver-dialog";
 import Link from "next/link";
@@ -7,7 +9,11 @@ import {
   recordingDuration,
 } from "../../components/recording-time";
 import { Terminal, Download, Radio, KeyRound, RefreshCw } from "lucide-react";
-import { recordingURL, type Recording } from "../../adapters/capture/captures";
+import {
+  bindRecordingKey,
+  recordingURL,
+  type Recording,
+} from "../../adapters/capture/captures";
 import { CodeBlock } from "../../components/code-block";
 import { ConfirmDialog } from "../../components/confirm-dialog";
 import { Modal } from "../../components/modal";
@@ -90,7 +96,9 @@ export function Recordings({
     controlling,
     intent,
     name,
-    secret,
+    keyID,
+    selectKey,
+    recordingID,
     error,
     busy,
     open,
@@ -98,6 +106,7 @@ export function Recordings({
     submit,
     remove,
   } = useRecordings();
+  const [binding, setBinding] = useState<Recording>();
   const [launching, setLaunching] = useState(false);
   const [filters, setFilters] = useState({ ros: "全部", api: "全部" });
   const mode = ros ? "ros" : "api";
@@ -120,10 +129,10 @@ export function Recordings({
     "登记后，工作台成员可以预览、下载这份数据集，并在工作流中选择它。";
   let confirm = "确认登记";
   if (creating) {
-    title = "创建上传凭证";
+    title = "新建上传录制";
     description =
-      "每个凭证仅用于一条录制，24 小时有效。每条上限 4096 片、256 MiB。";
-    confirm = "生成设备凭证";
+      "用所选 API Key 上传，录制窗口为 24 小时。每条上限 4096 片、256 MiB。";
+    confirm = "创建录制";
   }
   return (
     <>
@@ -181,12 +190,12 @@ export function Recordings({
           </h2>
           <ol className="upload-steps">
             <li>
-              <strong>创建凭证</strong>
-              <p>每条录制单独授权，24 小时有效。</p>
+              <strong>创建录制</strong>
+              <p>选择已有的工作台 API Key，24 小时内上传。</p>
             </li>
             <li>
               <strong>在设备端上传</strong>
-              <p>复制下方 Python 示例，填入凭证并运行。</p>
+              <p>在设备上设置环境变量并运行 Python 示例。</p>
             </li>
             <li>
               <strong>登记数据集</strong>
@@ -201,7 +210,7 @@ export function Recordings({
               open({ kind: "create" });
             }}
           >
-            创建上传凭证
+            新建上传录制
           </button>
         </section>
       )}
@@ -266,10 +275,23 @@ export function Recordings({
               <p>
                 {ros
                   ? "暂无 ROS 2 录制。启动接收器后，进度会显示在这里。"
-                  : "暂无 API 录制。创建凭证后，在这里查看设备上传进度。"}
+                  : "暂无 API 录制。创建录制后，在这里查看设备上传进度。"}
               </p>
             )}
           </div>
+        )}
+        {binding && (
+          <KeyDialog
+            upload
+            id={binding.id}
+            current={binding.api_key_id}
+            bind={bindRecordingKey}
+            close={() => setBinding(undefined)}
+            refresh={() => {
+              setBinding(undefined);
+              list.refresh();
+            }}
+          />
         )}
         {visible?.map((row) => (
           <div className="capture-recording" key={row.id}>
@@ -285,6 +307,12 @@ export function Recordings({
                   (row.state === "WAITING" ? "等待设备上报" : "未提供设备")}
                 {row.recorded_at && " · " + recordingTime(row.recorded_at)}
               </p>
+              {!ros && (
+                <p className="muted">
+                  录制编号 <code>{row.id}</code>
+                  {row.api_key_id && " · Key " + row.api_key_id.slice(-8)}
+                </p>
+              )}
               {ros && row.topics?.length ? (
                 <details className="receiver-topics">
                   <summary>订阅话题（{row.topics.length}）</summary>
@@ -310,6 +338,11 @@ export function Recordings({
               {stateLabel(row)}
             </span>
             <div className="capture-row">
+              {!row.managed && ["WAITING", "RECEIVING"].includes(row.state) && (
+                <button onClick={() => setBinding(row)}>
+                  {row.api_key_id ? "更换 API Key" : "关联 API Key"}
+                </button>
+              )}
               {row.managed && row.state === "RECEIVING" && (
                 <button
                   type="button"
@@ -372,24 +405,25 @@ export function Recordings({
         )}
         {intent && intent.kind !== "delete" && (
           <Modal
-            title={secret ? "保存设备凭证" : title}
+            title={recordingID ? "录制已创建" : title}
             busy={busy}
             onClose={() => open()}
             description={description}
           >
-            {secret ? (
+            {recordingID ? (
               <>
                 <p>
-                  凭证仅显示这一次。请保存在采集端，勿写入代码、聊天或日志。
+                  将下方录制编号设为 PILAS_RECORDING_ID，将关联的 API Key
+                  通过密钥管理工具注入 PILAS_API_KEY。
                 </p>
                 <CodeBlock
-                  language="CAPTURE_TOKEN"
-                  label="复制设备凭证"
-                  code={secret}
+                  language="PILAS_RECORDING_ID"
+                  label="复制录制编号"
+                  code={recordingID}
                 />
                 <div className="modal-actions">
                   <button className="primary" onClick={() => open()}>
-                    已保存凭证
+                    知道了
                   </button>
                 </div>
               </>
@@ -413,6 +447,13 @@ export function Recordings({
                     placeholder="例如：装配台 03 · 抓取测试"
                   />
                 </label>
+                {creating && (
+                  <KeyPicker
+                    value={keyID}
+                    onChange={selectKey}
+                    disabled={busy}
+                  />
+                )}
                 {error && <Feedback kind="error">{error}</Feedback>}
                 <div className="modal-actions">
                   <button type="button" disabled={busy} onClick={() => open()}>
@@ -421,7 +462,7 @@ export function Recordings({
                   <button
                     className="primary"
                     type="submit"
-                    disabled={busy || !name.trim()}
+                    disabled={busy || !name.trim() || (creating && !keyID)}
                   >
                     {confirm}
                   </button>

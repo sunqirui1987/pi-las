@@ -30,6 +30,7 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/operatortask"
 	"github.com/sunqirui1987/pi-las/api/service/taskcenter"
 	"github.com/sunqirui1987/pi-las/api/service/taskqueue"
+	"github.com/sunqirui1987/pi-las/api/service/training"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
 	flowrun "github.com/sunqirui1987/pi-las/api/service/workflow/run"
 	"github.com/sunqirui1987/pi-las/api/service/worknode"
@@ -77,6 +78,14 @@ func Run(ctx context.Context, configPath string, force, dev bool) (err error) {
 	logger.InfoContext(ctx, "gateway.database_ready")
 	database := store.NewDatabase(db)
 	tokens := store.NewClientTokenRepository(database)
+	clientKey, err := credentialKey(configPath, clientKeyFile)
+	if err != nil {
+		return gatewayFailure(err, "load_client_key", "credential_key_unavailable", err.Error())
+	}
+	tokenService, err := admin.NewClientTokenService(tokens, clientKey)
+	if err != nil {
+		return gatewayFailure(err, "configure_client_keys", "assembly_failed", "")
+	}
 	authenticator := auth.NewClientAuthenticator(tokens)
 	accountRepository := store.NewAccountRepository(database)
 	accounts := account.NewAccountService(accountRepository)
@@ -126,7 +135,7 @@ func Run(ctx context.Context, configPath string, force, dev bool) (err error) {
 	}
 	objects := kodo.NewClient(grants)
 	writer := kodo.NewResultWriter(grants)
-	recordings := capture.NewService(captures, writer, cfg.ROS2.DomainID)
+	recordings := capture.NewService(captures, writer, tokens, cfg.ROS2.DomainID)
 	repository := store.NewDatasetRepository(database)
 	datasets := dataset.NewDatasetService(repository, objects, writer, recordings)
 	datasetHandler := handler.NewDatasetHandler(datasets, receipts)
@@ -142,13 +151,13 @@ func Run(ctx context.Context, configPath string, force, dev bool) (err error) {
 	connections := admin.NewConnectionService(grants, modelConnections, lake, kodo.NewRegionResolver())
 	routes := router.Handlers{
 		Connections:   handler.NewConnectionHandler(connections),
-		Tokens:        handler.NewClientTokenHandler(admin.NewClientTokenService(tokens)),
+		Tokens:        handler.NewClientTokenHandler(tokenService),
 		Accounts:      accountHandler,
 		OperatorTasks: handler.NewOperatorTaskHandler(tasks, receipts),
 		TaskCenter:    handler.NewTaskCenterHandler(taskcenter.NewService(store.NewTaskCenterRepository(database), taskCatalog), receipts),
 		Datasets:      datasetHandler,
+		Training:      handler.NewTrainingHandler(training.NewTrainingService(store.NewTrainingRepository(database), datasets, accounts, tokens), receipts),
 		Batches:       handler.NewBatchHandler(batches, receipts),
-		Devices:       captures,
 		Captures:      handler.NewCaptureHandler(recordings, datasets, receipts),
 		Workflows:     handler.NewWorkflowHandler(flows, nodes, runs, receipts),
 	}

@@ -3,6 +3,7 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
@@ -39,4 +40,24 @@ func (a *ClientAuthenticator) Authenticate(ctx context.Context, token string) (I
 // InvalidClientToken 返回统一的无效凭证响应。
 func InvalidClientToken() error {
 	return domain.Problem("UNAUTHENTICATED", "", "请提供有效的访问凭证")
+}
+
+// KeyResolver 在成员关联资源时复用工作台的有效 Key 查询。
+type KeyResolver interface {
+	// ResolveToken 只按工作台和公开编号查询，写事务内与撤销互斥。
+	ResolveToken(context.Context, string, string) (Identity, error)
+}
+
+// CheckKey 在控制台写事务内检查 Key 所属工作台，不解析或接收明文。
+func CheckKey(ctx context.Context, keys KeyResolver, actor Identity, id string) error {
+	invalid := domain.Problem("INVALID_INPUT", "api_key_id", "请选择当前工作台有效的 API Key")
+	if id == "" || len(id) > 128 || strings.TrimSpace(id) != id {
+		return invalid
+	}
+	_, err := keys.ResolveToken(ctx, id, actor.WorkspaceID)
+	var problem *domain.Error
+	if errors.As(err, &problem) && problem.Code == "UNAUTHENTICATED" {
+		return invalid
+	}
+	return err
 }

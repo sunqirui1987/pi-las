@@ -1,0 +1,725 @@
+/* 发布训练采用单步工作区。表格在自己的区域滚动，保留底部决策和翻页操作。 */
+.training-page,
+.training-panel,
+.training-panel fieldset,
+.training-profile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.15rem;
+  min-width: 0;
+}
+.training-page {
+  width: min(100%, 62rem);
+  margin-inline: auto;
+  gap: 1.6rem;
+}
+.training-page p,
+.training-page li {
+  margin: 0;
+  line-height: 1.65;
+}
+.training-page .muted,
+.training-profile,
+.training-page small,
+.training-page details a {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.training-page h2,
+.training-page button,
+.training-tools,
+.training-foot,
+.training-check,
+.training-pager,
+.training-choice,
+.training-settings summary,
+.training-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.training-tools,
+.training-foot,
+.training-heading {
+  flex-wrap: wrap;
+}
+.training-page button {
+  font-size: 0.875rem;
+  min-height: 2.25rem;
+  justify-content: center;
+}
+.training-tools button,
+.training-pager button,
+.training-foot button:not(.primary) {
+  background: transparent;
+  border-color: var(--border);
+}
+.training-page h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+.training-page a:hover {
+  text-decoration: underline;
+}
+.training-steps {
+  display: flex;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.training-steps li {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.training-steps li:not(:last-child) {
+  flex: 1;
+}
+.training-steps li:not(:last-child)::after {
+  content: "";
+  height: 1px;
+  background: var(--border-strong);
+  flex: 1;
+  margin: 0 1rem 0 0.5rem;
+}
+.training-steps span {
+  height: 1.65rem;
+  width: 1.65rem;
+  font-size: 0.8rem;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  font-variant-numeric: tabular-nums;
+}
+.training-steps li[aria-current] {
+  color: var(--text);
+  font-weight: 600;
+}
+.training-steps li[aria-current] span {
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
+  color: var(--on-accent);
+}
+.training-steps li[data-done="true"] span {
+  color: var(--success);
+  border-color: var(--success-soft);
+  background: var(--success-soft);
+}
+.training-page .table-scroll {
+  max-height: clamp(14rem, calc(100dvh - 25rem), 33rem);
+  border-radius: 0;
+}
+.training-page th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.training-page .collection-table tr[data-selected="true"] {
+  background: color-mix(in srgb, var(--success) 7%, var(--ground));
+}
+.training-page .collection-table td:first-child {
+  white-space: normal;
+  min-width: 15rem;
+  overflow-wrap: anywhere;
+}
+.training-page .collection-table td:not(:first-child) {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.training-page .collection-table td:last-child,
+.training-page .collection-table th:last-child {
+  text-align: right;
+}
+.training-check {
+  cursor: pointer;
+  line-height: 1.5;
+  font-size: 0.875rem;
+}
+.training-check input,
+.training-templates input {
+  min-height: 0;
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: var(--success);
+  flex: none;
+}
+.training-foot,
+.training-heading {
+  justify-content: space-between;
+}
+.training-foot {
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+.training-page .collection .training-foot {
+  padding: 0.85rem 1rem;
+}
+.training-panel {
+  padding: clamp(1rem, 2vw, 1.8rem);
+}
+.training-panel fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.training-templates {
+  display: grid;
+  gap: 0.85rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.training-templates label {
+  display: grid;
+  cursor: pointer;
+  align-content: start;
+  border-radius: 0.65rem;
+  padding: 1.15rem;
+  border: 1px solid var(--border-strong);
+  gap: 0.7rem;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+}
+.training-templates label:hover {
+  background: var(--surface-raised);
+}
+.training-templates label[data-selected="true"] {
+  border-color: var(--success);
+  background: color-mix(in srgb, var(--success) 6%, var(--ground));
+}
+.training-templates input {
+  grid-column: 2;
+  grid-row: 1;
+}
+.training-templates span {
+  grid-column: 1/-1;
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.6;
+}
+.training-page details {
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.training-page summary {
+  cursor: pointer;
+  color: var(--text);
+  line-height: 1.6;
+}
+.training-page details[open] > * + * {
+  margin-top: 0.8rem;
+}
+.training-settings,
+.training-panel > details,
+.training-profile details {
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--control-radius);
+}
+.training-settings summary span {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.825rem;
+}
+.training-settings summary::after {
+  content: "";
+  width: 0.4rem;
+  height: 0.4rem;
+  border-right: 1.5px solid var(--muted);
+  border-bottom: 1.5px solid var(--muted);
+  transform: rotate(45deg);
+  margin: 0 0.2rem 0.2rem;
+}
+.training-settings[open] summary::after {
+  transform: rotate(225deg);
+  margin-top: 0.3rem;
+}
+.training-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+.training-fields input,
+.training-fields select {
+  width: 100%;
+  min-width: 0;
+}
+.training-choice {
+  font-size: 0.85rem;
+}
+.training-choice button {
+  margin-left: auto;
+  min-height: 1.75rem;
+  padding: 0.3rem;
+}
+.training-selection[open] {
+  width: 100%;
+}
+.training-summary {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 1rem;
+  padding: 1.15rem;
+  border-radius: var(--control-radius);
+  background: var(--surface-raised);
+}
+.training-summary span {
+  display: grid;
+  gap: 0.45rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.training-summary strong {
+  font-size: 1.05rem;
+  color: var(--text);
+}
+.training-profile {
+  gap: 0.5rem;
+}
+
+.training-panel h2[role="status"] svg {
+  color: var(--success);
+}
+
+.training-page :focus-visible {
+  outline: 2px solid var(--active);
+  outline-offset: 3px;
+}
+@media (max-width: 820px) {
+  .training-templates {
+    grid-template-columns: 1fr;
+  }
+  .training-summary {
+    grid-template-columns: 1fr 1fr;
+  }
+  .training-steps li {
+    flex-direction: column;
+    gap: 0.35rem;
+    font-size: 0.79rem;
+    flex: 1;
+  }
+  .training-steps li:not(:last-child)::after {
+    display: none;
+  }
+}
+@media (max-width: 620px) {
+  .training-page {
+    gap: 1.1rem;
+  }
+  .training-page .collection .training-foot {
+    padding: 0.8rem;
+  }
+  .training-pager {
+    gap: 0.35rem;
+  }
+  .training-pager button {
+    padding: 0.35rem;
+  }
+  .training-page .table-scroll {
+    max-height: clamp(12rem, calc(100dvh - 31rem), 22rem);
+  }
+  .training-page .heading-row p {
+    display: none;
+  }
+  .training-foot {
+    padding-right: 2.4rem;
+  }
+  .training-page .collection .training-foot {
+    padding-right: 2.8rem;
+  }
+  .training-page .training-foot button {
+    font-size: 0.8rem;
+  }
+  .training-page .training-foot .muted {
+    font-size: 0.75rem;
+  }
+  .training-page .collection-table :is(th, td):nth-child(2),
+  .training-page .collection-table :is(th, td):last-child {
+    display: none;
+  }
+  .training-page .collection-table td:first-child {
+    min-width: 0;
+  }
+  .training-page .collection-table :is(th, td) {
+    padding: 0.65rem;
+  }
+  .training-settings summary {
+    flex-wrap: wrap;
+  }
+  .training-settings summary span {
+    font-size: 0.75rem;
+  }
+  .training-page .search-field input {
+    width: 100%;
+  }
+  .training-page .collection-filters,
+  .training-page .search-field {
+    width: 100%;
+  }
+  .training-templates label {
+    padding: 0.85rem;
+  }
+}
+.training-conflicts[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow: hidden;
+}
+.training-conflicts .modal-body {
+  overflow: auto;
+}
+.training-conflicts .modal-header p {
+  margin-top: 0.5rem;
+}
+.training-versions {
+  display: grid;
+  gap: 0.5rem;
+}
+.training-conflicts .training-summary {
+  grid-template-columns: repeat(3, 1fr);
+  background: var(--ground);
+}
+.training-versions > div,
+.training-quality {
+  display: grid;
+  gap: 0.45rem;
+  overflow-wrap: anywhere;
+}
+.training-versions > div {
+  padding: 0.65rem 0;
+  border-bottom: 1px solid var(--border-strong);
+  font-size: 0.875rem;
+}
+.training-name {
+  display: grid;
+  gap: 0.65rem;
+  min-width: 0;
+  font-size: 0.9rem;
+}
+.training-name input {
+  min-width: 0;
+  width: 100%;
+}
+.training-quality {
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--control-radius);
+}
+.training-quality summary {
+  color: var(--success);
+}
+/* 版本目录压缩为同一组对齐列，小屏折行为两行摘要和独立操作。 */
+.release-list {
+  font-size: 0.87rem;
+  font-variant-numeric: tabular-nums;
+}
+.release-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 9rem 6.5rem 10rem 10.5rem;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.9rem 1.15rem;
+  border-top: 1px solid var(--border);
+}
+.release-row:hover {
+  background: var(--surface-raised);
+}
+.release-labels {
+  background: var(--surface-raised);
+  color: var(--muted);
+  font-size: 0.8rem;
+  padding-block: 0.7rem;
+}
+.release-labels > :last-child {
+  text-align: right;
+  padding-right: 1rem;
+}
+.release-name {
+  display: grid;
+  gap: 0.35rem;
+  overflow-wrap: anywhere;
+}
+.release-row time,
+.training-page .release-row small {
+  color: var(--muted);
+  line-height: 1.6;
+  font-size: 0.79rem;
+}
+.release-actions,
+.release-tabs,
+.release-intro > div,
+.release-intro small,
+.guide-picker {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.release-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.release-row .release-actions {
+  flex-wrap: nowrap;
+  gap: 0.3rem;
+}
+.release-row .release-actions button {
+  min-height: 2rem;
+  padding: 0.45rem 0.65rem;
+  font-size: 0.82rem;
+}
+.release-actions button {
+  white-space: nowrap;
+}
+.release-actions button:not(.primary) {
+  background: transparent;
+}
+.release-delete {
+  border: 0;
+  color: var(--muted);
+}
+.release-delete:hover {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+.release-mobile-label {
+  display: none;
+}
+/* 版本身份保持可见，每次只展示调用、训练或版本详情其中的一项。 */
+.training-page .release-card {
+  padding: 0;
+  min-width: 0;
+  --release-pad: clamp(1rem, 2vw, 1.65rem);
+}
+.release-header {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.1rem;
+  padding: var(--release-pad) var(--release-pad) 0.75rem;
+}
+.release-intro {
+  display: grid;
+  min-width: 0;
+  flex: 1 1 21rem;
+  gap: 0.65rem;
+}
+.release-intro h2 {
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  font-size: 1.08rem;
+}
+.release-intro small {
+  gap: 0.3rem;
+  font-size: 0.8rem;
+}
+.release-intro small svg {
+  color: var(--success);
+}
+.model-label {
+  background: var(--success-soft);
+  color: var(--success);
+  border-radius: 0.4rem;
+  padding: 0.28rem 0.55rem;
+  font-weight: 600;
+  font-size: 0.82rem;
+}
+.release-tabs {
+  gap: 1.65rem;
+  padding-inline: var(--release-pad);
+  border-bottom: 1px solid var(--border);
+}
+.release-tabs button {
+  transition: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  padding: 0.9rem 0;
+  font-weight: 500;
+}
+.release-tabs button:hover {
+  color: var(--text);
+  background: none;
+}
+.release-tabs button[aria-pressed="true"] {
+  font-weight: 600;
+  color: var(--text);
+  border-bottom-color: var(--success);
+}
+.release-body,
+.training-reader {
+  display: grid;
+  gap: 0.88rem;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+.release-body {
+  padding: var(--release-pad);
+  font-size: 0.9rem;
+}
+.release-body h3 {
+  margin: 0;
+  font-size: 0.96rem;
+}
+.release-body .code-block pre,
+.training-reader pre {
+  white-space: pre;
+  overflow-x: auto;
+  line-height: 1.65;
+}
+.release-body .code-block button {
+  min-height: 1.75rem;
+  font-size: 0.8rem;
+}
+.release-body .release-next {
+  justify-self: start;
+  color: var(--active);
+  border: 0;
+  background: none;
+  padding: 0;
+}
+.training-reader a {
+  color: var(--active);
+}
+.model-fields {
+  display: grid;
+  margin: 0;
+  font-size: 0.83rem;
+}
+.model-fields > div {
+  display: grid;
+  grid-template-columns: 1fr 2fr 2fr;
+  gap: 0.65rem;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+  padding: 0.75rem 0;
+}
+.model-fields dd {
+  margin: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.model-fields dd code {
+  color: var(--text);
+  font-size: 0.79rem;
+}
+.guide-picker {
+  background: var(--surface-raised);
+  padding: 1rem;
+  border-radius: var(--control-radius);
+  gap: 0.8rem;
+  margin-block: 0.25rem 0.55rem;
+}
+.guide-picker label,
+.guide-picker p {
+  min-width: 0;
+  flex: 1;
+}
+.guide-picker label {
+  display: grid;
+  align-items: center;
+  gap: 0.8rem;
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.guide-picker select {
+  min-width: 0;
+  text-overflow: ellipsis;
+  width: 100%;
+}
+@media (max-width: 1100px) {
+  .release-row {
+    grid-template-columns: minmax(0, 1fr) 8rem 5.5rem 6rem 10rem;
+    padding-inline: 1rem;
+  }
+}
+@media (max-width: 920px) {
+  .release-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.45rem 1rem;
+    font-size: 0.82rem;
+  }
+  .release-name,
+  .release-actions {
+    grid-column: 1/-1;
+  }
+  .release-labels {
+    display: none;
+  }
+  .release-mobile-label {
+    display: inline;
+  }
+  .release-row time {
+    grid-column: 1/-1;
+  }
+  .release-actions {
+    justify-content: flex-start;
+  }
+  .release-row .release-actions {
+    justify-content: space-between;
+  }
+  .release-row .release-delete {
+    padding-inline: 0.6rem;
+  }
+}
+@media (max-width: 660px) {
+  .release-tabs {
+    gap: 1rem;
+    justify-content: space-between;
+  }
+  .release-tabs button {
+    font-size: 0.8rem;
+  }
+  .guide-picker {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .guide-picker > svg {
+    display: none;
+  }
+  .guide-picker label,
+  .model-fields > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.4rem;
+  }
+  .release-header .release-row .release-actions {
+    flex-wrap: nowrap;
+    gap: 0.3rem;
+  }
+  .release-row .release-actions button {
+    min-height: 2rem;
+    padding: 0.45rem 0.65rem;
+    font-size: 0.82rem;
+  }
+  .release-actions button {
+    font-size: 0.8rem;
+    padding-inline: 0.6rem;
+  }
+  .release-intro > div {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 620px) {
+  .training-page .collection-toolbar:has(+ .release-list) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .release-body .code-block pre {
+    font-size: 0.75rem;
+  }
+}
+
+.release-key {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0 1.5rem 1rem;
+  font-size: 0.875rem;
+  color: var(--muted);
+}

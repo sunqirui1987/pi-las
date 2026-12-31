@@ -1,6 +1,6 @@
 "use client";
 
-/** 成员查阅协议和映射的入口。所有示例在本地切换，设备凭证只在创建时展示。 */
+/** 成员查阅协议和映射的入口。所有示例在本地切换，设备端凭证由环境变量注入。 */
 import { Cable, Network, BookOpen, ArrowDown } from "lucide-react";
 import { useState } from "react";
 import { CodeBlock } from "../../components/code-block";
@@ -29,8 +29,7 @@ export function CaptureGuide() {
   return (
     <>
       <PageHeading
-        back={{ href: "/datasets", label: "返回数据集" }}
-        title="数据采集 API"
+        title="数据采集"
         description="通过 ROS 2 订阅或设备 API 采集，封存时自动生成 LeRobot 数据集。"
       />
       <div className="capture-guide">
@@ -110,16 +109,21 @@ function UploadGuide() {
             <h3>用 Python 上传一条录制</h3>
             <ol className="doc-steps">
               <li>
-                <strong>创建上传凭证</strong>
+                <strong>新建上传录制</strong>
                 <p>
-                  每个凭证只用于一条录制。关闭弹窗后无法再次查看，请先安全保存。
+                  在{" "}
+                  <a href="/api-keys" target="_blank" rel="noopener noreferrer">
+                    API Keys
+                  </a>{" "}
+                  创建 Key。新建录制时选择这把 Key，设备端设置 PILAS_API_KEY
+                  和录制编号 PILAS_RECORDING_ID。
                 </p>
               </li>
               <li>
                 <strong>复制并运行示例</strong>
                 <p>
                   保存为 upload.py，执行 python3
-                  upload.py，按提示输入凭证。示例使用当前工作台地址，远程设备请换成可访问的
+                  upload.py。示例使用当前工作台地址，远程设备请换成可访问的
                   HTTPS 地址。
                 </p>
               </li>
@@ -142,7 +146,7 @@ function UploadGuide() {
       {section === "接口参考" && (
         <>
           <div className="capture-auth">
-            <code>Authorization: Bearer &lt;设备凭证&gt;</code>
+            <code>Authorization: Bearer &lt;工作台 API Key&gt;</code>
             <code>Content-Type: application/json</code>
             <p>
               除 status 外，每次写入都要携带
@@ -210,8 +214,8 @@ function DeviceProtocol() {
           <CodeBlock key={op + format} {...example} label={"复制" + format} />
           {format === "cURL" && (
             <p className="capture-tip">
-              示例中的 CAPTURE_HOST 和 CAPTURE_TOKEN
-              分别填写当前网关主机和创建上传凭证时获得的令牌。
+              设置 PILAS_BASE_URL、PILAS_RECORDING_ID 和
+              PILAS_API_KEY。请使用与录制关联的工作台 Key。
             </p>
           )}
         </div>

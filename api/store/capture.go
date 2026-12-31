@@ -25,18 +25,38 @@ func NewCaptureRepository(database *Database) *CaptureRepository {
 }
 
 // DeviceIdentity 只信任仍启用成员的未过期授权。
-func (r *CaptureRepository) DeviceIdentity(ctx context.Context, digest string) (auth.Identity, error) {
+func (r *CaptureRepository) DeviceIdentity(ctx context.Context, actor auth.Identity, id string) (auth.Identity, error) {
 	db := r.database.Session(ctx)
 	enabled := db.Model(&entity.User{}).Select("id").Where("disabled = ?", false)
 	var row entity.Capture
-	err := db.Select("id", "workspace_id").Where("workspace_id = ? AND plan IS NULL AND digest = ? AND expires_at > ? AND owner IN (?)", domain.WorkspaceID, digest, time.Now(), enabled).Take(&row).Error
+	err := db.Select("id", "workspace_id").Where("workspace_id = ? AND id = ? AND plan IS NULL AND api_key_id = ? AND expires_at > ? AND owner IN (?)", actor.WorkspaceID, id, actor.Subject, time.Now(), enabled).Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return auth.Identity{}, auth.InvalidClientToken()
+		return auth.Identity{}, notFound("recording_id")
 	}
 	if err != nil {
 		return auth.Identity{}, databaseError("校验设备授权", err)
 	}
-	return auth.Identity{Kind: auth.Device, Subject: row.ID, WorkspaceID: row.WorkspaceID}, nil
+	return auth.Identity{
+		Kind:        auth.Device,
+		Subject:     row.ID,
+		WorkspaceID: row.WorkspaceID,
+		DeviceKeyID: actor.Subject,
+	}, nil
+}
+
+// BindCapture 允许本人恢复未过期的 API 上传。换绑不会重置进度或延长时间。
+func (r *CaptureRepository) BindCapture(ctx context.Context, actor auth.Identity, id, keyID string) error {
+	result := r.database.Session(ctx).Model(&entity.Capture{}).
+		Where("workspace_id = ? AND owner = ? AND id = ?", actor.WorkspaceID, actor.Subject, id).
+		Where("plan IS NULL AND state IN ? AND expires_at > ?", []string{"WAITING", "RECEIVING"}, time.Now()).
+		Update("api_key_id", keyID)
+	if result.Error != nil {
+		return databaseError("关联录制 API Key", result.Error)
+	}
+	if result.RowsAffected != 1 {
+		return notFound("recording_id")
+	}
+	return nil
 }
 
 // CreateCapture 锁定发起人以串行检查个人保留限额，避免并发绕过。
@@ -70,7 +90,7 @@ func (r *CaptureRepository) CreateCapture(ctx context.Context, row *entity.Captu
 // Captures 只列出成员自己的录制，不查询凭证摘要及原件。
 func (r *CaptureRepository) Captures(ctx context.Context, actor auth.Identity) ([]entity.Capture, error) {
 	var rows []entity.Capture
-	err := r.database.Session(ctx).Omit("digest", "declaration").Where("workspace_id = ? AND owner = ?", actor.WorkspaceID, actor.Subject).Order("created_at DESC").Find(&rows).Error
+	err := r.database.Session(ctx).Omit("declaration").Where("workspace_id = ? AND owner = ?", actor.WorkspaceID, actor.Subject).Order("created_at DESC").Find(&rows).Error
 	if err != nil {
 		return nil, databaseError("列出个人采集记录", err)
 	}
@@ -100,6 +120,11 @@ func (r *CaptureRepository) Recording(ctx context.Context, actor auth.Identity, 
 	if actor.Kind == auth.Device {
 		enabled := db.Model(&entity.User{}).Select("id").Where("disabled = ?", false)
 		query = query.Where("id = ? AND expires_at > ? AND owner IN (?)", actor.Subject, time.Now(), enabled)
+		if actor.DeviceKeyID != "" {
+			query = query.Where("plan IS NULL AND api_key_id = ?", actor.DeviceKeyID)
+		} else {
+			query = query.Where("plan IS NOT NULL")
+		}
 		if r.database.InTransaction(ctx) {
 			query = query.Clauses(clause.Locking{Strength: "UPDATE"})
 		}

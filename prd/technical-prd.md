@@ -23,7 +23,7 @@
 
 管理接口沿用显式装配和按业务拆文件的方式。所有管理路由在 `api/router/admin.go` 注册，统一检查原点、控制台会话和管理员身份。`api/handler` 负责表单与响应，`api/service/admin` 按连接和客户令牌分别注入依赖，账号操作直接使用账号服务。共享授权策略只依赖身份和领域类型，不引入独立权限框架、全局服务容器或重复的 HTTP 入口。资源和任务的工作台、发起人及用途检查保留在各业务中。验收覆盖客户与控制台凭证互斥、成员越权、跨原点写入、撤销后重新认证、凭证回填范围、请求日志脱敏和任务恢复。
 
-`api/router/console.go` 注册 `GET /internal/tokens` 和 `POST /internal/tokens`，由 `api/service/admin/client_token.go` 复核成员会话。列表按工作台只返回令牌编号、名称和创建时间。创建时校验同源，摘要保存成功后只在本次响应返回明文。撤销仍由管理路由和服务双重校验管理员身份。验收覆盖成员创建和调用、工作台隔离、列表不含明文或摘要、拒绝跨原点创建及成员撤销。
+`api/router/console.go` 注册 `GET /internal/tokens` 和 `POST /internal/tokens`，由 `api/service/admin/client_token.go` 复核成员会话。列表按工作台只返回令牌编号、名称和创建时间。创建时校验同源，分别保存认证摘要和展示密文，管理页按权限回看。撤销仍由管理路由和服务双重校验管理员身份。验收覆盖成员创建和调用、工作台隔离、列表不含明文或摘要、拒绝跨原点创建及成员撤销。
 
 账号沿用 `api/service/account`、`api/store/account.go` 和单会话用户表。管理员通过 `POST /internal/admin/users` 按指定角色创建成员或平台管理员，通过 `PUT /internal/admin/users/{user}/password` 重设普通成员密码。本人通过 `PUT /internal/auth/password` 校验当前密码与会话。改密与撤销会话同次更新，登录发放时复核密码摘要。前端在 `features/accounts` 复用表单，`app/_components` 和 `features/admin` 提供入口。不开放注册，管理员之间不得互相改密或停用。验收覆盖邮箱冲突、改密越权、并发登录和会话撤销。
 
@@ -75,15 +75,23 @@ Dataset 只提供 LeRobot V3，转换中和失败时只展示原录制摘要，�
 
 预览按格式选取读取器。设备生成的 LeRobot 与云目录共用 Episode 索引，详情和工作流均使用 frontend/src/features/datasets/episode-preview.tsx。api/service/dataset 统一复核成员、工作台、共享登记、来源与 Episode 修订。托管封存和转换的单 Episode 相机核对摘要后返回已编码的同源 MP4。工作流继续在服务端按原有上限裁剪。内部接口 GET /internal/datasets/{dataset_id}/preview/trajectory 按 episode、input_revision 和 start 读取帧窗口。internal/formats/lerobot 按 info.json 和 Parquet 实际数值解析轨迹，限制单次返回的数值量，禁止请求自选文件路径。未解码的消息仅显示对应特征的长度。验收覆盖缺省动作、单轴、多轴、无相机、工作流回读、修订失效、撤销权限、损坏文件、窄屏和逐帧同步。读取沿用请求结算日志，禁止输出样本。
 
-## 采集 API 控制台
+## 工作台 Key 展示与使用
 
-`frontend/src/app/capture-api/page.tsx` 复用工作台外壳、成员会话门和登录回跳。沿用工作台的一级导航和选中态，不复制参考项目的目录树或全局状态。侧栏「数据采集 API」和 `frontend/src/features/datasets/dataset-import.tsx` 中的「设备采集」均进入 `/capture-api`。
+/api-keys 每次进入通过同源 POST /internal/tokens/display 查询。api/service/admin 仅为创建人和平台管理员解密，其他成员只看名称、编号和日期。训练调用页通过同源 POST /internal/tokens/{id}/display 仅取当前关联的一条，沿用相同的查看权限。控制台选择器始终走 GET /internal/tokens，不接收明文。外部调用仍只按摘要认证。已有摘要不能还原，管理员可在同源 PUT /internal/admin/tokens/{id}/secret 提交原值核验后补存，既有身份和授权不变。密钥展示禁止缓存，不持久化浏览器副本，不写回执或日志。
+
+api/cmd/internal/gateway 复用私有目录、原子安装和丢失拒绝机制，独立使用 client-token.key 和 client-token.ready，不重置其他服务的密钥。api/migration 为明确匹配的凭证表增加创建人和密文列，保留原摘要。采用与模型连接相同的 AES-GCM 随机 nonce 方案，绑定工作台、Key 编号和创建人，解密后核对原摘要。验收覆盖跨成员隔离、跨站拒绝、撤销、密文损坏、重启、旧 Key 核验、日志脱敏和迁移回滚。
+
+## 平台调用与数据采集
+
+外部调用只通过 /api-keys 管理的通用 Bearer API Key。api/router/public.go 统一使用 clientIdentity，控制台会话只负责配置。api/auth 复用 Key 查询，采集录制和训练发布由成员指定有效的 api_key_id，只记录编号，权限变更不影响数据修订。既有记录不自动关联，迁移只移除已识别的专用凭证列。验收覆盖同一 Key 复用、跨工作台、错误 Key、撤销、重放、断点恢复和存量数据保留。
+
+`frontend/src/app/capture-api/page.tsx` 复用工作台外壳、成员会话门和登录回跳。沿用工作台的一级导航和选中态，不复制参考项目的目录树或全局状态。侧栏「数据采集」和 `frontend/src/features/datasets/dataset-import.tsx` 中的「设备采集」均进入 `/capture-api`。
 
 云目录表单只允许提交通过预检的目录。设备录制统一在 `frontend/src/features/capture` 查看与登记，复用控制台会话、设备协议和幂等键。验收覆盖侧栏高亮、登录回跳、入口跳转、云目录预检、封存后登记、详情链接和窄屏滚动。
 
-参考算子开发文档的示例展示与复制，把通用代码框归入 `frontend/src/components/code-block.tsx`。不沿用算子执行和客户令牌流程。`frontend/src/features/capture` 负责协议示例、ROS 2 订阅表单和接收进度。前端以网关托管标记区分 ROS 2 与 API 上传，按接收或上传状态筛选本人记录。两个标签内分别呈现开发文档，ROS 示例读取网关域与允许的类型，设备上传示例使用同源入口，不将任何授权嵌入示例。设备协议使用独立的 `/device/v1/capture`，Next 同源转发。参考现有客户身份中间件和数据集写入回执，独立使用一次录制的设备授权，不复用客户令牌，不在事务内等待视频解码或云服务。`api/auth` 解析授权，`api/router` 隔离设备与控制台，`api/handler/capture.go` 解码报文，`api/service/capture` 验证通道、时间和状态，`api/store/capture.go` 串行提交。网关装配现有数据库与回执仓储。迁移仅在两张采集表均缺失时成组创建。对于已有设备授权及分片表、尚未引入订阅字段的来源，api/migration/incremental.go 先对照现行实体扣除明确新增列和时长约束，复核原表结构、主键、索引和外键，再新增录制信息、计划、租约及错误列并替换状态与格式约束。保留原有授权、分片及登记，不推算未知设备和时间。部分缺列或最终结构不符整笔回滚。验收覆盖保留记录、拒绝结构漂移和重复迁移。
+参考算子开发文档的示例展示与复制，把通用代码框归入 `frontend/src/components/code-block.tsx`。不沿用算子执行流程。`frontend/src/features/capture` 负责协议示例、ROS 2 订阅表单和接收进度。前端以网关托管标记区分 ROS 2 与 API 上传，按接收或上传状态筛选本人记录。两个标签内分别呈现开发文档，ROS 示例读取网关域与允许的类型，设备上传示例使用同源入口，不将任何授权嵌入示例。设备使用 POST /v1/captures/{recording_id}，Next 同源转发。核对关联的 Key、录制期限和成员状态，再限定到当前录制上下文，不在事务内等待视频解码或云服务。`api/auth` 解析授权，`api/router` 隔离设备与控制台，`api/handler/capture.go` 解码报文，`api/service/capture` 验证通道、时间和状态，`api/store/capture.go` 串行提交。网关装配现有数据库与回执仓储。迁移仅在两张采集表均缺失时成组创建。对于已有设备授权及分片表、尚未引入订阅字段的来源，api/migration/incremental.go 先对照现行实体扣除明确新增列和时长约束，复核原表结构、主键、索引和外键，再新增录制信息、计划、租约及错误列并替换状态与格式约束。保留原有授权、分片及登记，不推算未知设备和时间。部分缺列或最终结构不符整笔回滚。验收覆盖保留记录、拒绝结构漂移和重复迁移。
 
-当前版本每次授权绑定一条操作，24 小时有效，每成员保留至多 32 条，每条分片正文合计上限 256 MiB。PostgreSQL 保存声明、结束清单和对象索引，分片正文保存在七牛，以操作行锁和分片复合主键防止重传覆盖。ROS 2 与设备 API 共用 api/service/capture 的封存流程。在事务外按声明和有序分片建立单 Episode，写出 LeRobot v3 的 Parquet 索引、轨迹与相机 MP4，在回执事务中复核不可变分片清单，写入 pilas_capture_files 的云端引用并封存。生成失败不能返回 SEALED。三张旧文件表须同时为空，才允许在迁移事务中锁表并移除正文列。文件按工作台、录制、路径和摘要访问，下载 ZIP。数据集服务复用目录读取契约，从共享登记解析托管位置，不允许客户端指定托管来源。工作流与云端目录复用同一索引校验，不伪造动作或相机。验收覆盖实际文件读取、失败回滚、幂等、预览及工作流。ROS 2 接收器由网关托管，外部发布器独立运行。网关 api/service/capture/ros2 仅嵌入订阅脚本，拒绝发射参数。成员在本机通过 make ros-publisher 或独立运行 frontend/public/samples/ros_publisher.py 发布两路消息，无需平台凭证，启停与网关独立。验收覆盖订阅隔离、DDS 传输、回读和拒绝发射请求。设备登记由数据集服务创建共享引用，工作台复合外键防止仍在使用的原件被删除。旧表有两条原具名约束且没有录制引用列时显式增加该列与外键并更换约束。云端原始格式由独立任务转换后参与工作流。验收覆盖迁移、授权隔离、撤销、并发、重启补传、错误回滚、下载和脱敏。验收覆盖成员权限、五种操作的示例与幂等头、分片摘要、缺片恢复、空话题阻断、本地发射命令和窄屏。
+采集录制通过 POST /internal/captures 创建，上传使用通用 API Key。POST /internal/captures/{id}/key 只允许本人换绑未过期的 WAITING 或 RECEIVING 状态上传，使用 api_key_id 和 Idempotency-Key。每次录制的接收窗口为 24 小时，每成员保留至多 32 条，每条分片正文合计上限 256 MiB。PostgreSQL 保存声明、结束清单和对象索引，分片正文保存在七牛，以操作行锁和分片复合主键防止重传覆盖。ROS 2 与设备 API 共用 api/service/capture 的封存流程。在事务外按声明和有序分片建立单 Episode，写出 LeRobot v3 的 Parquet 索引、轨迹与相机 MP4，在回执事务中复核不可变分片清单，写入 pilas_capture_files 的云端引用并封存。生成失败不能返回 SEALED。三张旧文件表须同时为空，才允许在迁移事务中锁表并移除正文列。文件按工作台、录制、路径和摘要访问，下载 ZIP。数据集服务复用目录读取契约，从共享登记解析托管位置，不允许客户端指定托管来源。工作流与云端目录复用同一索引校验，不伪造动作或相机。验收覆盖实际文件读取、失败回滚、幂等、预览及工作流。ROS 2 接收器由网关托管，外部发布器独立运行。网关 api/service/capture/ros2 仅嵌入订阅脚本，拒绝发射参数。成员在本机通过 make ros-publisher 或独立运行 frontend/public/samples/ros_publisher.py 发布两路消息，无需平台凭证，启停与网关独立。验收覆盖订阅隔离、DDS 传输、回读和拒绝发射请求。设备登记由数据集服务创建共享引用，工作台复合外键防止仍在使用的原件被删除。旧表有两条原具名约束且没有录制引用列时显式增加该列与外键并更换约束。云端原始格式由独立任务转换后参与工作流。验收覆盖迁移、授权隔离、撤销、并发、重启补传、错误回滚、下载和脱敏。验收覆盖成员权限、五种操作的示例与幂等头、分片摘要、缺片恢复、空话题阻断、本地发射命令和窄屏。
 
 ## 控制台入口与外观
 
@@ -305,7 +313,7 @@ GitHub 托管运行器上的系统测试工具单独管理。`.github/workflows/
 
 仓库根目录的 `install.sh` 支持本地和管道执行。每次默认安装和 `pi-las upgrade` 都查询 GitHub 上 main 分支最近成功的 Docker 推送工作流，用该提交的完整 SHA 同时选择 API、Web 和公开部署文件。源码领先时显示差距，查询失败不猜测版本。显式安装可指定标签或提交。`deploy/docker/package.py` 生成的版本附件保留固定版本与内嵌文件，独立安装不依赖 GitHub API。安装不编译源码、不安装系统软件、不覆盖已有目录。
 
-`install.sh` 将共用的运维函数写入实例的 `bin/pi-las`，正常安装在命令目录创建链接，已有部署可单独装命令。在 SSH 会话输入 `pi-las` 打开编号菜单，数字和子命令复用相同操作，按服务、诊断和实例维护分组。中断服务的菜单项默认取消。`info` 仅展示入口、版本、路径和服务状态，不回显凭证。公网地址仅用于展示，不改变代理或同源规则。升级串行执行，拒绝降级或分叉，先下载并拉取，再停应用、备份数据库与密钥、显式执行原迁移命令、等待健康。保留项目名、端口、原点、私有初始文件和卷。迁移失败恢复旧部署，迁移成功后的启动失败保留新版本供重试。验收覆盖每次重新解析、管道截断、失败重试、版本一致、跨目录调用、并发互斥、升级失败恢复与真实 Compose 启动。
+`install.sh` 将共用的运维函数写入实例的 `bin/pi-las`，正常安装在命令目录创建链接，已有部署可单独装命令。在 SSH 会话输入 `pi-las` 打开编号菜单，数字和子命令复用相同操作，按服务、诊断和实例维护分组。中断服务的菜单项默认取消。`info` 仅展示入口、版本、路径和服务状态，不回显凭证。公网地址仅用于展示，不改变代理或同源规则。升级串行执行，拒绝降级或分叉，先下载并拉取，再停应用、备份数据库与密钥、显式执行原迁移命令、等待健康。保留项目名、端口、原点、私有初始文件和卷。备份从同一份数据库快照读取令牌表结构，按名称与长度校验网关密钥并检查就绪标记。含展示密文列的快照必须同时具备 client-token.key 和 client-token.ready。升级前若尚无该列且未安装这组文件，仍须校验原有三把密钥和标记。迁移失败恢复旧部署，迁移成功后的启动失败保留新版本供重试。验收覆盖每次重新解析、管道截断、失败重试、版本一致、跨目录调用、并发互斥、升级失败恢复与真实 Compose 启动。
 
 `install.sh` 在拉取镜像前写入实例级命令，首次启动中断后仍可运行 `./bin/pi-las startup-logs` 和 `./bin/pi-las start`。正常安装和菜单 10 号共用 `pi-las init-admin`，在实例锁内复用已有管理容器的 `migrate -admin-only`，不新增凭证输入、数据库写入或 HTTP 入口。菜单 11 号为 `pi-las test_data`，12 号为 `pi-las startup-logs`，后者只读准备、数据库、迁移、网关和控制台各最近 100 行日志。验收覆盖生成命令、首次创建、重复执行不覆盖、登录、启动失败定位和停止后再启动。
 
@@ -353,3 +361,23 @@ PostgreSQL 使用独立卷，应用只使用本库的非超级用户。网关只
 上传完成后由 `api/cmd/load-test-data` 使用内嵌的 SO-101 目录和工作流 JSON，忽略下载目录里的工作流文件。沿用具名服务装配和发布契约，不引入新的 HTTP 入口、队列或配置回退。通过数据集服务复核八个目录的格式、修订和条数，按授权位置复用已有登记。工作流服务校验完整画布，按工作台复用相同定义，同名不同内容停止，不覆盖成员修改。视频样例固定使用已验证的模型 ID。管理端保存和视频算子校验拒绝误填的邮箱，示例不回填无效值。命令列出每张画布的主输入和附加输入，不自动发起付费运行。验收覆盖首次登记、重复、并发、冲突、回滚、八个输入与十一张画布的对应关系及全部运行结果。
 
 `api/service/operator/las` 的 SO-101 专用模板只接受公开样例正面机位。预检核对片段指纹，`api/service/operatortask` 首次派发前经 `api/service/dataset` 重新解析授权和当前修订，`api/storage/kodo` 仅对已发布短片的精确对象签发限时 HTTPS 读取地址。LAS 仅使用当前录制授权的 HTTPS S3 区域端点，缺少端点时拒绝派发。签名仅在内存构造 LAS 请求时使用，不进入画布、运行快照、任务输入、业务输出或日志。不上传其他录制、不签发多条共用的原片、不改变客户 API。复用原派发检查点和按编号续查。工作流发布前的只读复核若遇到存储不可用，可在原租约预算内重读一次，不重试外发、写入或修订冲突。验收覆盖来源不符、替换、撤权、无 HTTPS、签名脱敏及恢复不重发。
+
+## 发布训练
+
+采用[发布训练设计](vla-training-review.md)中的版本清单和训练机按需取数。沿用上文架构对照的具名构造和网关装配。api/service/training 管理版本、合并及授权，api/service/dataset 复用 LeRobot 索引和对象修订，api/store 通过 GORM 在回执事务内保存 api/model/entity 定义的 pilas_training_plans。api/migration 显式建表或补齐训练授权字段，旧清单保留且无默认授权。api/handler 和 api/router 分离成员写入与只读流。frontend/src/app/training-api 装配 features/training-api 和 adapters/training-api。sdk/python 的 wheel 发布到 frontend/public/sdk。网关不执行训练，无整库归档任务。
+
+前端在同一训练路由内使用 view=history、view=guide 和 release 参数。发布后与历史版本共用独立接入页，刷新按编号通过现有成员详情接口读取，不依赖最近 20 条列表。features/training-api 按固定模板生成可复制的 Python 示例，复用 SDK 实际适配器。URL 仅含业务编号，有权查看关联 Key 时，调用页示例默认填入完整值，可切换到环境变量 PILAS_API_KEY。无权查看或原值不可用时只显示环境变量用法。验收覆盖直接打开、切换模板、发布后跳转、删除、失败重试和窄屏显示。
+
+控制台前缀为 `/internal/training`。成员使用同源会话，预检只读，其余写入必须带 Idempotency-Key，按工作台、成员、用途和资源隔离。24 小时同键同参重放，同键异参返回 409。
+
+| 方法及相对路径 | 契约 |
+| --- | --- |
+| POST /preview | name 可空且至多 80 字，dataset_ids 按选择顺序传 1 至 64 个就绪登记。template 取 python、pi07 或 lingbot。horizon 为 1 至 256，validation_percent 为 0 至 50。返回来源、特征、划分、质量、阻断项、重复组与 revision |
+| POST /plans | 输入加预检 revision，存在重复必须明确 merge=true。事务前重算，修订改变返回 409。事务内锁定登记和授权并写清单与回执，返回 201 |
+| GET /plans、GET /plans/{plan_id} | 只查本人最近 20 条或指定记录 |
+| POST /plans/{plan_id}/key | api_key_id 指定工作台 Key 编号，空串解除关联，返回 true |
+| DELETE /plans/{plan_id} | 删除本人记录并撤权，成功返回 true |
+
+SDK 经 GET /v1/training/{plan_id}/manifest、/kit 或 /{alias}/{part} 读取。每次校验工作台 API Key、发布关联和发布人启用状态。支持 Range、If-Range、强 ETag 与 X-Content-SHA256。索引重建核对来源与标注修订，最多缓存八份。分片仍检查登记、读取权限和对象修订，网关同时最多处理两份读取。SDK 默认缓存 4 GiB，按分片校验和淘汰，单响应上限 128 MiB。目录沿用现有登记限制。大规模训练须按批次拆目录，预检和索引成本随示范数及标注量增长。
+
+验收使用 make check、make test-db、训练相关竞态测试、make training-sdk 和安装发行包后的 make test-training-sdk。覆盖跨成员拒绝、重放、重启、撤权、来源变化、重复合并、质量缺失、续传与缓存、分布式分配、双来源实录和模型输入形状。日志见[后端日志指南](backend-logging.md)。

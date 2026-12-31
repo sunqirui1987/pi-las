@@ -18,5 +18,6 @@ func registerAdmin(mux *http.ServeMux, handlers Handlers, platform func(http.Han
 	mux.Handle("POST /internal/admin/storage", platform(handlers.Connections.SaveGrant))
 	mux.Handle("PUT /internal/admin/storage/{id}", platform(handlers.Connections.SaveGrant))
 	mux.Handle("PATCH /internal/admin/storage/{id}", platform(handlers.Connections.GrantStatus))
+	mux.Handle("PUT /internal/admin/tokens/{id}/secret", platform(handlers.Tokens.Restore))
 	mux.Handle("DELETE /internal/admin/tokens/{id}", platform(handlers.Tokens.Revoke))
 }

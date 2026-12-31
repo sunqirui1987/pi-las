@@ -219,7 +219,7 @@ export function DatasetList() {
             description={
               filtered
                 ? undefined
-                : "选择「新建数据集」导入云端录制，或前往「数据采集 API」接入设备。"
+                : "选择「新建数据集」导入云端录制，或前往「数据采集」接入设备。"
             }
             action={
               filtered && (

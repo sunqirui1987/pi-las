@@ -16,8 +16,12 @@ func registerPublic(mux *http.ServeMux, authenticator *auth.ClientAuthenticator,
 	protected := func(next http.HandlerFunc) http.Handler {
 		return clientIdentity(authenticator, next)
 	}
-	if handlers.Captures != nil && handlers.Devices != nil {
-		mux.Handle("POST /device/v1/capture", deviceIdentity(handlers.Devices, handlers.Captures.Receive))
+	if handlers.Captures != nil {
+		mux.Handle("POST /v1/captures/{recording_id}", protected(handlers.Captures.Receive))
+	}
+	if training := handlers.Training; training != nil {
+		mux.Handle("GET /v1/training/{plan_id}/{alias}", protected(training.Read))
+		mux.Handle("GET /v1/training/{plan_id}/{alias}/{part}", protected(training.Read))
 	}
 	if handlers.OperatorTasks != nil {
 		mux.Handle("POST /v1/operators/submit", protected(handlers.OperatorTasks.Submit(operatortask.ClientTask)))

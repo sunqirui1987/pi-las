@@ -1,5 +1,5 @@
 /** 设备协议的静态报文，页面仅展示文本，不读取凭证或发送请求。 */
-export const captureEndpoint = "/device/v1/capture";
+export const captureEndpoint = "/v1/captures/{recording_id}";
 
 const captureID = "trial-008";
 const key = "grip_force";
@@ -155,14 +155,19 @@ export function captureExample(
     return { language: "JSON", code: body };
   }
   const lines = [
-    'curl --request POST "https://$CAPTURE_HOST' + captureEndpoint + '"',
-    '  --header "Authorization: Bearer $CAPTURE_TOKEN"',
+    'curl --request POST "$PILAS_BASE_URL/v1/captures/$PILAS_RECORDING_ID"',
+    '  --header "Authorization: Bearer $PILAS_API_KEY"',
     '  --header "Content-Type: application/json"',
   ];
   if (op !== "status") {
     const suffix = op === "part" ? ":" + key + ":0" : "";
     lines.push(
-      '  --header "Idempotency-Key: ' + captureID + ":" + op + suffix + '"',
+      '  --header "Idempotency-Key: $PILAS_RECORDING_ID:' +
+        captureID +
+        ":" +
+        op +
+        suffix +
+        '"',
     );
   }
   lines.push("  --data-binary '" + body + "'");
@@ -171,25 +176,27 @@ export function captureExample(
 
 /** 演示设备端从声明到封存的完整写入，不把令牌嵌入复制内容。 */
 export function uploadExample(origin: string) {
-  return `import getpass
+  return `import os
 import hashlib
 import json
 import urllib.request
 from datetime import datetime, timezone
 
-url = ${JSON.stringify(origin + captureEndpoint)}
-token = getpass.getpass("设备凭证: ")
+base = os.getenv("PILAS_BASE_URL") or ${JSON.stringify(origin)}
+recording_id = os.environ["PILAS_RECORDING_ID"]
+url = base.rstrip("/") + "/v1/captures/" + recording_id
+api_key = os.environ["PILAS_API_KEY"]
 recording = "trial-008"
 
 
 def send(op, **fields):
     """每个操作按原始编号与片号重试，打印确认状态。"""
     payload = dict(op=op, capture_id=recording, **fields)
-    key = f"{recording}:{op}"
+    key = f"{recording_id}:{recording}:{op}"
     if op == "part":
         key += f":{fields['key']}:{fields['seq']}"
     headers = {
-        "Authorization": "Bearer " + token,
+        "Authorization": "Bearer " + api_key,
         "Idempotency-Key": key,
         "Content-Type": "application/json",
     }

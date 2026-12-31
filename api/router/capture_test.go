@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/parquet-go/parquet-go"
-	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/account"
@@ -31,7 +30,7 @@ import (
 	"github.com/sunqirui1987/pi-las/api/store"
 )
 
-const devicePath = "/device/v1/capture"
+const devicePath = "/v1/captures/"
 const capturesPath = "/internal/captures"
 const beginForce = `{"op":"begin","capture_id":"trial-008","task":"夹爪测力","clock":"collector_monotonic","streams":[{"key":"grip_force","kind":"force","encoding":"jsonl","fields":[{"name":"force","unit":"N","dtype":"float32"}],"hz":1,"required":true}]}`
 const finishForce = `{"op":"finish","capture_id":"trial-008","duration_ns":"2000000000","streams":[{"key":"grip_force","parts":2,"samples":2}],"gaps":[]}`
@@ -48,8 +47,8 @@ func TestCaptureRecovery(t *testing.T) {
 	db := newMemberTestDatabase(t)
 	bucket := newManagedBucket(newEpisodeStorage(t))
 	routes := assembleTestRoutes(t, db, bucket)
-	token := "pi_capture_" + strings.Repeat("a", 64)
-	form := `{"name":"测试采集","token":"` + token + `"}`
+	token := publicToken
+	form := `{"name":"测试采集","api_key_id":"client"}`
 	requireStatus(t, call(routes, "POST", capturesPath, consoleToken, "https://other.test", "create", form), 403)
 	create := call(routes, "POST", capturesPath, consoleToken, consoleOrigin, "create", form)
 	requireStatus(t, create, 201)
@@ -59,16 +58,26 @@ func TestCaptureRecovery(t *testing.T) {
 	}
 	path := capturesPath + "/" + item.ID
 	send := func(key, body string) *httptest.ResponseRecorder {
-		return call(routes, "POST", devicePath, token, "", key, body)
+		return call(routes, "POST", devicePath+item.ID, token, "", key, body)
 	}
-	for _, bad := range []string{consoleToken, publicToken, "", token + "1"} {
-		requireStatus(t, call(routes, "POST", devicePath, bad, consoleOrigin, "bad", beginForce), 401)
+	for _, bad := range []string{consoleToken, otherToken, "", token + "1"} {
+		requireStatus(t, call(routes, "POST", devicePath+item.ID, bad, consoleOrigin, "bad", beginForce), 401)
 	}
 	requireStatus(t, send("", beginForce), 400)
 	requireStatus(t, send("begin", beginForce), 201)
 	requireStatus(t, send("begin", strings.Replace(beginForce, "夹爪测力", "异参", 1)), 409)
 	requireStatus(t, send("bad", strings.Replace(forcePart(0, 2), "sha256\":\"", "sha256\":\"0", 1)), 422)
 	requireStatus(t, send("one", forcePart(1, 3)), 200)
+	second := publicToken + "-second"
+	keyRow := entity.ClientToken{ID: "next", WorkspaceID: "workspace", Name: "备用设备", Digest: digest(second)}
+	if err := db.WithContext(t.Context()).Create(&keyRow).Error; err != nil {
+		t.Fatal(err)
+	}
+	requireStatus(t, call(routes, "POST", devicePath+item.ID, second, "", "", queryForce), 404)
+	requireStatus(t, call(routes, "POST", path+"/key", consoleToken, consoleOrigin, "missing", `{"api_key_id":"other"}`), 400)
+	requireStatus(t, call(routes, "POST", path+"/key", consoleToken, consoleOrigin, "replace", `{"api_key_id":"next"}`), 200)
+	requireStatus(t, send("one", forcePart(1, 3)), 404)
+	token = second
 	requireStatus(t, send("finish", finishForce), 409)
 	routes = assembleTestRoutes(t, db, bucket)
 	status := send("", queryForce)
@@ -90,6 +99,7 @@ func TestCaptureRecovery(t *testing.T) {
 			t.Fatal("封存回执缺少数据集格式")
 		}
 	}
+	requireStatus(t, call(routes, "POST", path+"/key", consoleToken, consoleOrigin, "late", `{"api_key_id":"client"}`), 404)
 	requireStatus(t, send("late", forcePart(2, 7)), 409)
 	raw := call(routes, "GET", path+"/download", consoleToken, "", "", "")
 	requireStatus(t, raw, 200)
@@ -158,26 +168,27 @@ func TestCaptureRecovery(t *testing.T) {
 	requireStatus(t, call(routes, "GET", root+"/download", consoleToken, "", "", ""), 404)
 	requireStatus(t, accountCall(routes, "GET", trajectoryURL+"0", other, "", ""), 404)
 	requireStatus(t, call(routes, "DELETE", path, consoleToken, consoleOrigin, "remove", ""), 200)
-	requireStatus(t, send("", queryForce), 401)
+	requireStatus(t, send("", queryForce), 404)
 }
 
 // TestCaptureOwner 在登录成员切换、禁用和授权失效后复核身份。
 func TestCaptureOwner(t *testing.T) {
 	db := newMemberTestDatabase(t).WithContext(t.Context())
 	routes := assembleTestRoutes(t, db, newEpisodeStorage(t))
-	token := "pi_capture_" + strings.Repeat("b", 64)
-	row := entity.Capture{ID: "private", Name: "私有录制", WorkspaceID: "workspace", Owner: "beta", Digest: auth.TokenDigest(token), State: "WAITING", ExpiresAt: time.Now().Add(time.Hour)}
+	token := publicToken
+	keyID := "client"
+	row := entity.Capture{ID: "private", Name: "私有录制", WorkspaceID: "workspace", Owner: "beta", APIKeyID: &keyID, State: "WAITING", ExpiresAt: time.Now().Add(time.Hour)}
 	if err := db.Create(&row).Error; err != nil {
 		t.Fatal("无法准备授权")
 	}
 	requireStatus(t, call(routes, "DELETE", capturesPath+"/private", consoleToken, consoleOrigin, "remove", ""), 404)
-	requireStatus(t, call(routes, "POST", devicePath, token, "", "begin", beginForce), 201)
-	requireStatus(t, call(routes, "POST", devicePath, token, "", "abort", `{"op":"abort","capture_id":"trial-008","reason":"OPERATOR_CANCELLED"}`), 200)
-	requireStatus(t, call(routes, "POST", devicePath, token, "", "finish", finishForce), 409)
+	requireStatus(t, call(routes, "POST", devicePath+row.ID, token, "", "begin", beginForce), 201)
+	requireStatus(t, call(routes, "POST", devicePath+row.ID, token, "", "abort", `{"op":"abort","capture_id":"trial-008","reason":"OPERATOR_CANCELLED"}`), 200)
+	requireStatus(t, call(routes, "POST", devicePath+row.ID, token, "", "finish", finishForce), 409)
 	if result := db.Model(&entity.User{}).Where("id = ?", "beta").Update("disabled", true); result.Error != nil || result.RowsAffected != 1 {
 		t.Fatal("停用失败")
 	}
-	requireStatus(t, call(routes, "POST", devicePath, token, "", "begin", beginForce), 401)
+	requireStatus(t, call(routes, "POST", devicePath+row.ID, token, "", "begin", beginForce), 404)
 }
 
 // TestNativeContainers 按云端容器原格式登记，不伪造 Episode 数量。
@@ -459,11 +470,11 @@ func TestCaptureVideoWorkflow(t *testing.T) {
 	db := newMemberTestDatabase(t)
 	objects := newManagedBucket(newEpisodeStorage(t))
 	routes, _ := workflowFixture(t, db, objects)
-	token := "pi_capture_" + strings.Repeat("c", 64)
-	form := `{"name":"相机录制","token":"` + token + `"}`
+	token := publicToken
+	form := `{"name":"相机录制","api_key_id":"client"}`
 	item := workflowResponse[capture.Summary](t, call(routes, "POST", capturesPath, consoleToken, consoleOrigin, "create", form), 201)
 	send := func(key, body string, want int) {
-		requireStatus(t, call(routes, "POST", devicePath, token, "", key, body), want)
+		requireStatus(t, call(routes, "POST", devicePath+item.ID, token, "", key, body), want)
 	}
 	send("begin", `{"op":"begin","capture_id":"video","task":"抓取","clock":"monotonic","streams":[
 		{"key":"front","kind":"ros2","encoding":"cdr","message_type":"sensor_msgs/msg/Image","topic":"/front","hz":10,"required":true},
@@ -496,7 +507,7 @@ func TestCaptureVideoWorkflow(t *testing.T) {
 	// 显式隔离编码器，失败时不能提交文件或占用幂等键，恢复后重试相同请求。
 	t.Run("编码器不可用", func(t *testing.T) {
 		t.Setenv("PATH", t.TempDir())
-		response := call(routes, "POST", devicePath, token, "", "finish", finish)
+		response := call(routes, "POST", devicePath+item.ID, token, "", "finish", finish)
 		requireStatus(t, response, 500)
 		if strings.Contains(response.Body.String(), token) {
 			t.Fatal("错误响应泄露设备凭证")
@@ -582,11 +593,11 @@ func TestCaptureFinishAfterSupplement(t *testing.T) {
 	db := newMemberTestDatabase(t)
 	b := &stoppedSealBucket{deliveryBucket: newManagedBucket(newEpisodeStorage(t)), stop: true}
 	routes := assembleTestRoutes(t, db, b)
-	token := "pi_capture_" + strings.Repeat("a", 64)
-	form := `{"name":"测力","token":"` + token + `"}`
+	token := publicToken
+	form := `{"name":"测力","api_key_id":"client"}`
 	created := workflowResponse[capture.Summary](t, call(routes, "POST", capturesPath, consoleToken, consoleOrigin, "create", form), 201)
 	send := func(key, body string) *httptest.ResponseRecorder {
-		return call(routes, "POST", devicePath, token, "", key, body)
+		return call(routes, "POST", devicePath+created.ID, token, "", key, body)
 	}
 	requireStatus(t, send("begin", beginForce), 201)
 	requireStatus(t, send("p0", forcePart(0, 1)), 200)

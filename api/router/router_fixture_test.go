@@ -32,6 +32,7 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/operatortask"
 	"github.com/sunqirui1987/pi-las/api/service/taskcenter"
 	"github.com/sunqirui1987/pi-las/api/service/taskqueue"
+	"github.com/sunqirui1987/pi-las/api/service/training"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
 	flowrun "github.com/sunqirui1987/pi-las/api/service/workflow/run"
 	"github.com/sunqirui1987/pi-las/api/service/worknode"
@@ -132,6 +133,10 @@ func assembleBatchRoutes(t *testing.T, db *gorm.DB, objects dataset.Storage, cli
 		objects = kodo.NewClient(grants)
 	}
 	tokens := store.NewClientTokenRepository(database)
+	tokenService, err := admin.NewClientTokenService(tokens, []byte(testKodoKey))
+	if err != nil {
+		t.Fatal(err)
+	}
 	authenticator := auth.NewClientAuthenticator(tokens)
 	provider, err := store.NewModelConnectionRepository(database, []byte(testKodoKey))
 	if err != nil {
@@ -162,7 +167,7 @@ func assembleBatchRoutes(t *testing.T, db *gorm.DB, objects dataset.Storage, cli
 	if !ok {
 		writer = kodo.NewResultWriter(grants)
 	}
-	recordings := capture.NewService(captures, writer, 0)
+	recordings := capture.NewService(captures, writer, tokens, 0)
 	datasets := dataset.NewDatasetService(repository, objects, writer, recordings)
 	datasetHandler := handler.NewDatasetHandler(datasets, receipts)
 	accounts := account.NewAccountService(store.NewAccountRepository(database))
@@ -185,13 +190,13 @@ func assembleBatchRoutes(t *testing.T, db *gorm.DB, objects dataset.Storage, cli
 	pool := taskqueue.NewPool(store.NewTaskQueueRepository(database), tasks, runs, concurrency)
 	return router.New(authenticator, consoleOrigin, router.Handlers{
 		Connections:   handler.NewConnectionHandler(connections),
-		Tokens:        handler.NewClientTokenHandler(admin.NewClientTokenService(tokens)),
+		Tokens:        handler.NewClientTokenHandler(tokenService),
 		Accounts:      handler.NewAccountHandler(accounts),
 		OperatorTasks: handler.NewOperatorTaskHandler(tasks, receipts),
 		TaskCenter:    handler.NewTaskCenterHandler(taskcenter.NewService(store.NewTaskCenterRepository(database), catalog), receipts),
 		Datasets:      datasetHandler,
+		Training:      handler.NewTrainingHandler(training.NewTrainingService(store.NewTrainingRepository(database), datasets, accounts, tokens), receipts),
 		Batches:       handler.NewBatchHandler(batches, receipts),
-		Devices:       captures,
 		Captures:      handler.NewCaptureHandler(recordings, datasets, receipts),
 		Workflows:     workflowHandler,
 	}), pool, batches

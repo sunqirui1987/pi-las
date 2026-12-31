@@ -339,3 +339,8 @@ func validateFrameRanges(members []Record, total int64) error {
 func invalidDataset(reason string) error {
 	return domain.Problem("INVALID_INPUT", "location", reason)
 }
+
+// TrainingFiles 返回标准元数据、指令表、轨迹分片和示范的全局起点，隐藏对象排列约定。
+func (r Record) TrainingFiles() (storage.Object, storage.Object, storage.Object, int64) {
+	return r.Objects[1], r.Objects[2], r.trajectory, r.frameStart
+}

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/capture"
 	"github.com/sunqirui1987/pi-las/api/store"
@@ -69,7 +70,7 @@ func TestReceiverRecovery(t *testing.T) {
 	if row.ID != item.ID || row.State != "LAUNCHING" {
 		t.Fatal("启动前缺少派发检查点")
 	}
-	if _, err := repo.DeviceIdentity(ctx, row.Digest); err == nil {
+	if _, err := repo.DeviceIdentity(ctx, auth.Identity{Kind: auth.APIKey, WorkspaceID: row.WorkspaceID, Subject: "client"}, row.ID); err == nil {
 		t.Fatal("托管订阅不能使用设备入口")
 	}
 	if state, err := repo.RefreshReceiver(ctx, row); err != nil || state != "LAUNCHING" {

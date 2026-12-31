@@ -120,7 +120,6 @@ func (s *Service) LaunchROS(ctx context.Context, request Launch) (Summary, error
 		Owner:       actor.Subject,
 		Device:      begin.Device,
 		Name:        begin.Task,
-		Digest:      auth.TokenDigest(id),
 		State:       "STARTING",
 		Plan:        data,
 		ExpiresAt:   time.Now().Add(2 * time.Hour),

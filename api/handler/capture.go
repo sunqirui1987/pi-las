@@ -29,25 +29,38 @@ func NewCaptureHandler(service *capture.Service, datasets *dataset.DatasetServic
 	return &CaptureHandler{service: service, datasets: datasets, receipts: receipts}
 }
 
-// Create 接收浏览器生成的一次性随机凭证，明文不会写入请求回执。
+// Create 接收成员选择的工作台 API Key 编号。
 func (h *CaptureHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var form struct {
 		Name  string `json:"name"`
-		Token string `json:"token"`
+		KeyID string `json:"api_key_id"`
 	}
 	if err := ReadForm(w, r, &form); err != nil {
 		Error(w, err)
 		return
 	}
-	digest, err := auth.DeviceDigest(form.Token)
-	if err != nil {
-		Error(w, domain.Problem("INVALID_INPUT", "token", "请重新生成设备凭证"))
+	name := strings.TrimSpace(form.Name)
+	writeOnce(w, r, h.receipts, "capture.create", "", http.StatusCreated, []string{name, form.KeyID}, func(ctx context.Context) (capture.Summary, error) {
+		return h.service.Create(ctx, name, form.KeyID)
+	})
+}
+
+// Bind 在回执事务内换绑正在接收的录制，记录编号而不记录凭证。
+func (h *CaptureHandler) Bind(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var request struct {
+		KeyID string `json:"api_key_id"`
+	}
+	if err := ReadFormLimit(w, r, &request, 256); err != nil {
+		Error(w, err)
 		return
 	}
-	name := strings.TrimSpace(form.Name)
-	writeOnce(w, r, h.receipts, "capture.create", "", http.StatusCreated, []string{name, digest}, func(ctx context.Context) (capture.Summary, error) {
-		return h.service.Create(ctx, name, digest)
-	})
+	commit := func(ctx context.Context) (bool, error) {
+		return true, h.service.Bind(ctx, id, request.KeyID)
+	}
+	if writeOncePrepared(w, r, h.receipts, "capture.key", id, 200, request, nil, commit) != nil {
+		logging.FromContext(r.Context()).InfoContext(r.Context(), "capture.key_receipt", "recording_id", id)
+	}
 }
 
 // List 只列出当前登录成员的私人接收记录。
@@ -114,11 +127,19 @@ func (h *CaptureHandler) Download(w http.ResponseWriter, r *http.Request) {
 // Receive 先按操作选择严格结构，再给唯一只读操作或原子回执路径。
 func (h *CaptureHandler) Receive(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	actor, err := auth.RequireDevice(ctx)
+	actor, err := auth.RequireAPIKey(ctx)
 	if err != nil {
 		Error(w, err)
 		return
 	}
+	recording, err := h.service.RecordingIdentity(ctx, r.PathValue("recording_id"))
+	if err != nil {
+		Error(w, err)
+		return
+	}
+	// 回执按 API Key 和录制编号隔离，后续读写只持有该录制的权限。
+	ctx = auth.WithIdentity(ctx, recording)
+	r = r.WithContext(ctx)
 	body, err := readJSONLimit(w, r, 16<<20)
 	if err != nil {
 		Error(w, err)
@@ -173,11 +194,11 @@ func (h *CaptureHandler) Receive(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 	}
-	committed := writeForIdentity(w, r, h.receipts, actor, "capture."+head.Op, actor.Subject, status, event, prepare, func(ctx context.Context) (capture.Reply, error) {
+	committed := writeForIdentity(w, r, h.receipts, actor, "capture."+head.Op, recording.Subject, status, event, prepare, func(ctx context.Context) (capture.Reply, error) {
 		return h.service.Apply(ctx, head, event, prepared)
 	})
 	if committed != nil {
-		logging.FromContext(ctx).InfoContext(ctx, "capture.receipt", "recording_id", actor.Subject, "operation", head.Op)
+		logging.FromContext(ctx).InfoContext(ctx, "capture.receipt", "recording_id", recording.Subject, "operation", head.Op)
 	}
 }
 

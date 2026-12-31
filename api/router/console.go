@@ -30,8 +30,18 @@ func registerConsole(mux *http.ServeMux, origin string, handlers Handlers) {
 	}
 	mux.Handle("PUT /internal/auth/password", protected(accounts.ChangePassword))
 	mux.Handle("GET /internal/tokens", protected(handlers.Tokens.List))
+	mux.Handle("POST /internal/tokens/display", protected(handlers.Tokens.Display))
+	mux.Handle("POST /internal/tokens/{id}/display", protected(handlers.Tokens.Display))
 	mux.Handle("POST /internal/tokens", protected(handlers.Tokens.Issue))
 	registerAdmin(mux, handlers, platform)
+	if training := handlers.Training; training != nil {
+		mux.Handle("POST /internal/training/preview", protected(training.Preview))
+		mux.Handle("POST /internal/training/plans", protected(training.Create))
+		mux.Handle("GET /internal/training/plans", protected(training.List))
+		mux.Handle("GET /internal/training/plans/{plan_id}", protected(training.List))
+		mux.Handle("DELETE /internal/training/plans/{plan_id}", protected(training.Delete))
+		mux.Handle("POST /internal/training/plans/{plan_id}/key", protected(training.Bind))
+	}
 	if recordings := handlers.Captures; recordings != nil {
 		mux.Handle("GET /internal/captures", protected(recordings.List))
 		mux.Handle("POST /internal/captures", protected(recordings.Create))
@@ -39,6 +49,7 @@ func registerConsole(mux *http.ServeMux, origin string, handlers Handlers) {
 		mux.Handle("POST /internal/captures/ros2", protected(recordings.LaunchROS))
 		mux.Handle("DELETE /internal/captures/{id}", protected(recordings.Delete))
 		mux.Handle("GET /internal/captures/{id}/download", protected(recordings.Download))
+		mux.Handle("POST /internal/captures/{id}/key", protected(recordings.Bind))
 		mux.Handle("POST /internal/captures/{id}/receiver", protected(recordings.Control))
 		mux.Handle("POST /internal/captures/{id}/register", protected(recordings.Register))
 		mux.Handle("GET /internal/datasets/{dataset_id}/download", protected(recordings.Download))

@@ -117,20 +117,3 @@ func allowedConsoleOrigin(r *http.Request, configured string) bool {
 	}
 	return origin.Hostname() == "localhost" || net.ParseIP(origin.Hostname()).IsLoopback()
 }
-
-// deviceIdentity 校验单条录制凭证，不使用浏览器会话或客户服务令牌。
-func deviceIdentity(lookup auth.DeviceLookup, next http.HandlerFunc) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		actor, err := auth.AuthenticateDevice(r.Context(), lookup, bearerToken(r))
-		if err != nil {
-			var problem *domain.Error
-			if errors.As(err, &problem) && problem.Code == "UNAUTHENTICATED" {
-				w.Header().Set("WWW-Authenticate", "Bearer")
-			}
-			handler.Error(w, err)
-			return
-		}
-		handler.RecordActor(w, actor)
-		next(w, r.WithContext(auth.WithIdentity(r.Context(), actor)))
-	})
-}

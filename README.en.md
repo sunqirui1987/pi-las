@@ -4,7 +4,7 @@
 
 <p align="center">
   <strong>Open-source annotation workspace for robotics</strong><br>
-  Generate action timelines from multi-camera recordings, review each segment, and export LeRobot V3 datasets.
+  Capture multi-camera recordings, label and review actions, then export LeRobot V3 datasets or publish them for training.
 </p>
 
 <p align="center">
@@ -21,6 +21,8 @@
   <a href="#run-from-source">Run from source</a> ·
   <a href="#management-commands">CLI</a> ·
   <a href="#running-a-workflow">Workflows</a> ·
+  <a href="#capture-and-training">Capture and training</a> ·
+  <a href="#manage-api-keys">API Keys</a> ·
   <a href="prd/developer.md#quickstart">API</a> ·
   <a href="README.md">简体中文</a>
 </p>
@@ -101,7 +103,9 @@ After installation, run `pi-las` on the server or `./bin/pi-las` in the instance
 | `pi-las purge` | **Back up and delete this instance’s data volumes** |
 | `pi-las help` | Print the menu and exit |
 
-[Install or update the CLI](deploy/README.md#命令行管理) · [Build Docker images locally](deploy/README.md#从源码启动) · [Back up and restore](deploy/README.md#更新备份与恢复)
+Before upgrading to a version that supports viewing full API keys, [refresh the CLI](deploy/README.md#命令行管理), then run `pi-las upgrade`. The upgrade preserves volumes and creates a backup. Restore the database and gateway keys from the same backup.
+
+[Build Docker images locally](deploy/README.md#从源码启动) · [Back up and restore](deploy/README.md#更新备份与恢复)
 
 ## Running a workflow
 
@@ -111,6 +115,20 @@ After installation, run `pi-las` on the server or `./bin/pi-las` in the instance
 2. **Check the input.** Create a workflow, connect the input dataset directly to the output dataset, select the registered dataset, and choose Run all (运行全部). Open the new dataset from the output node. You should see the original recordings and existing labels. This step calls no model and adds no annotations.
 3. **Label the batch.** Have the administrator configure a [video-capable model](prd/developer.md#三个视频标注算子). Insert Object recognition → Action timeline between the input and output. Choose a camera, pass the object list to the action node, and run the workflow again. To [match actions to a list of instructions](docs/guide.en.md#annotate-a-batch), add the SOP timeline node.
 4. **Review and export.** Check action boundaries against the video, make corrections, and choose Save as new dataset (保存为新数据集). Once the administrator configures a separate output location, [export to Kodo](docs/guide.en.md#review-and-export). Use `_SUCCESS.json` to verify the exported files.
+
+## Capture and training
+
+1. **Record data.** In Data capture (数据采集), choose ROS 2 or [API upload](prd/hardware-api.md). For uploads, create a recording and select a workspace API key. The device sends chunks using the recording ID and that key. Once the recording is sealed, register it as a shared dataset.
+2. **Publish a version.** In Publish training data (发布训练), select ready datasets and a template. Review duplicate episodes, quality and the train/validation split. Publish the version and link an API key on its access page (调用数据集).
+3. **Read the first episode.** Install the [Python SDK](sdk/python/README.md) on the training machine and run the example from the access page. The SDK fetches shards on demand. Examples cover Python, input preparation for π0.7 and SO-101 mapping for LingBot-VLA. Training runs in your own environment.
+
+## Manage API keys
+
+Any active member can create keys under **General (通用) → API Keys**. **The creator and platform administrators see the full key every time they open the page.** They can copy, hide or reveal it again. Other members can see its name and ID and link it to a recording or training version without seeing the secret.
+
+- **Use a key.** [Device uploads, operator calls and training reads](prd/developer.md#统一-api-key) use workspace API keys. The training page fills in the linked key for authorized viewers. Before sharing or committing an example, choose Use environment variable (改用环境变量) and supply `PILAS_API_KEY` through your secret manager.
+- **Upgrade existing keys.** Keys stored as digests still work. An administrator can select Show (显示), enter the original key and verify it to enable future viewing. If the original is lost, create a replacement, update callers and resource links, then ask an administrator to delete the old key. Deletion blocks all subsequent requests using that key.
+- **Migrate devices.** Previous device-specific credentials expire on upgrade. For an unexpired upload that is waiting or receiving data, link a workspace key and resume via `POST /v1/captures/{recording_id}`. Existing chunks and the original deadline are preserved.
 
 ## Operators
 

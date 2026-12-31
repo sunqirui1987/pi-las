@@ -53,6 +53,12 @@ func (s *Service) load(ctx context.Context, h Header) (entity.Capture, error) {
 	if !identifier.MatchString(h.CaptureID) {
 		return entity.Capture{}, invalid("capture_id", "操作编号仅允许 1 至 80 个字母、数字、下划线和短横线")
 	}
+	// 分片校验和外部上传期间可能被撤销。提交时共享锁与管理员撤销按提交顺序生效。
+	if actor.DeviceKeyID != "" {
+		if _, err := s.keys.ResolveToken(ctx, actor.DeviceKeyID, actor.WorkspaceID); err != nil {
+			return entity.Capture{}, err
+		}
+	}
 	row, err := s.repo.Recording(ctx, actor, actor.Subject)
 	if err != nil {
 		return row, err

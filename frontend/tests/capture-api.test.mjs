@@ -40,18 +40,24 @@ test("未登录访问采集 API 时保留工作台深链", async (t) => {
 });
 
 /** 采集与数据集同为工作台一级入口，管理导航仍然隐藏。 */
-test("成员侧栏提供数据采集 API，数据集页头不重复列出", async (t) => {
+test("成员侧栏提供数据采集，数据集页头不重复列出", async (t) => {
   mount(
     t,
     h(Datasets.default),
     { [session]: member, "GET /internal/datasets": { items: [] } },
     "/datasets",
   );
-  const link = await screen.findByRole("link", { name: "数据采集 API" });
+  const link = await screen.findByRole("link", { name: "数据采集" });
   assert.ok(link.closest("nav"));
   assert.equal(link.getAttribute("href"), path);
   assert.equal(screen.queryByRole("link", { name: "采集 API" }), null);
-  assert.equal(screen.queryByRole("navigation", { name: "设置" }), null);
+  assert.deepEqual(
+    screen
+      .getAllByRole("navigation")
+      .map((nav) => nav.getAttribute("aria-label")),
+    ["采集", "数据", "训练", "通用"],
+  );
+  assert.equal(screen.queryByRole("link", { name: "平台管理" }), null);
 });
 
 /** 已有共享引用时只能查看关联数据集，不能重复登记或删除原件。 */
@@ -80,14 +86,10 @@ test("从已登记的采集返回数据集详情", async (t) => {
     path,
   );
   await screen.findByText("已登记");
-  screen.getByRole("heading", { name: "数据采集 API" });
+  screen.getByRole("heading", { name: "数据采集" });
   assert.equal(
     screen.getByRole("link", { name: "查看数据集" }).getAttribute("href"),
     "/datasets/ds_bound",
-  );
-  assert.equal(
-    screen.getByRole("link", { name: "返回数据集" }).getAttribute("href"),
-    "/datasets",
   );
   assert.equal(screen.queryByRole("button", { name: "登记数据集" }), null);
   assert.equal(screen.queryByRole("button", { name: "删除" }), null);
@@ -117,12 +119,10 @@ test("普通成员可复制五种操作和 ROS 2 示例，全程没有设备请�
     Reflect.deleteProperty(navigator, "clipboard");
   });
   await click("API 上传");
-  await screen.findByText("/device/v1/capture");
+  await screen.findByText("/v1/captures/{recording_id}");
   await click("接口参考");
   assert.equal(
-    screen
-      .getByRole("link", { name: "数据采集 API" })
-      .getAttribute("aria-current"),
+    screen.getByRole("link", { name: "数据采集" }).getAttribute("aria-current"),
     "page",
   );
   for (const op of ["begin", "part", "finish", "status", "abort"]) {
@@ -144,7 +144,7 @@ test("普通成员可复制五种操作和 ROS 2 示例，全程没有设备请�
     await screen.findByText("已复制");
     const curl = writeText.mock.calls.at(-1).arguments[0];
     assert.ok(curl.includes(json));
-    assert.ok(curl.includes("https://$CAPTURE_HOST/device/v1/capture"));
+    assert.ok(curl.includes("$PILAS_BASE_URL/v1/captures/$PILAS_RECORDING_ID"));
     assert.equal(curl.includes("Idempotency-Key:"), op !== "status");
     await click("响应示例");
     assert.equal(
@@ -172,7 +172,7 @@ test("普通成员可复制五种操作和 ROS 2 示例，全程没有设备请�
   );
 });
 
-/** 凭证只在创建时展示，关闭后列表不再渲染，登记后打开共享详情。 */
+/** 创建时只提交工作台 Key 编号，登记后打开共享详情。 */
 test("成员新建授权并登记服务端已封存的录制", async (t) => {
   const item = {
     id: "rec_01",
@@ -191,22 +191,23 @@ test("成员新建授权并登记服务端已封存的录制", async (t) => {
         types: ["sensor_msgs/msg/JointState"],
       },
       "GET /internal/captures": [item],
+      "GET /internal/tokens": [{ id: "client", name: "设备" }],
       "POST /internal/captures": { ...item, state: "WAITING" },
       "POST /internal/captures/rec_01/register": { dataset_id: "ds_01" },
     },
     path,
   );
   await click("API 上传");
-  await click("创建上传凭证");
+  await click("新建上传录制");
   fill("dialog input", "夹持实验");
-  await click("生成设备凭证");
-  await screen.findByText("保存设备凭证");
-  const token = calls.find((call) => call.key === "POST /internal/captures")
-    .body.token;
-  assert.match(token, /^pi_capture_[a-f0-9]{64}$/);
-  assert.ok(document.body.textContent.includes(token));
-  await click("已保存凭证");
-  assert.ok(!document.body.textContent.includes(token));
+  await screen.findByRole("option", { name: /设备 · client/ });
+  fireEvent.change(element("dialog select"), { target: { value: "client" } });
+  await click("创建录制");
+  await screen.findByText("录制已创建");
+  const request = calls.find((call) => call.key === "POST /internal/captures");
+  assert.deepEqual(request.body, { name: "夹持实验", api_key_id: "client" });
+  assert.match(element("dialog pre").textContent, /rec_01/);
+  await click("知道了");
   await click("登记数据集");
   await click("确认登记");
   await until(() => navigation.includes("/datasets/ds_01"));

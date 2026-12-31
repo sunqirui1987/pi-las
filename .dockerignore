@@ -6,6 +6,8 @@
 !api/**/*.go
 !api/cmd/load-test-data/workflows.json
 !api/service/capture/ros2/receiver.py
+!api/service/training/examples/*.py
+!api/service/training/examples/README.md
 !api/service/operator/**/examples/**/*.json
 api/**/*_test.go
 api/testutil/

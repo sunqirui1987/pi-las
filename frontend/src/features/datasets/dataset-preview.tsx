@@ -1,4 +1,5 @@
 /** 装配录制目录与当前样本，分页和筛选不会改变数据集登记。 */
+import Link from "next/link";
 import { Download, Film, CloudUpload, Info, Save } from "lucide-react";
 import { useState } from "react";
 import { PageHeading } from "../../components/page-heading";
@@ -65,6 +66,14 @@ export function DatasetBrowser({ id, item }: { id: string; item: Dataset }) {
           back={{ href: "/datasets", label: "返回数据集" }}
           action={
             <>
+              {review.count === 0 && (
+                <Link
+                  className="icon-button"
+                  href={"/training-api?dataset=" + encodeURIComponent(id)}
+                >
+                  发布训练
+                </Link>
+              )}
               {capture && (
                 <a
                   href={datasetDownloadURL(id)}

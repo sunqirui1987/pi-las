@@ -168,7 +168,8 @@ export function RosGuide({
               code={environment + "\npython3 joint_demo.py"}
             />
             <p>
-              发布器无需设备凭证。示例只发送关节反馈，不向机器人发送动作指令。
+              ROS 2 发布器无需工作台 API
+              Key。示例只发送关节反馈，不向机器人发送动作指令。
             </p>
           </div>
           <CodeBlock

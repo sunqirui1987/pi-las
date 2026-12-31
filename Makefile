@@ -110,3 +110,15 @@ ros-publisher:
 		-e ROS_DOMAIN_ID="$${ROS_DOMAIN_ID:-0}" -e FASTDDS_BUILTIN_TRANSPORTS=UDPv4 \
 		-v "$(CURDIR)/frontend/public/samples/ros_publisher.py:/ros_publisher.py:ro" \
 		ros:jazzy-ros-core python3 -u /ros_publisher.py
+
+.PHONY: training-sdk test-training-sdk
+# 构建纯 Python wheel 后发布到控制台静态资源，避免引入运行时构建依赖。
+training-sdk:
+	uv build --wheel sdk/python --out-dir sdk/python/dist
+	mkdir -p frontend/public/sdk
+	cp sdk/python/dist/pilas_dataset-0.3.0-py3-none-any.whl frontend/public/sdk/
+
+# 使用本机测试库、已下载的 SO-101 公开样例与已安装 wheel 的 Python 环境。
+test-training-sdk: require-test-db
+	python -m pytest -q sdk/python/tests
+	go test -tags sdkcheck -count=1 -v ./api/router -run '^TestTrainingSDK$$'

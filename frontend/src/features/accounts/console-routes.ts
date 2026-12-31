@@ -33,6 +33,7 @@ export function loginDestination(role: Account["role"], currentURL: string) {
     (role === "platform_admin" && isAdminPath(target.pathname)) ||
     target.pathname === "/api-keys" ||
     target.pathname === "/capture-api" ||
+    target.pathname === "/training-api" ||
     ["operators", "datasets", "storage", "workflows"].includes(section);
   return permitted ? target.pathname + target.search + target.hash : fallback;
 }

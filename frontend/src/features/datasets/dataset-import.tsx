@@ -128,7 +128,7 @@ export function DatasetImportDialog({
                 {!action.busy && (
                   <Link
                     href="/capture-api"
-                    title="前往数据采集 API，封存后登记数据集"
+                    title="前往数据采集，封存后登记数据集"
                   >
                     <RadioTower size={16} aria-hidden />
                     设备采集

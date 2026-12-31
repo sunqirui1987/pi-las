@@ -99,7 +99,7 @@ You can self-host the console, Go gateway, task queue, and PostgreSQL. Members s
 
 ## API
 
-Try the [runnable Submit and Poll example](../prd/developer.md#quickstart) with a ten-second black-screen video. Create a PI-LAS service token under **Workspace → API Keys** and use it in `Authorization: Bearer <token>`. The gateway supplies provider credentials.
+Try the [runnable Submit and Poll example](../prd/developer.md#quickstart) with a ten-second black-screen video. Create a PI-LAS service token under **General (通用) → API Keys**. The creator and platform administrators can return to this page to view and copy the full key. Use it in `Authorization: Bearer <token>`. The gateway supplies provider credentials.
 
 | Request                     | Send                                                           | Response                                                                         |
 | --------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------- |

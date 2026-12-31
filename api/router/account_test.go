@@ -88,6 +88,46 @@ func TestAccountHTTP(t *testing.T) {
 	if strings.Contains(tokens.Body.String(), token.Secret) {
 		t.Fatal("列表返回了明文令牌")
 	}
+	// 密钥展示仅在独立同源接口可用，重新装配后仍能解密。
+	routes = assembleTestRoutes(t, db, nil)
+	display := tokensPath + "/display"
+	requireStatus(t, accountCall(routes, "POST", display, current, otherOrigin, ""), 403)
+	requireStatus(t, call(routes, "POST", display, token.Secret, consoleOrigin, "", ""), 401)
+	visible := accountCall(routes, "POST", display, current, consoleOrigin, "")
+	requireStatus(t, visible, 200)
+	if visible.Header().Get("Cache-Control") != "no-store" || !strings.Contains(visible.Body.String(), token.Secret) {
+		t.Fatal("管理员无法安全回看 Key")
+	}
+	hidden := accountCall(routes, "POST", display, memberCookie, consoleOrigin, "")
+	requireStatus(t, hidden, 200)
+	if strings.Contains(hidden.Body.String(), token.Secret) || !strings.Contains(hidden.Body.String(), `"state":"private"`) {
+		t.Fatal("普通成员可读取其他成员的 Key")
+	}
+	seedTokens(t, db)
+	restore := "/internal/admin/tokens/client/secret"
+	body := `{"secret":"` + publicToken + `"}`
+	requireStatus(t, accountCall(routes, "PUT", restore, memberCookie, consoleOrigin, body), 403)
+	requireStatus(t, accountCall(routes, "PUT", restore, current, otherOrigin, body), 403)
+	requireStatus(t, accountCall(routes, "PUT", restore, current, consoleOrigin, `{"secret":"`+otherToken+`"}`), 400)
+	requireStatus(t, accountCall(routes, "PUT", restore, current, consoleOrigin, body), 204)
+	requireStatus(t, accountCall(routes, "PUT", restore, current, consoleOrigin, body), 400)
+	recovered := accountCall(routes, "POST", display, current, consoleOrigin, "")
+	if !strings.Contains(recovered.Body.String(), publicToken) || strings.Contains(recovered.Body.String(), otherToken) {
+		t.Fatal("补存原值后展示范围不正确")
+	}
+	single := tokensPath + "/" + token.ID + "/display"
+	requireStatus(t, accountCall(routes, "POST", single, current, otherOrigin, ""), 403)
+	requireStatus(t, call(routes, "POST", single, token.Secret, consoleOrigin, "", ""), 401)
+	selected := accountCall(routes, "POST", single, current, consoleOrigin, "")
+	items := workflowResponse[[]admin.DisplayToken](t, selected, 200)
+	if len(items) != 1 || items[0].Secret != token.Secret || selected.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("单条查询必须只展示目标 Key 并禁止缓存")
+	}
+	private := accountCall(routes, "POST", single, memberCookie, consoleOrigin, "")
+	items = workflowResponse[[]admin.DisplayToken](t, private, 200)
+	if len(items) != 1 || items[0].State != "private" || items[0].Secret != "" {
+		t.Fatal("单条查询不得泄露他人 Key")
+	}
 	const missingTask = "task_missing"
 	requireStatus(t, pollOperator(routes, clientOperators, token.Secret, greetingTask, missingTask), http.StatusNotFound)
 	revokePath := "/internal/admin/tokens/" + token.ID
@@ -99,6 +139,9 @@ func TestAccountHTTP(t *testing.T) {
 	requireStatus(t, pollOperator(routes, clientOperators, token.Secret, greetingTask, missingTask), http.StatusNotFound)
 	requireStatus(t, accountCall(routes, "DELETE", revokePath, current, consoleOrigin, ""), http.StatusNoContent)
 	requireStatus(t, pollOperator(routes, clientOperators, token.Secret, greetingTask, missingTask), http.StatusUnauthorized)
+	if strings.Contains(accountCall(routes, "POST", display, current, consoleOrigin, "").Body.String(), token.Secret) {
+		t.Fatal("已撤销凭证仍可读取")
+	}
 	requireStatus(t, accountCall(routes, "POST", logoutPath, current, consoleOrigin, ""), http.StatusNoContent)
 	requireStatus(t, accountCall(routes, "GET", currentPath, current, "", ""), http.StatusUnauthorized)
 }

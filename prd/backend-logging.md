@@ -59,6 +59,10 @@ LAS 复用上述事件。按平台任务号与原请求编号关联，`component
 
 任务中心隐藏、撤销在幂等事务提交或重放后记录 task_center.hide_receipt、task_center.restore_receipt。按请求编号关联 HTTP 结算，失败只记录安全操作与故障分类，禁止输出搜索词和任务内容。
 
+## 发布训练事件
+
+通过 request_id 关联请求。training.plan_receipt、training.key_receipt、training.delete_receipt 只在事务提交或成功重放后记录 plan_id。training.read_verified 表示本次内容已准备好，核对 HTTP 状态和字节数判断传输情况。training.read_failed 按发布号和安全错误分类排查。未授权请求查看 HTTP 结算，采集与训练机共用 client_token 身份。capture.key_receipt 在换绑提交或回执重放后关联 recording_id。密钥签发、回看与补存只用 HTTP 结算的 request_id、已认证 actor_id、路由模板和结果排障。禁止记录令牌、摘要、样本、对象路径、脚本或显示名。
+
 ## 脱敏
 
 只记录枚举、数值、固定安全文案及可信编号。禁止记录凭证、Cookie、配置、私有地址、签名链接、桶与对象路径、DSN、SQL 及参数、幂等键、租约、业务输入输出、提示词、媒体、上游任务号和第三方错误正文。原始错误或 panic 值不输出，可记录安全代码位置。

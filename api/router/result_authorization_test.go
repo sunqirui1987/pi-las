@@ -44,19 +44,20 @@ func TestResultAuthorization(t *testing.T) {
 	if _, err := grants.ResultConnection(t.Context(), workspace, root); err == nil {
 		t.Fatal("未认证请求获得结果授权")
 	}
-	token := "pi_capture_" + strings.Repeat("d", 64)
-	form := `{"name":"测力","token":"` + token + `"}`
+	token := publicToken
+	form := `{"name":"测力","api_key_id":"client"}`
 	created := call(routes, "POST", capturesPath, consoleToken, consoleOrigin, "create", form)
 	item := workflowResponse[capture.Summary](t, created, 201)
 	device := auth.WithIdentity(t.Context(), auth.Identity{
 		Subject:     item.ID,
 		WorkspaceID: workspace,
 		Kind:        auth.Device,
+		DeviceKeyID: "client",
 	})
 	if _, err := grants.ResultConnection(device, workspace, root); err == nil {
 		t.Fatal("等待中的设备获得结果授权")
 	}
-	requireStatus(t, call(routes, "POST", devicePath, token, "", "begin", beginForce), 201)
+	requireStatus(t, call(routes, "POST", devicePath+item.ID, token, "", "begin", beginForce), 201)
 	granted, err := grants.ResultConnection(device, workspace, root)
 	if err != nil || granted.AllowedPrefix != storage.CapturePrefix(item.ID) || granted.SecretKey != grant.SecretKey {
 		t.Fatal("设备没有获得本次录制专属的结果目录")
@@ -69,7 +70,7 @@ func TestResultAuthorization(t *testing.T) {
 	if _, err := grants.ResultConnection(device, "other", root); err == nil {
 		t.Fatal("设备可跨工作台获取授权")
 	}
-	requireStatus(t, call(routes, "POST", devicePath, token, "", "abort", `{"op":"abort","capture_id":"trial-008","reason":"OPERATOR_CANCELLED"}`), 200)
+	requireStatus(t, call(routes, "POST", devicePath+item.ID, token, "", "abort", `{"op":"abort","capture_id":"trial-008","reason":"OPERATOR_CANCELLED"}`), 200)
 	if _, err := grants.ResultConnection(device, workspace, root); err == nil {
 		t.Fatal("终止后设备仍可使用旧授权")
 	}

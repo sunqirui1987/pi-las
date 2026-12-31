@@ -171,3 +171,21 @@ func (r *Record) ReadTrajectory(ctx context.Context, reader ObjectReader, worksp
 	}
 	return result, nil
 }
+
+// TrainingAxes 返回状态与动作的原始轴顺序，缺失时不以其他特征冒充。
+func (r Record) TrainingAxes() ([]string, []string, error) {
+	fields, err := trajectoryFields(r.features, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	var state, action []string
+	for _, f := range fields {
+		switch f.Key {
+		case "observation.state":
+			state = f.Names
+		case "action":
+			action = f.Names
+		}
+	}
+	return state, action, nil
+}

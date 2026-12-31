@@ -32,7 +32,7 @@ func TestReceiverProcess(t *testing.T) {
 	routes := assembleTestRoutes(t, db, bucket)
 	database := store.NewDatabase(db)
 	repo := store.NewCaptureRepository(database)
-	service := capture.NewService(repo, bucket, 37)
+	service := capture.NewService(repo, bucket, store.NewClientTokenRepository(database), 37)
 	receiver := capture.NewReceiver(repo, service, database, ros2.NewProcess("docker", 37))
 	const plan = `{"name":"%s","device":"sensor","seconds":30,"streams":[{"topic":"/temperature","message_type":"std_msgs/msg/Float32","hz":1}]}`
 	ids := make(map[string]string)

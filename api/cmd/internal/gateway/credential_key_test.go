@@ -146,13 +146,19 @@ func TestKodoCredentialsAfterRestart(t *testing.T) {
 // TestMissingCredentialAfterStartup 验证已对外提供服务的实例不能自动补发丢失的密钥。
 func TestMissingCredentialAfterStartup(t *testing.T) {
 	path := keyTestConfig(t)
-	for _, name := range []string{kodoKeyFile, modelConnectionKeyFile, lasConnectionKeyFile} {
+	for _, name := range []string{kodoKeyFile, modelConnectionKeyFile, lasConnectionKeyFile, clientKeyFile} {
 		if _, err := credentialKey(path, name); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if err := sealCredentialKeys(path); err != nil {
 		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(path+".state", clientKeyFile)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := credentialKey(path, clientKeyFile); err == nil {
+		t.Fatal("不应替换已在使用的工作台凭证密钥")
 	}
 	if err := os.Remove(filepath.Join(path+".state", kodoKeyFile)); err != nil {
 		t.Fatal(err)

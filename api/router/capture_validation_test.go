@@ -12,8 +12,8 @@ import (
 // TestCaptureValidation 从空授权到封存逐步提交错误报文，最后用正确清单恢复。
 func TestCaptureValidation(t *testing.T) {
 	routes := assembleTestRoutes(t, newMemberTestDatabase(t), newManagedBucket(newEpisodeStorage(t)))
-	token := "pi_capture_" + strings.Repeat("c", 64)
-	form := `{"name":"测力","token":"` + token + `"}`
+	token := publicToken
+	form := `{"name":"测力","api_key_id":"client"}`
 	for _, bad := range []string{
 		`{"name":"测力","token":"invalid"}`,
 		strings.Replace(form, "测力", " ", 1),
@@ -33,7 +33,7 @@ func TestCaptureValidation(t *testing.T) {
 	send := func(data string, status int) {
 		t.Helper()
 		index++
-		res := call(routes, "POST", devicePath, token, "", fmt.Sprintf("event-%d", index), data)
+		res := call(routes, "POST", devicePath+item.ID, token, "", fmt.Sprintf("event-%d", index), data)
 		requireStatus(t, res, status)
 	}
 	send(queryForce, 200)
@@ -70,7 +70,7 @@ func TestCaptureValidation(t *testing.T) {
 	send(part, 200)
 	send(strings.Replace(part, `"seq":0`, `"seq":1`, 1), 409)
 	send(forcePart(1, 2), 200)
-	progress := workflowResponse[capture.Reply](t, call(routes, "POST", devicePath, token, "", "", queryForce), 200)
+	progress := workflowResponse[capture.Reply](t, call(routes, "POST", devicePath+item.ID, token, "", "", queryForce), 200)
 	if len(progress.Streams) != 1 || len(progress.Streams[0].Ranges) != 1 || progress.Streams[0].Ranges[0] != [2]int{0, 2} || progress.Streams[0].Samples != 2 {
 		t.Fatal("无效分片改变了连续区间或确认样本数")
 	}

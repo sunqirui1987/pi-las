@@ -9,6 +9,7 @@ import {
   KeyRound,
   LogOut,
   RadioTower,
+  PackageOpen,
   SquarePen,
 } from "lucide-react";
 import Link from "next/link";
@@ -20,12 +21,23 @@ import { useAccount } from "../../features/accounts/session-boundary";
 import { useLogout } from "../../features/accounts/use-logout";
 
 /** 所有启用成员看到相同的工作台入口。 */
-const workspaceLinks = [
-  { id: "workflows", label: "工作流", icon: GitBranch },
-  { id: "operators", label: "算子广场", icon: Boxes },
-  { id: "datasets", label: "数据集", icon: Database },
-  { id: "capture-api", label: "数据采集 API", icon: RadioTower },
-  { id: "api-keys", label: "API Keys", icon: KeyRound },
+const sections = [
+  {
+    label: "采集",
+    links: [{ id: "capture-api", label: "数据采集", icon: RadioTower }],
+  },
+  {
+    label: "数据",
+    links: [
+      { id: "datasets", label: "数据集", icon: Database },
+      { id: "workflows", label: "工作流", icon: GitBranch },
+      { id: "operators", label: "算子广场", icon: Boxes },
+    ],
+  },
+  {
+    label: "训练",
+    links: [{ id: "training-api", label: "发布训练", icon: PackageOpen }],
+  },
 ] as const;
 
 /** 所有业务页面共用工作台外壳。 */
@@ -43,25 +55,35 @@ export function ConsoleShell({
     <div className="console-shell">
       <aside className="sidebar">
         <Brand />
-        <div className="sidebar-section">
-          <div className="eyebrow">工作台</div>
-          <nav aria-label="工作台">
-            {workspaceLinks.map(({ id, label, icon: Icon }) => (
-              <Link
-                key={id}
-                href={"/" + id}
-                aria-current={active === id ? "page" : undefined}
-              >
-                <Icon size={17} aria-hidden />
-                {label}
-              </Link>
-            ))}
-          </nav>
+        <div className="sidebar-work">
+          {sections.map((section) => (
+            <div key={section.label} className="sidebar-section">
+              <div className="eyebrow">{section.label}</div>
+              <nav aria-label={section.label}>
+                {section.links.map(({ id, label, icon: Icon }) => (
+                  <Link
+                    key={id}
+                    href={"/" + id}
+                    aria-current={active === id ? "page" : undefined}
+                  >
+                    <Icon size={17} aria-hidden />
+                    {label}
+                  </Link>
+                ))}
+              </nav>
+            </div>
+          ))}
         </div>
-        {account.role === "platform_admin" && (
-          <div className="sidebar-section">
-            <div className="eyebrow">设置</div>
-            <nav aria-label="设置">
+        <div className="sidebar-section sidebar-common">
+          <div className="eyebrow">通用</div>
+          <nav aria-label="通用">
+            <Link
+              href="/api-keys"
+              aria-current={active === "api-keys" ? "page" : undefined}
+            >
+              <KeyRound size={17} aria-hidden /> API Keys
+            </Link>
+            {account.role === "platform_admin" && (
               <Link
                 href="/admin"
                 aria-current={active === "admin" ? "page" : undefined}
@@ -69,9 +91,9 @@ export function ConsoleShell({
                 <FolderCog size={17} aria-hidden />
                 平台管理
               </Link>
-            </nav>
-          </div>
-        )}
+            )}
+          </nav>
+        </div>
         <div className="sidebar-account">
           <button
             className="sidebar-profile"

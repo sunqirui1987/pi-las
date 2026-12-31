@@ -3,7 +3,7 @@ import { CaptureGuide } from "../../features/capture/capture-guide";
 import { ConsoleShell } from "../_components/console-shell";
 import "./capture-api.css";
 
-/** 所有成员共用入口，设备凭证不进入页面。 */
+/** 所有成员共用入口，仅通过公开编号关联工作台 Key。 */
 export default function CaptureApiPage() {
   return (
     <ConsoleShell active="capture-api">

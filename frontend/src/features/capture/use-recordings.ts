@@ -1,4 +1,4 @@
-/** 管理列表刷新、单次授权与原始数据集登记。设备凭证不写入浏览器存储。 */
+/** 管理列表刷新、API Key 关联与原始数据集登记。录制只传公开编号。 */
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -11,18 +11,9 @@ import {
 } from "../../adapters/capture/captures";
 import { useResource } from "../shared/use-resource";
 
-/** 一次弹窗内沿用同一提交身份，只有修改名称才换键。 */
+/** 一次弹窗内沿用同一提交身份，修改参数后换键。 */
 type Intent =
   { kind: "create" } | { kind: "register" | "delete"; row: Recording };
-
-/** 设备密钥使用系统随机源，避免把明文放入回执或地址栏。 */
-function deviceToken() {
-  const bytes = crypto.getRandomValues(new Uint8Array(32));
-  return (
-    "pi_capture_" +
-    Array.from(bytes, (v) => v.toString(16).padStart(2, "0")).join("")
-  );
-}
 
 /** 仅有未结束的记录时订阅进度，读失败保留重试。 */
 export function useRecordings() {
@@ -30,10 +21,11 @@ export function useRecordings() {
   const list = useResource(listRecordings);
   const [intent, setIntent] = useState<Intent>();
   const [name, setName] = useState("");
-  const [secret, setSecret] = useState("");
+  const [recordingID, setRecordingID] = useState("");
+  const [keyID, setKeyID] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const submission = useRef<{ key: string; token: string } | null>(null);
+  const submission = useRef<string | null>(null);
   const { value, refresh, error: readError } = list;
   useEffect(() => {
     if (
@@ -54,7 +46,8 @@ export function useRecordings() {
     setIntent(next);
     setName(next?.kind === "register" ? next.row.name : "");
     setError("");
-    setSecret("");
+    setRecordingID("");
+    setKeyID("");
     submission.current = null;
   }
 
@@ -65,7 +58,13 @@ export function useRecordings() {
     submission.current = null;
   }
 
-  /** 创建后只展示这一轮的令牌，登记后直接进入共享详情。 */
+  /** 切换工作台 Key 时不重放原有创建请求。 */
+  function selectKey(id: string) {
+    setKeyID(id);
+    setError("");
+    submission.current = null;
+  }
+  /** 设备端从环境变量读取 Key，创建后仅提示录制编号。 */
   async function submit() {
     if (!intent || busy || !name.trim() || intent.kind === "delete") {
       return;
@@ -73,14 +72,11 @@ export function useRecordings() {
     setBusy(true);
     setError("");
     try {
-      submission.current ??= {
-        key: crypto.randomUUID(),
-        token: intent.kind === "create" ? deviceToken() : "",
-      };
-      const { key, token } = submission.current;
+      submission.current ??= crypto.randomUUID();
+      const key = submission.current;
       if (intent.kind === "create") {
-        await createRecording(name.trim(), token, key);
-        setSecret(token);
+        const row = await createRecording(name.trim(), keyID, key);
+        setRecordingID(row.id);
         refresh();
       } else {
         const result = await registerRecording(intent.row.id, name.trim(), key);
@@ -101,8 +97,8 @@ export function useRecordings() {
     if (intent?.kind !== "delete") {
       return;
     }
-    submission.current ??= { key: crypto.randomUUID(), token: "" };
-    await deleteRecording(intent.row.id, submission.current.key);
+    submission.current ??= crypto.randomUUID();
+    await deleteRecording(intent.row.id, submission.current);
     refresh();
   }
   const [controlError, setControlError] = useState("");
@@ -139,7 +135,9 @@ export function useRecordings() {
     list,
     intent,
     name,
-    secret,
+    keyID,
+    selectKey,
+    recordingID,
     error,
     busy,
     open,
