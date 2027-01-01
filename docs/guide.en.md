@@ -2,7 +2,9 @@
 
 [Home](../README.en.md) · [简体中文](guide.md) · [Development](development.en.md)
 
-[Self-host with Docker Compose](../README.en.md#self-host-with-docker-compose). You can explore the [example annotations](#example-annotations) without installing anything.
+[Self-host with Docker Compose](../README.en.md#quick-start). You can explore the [example annotations](#example-annotations) without installing anything.
+
+[Run a workflow](#running-a-workflow) · [Publish for training](#publish-for-training) · [Operators](#operators) · [Read locally](#read-a-sample-locally)
 
 ## Running a workflow
 
@@ -33,7 +35,7 @@ Choose recordings that show the task. Connect **Input dataset → Object recogni
 
 ![Illustrated action timeline showing reach, lift, and place](images/action-timeline.webp)
 
-1. **Select the video.** Have the administrator configure a [video-capable model](../prd/developer.md#三个视频标注算子). Choose the camera on each node and set the view for object recognition.
+1. **Select the video.** Have the administrator configure a [video-capable model](operators.md#三个视频标注算子). Choose the camera on each node and set the view for object recognition.
 2. **Pass context between steps.** In the action node, use the supplemental prompt source (补充提示来源) to select the object list for the same episode. Bind the action output to the SOP node and enter the [candidate steps](../api/service/operator/embodiedcaption/soptimeline/examples/input.json), one per line. No matches produce an empty list.
 3. **Start small.** Each node processes 1–4 episodes concurrently. The workflow splits these three video tasks into windows of up to eight seconds. Each window can incur a separate model charge. Object IDs are local to a window.
 4. **Check the result.** The shared dataset is published when every step succeeds. For a confirmed failure, locate the episode and window, then resume unfinished steps (继续未完成步骤) to reuse confirmed results. If you see `MODEL_RESULT_UNKNOWN`, check with the provider before starting a new run to avoid duplicate charges.
@@ -52,9 +54,13 @@ The administrator configures a separate Kodo output directory, an official Qiniu
 
 Multi-source exports keep recordings and annotations in separate source directories. The top-level `_SUCCESS.json` records the output order and original episode locations. Repeat exports verify and reuse identical files. See [export examples and run limits](../api/service/dataset/README.md#使用导出文件).
 
+### Publish for training
+
+In **Publish training (发布训练)**, select the reviewed datasets and choose the model, action window, and validation split. Check the [deduplication and quality report](training.md) before publishing. Link a workspace API key on the access page. Use environment variable mode for shared code and follow the [SDK example](../sdk/python/README.md) to read the published version.
+
 ## Example annotations
 
-**Which gripper picked up the green bottle, and when?** Jump to 16 seconds in the [dual-arm cleanup video](https://las-ai-cn-beijing-online.tos-cn-beijing.volces.com/operator_cards_serving/public/online/las_embodied_caption/v1/main_480p.mp4) and compare it with the two example outputs below. The descriptions are translated from the linked JSON.
+Compare the action labels and matched SOP steps for the [dual-arm cleanup video](https://las-ai-cn-beijing-online.tos-cn-beijing.volces.com/operator_cards_serving/public/online/las_embodied_caption/v1/main_480p.mp4) below. The descriptions are translated from the linked JSON.
 
 | Video time | [Action timeline](../api/service/operator/embodiedcaption/actiontimeline/examples/output.json) | [Matched standard operating procedure (SOP) step](../api/service/operator/embodiedcaption/soptimeline/examples/output.json) |
 | ---------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
@@ -76,6 +82,8 @@ jq -r '.result.segment_results[] | select(.verdict != "PASS") |
 
 ## Operators
 
+[![The built-in quality example pairs circuit board footage with per-segment evidence and a recommendation to split segment 3](images/operators.png)](images/operators.png)
+
 If the model or LAS connection is missing, affected operators appear dimmed. Their API documentation and examples remain available. Administrators can open the relevant settings from the banner. Other members can ask the administrator for help. After saving the connection, return to Operators or select Recheck connection (重新检查连接).
 
 Each operator runs independently. Follow the links for sample JSON or open Online test (在线测试) in the console to edit a prefilled input. **Running a test submits a real job.** The console asks for confirmation before each external call, which may incur charges.
@@ -93,9 +101,9 @@ Each operator runs independently. Follow the links for sample JSON or open Onlin
 
 You can self-host the console, Go gateway, task queue, and PostgreSQL. Members share datasets and workflows. Each member sees their own task receipts. Members can create service tokens. Administrators can revoke tokens and manage connections. Confirm the selected provider may receive the relevant video or URL before running a job.
 
-- **Object, action, and SOP labeling** use an [OpenAI-compatible Chat Completions endpoint](../prd/developer.md#三个视频标注算子) that supports video input.
-- **[Annotation quality checks](../prd/developer.md#annotation-quality)** require `model_name` for all five templates. Use the prefilled model or enter a different ID supported by your connection.
-- **Precheck and depth estimation** require a [Volcengine LAS Beijing](../prd/developer.md#las) connection with `LAS_DEFAULT_API_KEY`. Use a public HTTPS link or upload a file to shared recording storage from the online test page.
+- **Object, action, and SOP labeling** use an [OpenAI-compatible Chat Completions endpoint](operators.md#三个视频标注算子) that supports video input.
+- **[Annotation quality checks](operators.md#annotation-quality)** require `model_name` for all five templates. Use the prefilled model or enter a different ID supported by your connection.
+- **Precheck and depth estimation** require a [Volcengine LAS Beijing](operators.md#las) connection with `LAS_DEFAULT_API_KEY`. Use a public HTTPS link or upload a file to shared recording storage from the online test page.
 
 ## API
 
@@ -107,3 +115,32 @@ Try the [runnable Submit and Poll example](../prd/developer.md#quickstart) with 
 | `POST /v1/operators/poll`   | Original token, `operator_id`, and `task_id`                   | Poll every few seconds while `PENDING` or `RUNNING`. Read `data` on `COMPLETED`. |
 
 If you lose the submission response, retry with the same key and body within 24 hours. A different body with the same key returns HTTP 409. In the [sample result](../api/service/operator/las/precheck/examples/output.json), `blackScreen` flags the full 0–10 s interval.
+
+## Read a sample locally
+
+[![Four SO-101 recordings of placing a cube, opening a case, putting a pen into a cup, and pushing a box](images/so101-tasks.webp)](../deploy/README.md#公开测试数据)
+
+[SO-101 recordings](../deploy/README.md#公开测试数据) by lsalomme, cropped and arranged under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+Run from the repository root with Python 3.10+ and Make. The first download is about 244 MiB.
+
+```sh
+make test_data
+python -m pip install "./frontend/public/sdk/pilas_dataset-0.3.0-py3-none-any.whl[video]"
+```
+
+```python
+from pilas_dataset import Dataset
+
+with Dataset.open_lerobot("test_data/clips/so101-d1v2-cube-pick-place-clip") as data:
+    frame = data.episode(0).frame(0, cameras=["front", "wrist"])
+    print(frame.instruction)
+    print("state", frame.state.shape, "action", frame.action.shape)
+    print("front", frame.images["front"].shape, "wrist", frame.images["wrist"].shape)
+```
+
+```text
+Place the blue cube in the box
+state (6,) action (6,)
+front (480, 854, 3) wrist (480, 640, 3)
+```

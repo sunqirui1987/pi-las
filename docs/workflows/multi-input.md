@@ -2,7 +2,7 @@
 
 **只在需要汇合时加节点。** 一个输出继续接收同一批录制的多个分支。下游需要两路独立结果时用「合并标注」。不同批次放到一起处理时用「追加数据集」。
 
-[试一试连线和数据变化](workflow-merge-review.html) · [现行规则](workflow-typed-ports.md) · [当前源码](../api/service/workflow/)
+[试一试连线和数据变化](multi-input.html) · [现行规则](ports.md) · [当前源码](../../api/service/workflow/)
 
 ## 从最后一个算子倒推
 
@@ -31,7 +31,7 @@
               └─ 动作时序标注 ───┘
 ```
 
-举例说，团队希望先独立观察动作，再用物品信息和初标描述复标。初标和复标是同一个算子的两个画布实例。复标的输入来自已有的[动作标注契约](../api/service/operator/embodiedcaption/actiontimeline/schema.go)和[物品识别契约](../api/service/operator/embodiedcaption/objectrecognition/schema.go)。
+举例说，团队希望先独立观察动作，再用物品信息和初标描述复标。初标和复标是同一个算子的两个画布实例。复标的输入来自已有的[动作标注契约](../../api/service/operator/embodiedcaption/actiontimeline/schema.go)和[物品识别契约](../../api/service/operator/embodiedcaption/objectrecognition/schema.go)。
 
 | 复标字段       | 从哪里取                        | 第 0 条的示意值                    |
 | -------------- | ------------------------------- | ---------------------------------- |
@@ -53,7 +53,7 @@
 
 按保存的输入顺序，再按各自录制顺序排列。预览同时显示「来源」和「原 Episode」。输出第 0 条来自 A 的第 0 条，输出第 2 条来自 B 的第 0 条。点击后必须播放各自的视频。卡片拖动、连线重绘、任务完成先后都不改变顺序。
 
-![追加后进入物品识别的画布示例，使用模拟数据](../docs/images/workflow-append.png)
+![追加后进入物品识别的画布示例，使用模拟数据](../images/workflow-append.png)
 
 若这批数据还要分头处理，可在「追加数据集」后分两路，再用「合并标注」汇合。两种操作可以连续使用。也可省略算子，追加后直接发布。
 
@@ -77,10 +77,10 @@
 
 ## 验收入口
 
-- [图编译与身份匹配](../api/service/workflow/graph/merge_test.go)覆盖共享上游、动作主轨冲突、局部目标、错修订、重复标注与追加后再次分支。
-- [调度](../api/service/workflow/run/schedule_test.go)让两条录制的两路任务反序完成，验证每条仅等待自己的前驱。
-- [真实路由与临时 PostgreSQL](../api/router/workflow_multi_test.go)验证 2 条录制经过三个算子仅产生 6 个任务，2＋3 追加后按原编号取片，换序后拒绝旧预检，校对、导出、再次运行和重新汇合保留原始引用。另验越权、撤权、回滚、删除和幂等重放。
-- [升级](../api/migration/migration_test.go)覆盖在途阻断、重复迁移、保留原运行和拒绝缺单表。部署顺序及控制台请求见[工作流服务](../api/service/workflow/README.md)。
-- [画布测试](../frontend/tests/workflow-canvas.test.mjs)核对端口、局部输入、插入、调序和布局。手动验收时在已有输入的算子上拖入第二路，选择合并后撤销，应恢复原卡片和连线。
+- [图编译与身份匹配](../../api/service/workflow/graph/merge_test.go)覆盖共享上游、动作主轨冲突、局部目标、错修订、重复标注与追加后再次分支。
+- [调度](../../api/service/workflow/run/schedule_test.go)让两条录制的两路任务反序完成，验证每条仅等待自己的前驱。
+- [真实路由与临时 PostgreSQL](../../api/router/workflow_multi_test.go)验证 2 条录制经过三个算子仅产生 6 个任务，2＋3 追加后按原编号取片，换序后拒绝旧预检，校对、导出、再次运行和重新汇合保留原始引用。另验越权、撤权、回滚、删除和幂等重放。
+- [升级](../../api/migration/migration_test.go)覆盖在途阻断、重复迁移、保留原运行和拒绝缺单表。部署顺序及控制台请求见[工作流服务](../../api/service/workflow/README.md)。
+- [画布测试](../../frontend/tests/workflow-canvas.test.mjs)核对端口、局部输入、插入、调序和布局。手动验收时在已有输入的算子上拖入第二路，选择合并后撤销，应恢复原卡片和连线。
 
-设计依据见[产品 PRD](product-prd.md#workflow-design)、[交互 PRD](ued-prd.md#workflow-design)和[技术 PRD](technical-prd.md#workflow-design)。
+设计依据见[产品 PRD](../../prd/product-prd.md#workflow-design)、[交互 PRD](../../prd/ued-prd.md#workflow-design)和[技术 PRD](../../prd/technical-prd.md#workflow-design)。

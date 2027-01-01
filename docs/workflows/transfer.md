@@ -1,6 +1,6 @@
 # 工作流导入、导出与批量创建
 
-**使用说明** · [独立的创建请求与自动化验证](../api/router/testdata/workflows/README.md) · [现有工作流定义](../api/service/workflow/definition.go) · [连线规则](workflow-merge-review.md)
+**使用说明** · [独立的创建请求与自动化验证](../../api/router/testdata/workflows/README.md) · [现有工作流定义](../../api/service/workflow/definition.go) · [连线规则](multi-input.md)
 
 一次导出可以包含一条或多条工作流。接收人打开文件，勾选需要的流程，确认后得到独立的新画布。运行前再分别选择输入数据集。导入过程不读录制、不调用模型、不发布结果。
 
@@ -15,7 +15,7 @@
 
 ## 文件和工作流的关系
 
-**单条导出**使用当前创建接口的 `{name, graph}`，可以直接复用[串联示例](../api/router/testdata/workflows/objects-motion.json)。**多条导出**把这些对象按选中顺序放入同一份带版本的 UTF-8 JSON。导入时支持选择一组独立文件，或选一份批量文件。两条路径对每张画布使用同一套校验。下面用两条短流程展示批量文件的结构。
+**单条导出**使用当前创建接口的 `{name, graph}`，可以直接复用[串联示例](../../api/router/testdata/workflows/objects-motion.json)。**多条导出**把这些对象按选中顺序放入同一份带版本的 UTF-8 JSON。导入时支持选择一组独立文件，或选一份批量文件。两条路径对每张画布使用同一套校验。下面用两条短流程展示批量文件的结构。
 
 ```json
 {
@@ -53,7 +53,7 @@
 }
 ```
 
-- 文件版本只描述封装。每张画布使用当前 [Canvas](../api/service/workflow/graph/canvas.go) 和 [字段绑定](../api/service/worknode/binding/bindings.go)。每个工作节点精确保存 `ref.node_id` 和 `ref.version`。节点展示名由目标目录刷新。
+- 文件版本只描述封装。每张画布使用当前 [Canvas](../../api/service/workflow/graph/canvas.go) 和 [字段绑定](../../api/service/worknode/binding/bindings.go)。每个工作节点精确保存 `ref.node_id` 和 `ref.version`。节点展示名由目标目录刷新。
 - 保留节点实例编号、位置、模板、绑定、主时间线选择、预览位置与连接。保留连线数组顺序，特别是追加节点的入边。实例编号只在本图内有含义，多条工作流都用 `objects` 不会互相引用。
 - 只导出名称和经过白名单投影的画布。排除工作台、创建人、工作流编号、修订、运行输入、连接配置、密钥、视频、结果、回执和缓存。禁止直接序列化列表项或详情响应。列表缩略图本身缺少参数和版本。
 - 固定值可能含手工填写的敏感文本。下载前列出含固定值的节点和字段，让使用者检查原值，明确文件按明文保存。未确认则不下载。机位名、按标注编号取值等依赖具体数据的绑定保留选择规则，导入时提示核对。选定实际数据后再逐条预检，缺失时定位到节点和字段，不能默默改用其他来源。
@@ -82,4 +82,4 @@
 
 ## 验证
 
-在已指定本地 PostgreSQL 的仓库根目录运行 `make verify-workflows-mock`。该命令运行[文件往返与事务测试](../api/router/workflow_transfer_test.go)及[八条画布自动化测试](../api/router/workflow_json_test.go)。在列表上传示例、批量导出后重新导入，核对同名副本、入边顺序和主时间线。选择两批录制运行追加并行合并示例，5 条录制应执行 10 步，输出每条保留两份标注。
+在已指定本地 PostgreSQL 的仓库根目录运行 `make verify-workflows-mock`。该命令运行[文件往返与事务测试](../../api/router/workflow_transfer_test.go)及[八条画布自动化测试](../../api/router/workflow_json_test.go)。在列表上传示例、批量导出后重新导入，核对同名副本、入边顺序和主时间线。选择两批录制运行追加并行合并示例，5 条录制应执行 10 步，输出每条保留两份标注。

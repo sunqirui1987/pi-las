@@ -4,6 +4,8 @@
 
 通过 [Docker Compose](../deploy/README.md) 启动工作台。想先了解输出格式，可以直接查看[标注示例](#标注示例)。
 
+[运行工作流](#运行工作流) · [发布训练](#发布训练) · [算子广场](#算子广场) · [本地试读](#本地试读)
+
 ## 运行工作流
 
 ### 登记数据集并预览录制
@@ -25,7 +27,7 @@
 
 ![画布示例，厨房 A 的 2 条录制和厨房 B 的 3 条录制追加后共 5 条](images/workflow-append.png)
 
-图中使用模拟数据。右侧「上移」可让厨房 B 的录制排在厨房 A 前面。用「数据集预览」切换查看任一输入和已发布输出。跨来源结果显示原 Episode，点击后播放对应的原视频。[查看三种连线示例](../prd/workflow-merge-review.md)。
+图中使用模拟数据。右侧「上移」可让厨房 B 的录制排在厨房 A 前面。用「数据集预览」切换查看任一输入和已发布输出。跨来源结果显示原 Episode，点击后播放对应的原视频。[查看三种连线示例](workflows/multi-input.md)。
 
 ### 批量生成动作标注
 
@@ -33,7 +35,7 @@
 
 ![动作时间轴示意，依次为伸手、抬起和放下](images/action-timeline.webp)
 
-1. **选择视频。** 管理员先配置[支持视频的模型](../prd/developer.md#三个视频标注算子)。为各节点选择机位，按实际画面设置物品识别视角。
+1. **选择视频。** 管理员先配置[支持视频的模型](operators.md#三个视频标注算子)。为各节点选择机位，按实际画面设置物品识别视角。
 2. **传递上下文。** 在动作节点的「补充提示来源」中选择同一条 Episode 的物品识别结果。为 SOP 节点绑定动作结果，逐行填写[候选步骤](../api/service/operator/embodiedcaption/soptimeline/examples/input.json)。没有匹配时返回空列表。
 3. **控制运行量。** 建议先跑少量录制。每个节点可并行处理 1–4 条 Episode。工作流将这三类视频任务按最长 8 秒分段调用模型，分段可能分别计费，物品编号只在段内有效。
 4. **检查结果。** 全部步骤成功才发布共享数据集。明确失败时可定位到具体 Episode 和分段，点击「继续未完成步骤」复用已确认的结果。出现 `MODEL_RESULT_UNKNOWN` 时先向服务商核实，重新运行可能重复计费。
@@ -52,9 +54,13 @@
 
 跨来源结果在每个来源子目录下分别保存录制与标注，顶层 `_SUCCESS.json` 记录输出顺序和原始位置。再次导出会核验并复用相同文件。参阅[交付文件读取示例和运行限制](../api/service/dataset/README.md#使用导出文件)。
 
+### 发布训练
+
+进入「发布训练」，选择校对后的数据集，设置接入方式、动作窗口和验证比例。核对[去重结果与质量报告](training.md)后发布。在「调用数据集」关联工作台 API Key，分享代码前选择「改用环境变量」。按页面示例用 [Python SDK](../sdk/python/README.md) 读取固定版本。
+
 ## 标注示例
 
-**双臂清理桌面时，哪只夹爪在什么时候拿起了绿瓶？** 打开[原始视频](https://las-ai-cn-beijing-online.tos-cn-beijing.volces.com/operator_cards_serving/public/online/las_embodied_caption/v1/main_480p.mp4)，跳到第 16 秒，就能对照仓库中的两份示例输出。
+下表对比同一段[双臂清理桌面视频](https://las-ai-cn-beijing-online.tos-cn-beijing.volces.com/operator_cards_serving/public/online/las_embodied_caption/v1/main_480p.mp4)的动作标注与 SOP 匹配结果。
 
 | 视频时间 | [动作时序标注](../api/service/operator/embodiedcaption/actiontimeline/examples/output.json) | [匹配到的候选 SOP 步骤](../api/service/operator/embodiedcaption/soptimeline/examples/output.json) |
 | -------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
@@ -76,6 +82,8 @@ jq -r '.result.segment_results[] | select(.verdict != "PASS") |
 
 ## 算子广场
 
+[![具身标注质检内置示例，左边是电路板操作视频，右边列出逐段判断、漏切证据和修改建议](images/operators.png)](images/operators.png)
+
 缺少大模型或火山数据湖连接时，相关算子会变灰，仍可查看 API 文档和示例。管理员可以从广场顶部直接进入对应设置，其他成员请联系管理员。保存配置后返回广场，或点击「重新检查连接」。
 
 每个算子都能单独测试。点击下表中的算子查看示例 JSON，或在控制台打开「在线测试」修改预填输入。**运行测试会提交真实任务**，涉及外发时需逐次确认，可能产生服务费用。
@@ -93,9 +101,9 @@ jq -r '.result.segment_results[] | select(.verdict != "PASS") |
 
 PI-LAS 的控制台、Go 网关、执行队列和 PostgreSQL 可自托管。成员共用数据集和工作流，在「任务中心」查看本人回执。成员可创建服务令牌，管理员负责撤销令牌和管理连接。运行前请确认所选服务可以接收对应的视频或链接。
 
-- **物品、动作和 SOP** 使用支持视频输入的 [OpenAI 兼容 Chat Completions 服务](../prd/developer.md#三个视频标注算子)。
-- **[具身标注质检](../prd/developer.md#annotation-quality)** 的五个模板都要指定 `model_name`。可使用预填的默认模型，也可在「模型 ID」中修改。
-- **预检和深度估计** 需要管理员在[火山 LAS 北京地域](../prd/developer.md#las)配置 `LAS_DEFAULT_API_KEY`。输入可用公网 HTTPS 直链，也可以在「在线测试」上传文件到共享录制空间。
+- **物品、动作和 SOP** 使用支持视频输入的 [OpenAI 兼容 Chat Completions 服务](operators.md#三个视频标注算子)。
+- **[具身标注质检](operators.md#annotation-quality)** 的五个模板都要指定 `model_name`。可使用预填的默认模型，也可在「模型 ID」中修改。
+- **预检和深度估计** 需要管理员在[火山 LAS 北京地域](operators.md#las)配置 `LAS_DEFAULT_API_KEY`。输入可用公网 HTTPS 直链，也可以在「在线测试」上传文件到共享录制空间。
 
 ## API 接入
 
@@ -107,3 +115,32 @@ PI-LAS 的控制台、Go 网关、执行队列和 PostgreSQL 可自托管。成�
 | `POST /v1/operators/poll`   | 原令牌、`operator_id` 和 `task_id`                     | 仅在 `PENDING` 或 `RUNNING` 时隔几秒查询，`COMPLETED` 后读取 `data` |
 
 提交响应丢失时，24 小时内用原幂等键和相同正文重试。同键异参返回 HTTP 409。对照[预检输出](../api/service/operator/las/precheck/examples/output.json)，示例中 `blackScreen` 标记了 0–10 秒。
+
+## 本地试读
+
+[![四个 SO-101 任务的实录画面，依次为方块入盒、打开耳机盒、放笔入杯和推盒](images/so101-tasks.webp)](../deploy/README.md#公开测试数据)
+
+画面截取自 lsalomme 的 [SO-101 录制](../deploy/README.md#公开测试数据)，按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 缩放拼排。
+
+在仓库根目录使用 Python 3.10+ 和 Make。首次下载约 244 MiB 的公开样例。
+
+```sh
+make test_data
+python -m pip install "./frontend/public/sdk/pilas_dataset-0.3.0-py3-none-any.whl[video]"
+```
+
+```python
+from pilas_dataset import Dataset
+
+with Dataset.open_lerobot("test_data/clips/so101-d1v2-cube-pick-place-clip") as data:
+    frame = data.episode(0).frame(0, cameras=["front", "wrist"])
+    print(frame.instruction)
+    print("state", frame.state.shape, "action", frame.action.shape)
+    print("front", frame.images["front"].shape, "wrist", frame.images["wrist"].shape)
+```
+
+```text
+Place the blue cube in the box
+state (6,) action (6,)
+front (480, 854, 3) wrist (480, 640, 3)
+```

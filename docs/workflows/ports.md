@@ -1,6 +1,6 @@
 # 工作流分支与数据集预览
 
-沿用[现有画布](ued-prd.md#workflow-design)的节点、端口和配置面板。工作流可使用多张输入卡和一个输出，字段保留在各自的工作节点里。详见[多输入示例](workflow-merge-review.md)。
+沿用[现有画布](../../prd/ued-prd.md#workflow-design)的节点、端口和配置面板。工作流可使用多张输入卡和一个输出，字段保留在各自的工作节点里。详见[多输入示例](multi-input.md)。
 
 ## 验收
 
@@ -9,4 +9,4 @@
 3. 从「＋ → 输入与输出 → 数据集预览」打开样本库，切换输入和已发布结果。没有结果时提示等待发布。预览不创建任务。刷新保留卡片和来源，不保存样本正文、播放位置或媒体地址。
 4. 删除预览后算子连线保持不变，撤销可恢复预览。用键盘连线和鼠标拖线执行相同检查。
 
-[画布](../frontend/src/features/workflows/canvas.tsx)复用 React Flow，[预览](../frontend/src/features/workflows/dataset-preview.tsx)复用数据集读取权限与播放器。[执行范围](../api/service/workflow/graph/plan.go)与[调度](../api/service/workflow/run/schedule.go)沿用现有工作流服务，使用[来源明细](../api/service/workflow/README.md#升级和验证)保存额外输入和发布结果的目录，不增加对外执行入口。
+[画布](../../frontend/src/features/workflows/canvas.tsx)复用 React Flow，[预览](../../frontend/src/features/workflows/dataset-preview.tsx)复用数据集读取权限与播放器。[执行范围](../../api/service/workflow/graph/plan.go)与[调度](../../api/service/workflow/run/schedule.go)沿用现有工作流服务，使用[来源明细](../../api/service/workflow/README.md#升级和验证)保存额外输入和发布结果的目录，不增加对外执行入口。

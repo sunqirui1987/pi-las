@@ -1,8 +1,8 @@
 # 独立算子设计
 
-开发流程见[新增算子并接入工作流](../api/service/worknode/README.md)。
+开发流程见[新增算子并接入工作流](../../api/service/worknode/README.md)。
 
-> 工作流接入见[算子契约、字段绑定与工作节点适配器](operator-workflow-design.md)及[验收方案](operator-workflow-acceptance.md)。每个算子在自己的业务包声明工作流能力。独立调用沿用本文协议。
+> 工作流接入见[算子契约、字段绑定与工作节点适配器](bindings.md)及[验收方案](workflow-tests.md)。每个算子在自己的业务包声明工作流能力。独立调用沿用本文协议。
 
 算子是一项可独立调用的业务能力。算子目录列出工作台已登记且有代码实现的算子，并按 ID 提供详情。算子广场、API 接入和在线测试都使用同一份定义。
 
@@ -32,4 +32,4 @@ Submit 在同一事务保存任务和幂等回执。24 小时内，同工作空�
 - 控制台使用登录态，客户使用 Bearer 服务令牌。在线测试即普通运行，存在外发时由发起成员逐次确认。回执仅原发起人按用途读取。新任务绑定当前连接，在途任务不能切换修订。
 - 后台可接管本地任务。外发前复核身份和依赖并保存派发标记；有上游编号时只查询原任务。结果不明且没有可续查的编号时，以 `MODEL_RESULT_UNKNOWN` 结束，平台不自动重发。
 
-新增算子与模型协议的实现位置见[算子源码说明](../api/service/operator/README.md)。工程细节见[技术 PRD](technical-prd.md)，调用方法见[客户 API](developer.md)。
+新增算子与模型协议的实现位置见[算子源码说明](../../api/service/operator/README.md)。工程细节见[技术 PRD](../../prd/technical-prd.md)，调用方法见[客户 API](../../prd/developer.md)。

@@ -32,7 +32,7 @@ make run
 
 打开 [开发控制台](http://127.0.0.1:3000/login)，也可以使用同端口的 [localhost](http://localhost:3000/login)。两个地址的 Cookie 独立，切换地址需重新登录。`make run` 只读核对必需表和算子登记，额外表不阻塞启动。
 
-升级已有工作台时，在原库执行 `make migrate`。命令按[已声明的迁移步骤](../prd/technical-prd.md#工作台初始化)保留业务数据、归档已知废弃表并登记新算子。升级会解除单管理员索引限制，原邀请表和算子验证表分别改名为同一 schema 内的 `archive_pilas_invitations` 和 `archive_pilas_operator_verifications`。旧邀请链接失效，请在「平台管理」中直接添加用户并选择平台角色。未识别的额外表保持原样。归档名冲突或缺少未声明可补建的表时，迁移回滚，请核对报错和备份，勿清库重试。
+升级已有工作台时，在原库执行 `make migrate`。命令按[已声明的迁移步骤](../api/migration/incremental.go)保留业务数据、归档已知废弃表并登记新算子。升级会解除单管理员索引限制，原邀请表和算子验证表分别改名为同一 schema 内的 `archive_pilas_invitations` 和 `archive_pilas_operator_verifications`。旧邀请链接失效，请在「平台管理」中直接添加用户并选择平台角色。未识别的额外表保持原样。归档名冲突或缺少未声明可补建的表时，迁移回滚，请核对报错和备份，勿清库重试。
 
 算子、工作流和子算子共用 PostgreSQL 队列。开发配置默认每个网关启动 8 个 worker，可将 `task_queue.concurrency` 设为 1 至 64，重启网关后生效。
 
@@ -72,8 +72,12 @@ make coverage
 
 CI 在独立的 Compose 项目中启动控制台及其依赖，等待服务健康检查通过，退出时清理该项目及临时卷。
 
+## 架构选型
+
+参考 qiniu-aicanvas 时，先读 `api/cmd/initadmin/main.go` 的装配，再看 `api/internal/model/models.go` 的实体注册与 `api/internal/service/user/service.go` 的具名构造。PI-LAS 沿用显式注入和按业务拆分，使用 `net/http`、PostgreSQL 与 GORM，不引入 Gin、全局数据库、自动迁移、独立会话表、计费或默认账号。前端依赖方向为 `app → features → adapters / components`。
+
 ## 文档
 
 - **产品与交互** · [产品 PRD](../prd/product-prd.md) · [交互 PRD](../prd/ued-prd.md)
-- **算子与接入** · [算子设计](../prd/operator-design.md) · [客户 API](../prd/developer.md) · [工作节点](../api/service/worknode/README.md)
+- **算子与接入** · [算子设计](engineering/operators.md) · [客户 API](../prd/developer.md) · [工作节点](../api/service/worknode/README.md)
 - **工程与运维** · [源码导航](../api/README.md) · [技术 PRD](../prd/technical-prd.md) · [部署手册](../deploy/README.md) · [日志规范](../prd/backend-logging.md) · [工程规范](../AGENTS.md)

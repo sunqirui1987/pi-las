@@ -32,7 +32,7 @@ On subsequent starts, ensure PostgreSQL is running and use `make run` or `make u
 
 Open the [development console](http://127.0.0.1:3000/login) or [localhost](http://localhost:3000/login) on the same port. Sign in again when switching hosts. `make run` checks required tables and operator IDs without writing to the database. Extra tables do not block startup.
 
-Run `make migrate` on the existing database to apply [declared upgrades](../prd/technical-prd.md#工作台初始化) and register new operators. This release preserves data by renaming the retired verification table to `archive_pilas_operator_verifications` in the same schema. Other extra tables are left alone. An archive name conflict or a missing table outside the upgrade plan rolls back the transaction. Review the error and backup before retrying.
+Run `make migrate` on the existing database to apply [declared upgrades](../api/migration/incremental.go) and register new operators. This release preserves data by renaming the retired verification table to `archive_pilas_operator_verifications` in the same schema. Other extra tables are left alone. An archive name conflict or a missing table outside the upgrade plan rolls back the transaction. Review the error and backup before retrying.
 
 Operators, workflows, and subtasks share a PostgreSQL queue. The development configuration starts eight workers per gateway by default. Set `task_queue.concurrency` to a value from 1 to 64 and restart the gateway to change it.
 
@@ -79,5 +79,5 @@ CI starts the console and its dependencies in an isolated Compose project, waits
 The detailed guides are in Simplified Chinese.
 
 - **Product** · [Features](../prd/product-prd.md) · [Interaction design](../prd/ued-prd.md)
-- **Operators** · [Operator design](../prd/operator-design.md) · [Client API](../prd/developer.md) · [Workflow nodes](../api/service/worknode/README.md)
+- **Operators** · [Operator design](engineering/operators.md) · [Client API](../prd/developer.md) · [Workflow nodes](../api/service/worknode/README.md)
 - **Engineering** · [Code guide](../api/README.md) · [Architecture](../prd/technical-prd.md) · [Deployment](../deploy/README.md) · [Logging](../prd/backend-logging.md) · [Contributing guidelines](../AGENTS.md)

@@ -1,8 +1,10 @@
 # 采集 API 与 ROS 2
 
+[开发者接入](developer.md) · [ROS 2 订阅](#网关接收-ros-2) · [设备上传与回执](#设备通过-http-上传) · [分片重试](#分片校验与重试)
+
 所有登录成员可从工作台左侧栏进入「数据采集」，也可从「新建数据集 → 设备采集」进入同一页面。「我的 ROS 2 采集」与「我的 API 采集」分别列出本人订阅与上传记录，两页均有开发文档。采集完成后选择「登记数据集」建立共享引用。设备采集和云端导入统一提供 LeRobot V3。云端原始容器登记后由后台转换，原件保持不变。视频节点仍需真实机位。
 
-设备采集和云端容器转换需要管理员在「存储管理」启用一个具备读写权限的七牛结果目录。分片、封存和转换文件都保存在该目录。停用或更换连接前请核对已有录制引用。[目录结构与恢复说明](dataset-architecture-review.md#云端存储与恢复)
+设备采集和云端容器转换需要管理员在「存储管理」启用一个具备读写权限的七牛结果目录。分片、封存和转换文件都保存在该目录。停用或更换连接前请核对已有录制引用。[目录结构与恢复说明](../docs/engineering/datasets.md#云端存储与恢复)
 
 ## 网关接收 ROS 2
 
@@ -35,7 +37,7 @@ ROS_DOMAIN_ID=0 python3 ros_publisher.py
 
 ### 运行环境
 
-本机网关在 `configs/config.yaml` 配置以下字段。使用本机解释器时先加载 ROS 2 环境再启动网关。已有工作台升级前备份并显式执行 `make migrate`，随后 `make run`。Docker Compose 部署按[升级说明](../deploy/README.md)执行增量迁移。源码 API 镜像自带 ROS 2 Jazzy，容器内使用 native。
+本机网关在 `configs/config.yaml` 配置以下字段。使用本机解释器时先加载 ROS 2 环境再启动网关。源码 API 镜像自带 ROS 2 Jazzy，容器内使用 native。
 
 ```yaml
 ros2:
@@ -63,6 +65,28 @@ ros2:
 
 声明 1 至 32 个通道，每路填写唯一 key、kind、encoding、hz 和固定为 true 的 required。所有声明的通道都必须有数据。数值通道用 `jsonl` 和有序 fields（name、unit、dtype，支持 float32 和 float64），消息通道用 `cdr`、topic 和 message_type。下例为单路测力录制，完整可复制请求和回执见控制台「API 上传 → 查看接口文档与 cURL 示例」。
 
+### Request 与 Response
+
+所有操作共用相同的 URL。以下示例依次执行 `begin → part → status → finish`。将每个 Request 保存为对应的 JSON 文件。以 `begin.json` 为例，在同一终端中先生成这次写入的幂等键，再发送请求。
+
+```sh
+KEY=$(uuidgen)
+```
+
+```sh
+curl --fail-with-body -sS "$PILAS_BASE_URL/v1/captures/$PILAS_RECORDING_ID" \
+  -H "Authorization: Bearer $PILAS_API_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: $KEY" \
+  --data-binary @begin.json
+```
+
+下一次写入更换文件名并生成新键。重试同一次写入时保留原键和正文。查询 `status` 时省略 `Idempotency-Key`。
+
+#### begin · 声明通道
+
+**Request** · `begin.json`
+
 ```json
 {
   "op": "begin",
@@ -82,6 +106,99 @@ ros2:
   ]
 }
 ```
+
+**Response** · `201 Created`
+
+```json
+{"capture_id":"trial-008","state":"RECEIVING"}
+```
+
+#### part · 上传分片
+
+**Request** · `part.json`。下例在同一通道上传两个测力样本。
+
+```json
+{
+  "op": "part",
+  "capture_id": "trial-008",
+  "key": "grip_force",
+  "seq": 0,
+  "start_ns": "0",
+  "end_ns": "2000000000",
+  "samples": 2,
+  "jsonl": "{\"t_ns\":\"0\",\"values\":[2.1]}\n{\"t_ns\":\"1000000000\",\"values\":[2.8]}\n",
+  "sha256": "44b1df4a689ea9da7d76bab3d83aedbea497fbd10154cee386be3707defb9058"
+}
+```
+
+**Response** · `200 OK`。核对通道、片号、字节数和摘要后再清理设备端缓存。
+
+```json
+{
+  "capture_id": "trial-008",
+  "state": "RECEIVING",
+  "key": "grip_force",
+  "seq": 0,
+  "bytes": 65,
+  "sha256": "44b1df4a689ea9da7d76bab3d83aedbea497fbd10154cee386be3707defb9058"
+}
+```
+
+#### status · 查询进度
+
+**Request** · `status.json`
+
+```json
+{"op":"status","capture_id":"trial-008"}
+```
+
+**Response** · `200 OK`。`[[0,1]]` 表示已收到第 0 片，右端点不包含在内。
+
+```json
+{
+  "capture_id": "trial-008",
+  "state": "RECEIVING",
+  "streams": [{"key":"grip_force","confirmed_ranges":[[0,1]],"samples":2}]
+}
+```
+
+#### finish · 封存录制
+
+**Request** · `finish.json`
+
+```json
+{
+  "op": "finish",
+  "capture_id": "trial-008",
+  "duration_ns": "2000000000",
+  "streams": [{"key":"grip_force","parts":1,"samples":2}],
+  "gaps": []
+}
+```
+
+**Response** · `200 OK`。封存后可在工作台登记数据集。
+
+```json
+{"capture_id":"trial-008","state":"SEALED","format":"LEROBOT_V3"}
+```
+
+#### abort · 放弃录制
+
+仅在 `RECEIVING` 时使用，与 `finish` 二选一。已封存的录制不能通过此操作删除。
+
+**Request** · `abort.json`
+
+```json
+{"op":"abort","capture_id":"trial-008","reason":"OPERATOR_CANCELLED"}
+```
+
+**Response** · `200 OK`
+
+```json
+{"capture_id":"trial-008","state":"ABORTED"}
+```
+
+### 分片校验与重试
 
 每片 `jsonl` 为 UTF-8 字符串，每条样本以换行结束，摘要为原始字符串字节的 SHA-256 小写十六进制值。数值样本如 `{"t_ns":"0","values":[2.1]}`。所有相对纳秒值为非负十进制字符串，同通道严格递增，分片区间左闭右开且不能重叠。分片可乱序，已确认的片号不能覆盖。收到 `409 PARTS_MISSING` 先查询 status，补齐缺片后重试 finish。禁止将漏采伪装为已传完。
 

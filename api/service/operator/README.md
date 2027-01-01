@@ -36,4 +36,4 @@
 
 需要进入画布时，在本算子的 `schema.go` 中定义 `workflowSchema()`，由 `Definition()` 返回的 `Workflow` 引用。未声明的算子仅供独立调用。共享[契约类型](schema.go)负责通用校验。字段路径、类型、模板、逐条要求、专用转换和结果提取都由本算子维护。可参考[动作时序标注](embodiedcaption/actiontimeline/schema.go)、[多模板质检](embodiedcaption/annotationquality/schema.go)和[深度估计](las/depth/schema.go)。机位模板需要实现 `EpisodeValidator`。字段意义、来源或投影规则变化时升级工作节点版本和相应执行修订。
 
-新增算子加入[发布清单](builtin/README.md)，验证后运行 `make migrate`。工作节点使用契约校验通过的已登记实现。所有成员和有效 API Key 均可直接调用。参见[算子设计](../../../prd/operator-design.md)和[日志规范](../../../prd/backend-logging.md)。
+新增算子加入[发布清单](builtin/README.md)，验证后运行 `make migrate`。工作节点使用契约校验通过的已登记实现。所有成员和有效 API Key 均可直接调用。参见[算子设计](../../../docs/engineering/operators.md)和[日志规范](../../../prd/backend-logging.md)。
