@@ -2,9 +2,11 @@
   <img src="docs/images/pi-las.svg" width="232" alt="PI-LAS">
 </p>
 
+<h2 align="center">开源具身智能数据管线 · Robotics Data Pipeline</h2>
+
 <p align="center">
-  <strong>开源的机器人数据标注工作台</strong><br>
-  采集多机位录制，批量标注和校对动作，再导出 LeRobot V3 数据集或发布给训练机。
+  接入 ROS 2 设备或已有录制，在自托管工作台中用可视化工作流批量完成 AI 标注和质检。<br>
+  导出 LeRobot V3 数据集，或发布固定版本，让训练机通过 Python SDK 按需读取。
 </p>
 
 <p align="center">
@@ -16,31 +18,123 @@
 </p>
 
 <p align="center">
-  <a href="#为什么用-pi-las">为什么用 PI-LAS</a> ·
-  <a href="#docker-启动">Docker 启动</a> ·
-  <a href="#源码开发">源码开发</a> ·
-  <a href="#管理命令">管理命令</a> ·
-  <a href="#运行工作流">运行工作流</a> ·
-  <a href="#采集与训练">采集与训练</a> ·
-  <a href="#管理-api-key">API Keys</a> ·
-  <a href="prd/developer.md#quickstart">API</a> ·
+  <a href="#快速开始"><strong>快速开始</strong></a> ·
+  <a href="#公开样例">8 个数据集与 11 条工作流</a> ·
+  <a href="#python-sdk">Python SDK</a> ·
+  <a href="prd/developer.md#quickstart">REST API</a> ·
   <a href="README.en.md">English</a>
 </p>
 
-[![SO-101 夹着蓝色方块移向橙色盒子，右侧显示第 120 帧的关节数据，下方时间轴选中了 Move 片段](docs/images/annotation-review.webp)](docs/images/annotation-review.webp)
+[![SO-101 将蓝色方块放入盒中，前置与腕部相机、四段动作标注和夹爪位置曲线同步回放](docs/images/so101-replay.webp)](docs/images/so101-replay.webp)
 
-这条 8 秒的 SO-101 录制标出了**接近、夹取、移动、松开**四个动作。选中时间轴上的 **Move（3–5 秒）**，就能对照视频和关节曲线，逐帧核对夹爪何时开始移动、何时到达盒子上方。
+<p align="center">
+  <a href="#采集与格式统一"><strong>采集与格式统一</strong></a> →
+  <a href="#可视化编排与批量标注"><strong>批量标注</strong></a> →
+  <a href="#自动质检与逐帧校对"><strong>质检与校对</strong></a> →
+  <a href="#数据集交付与训练接入"><strong>去重与发布</strong></a> →
+  <a href="#python-sdk"><strong>训练取数</strong></a>
+</p>
 
-## 为什么用 PI-LAS
+## 采集与格式统一
 
-机器人团队要把多机位录制整理成训练数据，通常需要逐条切分动作、核对标注，再把结果和原始录制对齐。PI-LAS 把这些步骤放在同一个工作台里。
+**把不同设备、不同批次的录制统一成 LeRobot V3。** 团队可以在同一套工作流里处理现场采集和历史数据，保留原始文件。同一目录的同一修订只需转换一次，后续任务直接复用。
 
-- **统一录制格式。** 登记 LeRobot V3、MCAP、ROS 2 DB3、ROS 1 bag 或 HDF5 目录。原始容器登记后在后台转换一次。就绪后可在工作流复用 LeRobot V3 数据集。登记前请核对[通道与时间要求](prd/hardware-api.md#转换为-lerobot-v3)。
-- **批量生成初稿。** 在画布上连接物品识别、动作标注和操作步骤匹配，让视频模型逐条处理录制（Episode）。团队可以在下一批数据上复用同一套流程。
-- **对照视频校对。** 沿时间轴定位动作，切换机位核对细节，调整区间或修改描述。校对结果另存为新数据集，原始录制和上一版标注都会保留。
-- **把结果交给训练脚本。** 导出的 LeRobot V3 数据集保留录制与标注的对应关系。可以从 JSONL 逐条读取标注，也可以从 Parquet 读取每条录制的动作区间。
+| 数据来源 | 接入方式 |
+| --- | --- |
+| [ROS 2 设备](prd/hardware-api.md#网关接收-ros-2) | 网关订阅指定话题，按时间对齐相机、关节状态和控制指令，封存后登记为共享数据集 |
+| [设备 API](prd/hardware-api.md#设备通过-http-上传) | 用录制编号和关联的工作台 API Key 分片上传，中断后可在录制有效期内补传 |
+| [七牛 Kodo 目录](docs/guide.md#登记数据集并预览录制) | 直接读取 LeRobot V3，或在后台转换符合[通道与时间要求](prd/hardware-api.md#转换为-lerobot-v3)的 MCAP、ROS 2 DB3、ROS 1 bag 和 HDF5 |
+
+**一次提交，按目录批量处理。** 在「数据集 → [分区作业](prd/dataset-architecture-review.md#分区与容量边界)」选择父目录，每个直接子目录放一份录制，格式可以不同。指定已保存的单输入工作流和导出目录，即可批量完成登记、转换、处理和导出。单个分区失败不影响其他分区交付，失败项保留检查点，便于单独排查和恢复。
+
+## 可视化编排与批量标注
+
+**一套工作流，复用到多批录制。** 在画布上将物品识别结果传给动作标注节点，自动生成带起止时间的动作序列，再与标准操作步骤（SOP）匹配。发起人可以逐个查看节点的中间结果，整条流程成功后，团队即可使用输出数据集。
+
+[![工作流画布实拍，输入数据集依次经过交互物品识别、动作时序标注和候选 SOP 时序标注，输出数据集已发布](docs/images/workflow-canvas.png)](docs/images/workflow-canvas.png)
+
+- **并行处理多个机位。** 前置和腕部视频可分支分析，按原始录制合并标注。不同批次可[按指定顺序追加](docs/guide.md#连接多路数据)，保留每条示范的来源。
+- **减少重复推理。** 「运行全部」按节点和单条录制（Episode）复用有效结果。修改参数后，只需重算受影响的部分。
+- **从失败处继续。** 运行记录能定位到录制和分段。明确失败后，原发起人可在输入、画布和依赖未变时继续未完成步骤。上游结果未知时，系统不会自动重发。
+
+[搭建标注工作流](docs/guide.md#批量生成动作标注) · [查看 11 条工作流定义](api/cmd/load-test-data/workflows.json) · [开发自定义算子](api/service/worknode/README.md)
+
+## 自动质检与逐帧校对
+
+**把复核范围缩小到具体片段。** 视频预检能定位黑屏等异常时段。标注质检会逐段给出判断、画面证据和修改建议，帮助标注员优先处理漏切、描述不符或证据不足的片段。
+
+[![具身标注质检内置示例，左边是电路板操作视频，右边列出逐段判断、漏切证据和修改建议](docs/images/operators.png)](docs/images/operators.png)
+
+**在同一条时间轴上核对视频、关节轨迹和动作标签。** 点选动作即可定位原片，切换机位检查细节，逐帧对比实际状态与控制指令。修正区间和描述后，校对结果另存为新数据集，原始录制和上一版标注都能保留。
+
+[![工作台的标注校对界面，同步显示相机画面、关节位置曲线、动作区间与文字描述](docs/images/annotation-review.webp)](docs/images/annotation-review.webp)
+
+### 算子广场
+
+**6 个内置算子**可在画布上组合，也能通过 [REST API](prd/developer.md#quickstart) 单独接入已有数据管线。点击算子名可直接查看示例输出。
+
+| 算子与示例输出 | 输出内容 | 运行依赖 |
+| --- | --- | --- |
+| [交互物品识别](api/service/operator/embodiedcaption/objectrecognition/examples/output.json) | 机械臂与物品的对应关系、接触时段和画面证据 | [视频模型](prd/developer.md#三个视频标注算子) |
+| [动作时序标注](api/service/operator/embodiedcaption/actiontimeline/examples/output.json) | 任务描述、动作类型、起止时间 | 视频模型 |
+| [候选 SOP 时序标注](api/service/operator/embodiedcaption/soptimeline/examples/output.json) | 实际发生的候选步骤及对应视频区间 | 视频模型 |
+| [具身标注质检](api/service/operator/embodiedcaption/annotationquality/examples/action_timeline/output.json) | 逐段判断、证据与修改建议 | [大模型](prd/developer.md#annotation-quality) |
+| [具身数据预检](api/service/operator/las/precheck/examples/output.json) | 黑屏等异常发生的时间段 | [火山 LAS](prd/developer.md#las) |
+| [视觉深度估计](api/service/operator/las/depth/examples/output.json) | 单目或双目视频的深度产物清单、帧数和帧率 | 火山 LAS |
+
+**在线测试会提交真实任务。** 运行前请核对视频或链接的外发授权及服务费用。
+
+## 数据集交付与训练接入
+
+**同一份结果可以导出成文件，也可以发布为训练版本。**
+
+- **[导出 LeRobot V3](docs/guide.md#校对与交付)**。配置独立的七牛结果存储后，用 JSONL 逐条读取标注，从 Parquet 获取动作区间，用 `_SUCCESS.json` 核验文件。中断后再次导出会检查并复用已写入的相同文件。
+- **[发布训练版本](prd/vla-training-review.md)**。合并多个数据集时，按原始示范去重，保留各来源的标注。训练集与验证集按完整示范划分，同一条示范不会跨集。
+
+<p align="center">
+  <a href="docs/images/training-setup.webp"><img src="docs/images/training-setup.webp" width="62%" alt="训练配置，选择 LingBot-VLA 的 SO-101 双机位映射，设置 16 步动作窗口和 25% 验证比例"></a>
+  <a href="docs/images/training-dedup.webp"><img src="docs/images/training-dedup.webp" width="36%" alt="重复示范预检，40 条输入中有 8 条重复，合并后保留 32 条"></a>
+</p>
+
+上图中，发布预检在 40 条输入中识别出 8 条重复示范。去重后保留 32 条，按 25% 的验证比例划分为 **24 条训练示范、8 条验证示范**。发布时固定来源修订、标注摘要、数据划分和动作窗口，方便团队用同一版本复现实验。
+
+### Python SDK
+
+训练机通过 [Python SDK](sdk/python/README.md) 先读取版本清单，再按需下载并缓存分片，无需预先复制整库。支持通用 Python 和 PyTorch 组批、π0.7 输入准备及 LingBot-VLA 的 SO-101 字段映射。模型训练由自己的训练器执行。
+
+在「发布训练 → 调用数据集」关联 [API Key](#管理-api-key) 后，可直接获取该版本的试读与训练器接入示例。已有本地数据时，可用 `Dataset.open_lerobot` 读取原始目录，或用 [`Dataset.open_export`](sdk/python/README.md#本地-lerobot-v3) 读取带标注的完整交付目录。
+
+<details>
+<summary>本地试读双机位图像、关节状态与控制指令，无需部署工作台</summary>
+
+在仓库根目录使用 Python 3.10+ 和 Make。首次下载约 244 MiB 的公开样例。
+
+```sh
+make test_data
+python -m pip install "./frontend/public/sdk/pilas_dataset-0.3.0-py3-none-any.whl[video]"
+```
+
+```python
+from pilas_dataset import Dataset
+
+with Dataset.open_lerobot("test_data/clips/so101-d1v2-cube-pick-place-clip") as data:
+    frame = data.episode(0).frame(0, cameras=["front", "wrist"])
+    print(frame.instruction)
+    print("state", frame.state.shape, "action", frame.action.shape)
+    print("front", frame.images["front"].shape, "wrist", frame.images["wrist"].shape)
+```
+
+```text
+Place the blue cube in the box
+state (6,) action (6,)
+front (480, 854, 3) wrist (480, 640, 3)
+```
+
+</details>
 
 ## 快速开始
+
+[Docker 启动](#docker-启动) · [导入样例](#公开样例) · [源码开发](#源码开发) · [API Keys](#管理-api-key) · [管理命令](#管理命令)
 
 ### Docker 启动
 
@@ -51,6 +145,16 @@ wget -O- https://raw.githubusercontent.com/sunqirui1987/pi-las/refs/heads/main/i
 ```
 
 已有源码时，可在仓库根目录直接执行 `bash install.sh` 安装已发布的镜像。按提示创建首位管理员，打开 [http://127.0.0.1:13000/login](http://127.0.0.1:13000/login) 登录。远程部署请先设置 [SSH 端口转发或 HTTPS 代理](deploy/README.md#远程访问)。
+
+### 公开样例
+
+[![四个 SO-101 任务的实录画面，依次为方块入盒、打开耳机盒、放笔入杯和推盒](docs/images/so101-tasks.webp)](deploy/README.md#公开测试数据)
+
+1. 管理员在「平台管理 → 存储管理」配置可读写的七牛 Kodo 录制来源。服务器安装 Python 3 后，运行 [`pi-las test_data`](deploy/README.md#公开测试数据)，上传录制并登记 **8 个数据集、11 条工作流**。导入不会运行算子。
+2. **先试无需模型的流程。** 打开工作流 11，按[输入清单](deploy/README.md#公开测试数据)选择四个完整数据集，点击「运行全部」。每个任务各有 8 条录制，输出共 32 条。也可以新建画布，直接连接输入和输出，检查自己的数据能否读取。
+3. **再复现动作标注。** 配置[支持视频输入的模型](prd/developer.md#三个视频标注算子)，打开工作流 01，选「蓝色方块入盒」8 秒片段，核对模型和机位后运行。从输出节点打开时间轴，按实际结果校对。
+
+样例来自 lsalomme 的 [SO-101 录制](deploy/README.md#公开测试数据)，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。本文对视频做了截取、缩放和拼排，并在动图中叠加实测曲线与示例标注。
 
 ### 源码开发
 
@@ -74,9 +178,22 @@ make run
 
 打开 [开发工作台](http://127.0.0.1:3000/login) 登录。按 `Ctrl+C` 停止前后端。数据库运行时，下次只需执行 `make run`。更多命令见[开发与测试指南](docs/development.md#本地开发)。
 
+## 管理 API Key
+
+所有启用成员都能在「通用 → API Keys」创建 Key。**创建人和平台管理员每次打开页面都能看到完整 Key**，可以复制、隐藏或再次显示。其他成员可以查看名称和编号，选择该 Key 关联录制或训练版本，但看不到完整值。
+
+[设备上传、算子调用和训练取数](prd/developer.md#统一-api-key)都使用工作台 API Key。训练调用页会为有查看权限的人自动填入关联的完整 Key。分享或提交示例前，点击「改用环境变量」，在训练机上通过密钥管理工具设置 `PILAS_API_KEY`。
+
+
+
+&nbsp;
+
 ## 管理命令
 
 `pi-las` 管理安装脚本创建的 Docker 实例。在服务器终端直接运行，或在实例目录使用 `./bin/pi-las`。源码开发用 `make`，默认使用独立的数据库和账号。
+
+<details>
+<summary>展开全部管理命令</summary>
 
 | 命令 | 用途 |
 | --- | --- |
@@ -103,46 +220,11 @@ make run
 | `pi-las purge` | **备份后删除本实例的数据卷** |
 | `pi-las help` | 显示命令菜单并退出 |
 
+</details>
+
 首次升级到支持完整查看 API Key 的版本前，请先[刷新管理命令](deploy/README.md#命令行管理)，再运行 `pi-las upgrade`。升级会保留数据卷并自动备份。恢复时请配套使用同一批次的数据库和网关密钥。
 
 [本机构建镜像](deploy/README.md#从源码启动) · [备份与恢复](deploy/README.md#更新备份与恢复)
-
-## 运行工作流
-
-上图的「方块入盒」标注来自下面这条工作流。三个算子依次识别蓝色方块、划分动作区间、匹配预设操作步骤。打开最右侧的输出数据集，就能回看标注结果。
-
-[![PI-LAS 工作流画布，从输入数据集经过物品识别、动作标注和操作步骤匹配，生成输出数据集](docs/images/workflow-canvas.png)](docs/images/workflow-canvas.png)
-
-1. **接入一小批录制。** 管理员在「平台管理 → 存储管理」配置七牛 Kodo 录制来源。在「数据集」中选择直接包含 `meta/info.json` 的 LeRobot V3 目录，登记后[预览一条录制](docs/guide.md#登记数据集并预览录制)。
-2. **先检查录制能否正常读取。** 新建工作流，将「输入数据集」直接连到「输出数据集」，选择刚登记的数据集并点击「运行全部」。从输出节点打开新数据集，应能看到原录制和已有标注。这一步不调用模型，也不生成新标注。
-3. **批量生成标注。** 管理员配置[支持视频输入的模型](prd/developer.md#三个视频标注算子)后，在输入和输出之间加入「交互物品识别 → 动作时序标注」。选择机位，把物品识别结果传给动作节点，点击「运行全部」。如需核对标准操作流程（SOP），可再接入「候选 SOP 时序标注」并[填写候选步骤](docs/guide.md#批量生成动作标注)。
-4. **校对并交付。** 在结果数据集对照视频调整动作区间，点击「保存为新数据集」。管理员配置独立的结果存储后，即可[导出到七牛云](docs/guide.md#校对与交付)。下游可用 `_SUCCESS.json` 核验导出文件。
-
-## 采集与训练
-
-1. **采集录制。** 在「数据采集」选择 ROS 2 订阅或 API 上传。使用 [API 上传](prd/hardware-api.md)时，创建录制并选择工作台 Key。设备用录制编号和该 Key 上传分片。封存后点击「登记数据集」，团队就能在工作流里使用它。
-2. **发布训练数据。** 在「发布训练」选择就绪的数据集和接入方式，核对重复示范、质量报告及训练集与验证集的划分。确认发布后，在「调用数据集」关联 API Key。
-3. **在训练机上试读。** 安装 [Python SDK](sdk/python/README.md)，用调用页的示例读取第一条示范。SDK 按需下载分片，支持通用 Python、π0.7 数据准备和 LingBot-VLA 的 SO-101 映射。训练由你自己的训练器执行。
-
-## 管理 API Key
-
-所有启用成员都能在「通用 → API Keys」创建 Key。**创建人和平台管理员每次打开页面都能看到完整 Key**，可以复制、隐藏或再次显示。其他成员可以查看名称和编号，选择该 Key 关联录制或训练版本，但看不到完整值。
-
-- **调用。** [设备上传、算子调用和训练取数](prd/developer.md#统一-api-key)都使用工作台 API Key。训练调用页会为有查看权限的人自动填入关联的完整 Key。分享或提交示例前，点击「改用环境变量」，在训练机上通过密钥管理工具设置 `PILAS_API_KEY`。
-- **升级。** 旧 Key 只有摘要时仍可使用。管理员可点击「显示」，输入原值并选择「核验并显示」，之后即可再次查看。原值遗失时请创建新 Key，更新调用方和资源关联，再由管理员删除旧 Key。删除后，使用它的所有后续请求都会失效。
-- **设备迁移。** 旧设备专用凭证在升级后失效。未过期且仍在等待或接收的上传录制可关联工作台 Key，使用 `POST /v1/captures/{recording_id}` 续传，已有分片和到期时间保持不变。
-
-## 算子广场
-
-六个内置算子既能接入工作流，也能通过 [API](prd/developer.md#quickstart) 单独调用。点击下表中的名称即可查看仓库里的示例输出。**在线测试会提交真实任务**，可能向对应服务发送视频或链接并产生费用。
-
-| 用途                             | 算子与示例输出                                                                                                                                                                                                                                                                      | 运行依赖                                      |
-| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| 识别物品、标记动作、匹配操作步骤 | [交互物品识别](api/service/operator/embodiedcaption/objectrecognition/examples/output.json) · [动作时序标注](api/service/operator/embodiedcaption/actiontimeline/examples/output.json) · [候选 SOP 时序标注](api/service/operator/embodiedcaption/soptimeline/examples/output.json) | [视频模型](prd/developer.md#三个视频标注算子) |
-| 找出需要拆分或复核的片段         | [具身标注质检](api/service/operator/embodiedcaption/annotationquality/examples/action_timeline/output.json)                                                                                                                                                                         | [大模型](prd/developer.md#annotation-quality) |
-| 检查视频异常、提取深度信息       | [具身数据预检](api/service/operator/las/precheck/examples/output.json) · [视觉深度估计](api/service/operator/las/depth/examples/output.json)                                                                                                                                        | [火山 LAS](prd/developer.md#las)              |
-
-[![算子广场提供六个算子的样片、参数说明、在线测试和 API 接入入口](docs/images/operators.png)](docs/images/operators.png)
 
 ## 文档
 
