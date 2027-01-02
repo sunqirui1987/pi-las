@@ -22,6 +22,15 @@ func applyIncremental(tx *gorm.DB, tables map[string]*tableShape) ([]string, err
 	if err != nil {
 		return nil, err
 	}
+	if previous := tables["pilas_datasets"]; previous != nil && previous.columns["created_at"].dataType == "" {
+		if err := addDatasetCreatedAt(tx); err != nil {
+			return nil, err
+		}
+		// 后续录制来源升级还会对照当前实体校验登记表。
+		previous.columns["created_at"] = columnShape{dataType: "timestamp with time zone"}
+		previous.indexes["pilas_dataset_created"] = false
+		steps = append(steps, "dataset_created_at")
+	}
 	// 只对完整的摘要表增加展示信息，不推测既有凭证的创建人。
 	if previous := tables["pilas_client_tokens"]; previous != nil && previous.columns["secret_cipher"].dataType == "" {
 		expected := map[string]columnShape{
@@ -424,6 +433,32 @@ func addResumeOrigin(tx *gorm.DB, table *tableShape) error {
 		delete(source.columns, "center_batch")
 	}
 	*table = source
+	return nil
+}
+
+// addDatasetCreatedAt 仅以同工作台的结算或登记回执还原历史时间，缺少依据的登记留空。
+func addDatasetCreatedAt(tx *gorm.DB) error {
+	model := &entity.Dataset{}
+	if err := tx.Migrator().AddColumn(model, "CreatedAt"); err != nil {
+		return migrationError("增加数据集创建时间", err)
+	}
+	// 旧版成功回执在登记事务内按固定的 24 小时窗口写入到期时间。
+	if err := tx.Exec(`
+		WITH events AS (
+			SELECT workspace_id, result_id AS id, ended_at AS created_at
+			FROM pilas_workflow_runs WHERE status = 'COMPLETED' AND result_id <> ''
+			UNION ALL
+			SELECT workspace_id, convert_from(response, 'UTF8')::jsonb->>'dataset_id', expires_at - interval '24 hours'
+			FROM pilas_receipts WHERE operation IN ('dataset.import', 'capture.register')
+		)
+		UPDATE pilas_datasets AS d SET created_at = first_event.created_at
+		FROM (SELECT workspace_id, id, min(created_at) AS created_at FROM events GROUP BY workspace_id, id) AS first_event
+		WHERE d.workspace_id = first_event.workspace_id AND d.id = first_event.id`).Error; err != nil {
+		return migrationError("恢复数据集登记时间", err)
+	}
+	if err := tx.Migrator().CreateIndex(model, "pilas_dataset_created"); err != nil {
+		return migrationError("创建数据集时间索引", err)
+	}
 	return nil
 }
 

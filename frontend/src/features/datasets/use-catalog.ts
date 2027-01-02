@@ -1,4 +1,4 @@
-/** 数据集目录与画布选择器共用游标历史，翻页只保留名称，不累计响应正文。 */
+/** 数据集目录与画布选择器共用游标历史，翻页只保留分页游标，不累计响应正文。 */
 import { useState, useCallback } from "react";
 import { listDatasets } from "../../adapters/datasets/datasets";
 import { useResource } from "../shared/use-resource";

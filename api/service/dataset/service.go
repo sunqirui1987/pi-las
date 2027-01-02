@@ -39,9 +39,9 @@ type Repository interface {
 	// Dataset 按范围和标识读取登记，找不到时返回资源错误。
 	Dataset(context.Context, string, string) (Dataset, error)
 	// Datasets 按范围查询登记列表，可按名称筛选。
-	Datasets(context.Context, string, CatalogQuery) ([]Dataset, error)
+	Datasets(context.Context, string, CatalogScope) ([]Dataset, error)
 	// HasPendingConversions 只检查筛选范围内是否仍有转换中的输入登记。
-	HasPendingConversions(context.Context, string, CatalogQuery) (bool, error)
+	HasPendingConversions(context.Context, string, CatalogScope) (bool, error)
 }
 
 // Storage 录制读写不跨入数据库事务；每一次请求都重新核对目录授权。

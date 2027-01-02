@@ -34,6 +34,7 @@ func TestDatasetCapacity(t *testing.T) {
 	if err := db.Create(&batch).Error; err != nil {
 		t.Fatal(err)
 	}
+	created := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	for start := 0; start < count; start += 1000 {
 		rows := make([]entity.Dataset, 1000)
 		parts := make([]entity.DatasetPartition, 1000)
@@ -43,6 +44,7 @@ func TestDatasetCapacity(t *testing.T) {
 			rows[i] = entity.Dataset{
 				WorkspaceID:  domain.WorkspaceID,
 				Name:         id,
+				CreatedAt:    &created,
 				ID:           id,
 				Source:       "KODO",
 				Format:       entity.DatasetFormat,
@@ -68,11 +70,11 @@ func TestDatasetCapacity(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, suffix := range []string{"", "?after=sample_0999950"} {
+	for _, suffix := range []string{"", "?after=" + created.Format(time.RFC3339) + "~sample_0000051"} {
 		start := time.Now()
 		response := call(routes, "GET", consoleDatasets+suffix, consoleToken, "", "", "")
 		page := workflowResponse[dataset.CatalogPage](t, response, 200)
-		if len(page.Items) != dataset.CatalogSize || suffix != "" && page.Items[49].Name != "sample_1000000" {
+		if len(page.Items) != dataset.CatalogSize || suffix != "" && page.Items[49].Name != "sample_0000001" {
 			t.Fatal("目录游标未返回预期记录")
 		}
 		t.Logf("目录%s 行数 %d 响应 %d 字节 耗时 %v", suffix, len(page.Items), response.Body.Len(), time.Since(start))

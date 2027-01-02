@@ -546,3 +546,41 @@ func TestWorkspaceKeyUpgrade(t *testing.T) {
 		t.Fatal("迁移未保留业务记录或未移除旧绑定")
 	}
 }
+
+// TestDatasetCreatedAtUpgrade 验证旧登记只使用本工作台的创建回执，缺少依据时保留空值。
+func TestDatasetCreatedAtUpgrade(t *testing.T) {
+	ctx := t.Context()
+	db := testdb.Open(t).WithContext(ctx)
+	if err := migration.Apply(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	rows := []entity.Dataset{
+		{WorkspaceID: "a", ID: "ds_old", Name: "登记", Source: "UNBOUND"},
+		{WorkspaceID: "b", ID: "ds_old", Name: "登记", Source: "UNBOUND"},
+	}
+	if err := db.Create(&rows).Error; err != nil || rows[0].CreatedAt == nil {
+		t.Fatal("新登记缺少创建时间", err)
+	}
+	if err := db.Migrator().DropColumn(&entity.Dataset{}, "CreatedAt"); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 1, 3, 9, 55, 30, 0, time.UTC)
+	if err := db.Create(&entity.Receipt{
+		WorkspaceID: "a", Operation: "dataset.import", Subject: "user", Key: "import",
+		Response: []byte(`{"dataset_id":"ds_old"}`), ExpiresAt: at.Add(24 * time.Hour),
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := migration.Apply(ctx, db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var saved []entity.Dataset
+	if err := db.Order("workspace_id").Find(&saved).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(saved) != 2 || saved[0].CreatedAt == nil || !saved[0].CreatedAt.Equal(at) || saved[1].CreatedAt != nil {
+		t.Fatal("登记时间回填错误或跨工作台")
+	}
+}

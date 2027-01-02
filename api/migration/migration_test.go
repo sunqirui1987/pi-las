@@ -244,7 +244,8 @@ func TestRecordingUpgrade(t *testing.T) {
 			t.Fatal("移除新增约束失败")
 		}
 	}
-	for _, column := range []string{"RecordingID", "Device", "RecordedAt", "DurationNS"} {
+	row.CreatedAt = nil
+	for _, column := range []string{"RecordingID", "Device", "RecordedAt", "DurationNS", "CreatedAt"} {
 		if err := m.DropColumn(&row, column); err != nil {
 			t.Fatal("移除录制引用失败")
 		}

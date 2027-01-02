@@ -138,16 +138,18 @@ func TestDatasetBatchRecovery(t *testing.T) {
 	}
 }
 
-// TestCatalogPagination 验证按名称续读时不会跨页重复或遗漏，筛选覆盖全部登记。
+// TestCatalogPagination 验证同一时刻与缺少历史时间的登记都可跨页续读，筛选覆盖全部登记。
 func TestCatalogPagination(t *testing.T) {
 	db := newMemberTestDatabase(t)
 	routes := assembleTestRoutes(t, db, nil)
 	var items []entity.Dataset
+	at := time.Date(2026, 1, 1, 3, 0, 0, 123456000, time.UTC)
 	for i := 101; i >= 0; i-- {
 		name := fmt.Sprintf("Sample-%03d", i)
 		items = append(items, entity.Dataset{
 			WorkspaceID: domain.WorkspaceID,
 			ID:          name,
+			CreatedAt:   &at,
 			Name:        name,
 			Source:      "UNBOUND",
 			Format:      entity.DatasetFormat,
@@ -156,6 +158,15 @@ func TestCatalogPagination(t *testing.T) {
 	if err := db.WithContext(t.Context()).Create(&items).Error; err != nil {
 		t.Fatal(err)
 	}
+	// 000 最新，101 至 050 同时创建，049 至 001 在旧版没有时间记录。
+	rows := db.WithContext(t.Context()).Model(&entity.Dataset{}).Where("workspace_id = ?", domain.WorkspaceID)
+	if err := rows.Session(&gorm.Session{}).Where("id = ?", "Sample-000").Update("created_at", at.Add(time.Microsecond)).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := rows.Where("id BETWEEN ? AND ?", "Sample-001", "Sample-049").Update("created_at", nil).Error; err != nil {
+		t.Fatal(err)
+	}
+	requireStatus(t, call(routes, "GET", consoleDatasets+"?after=bad~id", consoleToken, "", "", ""), 400)
 	get := func(query string) dataset.CatalogPage {
 		return workflowResponse[dataset.CatalogPage](t, call(routes, "GET", consoleDatasets+"?"+query, consoleToken, "", "", ""), 200)
 	}
@@ -167,7 +178,8 @@ func TestCatalogPagination(t *testing.T) {
 			t.Fatal("分页长度异常", len(page.Items))
 		}
 		for _, item := range page.Items {
-			if item.Name != fmt.Sprintf("Sample-%03d", count) {
+			want := (102 - count) % 102
+			if item.Name != fmt.Sprintf("Sample-%03d", want) || (item.CreatedAt == nil) != (count >= 53) {
 				t.Fatal("顺序错误", item.Name)
 			}
 			count++

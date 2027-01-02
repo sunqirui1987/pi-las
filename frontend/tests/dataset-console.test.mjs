@@ -62,6 +62,39 @@ test("保留有效目录字符并拒绝无效路径", () => {
   );
 });
 
+test("数据集列表保留服务端倒序并分别展示创建时间和录制时间", async (t) => {
+  const created = "2026-09-03T12:30:15Z";
+  mount(
+    t,
+    h(List.default),
+    {
+      ["GET " + path]: {
+        items: [
+          {
+            ...dataset,
+            created_at: created,
+            recorded_at: "2025-01-01T00:00:00Z",
+          },
+          { dataset_id: "old", name: "历史登记", source: "UNBOUND" },
+        ],
+      },
+    },
+    "/datasets",
+  );
+  await screen.findByText("历史登记");
+  assert.equal(
+    element("th[aria-sort=descending]").textContent.trim(),
+    "创建时间",
+  );
+  assert.equal(element("tbody tr:first-child time").dateTime, created);
+  assert.match(element(".dataset-created").textContent, /2026/);
+  assert.match(element(".dataset-time").textContent, /202[45]/);
+  assert.equal(
+    element("tbody tr:last-child .dataset-created").textContent,
+    "未记录",
+  );
+});
+
 /** 游标失败可以重试；同一份预检的登记重试复用幂等键。 */
 test("浏览子目录、校验并重试登记", async (t) => {
   let offline = true;

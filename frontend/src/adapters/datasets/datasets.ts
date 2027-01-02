@@ -23,6 +23,7 @@ export type Dataset = RecordingOrigin & {
   preview_kind?: "containers" | "episodes";
   duration_ns?: number;
   dataset_id: string;
+  created_at?: string;
   name: string;
   display_name?: string;
   location?: DatasetLocation;
