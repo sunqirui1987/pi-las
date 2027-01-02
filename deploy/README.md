@@ -33,7 +33,7 @@ cd pi-las
 
 ## 命令行管理
 
-直接执行 `pi-las` 显示以下命令。停止或重启前，请确认在途任务已经结束。
+直接执行 `pi-las` 显示以下命令。停止、重启或升级前，请暂停新任务并确认在途任务已经结束。
 
 | 命令 | 作用 |
 | --- | --- |
@@ -41,6 +41,7 @@ cd pi-las
 | `pi-las start` | 启动并等待服务健康 |
 | `pi-las restart` | 重启 Web 和 API |
 | `pi-las stop` | 停止 Web、API 和 PostgreSQL，保留数据卷 |
+| `pi-las upgrade` | [备份并升级](#更新备份与恢复)到 main 分支最新成功发布的版本 |
 | `pi-las passwd` | 交互选择创建首位管理员或重设已有管理员邮箱和密码 |
 | `pi-las env` | 以管理员身份同步实例 `.env` 的[平台连接配置](../docs/development.md#从-env-同步平台配置) |
 | `pi-las testdata` | 补齐七牛[公开实录](#公开测试数据)，回放并登记双路采集 |
@@ -53,11 +54,11 @@ cd pi-las
 
 正常安装时，root 用户的命令链接在 `/usr/local/bin`，普通用户在 `$HOME/.local/bin`，可用 `PILAS_BIN_DIR` 指定其他绝对路径。请确保该目录在 PATH 中。命令通过自身路径定位实例。多实例不会覆盖同名命令，请分别使用各实例的 `./bin/pi-las`。`--install-only` 只写实例文件，不创建全局链接。管理命令在 Linux 使用 `realpath`、`flock` 和 `tar`，查询和升级需要 wget。
 
-已有安装脚本创建的实例，可在含 `.env` 和 `docker-compose.yml` 的目录中单独安装或刷新管理命令。此操作不重建容器。旧镜像需同时[升级](#更新备份与恢复)，确保包含本版演示工具。
+如果旧实例的命令列表中没有 `upgrade`，请进入 `pi-las info` 显示的实例目录，执行以下命令刷新管理工具。此操作不重建容器。
 
 ```sh
 wget -O- https://raw.githubusercontent.com/sunqirui1987/pi-las/refs/heads/main/install.sh | bash -s -- --install-cli
-pi-las info
+./bin/pi-las
 ```
 
 配置外部 HTTPS 代理后，可在实例的 `.env` 添加 `PILAS_PUBLIC_URL=https://las.example.com` 以显示公网入口。此项只供面板展示，实际代理与原点校验见[自定义端口与 HTTPS](#自定义端口与-https)。
@@ -139,13 +140,15 @@ location / {
 
 ## 更新、备份与恢复
 
-在实例目录中使用已核对的安装脚本执行 `bash /path/to/install.sh --backup` 创建备份，备份目录为 `backup.*`。升级前请暂停新任务，确认在途任务已结算。升级前请先[刷新管理命令](#命令行管理)。
+暂停新任务，确认在途任务已结算、数据库在线后，执行 `pi-las upgrade`。多实例部署请在目标实例目录执行 `./bin/pi-las upgrade`。旧实例如缺少该命令，可先[刷新管理命令](#命令行管理)，也可在实例目录执行 `bash /path/to/install.sh --upgrade`。
+
+升级自动创建备份。仅需备份时，在实例目录使用已核对的安装脚本执行 `bash /path/to/install.sh --backup`。
 
 **升级到工作台通用 API Key 时**，迁移移除录制和训练版本的旧 Key 关联，保留录制进度和发布清单。当前工作台任一有效 Key 均可访问这些资源。已有客户 JWT 在到期或撤销前仍可用。新 Key 默认 90 天，创建时可设置有效期。训练机使用短 Key 前请升级到 [Python SDK 0.6.1](../sdk/python/README.md)。反向代理需保留 `Authorization` 请求头。
 
 备份会核对数据库快照和密钥卷。已有工作台首次升级前应有存储、模型和 LAS 三把密钥。升级后还须有 `client-token.key` 和 `client-token.ready`。恢复时使用同一批次的数据库和完整密钥目录，保留 `.volume` 与 `keys.ready`。不要删除就绪标记或重新生成密钥。
 
-在实例目录执行 `bash /path/to/install.sh --upgrade`。最新发布落后或与当前提交相同时不改动，历史分叉或无法核实版本时停止。升级前先下载同一提交的文件、校验 Compose 并拉取镜像。随后暂停 Web 和 API，在实例的 `backup.*` 目录备份数据库、网关密钥与旧部署文件。保留项目名、端口、原点、`initial/config.yaml` 和所有卷，安装器管理的 Compose 文件、公开脚本和模板会被更新。不要在这些文件内保存自定义配置。备份包含敏感材料，请及时加密并移至安全位置。远程对象需另行备份。
+`pi-las upgrade` 以 `pi-las info` 中的「最新发布」为目标。最新发布落后或与当前提交相同时不改动，历史分叉或无法核实版本时停止。升级前先下载同一提交的文件、校验 Compose 并拉取镜像。随后暂停 Web 和 API，在实例的 `backup.*` 目录备份数据库、网关密钥与旧部署文件。保留项目名、端口、原点、`initial/config.yaml` 和所有卷，安装器管理的 Compose 文件、公开脚本和模板会被更新。不要在这些文件内保存自定义配置。备份包含敏感材料，请及时加密并移至安全位置。远程对象需另行备份。
 
 备份或迁移失败时，命令尝试恢复原部署并返回失败。迁移完成后如新服务未能启动，请检查 `docker compose logs`，解决问题后执行 `pi-las start`。不要用旧镜像直接打开已迁移的数据库。
 

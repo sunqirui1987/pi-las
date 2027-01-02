@@ -34,7 +34,7 @@ check_docker() {
 
 # install_pilas 区分部署维护、刷新管理命令和新建实例，已有实例不重复安装。
 install_pilas() (
-    # 安装器管理部署维护，实例命令只面向日常使用。
+    # 保留旧实例的维护入口，升级流程与 pi-las upgrade 共用。
     if [[ $# -eq 1 && ( $1 == --backup || $1 == --upgrade ) ]]; then
         local current project backup
         clean_environment
@@ -354,6 +354,7 @@ upgrade_instance() (
         mkdir initial
         download_release "$latest"
         # 沿用实例的项目名、端口、原点和其他自定义变量，不继承本地构建镜像前缀。
+        chmod 600 .env
         sed -e '/^PILAS_TAG=/d' -e '/^PILAS_REGISTRY=/d' ../.env >> .env
         docker compose config --quiet
         docker compose pull postgres api web
@@ -486,6 +487,7 @@ show_panel() {
   pi-las start      启动服务
   pi-las restart    重启应用
   pi-las stop       停止服务
+  pi-las upgrade    备份并升级到最新发布版本
   pi-las passwd     创建首位管理员或重设管理员密码
   pi-las env        同步 .env 到平台管理
   pi-las testdata   上传七牛实录并登记设备与 ROS 2 合并数据集
@@ -512,7 +514,7 @@ manage_instance() {
     case "$action" in
         info)
             ;;
-        start|stop|restart|passwd|env|testdata|demo|cleandata)
+        start|stop|restart|upgrade|passwd|env|testdata|demo|cleandata)
             lock_instance
             ;;
         *)
@@ -536,6 +538,9 @@ manage_instance() {
         restart)
             docker compose stop web api
             docker compose up -d --wait --wait-timeout 180
+            ;;
+        upgrade)
+            upgrade_instance
             ;;
         passwd)
             administrator_password
@@ -562,6 +567,8 @@ write_command() {
         printf '#!/usr/bin/env bash\n# PI-LAS 实例管理命令，由安装脚本生成。\nset -euo pipefail\n'
         printf 'readonly repository=%q\n' "$repository"
         declare -f clean_environment latest_release main_revision check_instance instance_info \
+            check_docker compare_release download_release copy_release prepare_backup \
+            verify_gateway_keys backup_instance restore_release switch_release upgrade_instance \
             lock_instance confirm_action recover_admin platform_command \
             administrator_password clear_instance show_access show_panel manage_instance
         printf 'manage_instance "$@"\n'

@@ -10,8 +10,8 @@ cd "$work"
 bash install.sh --install-only
 bash -n pi-las/bin/pi-las
 # 实例命令拒绝旧命令、数字和多余参数。
-diff -u <(printf '%s\n' info start restart stop passwd env testdata demo cleandata) <(pi-las/bin/pi-las | awk '/^  pi-las / { print $2 }')
-for action in 2 admin init-admin test_data upgrade backup purge run; do
+diff -u <(printf '%s\n' info start restart stop upgrade passwd env testdata demo cleandata) <(pi-las/bin/pi-las | awk '/^  pi-las / { print $2 }')
+for action in 2 admin init-admin test_data backup purge run; do
     if pi-las/bin/pi-las "$action" >/dev/null 2>&1; then
         echo '实例接受了已删除的命令。' >&2
         exit 1
@@ -60,7 +60,7 @@ assert confirm("cleandata") == 0
 assert log.read_text().splitlines() == ["compose run --rm --no-deps admin cleandata --installed"] * 2
 assert config.read_text() == "fixture"
 PY
-# 密钥校验仅由安装器的备份和升级流程执行。
+# 安装器与实例升级共用密钥校验。
 source <(sed -n '/^verify_gateway_keys() {/,/^}/p' install.sh)
 mkdir keys
 touch keys/.volume keys/keys.ready
@@ -102,4 +102,72 @@ check_archive "$current" reject
 touch keys/keys.ready
 rm keys/.volume
 check_archive "$current" reject
+touch keys/.volume
+check_archive "$current" accept
 echo '升级前后密钥归档校验通过。'
+
+# 从实例外调用命令，模拟版本查询、公开文件下载与容器操作。
+export FIXTURE="$work" REVISION=0123456789abcdef0123456789abcdef01234567
+ln -s "$work/pi-las/bin/pi-las" fake/pi-las
+cat > fake/wget <<'EOF'
+#!/usr/bin/env bash
+set -eu
+case ${!#} in
+    */actions/workflows/docker.yml/runs*) echo "{\"head_sha\":\"$REVISION\"}" ;;
+    */commits/main) echo "$REVISION" ;;
+    */compare/v1.0.0..."$REVISION"*) echo "{\"status\":\"${RELATION:-ahead}\"}" ;;
+    */"$REVISION"/deploy/docker/*)
+        while [[ $1 != -O ]]; do shift; done
+        echo "new $2" > "$2" ;;
+    *) exit 9 ;;
+esac
+EOF
+cat > fake/docker <<'EOF'
+#!/usr/bin/env bash
+set -eu
+echo "$*" >> "$FIXTURE/upgrade.log"
+case $* in
+    'compose version') echo 'Docker Compose version v2.30.0' ;;
+    'info --format '*) echo linux/amd64 ;;
+    'compose config --quiet'|'compose stop web api') ;;
+    'compose pull postgres api web') exit "${PULL_STATUS:-0}" ;;
+    'compose exec -T postgres pg_dump '*) echo dump ;;
+    'compose exec -T postgres pg_restore '*) echo 'CREATE TABLE public.pilas_client_tokens (secret_cipher bytea);' ;;
+    'compose run --rm --no-deps -T --entrypoint tar '*) cat "$FIXTURE/keys.tar" ;;
+    'compose run --rm --no-deps -T migrate '*) exit "${MIGRATE_STATUS:-0}" ;;
+    'compose up -d --wait '*) ;;
+    *) exit 9 ;;
+esac
+EOF
+chmod +x fake/wget
+echo 'PILAS_PORT=15000' >> pi-las/.env
+cp pi-las/.env original.env
+if pi-las upgrade --force >/dev/null 2>&1 || RELATION=diverged pi-las upgrade; then
+    echo '不应接受多余参数或分叉版本。' >&2
+    exit 1
+fi
+RELATION=behind pi-las upgrade
+if PULL_STATUS=1 pi-las upgrade; then
+    echo '镜像拉取失败应中止升级。' >&2
+    exit 1
+fi
+test "$(grep -c '^compose stop ' upgrade.log)" -eq 0
+if MIGRATE_STATUS=1 pi-las upgrade; then
+    echo '迁移失败应返回非零状态。' >&2
+    exit 1
+fi
+cmp original.env pi-las/.env
+grep -q '^compose run .* migrate migrate ' upgrade.log
+grep -q '^compose up ' upgrade.log
+pi-las upgrade
+sed "s/^PILAS_TAG=.*/PILAS_TAG=sha-$REVISION/" original.env | diff -u - pi-las/.env
+test -n "$(find pi-las/.env -perm 600)"
+grep -qx fixture pi-las/initial/config.yaml
+pi-las upgrade
+test "$(grep -c '^compose stop ' upgrade.log)" -eq 2
+for backup in pi-las/backup.*; do
+    cmp original.env "$backup/.env"
+    cmp keys.tar "$backup/keys.tar"
+    grep -qx dump "$backup/pilas.dump"
+done
+echo '实例升级与迁移失败恢复校验通过。'
