@@ -2,9 +2,6 @@
 package main
 
 import (
-	"bufio"
-	"bytes"
-	"strings"
 	"testing"
 
 	"github.com/sunqirui1987/pi-las/api/migration"
@@ -20,22 +17,17 @@ func TestChooseRoot(t *testing.T) {
 		{ConnectionID: "first", Bucket: "lab", Prefix: "raw/"},
 		{ConnectionID: "second", Bucket: "lab", Prefix: "other/"},
 	}
-	var output bytes.Buffer
-	if _, err := chooseRoot(nil, nil, &output); err == nil {
-		t.Fatal("没有录制来源时应拒绝上传")
-	}
-	root, err := chooseRoot(roots[:1], nil, &output)
-	if err != nil || root != roots[0] || output.Len() != 0 {
-		t.Fatal("唯一来源应自动选用")
-	}
-	for _, line := range []string{"", "\n", "0\n", "3\n", "1", "lab\n"} {
-		if _, err := chooseRoot(roots, bufio.NewReader(strings.NewReader(line)), &output); err == nil {
-			t.Fatal("不能在选择无效时静默选用第一个来源")
+	for _, invalid := range [][]storage.Location{nil, roots, {roots[0], roots[0]}} {
+		if _, err := chooseRoot(invalid, "", ""); err == nil {
+			t.Fatal("缺少唯一来源时应拒绝上传")
 		}
 	}
-	root, err = chooseRoot(roots, bufio.NewReader(strings.NewReader("2\n")), &output)
-	if err != nil || root != roots[1] || !strings.Contains(output.String(), "lab/other/") {
-		t.Fatal("多来源应使用明确选择的目录")
+	if _, err := chooseRoot(roots[:1], "lab", "other/"); err == nil {
+		t.Fatal("配置与唯一授权不符时应停止")
+	}
+	root, err := chooseRoot(roots, "lab", "other/")
+	if err != nil || root != roots[1] {
+		t.Fatal("未精确匹配指定录制根")
 	}
 }
 

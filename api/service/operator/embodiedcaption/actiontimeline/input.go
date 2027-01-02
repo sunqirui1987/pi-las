@@ -2,8 +2,6 @@
 package actiontimeline
 
 import (
-	"fmt"
-	"math"
 	"unicode/utf8"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
@@ -21,13 +19,6 @@ func promptContext(data *input) string {
 	context := ""
 	if data.PromptContext != "" {
 		context = "物品信息或动作词表：" + data.PromptContext
-	}
-	// 给出向下取整的可用末端，避免模型把循环小数时长四舍五入到窗口外。
-	if data.End != nil {
-		limit := math.Floor(*data.End*100) / 100
-		if limit > data.Start {
-			context += fmt.Sprintf("\n时间检查：所有分段的 end 不得超过 %.2f 秒。若最后动作仍在进行，截止在 %.2f 秒，不得向上取整。", limit, limit)
-		}
 	}
 	return context
 }

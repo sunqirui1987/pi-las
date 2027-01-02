@@ -3,7 +3,6 @@ package precheck
 
 import (
 	"encoding/json"
-	"errors"
 
 	"github.com/sunqirui1987/pi-las/api/service/operator"
 	"github.com/sunqirui1987/pi-las/api/service/operator/las"
@@ -51,19 +50,9 @@ func workflowSchema() *operator.WorkflowSchema {
 
 // projectResult 只提取检查名称、状态和计数。
 func projectResult(template string, data json.RawMessage) (json.RawMessage, error) {
-	invalid := errors.New("报告缺少已声明的结果字段")
-	var report struct {
-		Checks []struct {
-			Type    string         `json:"type"`
-			Summary map[string]int `json:"summary"`
-			Items   []struct {
-				Name   string `json:"name"`
-				Status string `json:"status"`
-			} `json:"items"`
-		} `json:"preset_checks"`
-	}
-	if json.Unmarshal(data, &report) != nil || len(report.Checks) == 0 {
-		return nil, invalid
+	report, err := readReport(data)
+	if err != nil {
+		return nil, err
 	}
 	return json.Marshal(report)
 }

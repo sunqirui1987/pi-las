@@ -25,12 +25,12 @@ function readableValue(text: string) {
 export function NodeResults({
   run,
   nodeID,
-  reportedCode,
+  reportedPosition,
 }: {
   run: Run;
   nodeID: string;
   /** 独立回执已展示的失败原因，节点内仅补充其他错误。 */
-  reportedCode?: string;
+  reportedPosition?: number;
 }) {
   const [chosen, setChosen] = useState<number>();
   const steps = (run.steps ?? []).filter((step) => step.node_id === nodeID);
@@ -75,10 +75,10 @@ export function NodeResults({
           </button>
         )}
       </div>
-      {failureCode && failureCode !== reportedCode && (
+      {failureCode && selected[failedIndex].position !== reportedPosition && (
         <p role="status" className="workflow-step-error">
           {selected.length > 1 && "步骤 " + (failedIndex + 1) + " · "}
-          {workflowFailure(failureCode, true)}
+          {workflowFailure(failureCode, true, selected[failedIndex])}
         </p>
       )}
       <ul>

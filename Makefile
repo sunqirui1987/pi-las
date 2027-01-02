@@ -3,7 +3,7 @@
 export GOPROXY := https://goproxy.cn|https://mirrors.aliyun.com/goproxy
 export GOSUMDB := sum.golang.org https://goproxy.cn/sumdb/sum.golang.org
 
-.PHONY: env run testdata demo
+.PHONY: env run testdata demo cleandata
 E2E_PYTHON ?= uv run --no-project --python 3.12 --with-requirements scripts/e2e/requirements.txt
 DEMO_PYTHON = PYTHONPATH=sdk/python/src HF_HUB_OFFLINE=1 $(E2E_PYTHON)
 
@@ -21,15 +21,16 @@ ifneq ($(filter run,$(MAKECMDGOALS)),)
 	@:
 endif
 
-# 构建真实样例索引，不登录、不上传、不启动工作流。
+# 将公开实录补齐到七牛，回放并登记双路采集，不提交模型或 LAS。
 testdata:
-	@bash install.sh --download-test-data
-	@$(DEMO_PYTHON) scripts/e2e/samples.py
+	@$(DEMO_PYTHON) scripts/e2e/verify.py --testdata
 
-# 只在显式执行且能交互登录时运行。验收程序调用同一个构建器重新验证全部文件。
+# 复用七牛原始登记与采集结果，运行全部画布和三组训练发布。
 demo:
-	@test -t 0 || { echo '请在交互终端执行 make demo'; exit 1; }
-	@bash install.sh --download-test-data
 	@$(DEMO_PYTHON) scripts/e2e/verify.py
+
+# 只清理数据集、工作流、算子任务和训练记录，保留采集与平台配置。
+cleandata:
+	@go run ./api/cmd/cleandata
 
 include scripts/maintenance.mk

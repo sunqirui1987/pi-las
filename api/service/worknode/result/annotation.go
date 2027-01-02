@@ -16,7 +16,7 @@ func Apply(sample *dataset.PreviewSample, step entity.WorkflowRunStep, call oper
 		}
 		sample.PrimaryAction = id
 	}
-	sample.Annotations = append(sample.Annotations, dataset.Annotation{
+	annotation := dataset.Annotation{
 		ID:         id,
 		Node:       step.NodeName,
 		Field:      step.OutputField,
@@ -25,6 +25,10 @@ func Apply(sample *dataset.PreviewSample, step entity.WorkflowRunStep, call oper
 		Semantic:   call.Output.Semantic,
 		OperatorID: step.OperatorID,
 		Text:       step.OutputText,
-	})
+	}
+	if step.OperatorID == "las_video_depth" {
+		annotation.CameraKey = call.Camera
+	}
+	sample.Annotations = append(sample.Annotations, annotation)
 	return sample.ValidateAnnotations()
 }

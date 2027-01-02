@@ -42,13 +42,15 @@
 }
 ```
 
+动作时序算子根据实际画面生成简体中文的 `task_description`、`description` 和 `subtask`。`skill` 默认使用中文动词，明确指定的技能词表保留原标签。任务描述保存在算子输出中，录制的总任务仍按原始 `task_index` 读取。
+
 ```json
 {
   "operator_id": "embodied_action_timeline",
   "data": {
     "fps": 1,
     "model_name": "bytedance/doubao-seed-2-1-pro",
-    "prompt_context": "技能词表：Pick（夹取并抬离桌面）、Move（调整垃圾桶位置或搬运物品）、Handover（同一物品从一侧夹爪转交另一侧）、Drop（松夹后物品自由下落）。",
+    "prompt_context": "技能词表：夹取（夹取并抬离桌面）、移动（调整垃圾桶位置或搬运物品）、递交（同一物品从一侧夹爪转交另一侧）、松开（松夹后物品自由下落）。",
     "query": "沿原视频时间轴标注整段视频中双臂清理桌面的可确认动作，关注浅色圆柱垃圾桶、塑料瓶和透明塑料盒。区分夹取、搬运、递交和松夹；写清物品可见特征与参与的夹爪。仅在能看清落点时写明落入桶内或落到桶外；被遮挡时注明落点不明。跳过等待、无物移动和回位，不输出 None。",
     "start": 0,
     "video_url": "https://las-ai-cn-beijing-online.tos-cn-beijing.volces.com/operator_cards_serving/public/online/las_embodied_caption/v1/main_480p.mp4"

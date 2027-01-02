@@ -26,7 +26,9 @@ import (
 // TestEmbeddedWorkflows 在无云端连接时逐条编译，拒绝孤立分支、缺失数据源和依赖手工标注的 LAS 画布。
 func TestEmbeddedWorkflows(t *testing.T) {
 	ctx := auth.WithIdentity(t.Context(), auth.Identity{Kind: auth.ConsoleSession, WorkspaceID: domain.WorkspaceID, Subject: "member"})
-	nodes, err := worknode.NewService(nil, builtin.Definitions())
+	definitions := builtin.Definitions()
+	covered := make(map[string]bool)
+	nodes, err := worknode.NewService(nil, definitions)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,6 +66,9 @@ func TestEmbeddedWorkflows(t *testing.T) {
 			t.Fatal(flow.Name, "工作节点数量错误")
 		}
 		for _, node := range plan.Work {
+			for _, bound := range node.Spec.Steps {
+				covered[bound.OperatorID] = true
+			}
 			for _, step := range node.Steps {
 				if i >= 5 {
 					if step.Template != "so101_front" || len(step.Bindings) != 1 || step.Bindings[0].Camera != storage.SampleFrontCamera {
@@ -81,6 +86,11 @@ func TestEmbeddedWorkflows(t *testing.T) {
 					t.Fatal(flow.Name, "模型依赖了工作台预填值")
 				}
 			}
+		}
+	}
+	for _, def := range definitions {
+		if def.Workflow != nil && !covered[def.ID] {
+			t.Errorf("实录画布缺少已发布的工作流算子 %s", def.ID)
 		}
 	}
 	for _, spec := range recordings {

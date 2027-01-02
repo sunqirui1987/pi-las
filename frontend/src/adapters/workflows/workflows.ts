@@ -167,6 +167,7 @@ export type Run = {
 };
 /** 单个 Episode 在某个工作节点内执行的算子步骤。 */
 export type RunStep = {
+  message?: string;
   window_start?: number;
   window_end?: number;
   partial?: boolean;

@@ -79,3 +79,23 @@ func (h *DatasetHandler) PreviewTrajectory(w http.ResponseWriter, r *http.Reques
 	result, err := h.service.PreviewTrajectory(r.Context(), r.PathValue("dataset_id"), episode, query.Get("input_revision"), start)
 	respondResult(w, http.StatusOK, result, err)
 }
+
+// PreviewDepth 只按结果与标注身份定位，允许播放器范围读取，禁止浏览器共享缓存。
+func (h *DatasetHandler) PreviewDepth(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	query := r.URL.Query()
+	episode, err := strconv.Atoi(query.Get("episode"))
+	if err != nil || episode < 0 || len(query) != 3 || len(query["episode"]) != 1 || len(query["input_revision"]) != 1 || len(query["annotation"]) != 1 || len(query.Get("input_revision")) != 64 || query.Get("annotation") == "" {
+		Error(w, domain.Problem("INVALID_INPUT", "query", "请提供唯一的 Episode、修订及标注编号"))
+		return
+	}
+	body, err := h.service.PreviewDepth(r.Context(), r.PathValue("dataset_id"), episode, query.Get("input_revision"), query.Get("annotation"))
+	if err != nil {
+		Error(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "video/mp4")
+	http.ServeContent(w, r, "depth.mp4", time.Time{}, bytes.NewReader(body))
+}

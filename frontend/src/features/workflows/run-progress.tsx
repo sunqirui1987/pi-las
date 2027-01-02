@@ -102,9 +102,9 @@ export function RunOverview({
       {run.status === "FAILED" && run.code && (
         <span
           className="studio-run-error"
-          title={workflowFailure(run.code, true)}
+          title={workflowFailure(run.code, true, focus)}
         >
-          {workflowFailure(run.code)}
+          {workflowFailure(run.code, false, focus)}
         </span>
       )}
       {!historical &&

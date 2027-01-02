@@ -1,4 +1,4 @@
-/** 工作流回执只给出错误码。保留诊断编号，不推断传输故障的具体原因。 */
+/** 工作流级别的错误按固定分类展示。步骤可携带任务结算时生成的脱敏说明。 */
 const reasons = new Map([
   [
     "PROJECTION_INVALID",
@@ -27,8 +27,12 @@ const reasons = new Map([
 ]);
 
 /** 概览与表格显示简短提示，详情还显示原始错误码。 */
-export function workflowFailure(code: string, detail = false) {
-  const message = reasons.get(code);
+export function workflowFailure(
+  code: string,
+  detail = false,
+  step?: { code?: string; message?: string },
+) {
+  const message = (step?.code === code && step.message) || reasons.get(code);
   if (!message) return code;
   return detail ? message + "（" + code + "）" : message;
 }

@@ -38,43 +38,49 @@ type output struct {
 }
 
 // validateObjects 校验实例唯一、分类存在且每次交互提供可见证据。
-func validateObjects(raw []byte, data *input, duration *float64) bool {
+func validateObjects(raw []byte, data *input, duration *float64) string {
 	var summary output
 	if !embodiedcaption.DecodeStrict(raw, &summary) || summary.Objects == nil {
-		return false
+		return "invalid_annotation_structure"
 	}
 	ids := make(map[string]bool)
 	categories := make(map[string]bool)
 	for _, group := range summary.Objects {
 		category := strings.TrimSpace(group.Category)
 		if category == "" || len(group.Instances) == 0 || categories[category] {
-			return false
+			return "invalid_annotation_category"
 		}
 		categories[category] = true
 		for _, instance := range group.Instances {
-			if ids[instance.ID] || !validInstance(instance, data, duration) {
-				return false
+			if ids[instance.ID] || !instanceID.MatchString(instance.ID) {
+				return "invalid_annotation_id"
+			}
+			if reason := validateInstance(instance, data, duration); reason != "" {
+				return reason
 			}
 			ids[instance.ID] = true
 		}
 	}
-	return true
+	return ""
 }
 
-// validInstance 要求物品描述清楚、交互区间有效，且使用受控的手臂标签。
-func validInstance(instance objectInstance, data *input, duration *float64) bool {
-	if !instanceID.MatchString(instance.ID) || !embodiedcaption.HasText(instance.Name) || !embodiedcaption.HasText(instance.Description) || len(instance.Interactions) == 0 {
-		return false
+// validateInstance 要求物品描述清楚、交互区间有效，且使用受控的手臂标签。
+func validateInstance(instance objectInstance, data *input, duration *float64) string {
+	if !embodiedcaption.HasText(instance.Name) || !embodiedcaption.HasText(instance.Description) || len(instance.Interactions) == 0 {
+		return "invalid_annotation_instance"
 	}
 	for _, item := range instance.Interactions {
-		if !item.ValidIn(data.Input, duration) || !embodiedcaption.HasText(item.Evidence) {
-			return false
+		if !item.ValidIn(data.Input, duration) {
+			return "invalid_annotation_time"
+		}
+		if !embodiedcaption.HasText(item.Evidence) {
+			return "invalid_annotation_evidence"
 		}
 		switch item.Arm {
 		case "left_arm", "right_arm", "both_arms", "unknown":
 		default:
-			return false
+			return "invalid_annotation_arm"
 		}
 	}
-	return true
+	return ""
 }

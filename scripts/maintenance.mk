@@ -56,7 +56,7 @@ require-test-db:
 	@test -n "$$PILAS_TEST_DATABASE_URL" || { printf '%s\n' '请设置 PILAS_TEST_DATABASE_URL 指向本地 PostgreSQL'; exit 1; }
 
 test-db: require-test-db
-	go test -count=1 -v ./api/cmd/internal/gateway ./api/cmd/configure ./api/cmd/recover-admin ./api/cmd/load-test-data ./api/router ./api/migration
+	go test -count=1 -v ./api/cmd/internal/gateway ./api/cmd/configure ./api/cmd/recover-admin ./api/cmd/cleandata ./api/cmd/load-test-data ./api/router ./api/migration
 
 # 开发库只监听回环地址，迁移另外执行。
 pg:

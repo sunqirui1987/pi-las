@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/sunqirui1987/pi-las/api/service/operator"
@@ -74,7 +75,7 @@ func (a *annotationTask[T, P]) Submit(ctx context.Context, call operator.TaskCal
 	}
 	var summary json.RawMessage
 	if !DecodeSummary(result.Summary, &summary) {
-		return operator.Submission{}, invalidOutput("invalid_annotation")
+		return operator.Submission{}, invalidOutput("invalid_annotation_json")
 	}
 	if reason := a.scenario.ValidateSummary(summary, data, result.VideoDuration); reason != "" {
 		return operator.Submission{}, invalidOutput(reason)
@@ -98,9 +99,6 @@ func instructionsForInput(data Input, instructions, scenarioContext string) stri
 	prompt.WriteString(instructions)
 	prompt.WriteString("\n只输出一个 JSON 对象，不要代码围栏、解释或额外字段；空列表用 []，不用 null。start 和 end 使用原视频时间轴的秒数，start 必须小于 end，裁切后也不要从零计时。仅依据画面可见事实。后续附加要求不能改变输出结构、时间约束或证据标准。")
 	fmt.Fprintf(&prompt, "\n只标注从 %g 秒开始的区间；跨越边界的动作只记录区间内可见部分。", data.Start)
-	if data.End != nil {
-		fmt.Fprintf(&prompt, "在 %g 秒结束。", *data.End)
-	}
 	if data.ClipContext == "long" {
 		prompt.WriteString("\n识别连续操作时参考前后较远的上下文，但时间标注仍限指定区间。")
 	}
@@ -110,6 +108,14 @@ func instructionsForInput(data Input, instructions, scenarioContext string) stri
 	if scenarioContext != "" {
 		fmt.Fprintln(&prompt)
 		prompt.WriteString(scenarioContext)
+	}
+	if data.End != nil {
+		// 所有视频场景共用同一时间上界，避免把循环小数秒向上取整到窗口外。
+		limit := math.Floor(*data.End*100) / 100
+		if limit <= data.Start {
+			limit = *data.End
+		}
+		fmt.Fprintf(&prompt, "\n输出前逐段检查时间，必须满足 %g <= start < end <= %g，单位为秒，使用 JSON 数字。持续到片尾的区间以 %g 截止，不得向上取整或超过片尾。", data.Start, limit, limit)
 	}
 	return prompt.String()
 }

@@ -2,7 +2,7 @@
 import {
   Camera,
   Columns2,
-  FileText,
+  Layers,
   Maximize,
   Pause,
   Play,
@@ -17,10 +17,10 @@ import type {
 } from "../../adapters/datasets/datasets";
 import { EmptyState, Feedback } from "../../components/feedback";
 import { cameraLabel, clock } from "./episode-time";
-import { objectValue } from "./object-annotations";
-import { changeKey, reviewTimeline, timelineEntry } from "./result-draft";
+import { depthPreviewURL } from "../../adapters/datasets/datasets";
+import { timelineEntry } from "./result-draft";
 import { Modal } from "../../components/modal";
-import { AnnotationReview } from "./annotation-review";
+import { AnnotationReview, isDepth } from "./annotation-review";
 import type { ReviewDraft } from "./use-result-review";
 import { EpisodeTrajectory } from "./episode-trajectory";
 import { useTimelineEditor } from "./use-timeline-editor";
@@ -30,6 +30,8 @@ import { useEpisodePlayback } from "./use-episode-playback";
 
 /** 预览仅消费已经过授权的样本概要；修订变化交给外层重读。 */
 type EpisodePreviewProps = {
+  stepsOpen: boolean;
+  closeSteps: () => void;
   /** 编辑弹窗保留当前数据集名称，区分同一录制的不同工作流结果。 */
   datasetName?: string;
   /** 同步编辑状态，避免离开时丢失未确认的修改。 */
@@ -50,6 +52,8 @@ const multiViewLimit = 3;
 export function EpisodePreview({
   id,
   datasetName,
+  stepsOpen,
+  closeSteps,
   sample,
   onRefresh,
   draft,
@@ -59,8 +63,15 @@ export function EpisodePreview({
 }: EpisodePreviewProps) {
   const { episode, annotations } = sample;
   const { cameras } = episode;
-  const [selected, setSelected] = useState(cameras[0]?.camera_key);
-  const [reviewing, setReviewing] = useState(false);
+  const firstDepth = annotations?.find(isDepth);
+  const [depthID, setDepthID] = useState(firstDepth?.id);
+  const depth = depthID
+    ? annotations?.find((entry) => entry.id === depthID)
+    : undefined;
+  const [selected, setSelected] = useState(
+    cameras.find((camera) => camera.camera_key === firstDepth?.camera_key)
+      ?.camera_key ?? cameras[0]?.camera_key,
+  );
 
   const primary = useMemo(() => timelineEntry(sample), [sample]);
   const recordingSource = sample.timeline_cleared
@@ -79,7 +90,7 @@ export function EpisodePreview({
     ? [
         ...selectedCameras,
         ...cameras.filter((camera) => camera.camera_key !== selected),
-      ].slice(0, multiViewLimit)
+      ].slice(0, multiViewLimit - (depth ? 1 : 0))
     : selectedCameras;
   const duration = episode.length / episode.fps;
   const playback = useEpisodePlayback(
@@ -89,10 +100,7 @@ export function EpisodePreview({
     Math.min(initialTime ?? 0, duration),
   );
   // 播放时复用摘要，不随每次进度更新重新解析物品与动作。
-  const track = useMemo(
-    () => reviewTimeline(sample, draft?.changes),
-    [sample, draft?.changes],
-  );
+  const track = episode.action_segments;
   const timeline = useTimelineEditor(
     sample,
     track ?? [],
@@ -100,20 +108,17 @@ export function EpisodePreview({
     playback.time,
     onEditing,
   );
-  const objectCount = useMemo(() => {
-    let count = 0;
-    for (const entry of annotations ?? []) {
-      const change = draft?.changes[changeKey(episode.episode_index, entry.id)];
-      if (change?.remove) {
-        continue;
-      }
-      const result = objectValue(change?.text ?? entry.text);
-      for (const group of result?.objects ?? []) {
-        count += group.instances.length;
-      }
-    }
-    return count;
-  }, [annotations, draft?.changes, episode.episode_index]);
+  function toggleDepth(next: string) {
+    const show = next !== depthID;
+    setDepthID(show ? next : undefined);
+    const source = annotations?.find((entry) => entry.id === next)?.camera_key;
+    if (
+      show &&
+      source &&
+      cameras.some((camera) => camera.camera_key === source)
+    )
+      setSelected(source);
+  }
 
   /** 机位切换只暂停回放，新的片段会对齐到原来的时间。 */
   function selectCamera(key: string) {
@@ -125,6 +130,9 @@ export function EpisodePreview({
     setMulti(false);
   }
 
+  useEffect(() => {
+    if (stepsOpen) playback.pause();
+  }, [stepsOpen, playback.pause]);
   const content = (
     <article
       className="dataset-episode-view"
@@ -156,41 +164,56 @@ export function EpisodePreview({
           </div>
         </dl>
       </header>
-      {cameras.length || episode.trajectory_window ? (
+      {cameras.length || depth || episode.trajectory_window ? (
         <>
           <section className="dataset-playback" aria-label="录制播放器">
-            {cameras.length > 1 && (
+            {(cameras.length > 1 || firstDepth) && (
               <div
                 className="dataset-camera-picker"
                 role="group"
                 aria-label="相机机位"
               >
-                {cameras.map((camera) => (
+                {cameras.length > 1 &&
+                  cameras.map((camera) => (
+                    <button
+                      key={camera.camera_key}
+                      type="button"
+                      aria-pressed={!multi && selected === camera.camera_key}
+                      onClick={() => selectCamera(camera.camera_key)}
+                    >
+                      <Camera size={15} aria-hidden />{" "}
+                      {cameraLabel(camera.camera_key)}
+                      {camera.depth_unit && " · 深度"}
+                    </button>
+                  ))}
+                {cameras.length > 1 && (
                   <button
-                    key={camera.camera_key}
                     type="button"
-                    aria-pressed={!multi && selected === camera.camera_key}
-                    onClick={() => selectCamera(camera.camera_key)}
+                    aria-pressed={multi}
+                    onClick={() => {
+                      if (!multi) {
+                        playback.pause();
+                        setMulti(true);
+                      }
+                    }}
                   >
-                    <Camera size={15} aria-hidden />{" "}
-                    {cameraLabel(camera.camera_key)}
+                    <Columns2 size={15} aria-hidden /> 多视角
                   </button>
-                ))}
-                <button
-                  type="button"
-                  aria-pressed={multi}
-                  onClick={() => {
-                    if (!multi) {
-                      playback.pause();
-                      setMulti(true);
-                    }
-                  }}
-                >
-                  <Columns2 size={15} aria-hidden /> 多视角
-                </button>
+                )}
+                {firstDepth && (
+                  <button
+                    className="depth-toggle"
+                    type="button"
+                    aria-pressed={!!depth}
+                    onClick={() => toggleDepth(depthID ?? firstDepth.id)}
+                  >
+                    <Layers size={15} aria-hidden />
+                    深度图
+                  </button>
+                )}
               </div>
             )}
-            {multi && cameras.length > multiViewLimit && (
+            {multi && cameras.length > visibleCameras.length && (
               <p className="muted dataset-multi-hint">
                 并排显示 {visibleCameras.length} / {cameras.length}{" "}
                 个机位。选择其他机位可单独查看。
@@ -198,9 +221,7 @@ export function EpisodePreview({
             )}
             <div
               className="dataset-media"
-              data-split={
-                visibleCameras.length === 1 && !!episode.trajectory_window
-              }
+              data-split={!!depth && visibleCameras.length > 0}
             >
               {visibleCameras.length > 0 && (
                 <div className="dataset-video-grid" data-multi={multi}>
@@ -217,16 +238,29 @@ export function EpisodePreview({
                   ))}
                 </div>
               )}
-              {!!episode.trajectory_window && (
-                <EpisodeTrajectory
+              {depth && (
+                <DepthVideo
+                  key={depth.id}
                   id={id}
                   sample={sample}
-                  windowSize={episode.trajectory_window}
-                  time={playback.time}
-                  onRefresh={onRefresh}
+                  annotation={depth.id}
+                  cameraKey={depth.camera_key}
+                  onAttach={playback.attach}
+                  onTime={playback.update}
                 />
               )}
             </div>
+            {playback.error && (
+              <Feedback kind="error">{playback.error}</Feedback>
+            )}
+          </section>
+        </>
+      ) : (
+        <EmptyState icon={Video} title="该 Episode 没有相机视频" />
+      )}
+      <EpisodeTimeline
+        controls={
+          !!(cameras.length || depth || episode.trajectory_window) && (
             <div
               className="dataset-transport"
               role="group"
@@ -235,6 +269,7 @@ export function EpisodePreview({
               <button
                 type="button"
                 className="primary"
+                aria-label={playback.playing ? "暂停" : "播放"}
                 disabled={!playback.ready}
                 onClick={playback.playing ? playback.pause : playback.play}
               >
@@ -281,19 +316,11 @@ export function EpisodePreview({
                 ))}
               </select>
             </div>
-            {playback.error && (
-              <Feedback kind="error">{playback.error}</Feedback>
-            )}
-          </section>
-        </>
-      ) : (
-        <EmptyState icon={Video} title="该 Episode 没有相机视频" />
-      )}
-      <EpisodeTimeline
+          )
+        }
         segments={timeline.list}
         source={trackSource}
         editor={timeline.editor}
-        changed={timeline.changed}
         onEdit={
           timeline.begin
             ? () => {
@@ -309,152 +336,168 @@ export function EpisodePreview({
         time={playback.time}
         onSeek={playback.seek}
       />
-      {!timeline.editor && !!annotations?.length && (
-        <section className="dataset-annotations" aria-label="工作流标注">
-          <header>
-            <h3>
-              <FileText size={16} aria-hidden />
-              工作流标注{" "}
-              <span className="muted">
-                {annotations.length} 条
-                {objectCount > 0 && <> · {objectCount} 件物品</>}
-                {!!track?.length && <> · {track.length} 段动作</>}
-              </span>
-            </h3>
-            <button
-              type="button"
-              onClick={() => {
-                playback.pause();
-                setReviewing(true);
-              }}
-            >
-              查看标注
-            </button>
-          </header>
-          {reviewing && (
-            <Modal
-              title={"Episode " + episode.episode_index + " · 标注详情"}
-              wide
-              className="annotation-dialog"
-              busy={draft?.busy}
-              footer={
-                draft &&
-                !timeline.editor &&
-                Object.keys(draft.changes).length > 0 && (
-                  <>
-                    {draft.error && (
-                      <Feedback kind="error">{draft.error}</Feedback>
-                    )}
-                    <span>更新当前数据集，已发布的训练版本保持不变。</span>
-                    <button
-                      type="button"
-                      className="primary"
-                      disabled={draft.busy}
-                      onClick={() =>
-                        void draft.saveAnnotations(
-                          episode.episode_index,
-                          playback.time,
-                        )
-                      }
-                    >
-                      {draft.busy ? "正在保存…" : "保存到云端"}
-                    </button>
-                  </>
-                )
-              }
-              onClose={() => setReviewing(false)}
-            >
-              {annotations.map((entry) => (
-                <AnnotationReview
-                  key={entry.id}
-                  draft={result ? draft : undefined}
-                  readOnly={entry.id === primary.id || !!timeline.editor}
-                  adoptSOP={
-                    draft &&
-                    timeline.begin &&
-                    !timeline.editor &&
-                    entry.kind === "sop" &&
-                    !track?.length &&
-                    !draft.changes[changeKey(episode.episode_index, primary.id)]
-                      ? (segments) => {
-                          timeline.begin?.(
-                            segments.map(({ start, end, description }) => ({
-                              start,
-                              end,
-                              description,
-                              skill: "SOP",
-                              subtask: description,
-                            })),
-                          );
-                          setReviewing(false);
-                        }
-                      : undefined
-                  }
-                  entry={entry}
-                  episode={episode.episode_index}
-                  duration={duration}
-                  seek={(seconds) => {
-                    if (Number.isFinite(seconds)) {
-                      playback.seek(seconds);
-                      setReviewing(false);
-                    }
-                  }}
-                />
-              ))}
-            </Modal>
-          )}
-        </section>
+      {!!episode.trajectory_window && (
+        <EpisodeTrajectory
+          id={id}
+          sample={sample}
+          windowSize={episode.trajectory_window}
+          time={playback.time}
+          segments={timeline.list}
+          onRefresh={onRefresh}
+        />
       )}
     </article>
   );
   const editor = timeline.editor;
-  if (!editor) {
-    return content;
-  }
   return (
-    <Modal
-      title={"编辑动作时间轴 · Episode " + episode.episode_index}
-      description={datasetName}
-      className="timeline-dialog"
-      busy={editor.busy}
-      onClose={() => {
-        playback.pause();
-        editor.cancel();
-      }}
-    >
-      {content}
-    </Modal>
+    <>
+      {stepsOpen && !!annotations?.length && (
+        <Modal
+          title={"Episode " + episode.episode_index + " · 步骤"}
+          description={datasetName}
+          wide
+          className="annotation-dialog"
+          onClose={closeSteps}
+        >
+          <AnnotationReview
+            sample={sample}
+            depthID={depthID}
+            toggleDepth={(next) => {
+              toggleDepth(next);
+              closeSteps();
+            }}
+            seek={(seconds) => {
+              if (Number.isFinite(seconds)) {
+                playback.seek(seconds);
+                closeSteps();
+              }
+            }}
+          />
+        </Modal>
+      )}
+      {!editor ? (
+        content
+      ) : (
+        <Modal
+          title={"编辑动作时间轴 · Episode " + episode.episode_index}
+          description={datasetName}
+          className="timeline-dialog"
+          busy={editor.busy}
+          onClose={() => {
+            playback.pause();
+            editor.cancel();
+          }}
+        >
+          {content}
+        </Modal>
+      )}
+    </>
   );
 }
 
 /** 单个机位负责下载和错误反馈，播放动作由共用播放器控制。 */
-type CameraVideoProps = EpisodePreviewProps & {
-  camera: EpisodeCamera;
-  /** 注册视频元素，返回清理注册和事件监听的函数。 */
-  onAttach: (camera: EpisodeCamera, video: HTMLVideoElement) => () => void;
-  /** 通知播放器该机位的时间变化或片尾事件。 */
+type TileEvents = {
+  onAttach: (
+    camera: EpisodeCamera,
+    video: HTMLVideoElement,
+    derived?: boolean,
+  ) => () => void;
   onTime: (video: HTMLVideoElement) => void;
 };
 
-/** 机位切换或直链续签时重新对齐到当前 Episode 的相对时刻。 */
 function CameraVideo({
   id,
   sample,
   camera,
   onRefresh,
+  ...events
+}: TileEvents &
+  Pick<EpisodePreviewProps, "id" | "sample" | "onRefresh"> & {
+    camera: EpisodeCamera;
+  }) {
+  const media = useDatasetVideo(id, sample, camera.camera_key);
+  return (
+    <VideoTile
+      {...events}
+      media={media}
+      camera={camera}
+      onRefresh={onRefresh}
+      label={cameraLabel(camera.camera_key)}
+      caption={sample.episode.trajectory_window ? camera.camera_key : undefined}
+    />
+  );
+}
+
+/** 深度估计取自单条示范，零点已是该示范开头，不能再叠加原片所在分片的偏移。 */
+function DepthVideo({
+  id,
+  sample,
+  annotation,
+  cameraKey,
+  ...events
+}: TileEvents & {
+  id: string;
+  sample: PreviewSample;
+  annotation: string;
+  cameraKey?: string;
+}) {
+  const [failed, setFailed] = useState(false);
+  const camera = useMemo(
+    () => ({
+      camera_key: annotation,
+      from_seconds: 0,
+      to_seconds: sample.episode.length / sample.episode.fps,
+    }),
+    [annotation, sample],
+  );
+  const media = {
+    url: failed ? undefined : depthPreviewURL(id, sample, annotation),
+    error: failed ? "深度画面暂时无法加载，原产物可能已过期。" : undefined,
+    retry: () => setFailed(false),
+    playbackFailed: () => setFailed(true),
+  };
+  return (
+    <VideoTile
+      {...events}
+      derived
+      camera={camera}
+      label="深度图"
+      caption={"伪彩深度图" + (cameraKey ? " · " + cameraLabel(cameraKey) : "")}
+      media={media}
+    />
+  );
+}
+
+/** 共用画面、全屏和重试控件，单路失败时其余机位仍可操作。 */
+function VideoTile({
+  camera,
+  media,
   onAttach,
   onTime,
-}: CameraVideoProps) {
+  label,
+  caption,
+  onRefresh,
+  derived,
+}: TileEvents & {
+  camera: EpisodeCamera;
+  media: Pick<
+    ReturnType<typeof useDatasetVideo>,
+    "url" | "error" | "retry" | "playbackFailed" | "stale"
+  > & { loaded?: () => void };
+  label: string;
+  caption?: string;
+  onRefresh?: () => void;
+  derived?: boolean;
+}) {
   const key = camera.camera_key;
-  const media = useDatasetVideo(id, sample, key);
   const video = useRef<HTMLVideoElement>(null);
   const [fullscreenError, setFullscreenError] = useState(false);
-  const label = cameraLabel(key);
+
   useEffect(() => {
     if (media.url && video.current) {
-      return onAttach(camera, video.current);
+      return onAttach(camera, video.current, derived);
     }
-  }, [camera, media.url, onAttach]);
+  }, [camera, media.url, onAttach, derived]);
 
   /** 优先用浏览器全屏查看当前机位，失败时保留正在播放的画面。 */
   function fullscreen() {
@@ -468,8 +511,9 @@ function CameraVideo({
   return (
     <figure className="dataset-video-tile">
       <figcaption>
-        <span title={key}>
-          {sample.episode.trajectory_window ? key : label}
+        <span title={derived ? "颜色表示相对远近" : key}>
+          {caption || label}
+          {camera.depth_unit && <> · 原生深度（{camera.depth_unit}）</>}
         </span>
         {media.url && document.fullscreenEnabled && (
           <button
@@ -492,7 +536,7 @@ function CameraVideo({
             src={media.url}
             playsInline
             muted
-            preload="metadata"
+            preload={derived ? "auto" : "metadata"}
             aria-label={label + "视频"}
             onTimeUpdate={(event) => onTime(event.currentTarget)}
             onEnded={(event) => onTime(event.currentTarget)}

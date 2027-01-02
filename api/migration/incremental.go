@@ -169,6 +169,12 @@ func applyIncremental(tx *gorm.DB, tables map[string]*tableShape) ([]string, err
 		}
 		steps = append(steps, "training_plans")
 	}
+	if tables["pilas_depth_previews"] == nil && tx.Migrator().HasTable(&entity.OperatorTask{}) {
+		if err := tx.Migrator().CreateTable(&entity.DepthPreview{}); err != nil {
+			return nil, migrationError("创建深度可视化视频索引", err)
+		}
+		steps = append(steps, "depth_previews")
+	}
 	// 仅向具备来源索引与训练计划的结构添加历史引用，保留当前登记及所有已发布计划。
 	if tables["pilas_dataset_label_revisions"] == nil && tx.Migrator().HasTable(&entity.DatasetVersion{}) &&
 		tx.Migrator().HasTable(&entity.DatasetVersionSource{}) && tx.Migrator().HasTable(&entity.TrainingPlan{}) {

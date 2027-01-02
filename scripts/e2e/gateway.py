@@ -1,4 +1,4 @@
-"""仅使用本机同源控制台和客户接口。凭证不写入报告，不重定向或自动重发请求。"""
+"""仅使用本机同源控制台和客户接口。凭证不写入报告，不跟随重定向或重发结果未知的请求。"""
 
 import getpass
 import re
@@ -31,7 +31,7 @@ def code(value):
 
 
 def poll(read, field, pending, success, seconds):
-    """只轮询原编号，超时不重发可能计费的提交。"""
+    """只轮询原编号，避免状态未知时创建重复运行。"""
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         result = read()
@@ -67,6 +67,7 @@ class Gateway:
         self.console.trust_env = False
         self.device.trust_env = False
         self.console.headers["Origin"] = self.url
+        self._admin = None
 
     def health(self):
         """本机控制台必须能转发健康检查。"""
@@ -79,7 +80,7 @@ class Gateway:
             raise Failure("无法连接工作台，请先执行 make run 或 pi-las start") from exc
 
     def call(self, path, body=None, *, method=None, secret=None):
-        """单次请求，所有写入都分配独立幂等键。"""
+        """控制台会话失效时仅重试一次，沿用原请求体与幂等键。"""
         verb = method or ("GET" if body is None else "POST")
         client = self.console
         headers = {}
@@ -91,39 +92,65 @@ class Gateway:
             headers["Authorization"] = "Bearer " + secret
         else:
             require(path.startswith("/internal/"), "控制台请求路径错误")
-        response = client.request(
-            verb,
-            self.url + path,
-            json=body,
-            headers=headers,
-            timeout=(5, 600),
-            allow_redirects=False,
-        )
-        if not 200 <= response.status_code < 300:
+        for attempt in range(2):
+            response = client.request(
+                verb,
+                self.url + path,
+                json=body,
+                headers=headers,
+                timeout=(5, 600),
+                allow_redirects=False,
+            )
+            if 200 <= response.status_code < 300:
+                return response.json() if response.content else None
             try:
                 error = code(response.json().get("code"))
             except (ValueError, AttributeError):
                 error = "UNKNOWN"
+            if (
+                attempt == 0
+                and client is self.console
+                and self._admin is not None
+                and not path.startswith("/internal/auth/")
+                and response.status_code == 401
+                and error == "UNAUTHENTICATED"
+            ):
+                self._renew_session()
+                continue
             raise Failure(
                 f"{verb} {path} 返回 HTTP {response.status_code}，错误 {error}"
             )
-        if response.content:
-            return response.json()
+
+    def _renew_session(self):
+        """只接受本轮原管理员，失败时禁止用其他身份继续业务和清理。"""
+        user_id, credentials = self._admin
+        self._admin = None
+        print(
+            "控制台会话已失效，正在重新验证管理员。请避免用同一账号同时登录。",
+            file=sys.stderr,
+        )
+        profile = self.call("/internal/auth/login", credentials)
+        require(
+            profile["id"] == user_id and profile["role"] == "platform_admin",
+            "管理员身份已变化，已停止执行",
+        )
+        self._admin = user_id, credentials
 
     @contextmanager
-    def login(self):
+    def login(self, credentials=None):
         """使用当前操作者输入的管理员身份，结束后退出这次会话。"""
-        profile = self.call(
-            "/internal/auth/login",
-            dict(
+        if credentials is None:
+            credentials = dict(
                 email=input("平台管理员邮箱 > ").strip(),
                 password=getpass.getpass("管理员密码 > "),
-            ),
-        )
+            )
+        profile = self.call("/internal/auth/login", credentials)
         try:
             require(profile["role"] == "platform_admin", "需要平台管理员权限")
+            self._admin = profile["id"], credentials
             yield
         finally:
+            self._admin = None
             primary = sys.exc_info()[1]
             try:
                 self.call("/internal/auth/logout", {})
@@ -138,12 +165,14 @@ class Gateway:
     @contextmanager
     def token(self, name):
         """只撤销本轮新建的临时 Key，撤销失败须提示人工处理。"""
+        owner = self._admin
         item = self.call("/internal/tokens", {"name": name})
         try:
             yield item
         finally:
             primary = sys.exc_info()[1]
             try:
+                require(self._admin == owner, "无法确认本轮管理员身份")
                 self.call("/internal/admin/tokens/" + item["id"], method="DELETE")
             except Exception as exc:
                 notice = f"未能撤销本轮 Key，请在平台管理中撤销 {name}"

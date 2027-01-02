@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"regexp"
 	"strings"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
@@ -37,20 +36,14 @@ func HasText(value string) bool {
 	return strings.TrimSpace(value) != ""
 }
 
-// jsonFence 支持模型常见的 JSON 围栏回复，拒绝混入正文。
-var jsonFence = regexp.MustCompile("(?s)^```(?:json)?[ \\t]*\\r?\\n(.*)\\r?\\n```$")
-
 // DecodeSummary 读取完整 JSON 对象，规范化后按场景校验。
 func DecodeSummary(value string, output *json.RawMessage) bool {
 	value = strings.TrimSpace(value)
-	if match := jsonFence.FindStringSubmatch(value); match != nil {
-		value = strings.TrimSpace(match[1])
-	}
 	if !strings.HasPrefix(value, "{") || len(value) > operator.MaxTaskData {
 		return false
 	}
 	var compact bytes.Buffer
-	if json.Compact(&compact, []byte(value)) != nil {
+	if json.Compact(&compact, []byte(value)) != nil || !operator.UniqueJSON(compact.Bytes()) {
 		return false
 	}
 	*output = compact.Bytes()
@@ -59,6 +52,28 @@ func DecodeSummary(value string, output *json.RawMessage) bool {
 
 // invalidOutput 将已知的标注结果错误与外发结果未知区分，只记录安全分类。
 func invalidOutput(reason string) error {
-	err := errors.Join(domain.Problem("OPERATOR_OUTPUT_INVALID", "data", "模型输出不符合算子契约"), operator.ErrDispatchFinal)
+	message := annotationFailures[reason]
+	if message == "" {
+		message = "模型标注结果无法编码，请检查所选模型。"
+	}
+	err := errors.Join(domain.Problem("OPERATOR_OUTPUT_INVALID", "data", message), operator.ErrDispatchFinal)
 	return logging.Diagnose(err, logging.Failure{Component: "operator", Operation: "validate_video_result", Reason: reason})
+}
+
+// annotationFailures 的文案只引用契约字段，不回显模型正文和视频参数。
+var annotationFailures = map[string]string{
+	"invalid_video_window":         "指定的分析区间超出了模型返回的视频时长。",
+	"invalid_annotation_json":      "模型未返回唯一、完整且不超过 512 KiB 的 JSON 对象，请检查模型的结构化输出能力。",
+	"invalid_annotation_structure": "模型返回的标注字段缺失、类型错误或包含额外字段，请检查模型和附加要求。",
+	"invalid_annotation_time":      "标注时间不在视频区间内，或结束时间未晚于开始时间。",
+	"invalid_annotation_overlap":   "动作分段有重叠或顺序错误。",
+	"invalid_annotation_action":    "动作分段缺少技能标签或动作描述。",
+	"invalid_annotation_subtask":   "动作分段缺少有效的 subtask 指令，或指令超过 1024 字节。",
+	"invalid_annotation_category":  "物品类别为空、重复或缺少实例。",
+	"invalid_annotation_id":        "物品实例编号重复或格式错误，应按 obj_001、obj_002 编号。",
+	"invalid_annotation_instance":  "物品实例缺少名称、描述或交互记录。",
+	"invalid_annotation_evidence":  "物品交互记录缺少可见证据。",
+	"invalid_annotation_arm":       "交互记录的 arm 必须是 left_arm、right_arm、both_arms 或 unknown。",
+	"invalid_annotation_order":     "SOP 分段未按开始时间排序。",
+	"invalid_annotation_candidate": "SOP 分段描述没有与候选清单原文一致。",
 }

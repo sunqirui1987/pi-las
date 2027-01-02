@@ -526,14 +526,15 @@ test("定位待复核示范、导出和弹窗校对", async (t) => {
   fill('[aria-label="定位待复核示范"]', "1");
   await screen.findByText("该 Episode 没有相机视频");
   await click("上一页");
-  await click("查看标注");
-  assert.equal(document.querySelector("dialog pre"), null);
+  await click("Episode 0 步骤");
+  await screen.findByText("动作时序");
+  assert.equal(document.querySelector(".annotation-step pre"), null);
   assert.equal(screen.queryByRole("button", { name: "校对" }), null);
   await click("关闭弹窗");
   await click(/Pick · 夹取/);
   assert.equal(element("input[type=range]").value, "1");
   assert.equal(screen.queryByLabelText("子任务指令"), null);
-  await click("编辑");
+  await click("编辑时间轴");
   assert.ok(screen.getByRole("dialog", { name: "编辑动作时间轴 · Episode 0" }));
   await click("删除片段");
   await click("撤销");
@@ -542,7 +543,7 @@ test("定位待复核示范、导出和弹窗校对", async (t) => {
   });
   assert.ok(screen.getByRole("button", { name: "保存到云端" }).disabled);
   await click("取消");
-  await click("编辑");
+  await click("编辑时间轴");
   assert.equal(screen.getByLabelText("结束（秒）").value, "2");
   fireEvent.change(screen.getByLabelText("子任务指令"), {
     target: { value: "拿起绿瓶" },
@@ -616,8 +617,8 @@ test("按数据集来源筛选与直接绑定", async (t) => {
   assert.ok(screen.getByText(dataset.name));
 });
 
-/** 弹窗内通过业务字段校对，定位后关闭弹窗，切回保留草稿。 */
-test("单机位物品标注在弹窗查看与定位", async (t) => {
+/** 物品结果只读，点击时间定位到记录中的交互开始帧。 */
+test("单机位物品步骤在弹窗查看与定位", async (t) => {
   const annotation = {
     id: "objects",
     node: "物品节点",
@@ -664,31 +665,19 @@ test("单机位物品标注在弹窗查看与定位", async (t) => {
   );
   await screen.findByText("前置相机");
   assert.equal(document.querySelector(".dataset-camera-picker"), null);
-  assert.equal(screen.queryByText("物品识别"), null);
-  await click("查看标注");
+  await click("Episode 0 步骤");
+  await screen.findByText("物品识别");
   await screen.findByText("右臂");
   assert.equal(document.querySelector("dialog pre"), null);
-  await click("校对");
-  fireEvent.change(screen.getByLabelText("物品名称"), {
-    target: { value: "绿色夹子" },
-  });
-  await click("预览草稿");
+  assert.equal(document.querySelector("dialog input,dialog textarea"), null);
+  assert.equal(screen.queryByRole("button", { name: "校对" }), null);
   await click(/0:02.00 – 0:04.00/);
   assert.equal(document.querySelector("dialog"), null);
   assert.equal(element("input[type=range]").value, "2");
-  await click("查看标注");
-  await screen.findByText("绿色夹子");
-  await click("恢复原值");
+  await click("Episode 0 步骤");
   await screen.findByText("机械夹");
-  await click("校对");
-  fireEvent.change(screen.getByLabelText("物品名称"), {
-    target: { value: "银色夹子" },
-  });
-  await click("保存到云端");
-  await screen.findByText("已保存到七牛云");
   assert.equal(navigation.length, 0);
-  assert.equal(document.querySelector("dialog"), null);
-  assert.equal(calls.filter((call) => call.key === review).length, 1);
+  assert.equal(calls.filter((call) => call.key === review).length, 0);
 });
 
 /** 候选 SOP 不引入动作字段，点击时间后返回同一条录制。 */
@@ -723,19 +712,11 @@ test("候选 SOP 以步骤和时间展示", async (t) => {
     },
     "/datasets/record",
   );
-  await click("查看标注");
+  await click("Episode 0 步骤");
+  await screen.findByText("候选 SOP");
   await screen.findByText("移动瓶子");
-  await click("校对");
-  assert.equal(screen.queryByLabelText("动作"), null);
-  fireEvent.change(screen.getByLabelText("步骤说明"), {
-    target: { value: "移动绿瓶" },
-  });
-  await click("预览草稿");
-  await screen.findByText("移动绿瓶");
-  await click("复制到时间轴编辑");
-  assert.equal(screen.getByLabelText("子任务指令").value, "移动绿瓶");
-  await click("取消");
-  await click("查看标注");
+  assert.equal(document.querySelector("dialog textarea,dialog input"), null);
+  assert.equal(screen.queryByText("复制到时间轴编辑"), null);
   await click(/0:01.00 – 0:02.00/);
   assert.equal(element("input[type=range]").value, "1");
 });
@@ -1012,7 +993,7 @@ test("原始录制可在原链接保存人工子任务", async (t) => {
     "/datasets/record",
   );
   assert.equal(screen.queryByText("标注子任务"), null);
-  await click("编辑");
+  await click("编辑时间轴");
   await click("从当前帧新建");
   fireEvent.change(screen.getByLabelText("子任务指令"), {
     target: { value: "夹住瓶子" },
@@ -1062,7 +1043,7 @@ test("预检结果弹窗标明数据集和原始时间轴，保留空指令", as
     },
     "/datasets/record?episode=0&at=4",
   );
-  await click("编辑");
+  await click("编辑时间轴");
   const dialog = screen.getByRole("dialog", {
     description: "画面异常预检 · 运行结果",
   });
@@ -1113,10 +1094,323 @@ test("校对版刷新后恢复第二页示范和子任务", async (t) => {
   );
   await screen.findByText(/子任务指令 · 拿起绿瓶/);
   assert.equal(element("input[type=range]").value, "1");
-  await click("编辑");
+  await click("编辑时间轴");
   const dialog = screen.getByRole("dialog", { description: dataset.name });
   assert.match(dialog.textContent, /主轨来源 · 动作/);
   assert.doesNotMatch(dialog.textContent, /当前没有子任务指令/);
   assert.equal(screen.getByLabelText("子任务指令").value, "拿起绿瓶");
   assert.equal(calls.filter((call) => call.key.startsWith("POST")).length, 0);
+});
+
+test("点击其他 Episode 的步骤按钮只查看该行结果，关闭后留在该条示范", async (t) => {
+  const second = {
+    ...empty,
+    annotations: [
+      { id: "note", node: "拾取结果", field: "note", text: "第二条的检查结论" },
+    ],
+  };
+  mount(
+    t,
+    h(DatasetDetail, { id: "record" }),
+    {
+      ...resultRoutes,
+      [preview]: {
+        page: 1,
+        page_size: 20,
+        total: 2,
+        samples: [sample, second],
+      },
+    },
+    "/datasets/record",
+  );
+  await click("Episode 1 步骤");
+  const dialog = screen.getByRole("dialog", { name: "Episode 1 · 步骤" });
+  assert.match(dialog.textContent, /第二条的检查结论/);
+  assert.doesNotMatch(dialog.textContent, /动作时序/);
+  await click("关闭弹窗");
+  assert.match(
+    element(".episode-select[aria-current=true]").textContent,
+    /Episode 1/,
+  );
+  await click("Episode 0 步骤");
+  assert.match(
+    screen.getByRole("dialog", { name: "Episode 0 · 步骤" }).textContent,
+    /动作时序/,
+  );
+});
+
+test("从样本行打开只读步骤，深度画面与原片共享相对时钟和播放控制", async (t) => {
+  const annotations = [
+    [
+      "las_video_depth",
+      {
+        artifacts: [
+          "part_00000.npz",
+          "part_00001.npz",
+          "depth_visualization.mp4",
+          "depth_manifest.json",
+        ],
+      },
+    ],
+    [
+      "las_embodied_precheck",
+      {
+        preset_checks: [
+          {
+            type: "video_basic_v2",
+            summary: { total_count: 1, passed_count: 1 },
+            items: [{ name: "blackScreen", status: "passed" }],
+          },
+        ],
+      },
+    ],
+    [
+      "embodied_annotation_quality_check",
+      { verdict: "REJECT", metrics: { total_segments: 4, pass_rate: 0.75 } },
+    ],
+  ].map(([field, data]) => ({
+    id: field,
+    field,
+    node: "示例节点",
+    text: JSON.stringify(data),
+  }));
+  [annotations[0], annotations[1]] = [annotations[1], annotations[0]];
+  mount(
+    t,
+    h(DatasetDetail, { id: "record" }),
+    {
+      ...resultRoutes,
+      ["GET " + detail + "/preview/video"]: () =>
+        new Response("original", { headers: { "Content-Type": "video/mp4" } }),
+      [preview]: {
+        page: 1,
+        page_size: 20,
+        total: 1,
+        samples: [
+          {
+            ...sample,
+            primary_action: undefined,
+            episode: {
+              ...sample.episode,
+              cameras: [
+                { camera_key: "front", from_seconds: 10, to_seconds: 18 },
+              ],
+            },
+            annotations,
+          },
+        ],
+      },
+    },
+    "/datasets/record",
+  );
+  await screen.findByRole("button", { name: "Episode 0 步骤" });
+  assert.equal(document.querySelector(".dataset-steps"), null);
+  fireEvent.click(element(".dataset-episodes li > .episode-steps"));
+  const panel = screen.getByRole("dialog", { name: "Episode 0 · 步骤" });
+  const steps = panel.querySelectorAll("details.annotation-step");
+  assert.equal(steps.length, 3);
+  assert.match(steps[0].textContent, /01画面预检.*1 \/ 1 项通过/);
+  assert.match(steps[1].textContent, /02深度图播放器中显示/);
+  assert.equal(steps[0].open, true);
+  fireEvent.click(steps[0].querySelector("summary"));
+  assert.equal(steps[0].open, false);
+  await click("关闭弹窗");
+  await until(() => document.querySelectorAll("video").length === 2);
+  const [original, video] = document.querySelectorAll(
+    ".dataset-media[data-split=true] video",
+  );
+  assert.equal(video.controls, false);
+  ready(video, 8);
+  ready(original, 24);
+  await click("下一帧");
+  assert.equal(video.currentTime, 0.1);
+  assert.equal(original.currentTime, 10.1);
+  fill('[aria-label="播放速度"]', "1.5");
+  assert.equal(original.playbackRate, 1.5);
+  assert.equal(video.playbackRate, 1.5);
+  fill("input[type=range]", "3");
+  assert.equal(original.currentTime, 13);
+  assert.equal(video.currentTime, 3);
+  assert.equal(
+    video.getAttribute("src"),
+    detail +
+      "/preview/depth?episode=0&input_revision=rev-7&annotation=las_video_depth",
+  );
+  assert.doesNotMatch(
+    panel.textContent,
+    /移除标注|校对|恢复原值|预览草稿|更多|保存到云端|part_00000|\.mp4/,
+  );
+  assert.equal(panel.querySelector("input,textarea"), null);
+  fireEvent.error(video);
+  await screen.findByText(/深度画面暂时无法加载/);
+  await click("重新加载视频");
+  const retried = screen.getByLabelText("深度图视频");
+  ready(retried, 8);
+  assert.equal(retried.currentTime, 3);
+  await click("深度图");
+  assert.equal(document.querySelectorAll("video").length, 1);
+  assert.equal(original.currentTime, 13);
+  assert.equal(document.querySelector("dialog"), null);
+  assert.match(panel.textContent, /基础画质.*黑屏通过/);
+  assert.match(panel.textContent, /质检结论 · 不通过.*通过率75%/);
+  assert.equal(panel.querySelector("pre"), null);
+});
+
+test("按原文展示每帧的总任务，主轨描述与动作名称直接读取算子结果", async (t) => {
+  const task = "Slide the tray to station C";
+  const description = "夹爪将托盘推向 C 工位";
+  const actions = [
+    {
+      start: 0,
+      end: 0.5,
+      skill: "Slide_C",
+      description: "托盘向右滑动",
+      subtask: "向右推托盘",
+    },
+  ];
+  const item = {
+    ...sample,
+    episode: {
+      ...sample.episode,
+      tasks: [task],
+      action_segments: actions,
+      cameras: [],
+      trajectory_window: 2,
+      length: 2,
+      fps: 2,
+    },
+    annotations: [
+      {
+        ...sample.annotations[0],
+        operator_id: "embodied_action_timeline",
+        text: JSON.stringify({
+          task_description: description,
+          segments: actions,
+        }),
+      },
+    ],
+  };
+  mount(
+    t,
+    h(DatasetDetail, { id: "record" }),
+    {
+      ...resultRoutes,
+      [preview]: { page: 1, page_size: 20, total: 1, samples: [item] },
+      [preview + "/trajectory"]: {
+        start: 0,
+        timestamps: [0, 0.5],
+        features: [],
+        task_indices: [0, 1],
+        tasks: { 0: task, 1: "Inspect station C" },
+      },
+    },
+    "/datasets/record",
+  );
+  await screen.findByText("第 1 帧 / 共 2 帧");
+  assert.equal(element(".dataset-sample-task").textContent, task);
+  assert.equal(element(".dataset-episode-heading p").textContent, task);
+  fill('[placeholder="本页编号 / 任务"]', "station C");
+  assert.equal(element(".dataset-sample-task").textContent, task);
+  await click(/帧数据/);
+  await screen.findByText("总任务");
+  assert.equal(screen.getByText("总任务").nextElementSibling.textContent, task);
+  assert.equal(
+    screen.getByText("算子任务描述").nextElementSibling.textContent,
+    description,
+  );
+  assert.match(element(".frame-index").textContent, /task_index0/);
+  await click("Episode 0 步骤");
+  const answer = element("dialog .annotation-answer");
+  assert.ok(answer.textContent.includes(description));
+  assert.ok(answer.textContent.includes("Slide_C"));
+  await click("关闭弹窗");
+  await click("下一帧");
+  await screen.findByText("Inspect station C");
+  assert.match(element(".frame-index").textContent, /task_index1/);
+});
+
+test("按原始帧读取任务、接触、事件与评分，观察结束后指令持续生效", async (t) => {
+  const track = [
+    {
+      start: 0.1,
+      end: 0.5,
+      subtask: "靠近盒盖",
+      skill: "移动",
+      description: "移动夹爪",
+    },
+  ];
+  mount(
+    t,
+    h(DatasetDetail, { id: "record" }),
+    {
+      ...resultRoutes,
+      [preview]: {
+        page: 1,
+        page_size: 20,
+        total: 1,
+        samples: [
+          {
+            ...sample,
+            episode: {
+              ...sample.episode,
+              cameras: [],
+              action_segments: track,
+              trajectory_window: 4,
+              length: 4,
+              fps: 2,
+            },
+            annotations: [
+              {
+                ...sample.annotations[0],
+                text: JSON.stringify({
+                  task_description: "开盖",
+                  segments: track,
+                }),
+              },
+            ],
+          },
+        ],
+      },
+      [preview + "/trajectory"]: {
+        start: 0,
+        first_index: 100,
+        timestamps: [0, 0.5, 1, 1.5],
+        task_indices: [1, 1, 0, 0],
+        tasks: { 0: "打开耳机盒", 1: "找到耳机盒" },
+        frame_annotations: {
+          "annotation.contact": { 2: 0 },
+          "annotation.grasp_hand": { 2: 1 },
+        },
+        robot_type: "so_follower",
+        feature_specs: {
+          "observation.images.front": { dtype: "video", shape: [480, 854, 3] },
+        },
+        language_events: { 2: [{ role: "user", content: "现在开盖" }] },
+        scores: { 2: { demo: { quality: 0.875 } } },
+        features: [],
+      },
+    },
+    "/datasets/record?episode=0&at=1",
+  );
+  await screen.findByRole("button", { name: /帧数据/, expanded: false });
+  assert.equal(document.querySelector(".frame-details"), null);
+  await click(/帧数据/);
+  await screen.findByText("现在开盖");
+  const fields = screen.getByRole("region", { name: "帧数据" });
+  assert.match(
+    fields.textContent,
+    /总任务打开耳机盒生效子任务靠近盒盖annotation.contact0annotation.grasp_hand1评分 · demo \/ quality0.875/,
+  );
+  assert.match(fields.textContent, /原录制 index102/);
+  assert.match(
+    fields.textContent,
+    /robot_typeso_follower.*observation.images.frontvideo \[480, 854, 3\]/,
+  );
+  assert.equal(
+    element(".dataset-action-segment-label").textContent,
+    "靠近盒盖",
+  );
+  await click("下一帧");
+  assert.doesNotMatch(fields.textContent, /帧事件|评分|annotation.contact/);
+  assert.match(fields.textContent, /生效子任务靠近盒盖/);
 });

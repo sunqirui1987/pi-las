@@ -12,6 +12,10 @@ import (
 
 // Repository 以工作台范围持久化目录引用。
 type Repository interface {
+	// DepthTask 只按工作台内已发布的深度标注定位原始任务。
+	DepthTask(context.Context, string, DepthSelection) (DepthTask, error)
+	DepthPreview(context.Context, string, string) (entity.CloudFile, bool, error)
+	SaveDepthPreview(context.Context, entity.DepthPreview) error
 	// ConversionRepository 管理原始录制到标准文件的持久化状态。
 	ConversionRepository
 	// InsertWorkflowResult 登记固定来源与云端清单引用。

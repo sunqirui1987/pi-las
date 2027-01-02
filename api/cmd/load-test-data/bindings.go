@@ -3,8 +3,7 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
-	"os"
+	"io"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
@@ -19,8 +18,8 @@ type sampleBinding struct {
 	Inputs   map[string]string `json:"inputs"`
 }
 
-// writeBindings 只创建新文件，写入失败时不允许验收继续提交。
-func writeBindings(path string, details []workflow.Detail, items map[string]dataset.Dataset) error {
+// writeBindings 向本次调用的私有管道交付编号，不保存本地数据集。
+func writeBindings(out io.Writer, details []workflow.Detail, items map[string]dataset.Dataset) error {
 	invalid := domain.Problem("INVALID_SAMPLE", "bindings", "验收输入不完整")
 	if len(details) != len(sampleInputs) {
 		return invalid
@@ -46,13 +45,5 @@ func writeBindings(path string, details []workflow.Detail, items map[string]data
 		}
 		bindings = append(bindings, binding)
 	}
-	failure := domain.Problem("INVALID_INPUT", "bindings", "无法新建或写入验收输入清单")
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if err != nil {
-		return failure
-	}
-	if err := errors.Join(json.NewEncoder(file).Encode(bindings), file.Close()); err != nil {
-		return failure
-	}
-	return nil
+	return json.NewEncoder(out).Encode(bindings)
 }

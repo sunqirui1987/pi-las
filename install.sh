@@ -32,12 +32,8 @@ check_docker() {
     fi
 }
 
-# install_pilas 区分下载样例、刷新管理命令和新建实例，已有实例不重复安装。
+# install_pilas 区分部署维护、刷新管理命令和新建实例，已有实例不重复安装。
 install_pilas() (
-    if [[ $# -eq 1 && $1 == --download-test-data ]]; then
-        download_test_data
-        return
-    fi
     # 安装器管理部署维护，实例命令只面向日常使用。
     if [[ $# -eq 1 && ( $1 == --backup || $1 == --upgrade ) ]]; then
         local current project backup
@@ -63,7 +59,7 @@ install_pilas() (
         return
     fi
     if [[ $# -gt 1 || ( $# -eq 1 && $1 != --install-only ) ]]; then
-        echo '用法：bash install.sh [--install-only | --install-cli | --download-test-data | --backup | --upgrade]' >&2
+        echo '用法：bash install.sh [--install-only | --install-cli | --backup | --upgrade]' >&2
         return 2
     fi
     if [[ -e ./pi-las || -L ./pi-las ]]; then
@@ -422,85 +418,9 @@ recover_admin() (
     echo '管理员登录信息已更新，请使用新密码重新登录。'
 )
 
-# download_test_data 在宿主机获取固定版本的公开样例，不访问工作台或存储凭证。
-download_test_data() {
-    if ! command -v python3 >/dev/null; then
-        echo '下载测试数据需要 Python 3，也可从 GitHub Releases 手动下载 ZIP。' >&2
-        return 1
-    fi
-    # 公开样例必须能被容器内的非特权用户读取，实例外层目录仍为私有。
-    (umask 022 && python3 -I - "https://github.com/sunqirui1987/pi-las/releases/download/test-data-v1/pi-las-test-data-v1.zip" <<'PILAS_DATA'
-"""仅在完整包通过发布摘要校验后解压，失败时清理本次临时文件。"""
-import hashlib
-import http.client
-import sys
-import tempfile
-import urllib.error
-import urllib.request
-import zipfile
-from pathlib import Path
-
-ARCHIVE_BYTES = 255346009
-ARCHIVE_SHA256 = "7c224e3bcf5d35651f0147159281c779b0dd86b9aca084563f4f5b6ad683b91f"
-TARGET = Path.cwd() / "test_data"
-
-
-def download(url, archive):
-    """分块读取公开附件，拒绝超长、截断或与固定版本不符的响应。"""
-    print("正在从 GitHub 下载 SO-101 测试数据（约 244 MiB）…", flush=True)
-    digest = hashlib.sha256()
-    with urllib.request.urlopen(url, timeout=60) as response, archive.open("xb") as output:
-        while True:
-            block = response.read(1024 * 1024)
-            if not block:
-                break
-            if output.tell() + len(block) > ARCHIVE_BYTES:
-                raise SystemExit("测试数据包超过预期大小，已停止下载。")
-            digest.update(block)
-            output.write(block)
-    if archive.stat().st_size != ARCHIVE_BYTES or digest.hexdigest() != ARCHIVE_SHA256:
-        raise SystemExit("测试数据包不完整或 SHA-256 不符，未解压，请重试。")
-
-
-def install():
-    """在同一文件系统暂存，下载期间新建的目标也不得覆盖。"""
-    if TARGET.is_symlink() or (TARGET.exists() and not TARGET.is_dir()):
-        raise SystemExit("test_data 已存在且不是普通目录，请移走该路径后重试。")
-    if TARGET.is_dir():
-        print(f"保留已有目录 {TARGET}，跳过下载。")
-        return
-    with tempfile.TemporaryDirectory(prefix=".pi-las-data-", dir=TARGET.parent) as staging:
-        archive = Path(staging) / "data.zip"
-        download(sys.argv[1], archive)
-        with zipfile.ZipFile(archive) as package:
-            package.extractall(staging)
-        if TARGET.is_symlink() or TARGET.exists():
-            raise SystemExit("下载期间目标路径已出现，保留原文件。")
-        (Path(staging) / "test_data").rename(TARGET)
-    print(f"已校验并解压到 {TARGET}。可查看 preview.jpg 预览录制。工作流随导入命令安装。")
-
-
-try:
-    install()
-except urllib.error.HTTPError as error:
-    raise SystemExit(f"测试数据下载失败，HTTP {error.code}，请稍后重试。")
-except (urllib.error.URLError, http.client.HTTPException, TimeoutError):
-    raise SystemExit("下载中断，请检查网络和 GitHub 访问后重试。")
-except (OSError, zipfile.BadZipFile) as error:
-    raise SystemExit(f"测试数据写入或解压失败，请检查磁盘空间和目录权限（{type(error).__name__}）。")
-except KeyboardInterrupt:
-    raise SystemExit("测试数据下载已取消。")
-PILAS_DATA
-    )
-}
-
 # platform_command 通过只读 API 镜像获取本版工具。数据、凭证和报告都留在实例端。
 platform_command() (
     local action=$1 stage
-    if [[ $action == demo && ! -t 0 ]]; then
-        echo '请在交互终端执行 pi-las demo。' >&2
-        return 1
-    fi
     if ! command -v uv >/dev/null; then
         echo '请先安装 uv，用于运行 Python 3.12 平台工具。' >&2
         return 1
@@ -515,12 +435,11 @@ platform_command() (
         uv run --no-project --python 3.12 --with requests "$stage/scripts/e2e/settings.py" --installed
         return
     fi
-    download_test_data
     export PYTHONPATH="$stage/sdk/python/src"
     export HF_HUB_OFFLINE=1
     local -a python=(uv run --no-project --python 3.12 --with-requirements "$stage/scripts/e2e/requirements.txt")
     if [[ $action == testdata ]]; then
-        "${python[@]}" "$stage/scripts/e2e/samples.py"
+        "${python[@]}" "$stage/scripts/e2e/verify.py" --installed --testdata
     else
         "${python[@]}" "$stage/scripts/e2e/verify.py" --installed
     fi
@@ -549,7 +468,17 @@ administrator_password() {
     esac
 }
 
-# show_panel 仅展示实例的八个命令，无参数时不启动服务或修改设置。
+# clear_instance 在只读挂载配置的管理容器内交互确认，网关和存储卷保持原状。
+clear_instance() {
+    if [[ ! -t 0 ]]; then
+        echo '请在交互终端执行 pi-las cleandata。' >&2
+        return 1
+    fi
+    printf '实例目录：%s\n项目名：%s\n' "$PWD" "$project"
+    docker compose run --rm --no-deps admin cleandata --installed
+}
+
+# show_panel 无参数时不启动服务或修改设置。
 show_panel() {
     cat <<'PILAS_MENU'
   PI-LAS 工作台
@@ -559,8 +488,9 @@ show_panel() {
   pi-las stop       停止服务
   pi-las passwd     创建首位管理员或重设管理员密码
   pi-las env        同步 .env 到平台管理
-  pi-las testdata   构建和校验完整 SO-101 实录
-  pi-las demo       执行真实采集回放、工作流和训练，可能计费
+  pi-las testdata   上传七牛实录并登记设备与 ROS 2 合并数据集
+  pi-las demo       运行全部工作流并验证训练发布和导出
+  pi-las cleandata  清空数据集、工作流、算子任务和训练记录
 PILAS_MENU
 }
 
@@ -582,7 +512,7 @@ manage_instance() {
     case "$action" in
         info)
             ;;
-        start|stop|restart|passwd|env|testdata|demo)
+        start|stop|restart|passwd|env|testdata|demo|cleandata)
             lock_instance
             ;;
         *)
@@ -610,6 +540,9 @@ manage_instance() {
         passwd)
             administrator_password
             ;;
+        cleandata)
+            clear_instance
+            ;;
         env|testdata|demo)
             platform_command "$action"
             ;;
@@ -629,8 +562,8 @@ write_command() {
         printf '#!/usr/bin/env bash\n# PI-LAS 实例管理命令，由安装脚本生成。\nset -euo pipefail\n'
         printf 'readonly repository=%q\n' "$repository"
         declare -f clean_environment latest_release main_revision check_instance instance_info \
-            lock_instance confirm_action recover_admin download_test_data platform_command \
-            administrator_password show_access show_panel manage_instance
+            lock_instance confirm_action recover_admin platform_command \
+            administrator_password clear_instance show_access show_panel manage_instance
         printf 'manage_instance "$@"\n'
     } > "$file"
     bash -n "$file"

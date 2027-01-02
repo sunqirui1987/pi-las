@@ -82,6 +82,7 @@ type Record struct {
 	shardStart  int64
 	shardLength int64
 	taskCount   int64
+	taskNames   []string
 	features    map[string]feature
 	Robot       string
 	Annotations []Annotation
@@ -140,7 +141,8 @@ func Scan(ctx context.Context, reader ObjectReader, workspaceID string, location
 	if err != nil {
 		return nil, err
 	}
-	if err := validateTasks(ctx, reader, workspaceID, location, taskObject, *info.Tasks); err != nil {
+	taskNames := make([]string, *info.Tasks)
+	if err := validateTasks(ctx, reader, workspaceID, location, taskObject, taskNames); err != nil {
 		return nil, err
 	}
 	members := make([]Record, 0, *info.Episodes)
@@ -158,6 +160,7 @@ func Scan(ctx context.Context, reader ObjectReader, workspaceID string, location
 			if stats, ok := byKey[location.Prefix+"meta/stats.json"]; ok {
 				member.Objects = append(member.Objects, stats)
 			}
+			member.taskNames = taskNames
 			member.Scores = scores
 			member.Objects = append(member.Objects, scores...)
 			members = append(members, member)
@@ -173,8 +176,10 @@ func Scan(ctx context.Context, reader ObjectReader, workspaceID string, location
 	// 数据分片可能包含连续的多个 Episode，保存分片内偏移供轨迹窗口定位。
 	slices.SortFunc(members, func(a, b Record) int { return int(a.Episode.Index - b.Episode.Index) })
 	assignShardOffsets(members)
-	if len(members) > 0 && len(info.Robot) <= 120 && !strings.ContainsAny(info.Robot, "\r\n\x00") {
-		members[0].Robot = strings.TrimSpace(info.Robot)
+	if len(info.Robot) <= 120 && !strings.ContainsAny(info.Robot, "\r\n\x00") {
+		for i := range members {
+			members[i].Robot = strings.TrimSpace(info.Robot)
+		}
 	}
 	if err := validateFrameRanges(members, *info.Frames); err != nil {
 		return nil, err
@@ -248,13 +253,14 @@ func vectorSize(feature feature) int {
 	return feature.Shape[0]
 }
 
-// validateTasks 检查 SDK 的 pandas 文本索引及连续的任务 ID，不保存任务正文。
-func validateTasks(ctx context.Context, reader ObjectReader, workspaceID string, location storage.Location, object storage.Object, count int64) error {
+// validateTasks 检查 SDK 的 pandas 文本索引及连续的任务 ID，索引只在本次读取中共享。
+func validateTasks(ctx context.Context, reader ObjectReader, workspaceID string, location storage.Location, object storage.Object, names []string) error {
+	count := int64(len(names))
 	body, err := reader.ReadSmall(ctx, workspaceID, location, object, maxIndexBytes)
 	if err != nil {
 		return err
 	}
-	seen := make(map[int64]bool, count)
+	var seen int64
 	texts := make(map[string]bool, count)
 	err = visitParquet(ctx, body, count, func(columns parquetColumns, row parquet.Row) error {
 		index := columns.integer(row, "task_index")
@@ -269,7 +275,7 @@ func validateTasks(ctx context.Context, reader ObjectReader, workspaceID string,
 			name = "__index_level_0__"
 		}
 		text := columns.values(row, name)
-		if index < 0 || index >= count || seen[index] || len(text) != 1 || text[0].Kind() != parquet.ByteArray || strings.TrimSpace(string(text[0].ByteArray())) == "" {
+		if index < 0 || index >= count || names[index] != "" || len(text) != 1 || text[0].Kind() != parquet.ByteArray || strings.TrimSpace(string(text[0].ByteArray())) == "" {
 			return invalidDataset("任务索引或任务文本无效")
 		}
 		instruction := string(text[0].ByteArray())
@@ -277,13 +283,14 @@ func validateTasks(ctx context.Context, reader ObjectReader, workspaceID string,
 			return invalidDataset("同一任务文本不能对应多个任务编号")
 		}
 		texts[instruction] = true
-		seen[index] = true
+		names[index] = instruction
+		seen++
 		return nil
 	})
 	if err != nil {
 		return err
 	}
-	if int64(len(seen)) != count {
+	if seen != count {
 		return invalidDataset("任务数与 info.json 不一致")
 	}
 	return nil

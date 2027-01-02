@@ -92,5 +92,6 @@ func registerConsole(mux *http.ServeMux, origin string, handlers Handlers) {
 	mux.Handle("POST /internal/datasets/{dataset_id}/binding", protected(datasets.BindDirectory))
 	mux.Handle("GET /internal/datasets/{dataset_id}/preview", protected(datasets.PreviewDataset))
 	mux.Handle("GET /internal/datasets/{dataset_id}/preview/trajectory", protected(datasets.PreviewTrajectory))
+	mux.Handle("GET /internal/datasets/{dataset_id}/preview/depth", protected(datasets.PreviewDepth))
 	mux.Handle("GET /internal/datasets/{dataset_id}/preview/video", protected(datasets.PreviewVideo))
 }

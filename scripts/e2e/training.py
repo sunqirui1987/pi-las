@@ -12,10 +12,10 @@ from lerobot.configs.types import FeatureType, PolicyFeature
 from lerobot.datasets.lerobot_dataset import LeRobotDataset
 from lerobot.policies.act.configuration_act import ACTConfig
 from lerobot.policies.act.modeling_act import ACTPolicy
-from pilas_dataset import StreamingPlan, Windows, lingbot_input, pi07_input
+from pilas_dataset import Dataset, StreamingPlan, Windows, lingbot_input, pi07_input
 
 from gateway import require
-from samples import fingerprint
+from recordings import fingerprint
 
 TRAINING = "/internal/training"
 CAMERAS = ("observation.images.front", "observation.images.wrist")
@@ -147,12 +147,28 @@ def check_language(episode):
     return active
 
 
+def episode_contents(episode):
+    """形状、轴序、任务文本与主轨在重排示范和任务编号后仍应一致。"""
+    axes = tuple(
+        tuple(episode.recording.info["features"][key].get("names") or [])
+        for key in ("observation.state", "action")
+    )
+    timeline = tuple(
+        (s["start"], s["end"], s.get("subtask") or "") for s in episode.segments
+    )
+    return fingerprint(episode), axes, timeline
+
+
 def check_plan(plan, count, *, originals=None, language=False, expected=None):
     """从两个分区逐条加载真实轨迹并解码图像，禁止只读统计就判定成功。"""
     actual = Counter()
     seen = 0
     active = 0
     frames = 0
+    splits = {split: Counter() for split in ("train", "validation")}
+    captures = {
+        original["task"]: (i, original) for i, original in enumerate(originals or ())
+    }
     for split in ("train", "validation"):
         before = seen
         for episode in plan.episodes(split):
@@ -167,10 +183,13 @@ def check_plan(plan, count, *, originals=None, language=False, expected=None):
                 set(frame.images) == set(CAMERAS) and frame.instruction.strip(),
                 "图像或任务缺失",
             )
-            if expected is not None:
-                actual[fingerprint(episode)] += 1
+            contents = episode_contents(episode)
+            splits[split][contents] += 1
+            actual[contents[0]] += 1
             if originals is not None:
-                check_capture(episode, originals[seen], seen == 0)
+                require(frame.instruction in captures, "采集任务重复或不属于本次回放")
+                index, original = captures.pop(frame.instruction)
+                check_capture(episode, original, index == 0)
             if language:
                 active += check_language(episode)
             seen += 1
@@ -187,7 +206,19 @@ def check_plan(plan, count, *, originals=None, language=False, expected=None):
             active == plan.manifest["quality"]["subtask_frames"],
             "子任务覆盖统计与实际训练语言不符",
         )
-    return frames
+    return frames, splits
+
+
+def check_export(groups, splits):
+    """逐示范对照 SDK 发布和本地导出的训练及验证内容。"""
+    for split, expected in splits.items():
+        actual = Counter()
+        for group in groups:
+            with Dataset.open_lerobot(group / split) as dataset:
+                actual.update(episode_contents(episode) for episode in dataset.episodes)
+        require(
+            actual == expected, f"{split} 导出的轨迹、任务、子任务或轴序与发布版本不符"
+        )
 
 
 def train_act(root):

@@ -80,19 +80,19 @@ func TestSampleRecovery(t *testing.T) {
 	if err := dir.Mkdir("clips", 0700); err != nil {
 		t.Fatal(err)
 	}
-	var files []sampleFile
+	var files []releaseFile
 	for _, name := range []string{"clips/a.json", "clips/b.json"} {
 		if err := dir.WriteFile(name, []byte("demo"), 0600); err != nil {
 			t.Fatal(err)
 		}
-		files = append(files, sampleFile{
+		files = append(files, releaseFile{
 			Path:   name,
 			Size:   4,
 			ETag:   "known",
 			SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte("demo"))),
 		})
 	}
-	service := NewSampleService(fixture, fixture)
+	service := NewPublicRecordingService(fixture, fixture)
 	ctx := auth.WithIdentity(t.Context(), fixture.actor)
 	// upload 只替换固定发布清单，保留本地校验和所有远端状态检查。
 	upload := func() error {
@@ -138,7 +138,7 @@ func TestSampleInput(t *testing.T) {
 	if err := dir.WriteFile("manifest.json", []byte("{}"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	service := NewSampleService(nil, nil)
+	service := NewPublicRecordingService(nil, nil)
 	root := storage.Location{ConnectionID: "source", Bucket: "lab", Prefix: "raw/"}
 	for kind, code := range map[auth.Kind]string{auth.APIKey: "FORBIDDEN", auth.ConsoleSession: "INVALID_INPUT"} {
 		actor := auth.Identity{Kind: kind, Subject: "actor", WorkspaceID: domain.WorkspaceID}
@@ -151,7 +151,12 @@ func TestSampleInput(t *testing.T) {
 	if err := dir.Symlink("manifest.json", "other.json"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readSample(dir.FS(), "other.json", 2, fmt.Sprintf("%x", sha256.Sum256([]byte("{}")))); err == nil {
+	if _, err := readRecordingFile(dir.FS(), "other.json", 2, fmt.Sprintf("%x", sha256.Sum256([]byte("{}")))); err == nil {
 		t.Fatal("禁止上传符号链接")
 	}
+}
+
+// ReadSmall 上传恢复测试不得读取未选择的回放内容。
+func (f *sampleFixture) ReadSmall(context.Context, string, storage.Location, storage.Object, int64) ([]byte, error) {
+	return nil, errors.New("不应下载样例")
 }

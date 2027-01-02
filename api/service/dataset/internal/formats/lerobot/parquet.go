@@ -59,6 +59,20 @@ func visitParquet(ctx context.Context, body []byte, limit int64, visit func(parq
 	if err != nil || limit < 0 || file.NumRows() > limit {
 		return invalidDataset("Parquet 文件无效或行数超过索引范围")
 	}
+	columns, err := tableColumns(file)
+	if err != nil {
+		return err
+	}
+	for _, group := range file.RowGroups() {
+		if err := visitGroup(ctx, group, columns, visit); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// tableColumns 将帧窗口与整表校验映射到相同的语言叶列。
+func tableColumns(file *parquet.File) (parquetColumns, error) {
 	columns := make(parquetColumns)
 	for i, path := range file.Schema().Columns() {
 		if (path[0] == persistentKey || path[0] == eventsKey) && len(path) >= 4 {
@@ -71,14 +85,9 @@ func visitParquet(ctx context.Context, body []byte, limit int64, visit func(parq
 		columns[path[0]] = i
 	}
 	if len(columns) > 2048 {
-		return invalidDataset("Parquet 列数超过平台限制")
+		return nil, invalidDataset("Parquet 列数超过平台限制")
 	}
-	for _, group := range file.RowGroups() {
-		if err := visitGroup(ctx, group, columns, visit); err != nil {
-			return err
-		}
-	}
-	return nil
+	return columns, nil
 }
 
 // visitGroup 逐行检查取消，每次只交付当前索引行。

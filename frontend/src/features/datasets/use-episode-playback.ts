@@ -7,6 +7,7 @@ const driftTolerance = 0.15;
 
 /** 各机位的分片起点和可播放时长可以不同，单位为秒。 */
 type Track = {
+  derived: boolean;
   video: HTMLVideoElement;
   start: number;
   length: number;
@@ -69,7 +70,11 @@ export function useEpisodePlayback(
       ? tracks.current.get(primary.current)
       : undefined;
     for (const track of tracks.current.values()) {
-      if (!master || track.length > master.length) {
+      if (
+        !master ||
+        (master.derived && !track.derived) ||
+        (master.derived === track.derived && track.length > master.length)
+      ) {
         master = track;
       }
     }
@@ -172,8 +177,8 @@ export function useEpisodePlayback(
 
   /** 视频换源或重新加入后，恢复当前偏移、倍速和播放状态。 */
   const attach = useCallback(
-    (camera: EpisodeCamera, video: HTMLVideoElement) => {
-      const key = camera.camera_key;
+    (camera: EpisodeCamera, video: HTMLVideoElement, derived = false) => {
+      const key = (derived ? "depth:" : "camera:") + camera.camera_key;
 
       /** 只使用源文件与本条索引时间窗的交集。 */
       function align() {
@@ -186,7 +191,7 @@ export function useEpisodePlayback(
           setError("视频时长与录制索引不符，请刷新录制列表。");
           return;
         }
-        const track = { video, start, length };
+        const track = { video, start, length, derived };
         positionTrack(track, position.current, fps);
         video.playbackRate = speed.current;
         primary.current ??= key;

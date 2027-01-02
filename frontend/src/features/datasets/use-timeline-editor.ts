@@ -1,11 +1,11 @@
-/** 编辑期间只改当前示范的副本，保存时与跨页草稿一起写入云端。 */
+/** 编辑期间只改当前示范的副本，保存时仅提交本次时间轴。 */
 import { useState } from "react";
 import type {
   ActionSegment,
   PreviewSample,
 } from "../../adapters/datasets/datasets";
 import type { ReviewDraft } from "./use-result-review";
-import { actionValue, changeKey, timelineEntry } from "./result-draft";
+import { actionValue, timelineEntry } from "./result-draft";
 
 /** 输入框保留正在输入的秒数，预览仅消费合法区间。 */
 type Selection = {
@@ -110,9 +110,7 @@ export function useTimelineEditor(
   const primary = timelineEntry(sample);
   const episode = sample.episode.episode_index;
   const duration = sample.episode.length / sample.episode.fps;
-  const change = draft?.changes[changeKey(episode, primary.id)];
-  const original = actionValue(primary.text);
-  const value = actionValue(change?.text ?? primary.text);
+  const value = actionValue(primary.text);
   const list = session?.list ?? track;
   const index =
     session?.index ?? list.findIndex((s) => s.start <= time && time < s.end);
@@ -122,9 +120,9 @@ export function useTimelineEditor(
       ""
     : "";
 
-  /** 初始化工作副本，复制 SOP 时仅采用用户明确选择的候选区间。 */
-  function begin(copied?: ActionSegment[]) {
-    setSession(selection(copied ?? list, copied ? 0 : index));
+  /** 初始化独立的动作时间轴副本。 */
+  function begin() {
+    setSession(selection(list, index));
     setHistory([]);
     onEditing?.(true);
   }
@@ -248,7 +246,6 @@ export function useTimelineEditor(
   return {
     editor,
     list,
-    begin: draft && value && original ? begin : undefined,
-    changed: !!change,
+    begin: draft && value ? begin : undefined,
   };
 }

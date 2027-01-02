@@ -25,8 +25,8 @@ export function RunDetails({
   const nodeID =
     chosenNode || focus?.node_id || run.target_node_id || nodes[0]?.id;
   const failure = focus?.status === "FAILED" ? focus : undefined;
-  const code = run.code || failure?.code;
-  const reason = code && workflowFailure(code);
+  const code = failure?.code || run.code;
+  const reason = code && workflowFailure(code, false, failure);
   return (
     <section className="run-details" aria-label="运行详情">
       <header className="run-summary" data-status={run.status}>
@@ -120,7 +120,7 @@ export function RunDetails({
             key={nodeID}
             run={run}
             nodeID={nodeID}
-            reportedCode={code}
+            reportedPosition={failure?.position}
           />
         </div>
       )}
@@ -164,7 +164,7 @@ function RunSteps({ steps, run }: { steps: RunStep[]; run: Run }) {
                 <td>{step.operator_id}</td>
                 <td
                   data-state={step.status}
-                  title={step.code && workflowFailure(step.code, true)}
+                  title={step.code && workflowFailure(step.code, true, step)}
                 >
                   {stepResultStatus(step, run)}
                 </td>

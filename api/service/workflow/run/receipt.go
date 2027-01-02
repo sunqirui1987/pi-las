@@ -35,6 +35,7 @@ type View struct {
 
 // StepView 只公开已提交的适配结果和安全步骤状态。
 type StepView struct {
+	Message     string          `json:"message,omitempty"`
 	WindowStart float64         `json:"window_start,omitempty"`
 	WindowEnd   float64         `json:"window_end,omitempty"`
 	Partial     bool            `json:"partial,omitempty"`
@@ -133,6 +134,9 @@ func runView(row entity.WorkflowRun, steps []entity.WorkflowRunStep, calls map[i
 			OperatorID: step.OperatorID,
 			Status:     step.Status,
 			Code:       step.Code,
+		}
+		if task := step.Task; step.Status == runFailed && task != nil && task.OperatorID == step.OperatorID && task.Code == step.Code {
+			item.Message = task.Message
 		}
 		call := calls[step.Position]
 		item.WindowStart = call.WindowStart

@@ -12,3 +12,17 @@ func TestExampleResult(t *testing.T) {
 		t.Fatal("示例输出或空对象处理错误")
 	}
 }
+
+// TestIncompleteReport 检查项不完整时，独立任务与共享标注必须同时拒绝。
+func TestIncompleteReport(t *testing.T) {
+	for _, raw := range []string{
+		`{"preset_checks":[null]}`, `{"preset_checks":[{"type":"video_basic_v2","items":[]}]}`,
+		`{"preset_checks":[{"type":"video_basic_v2","items":[{"name":"blackScreen"}]}]}`,
+		`{"preset_checks":[{"type":"video_basic_v2","items":[{"status":"passed"}]}]}`,
+	} {
+		_, err := projectResult("so101_front", []byte(raw))
+		if err == nil || validResult([]byte(raw)) {
+			t.Error("接受了缺失检查项的报告", raw)
+		}
+	}
+}

@@ -12,12 +12,12 @@ type EpisodeLibraryProps = {
   /** 筛选当前页的 Episode 编号、样本 ID 或任务。 */
   onQuery: (query: string) => void;
   /** 打开该样本的录制。 */
-  onSelect: (id: string) => void;
+  onSelect: (id: string, steps?: boolean) => void;
   /** 请求指定页的录制。 */
   onPage: (page: number) => void;
 };
 
-/** 显示录制时长、机位数和标注数，搜索时保留正在查看的样本。 */
+/** 显示录制时长、机位数和步骤数，搜索时保留正在查看的样本。 */
 export function EpisodeLibrary({
   preview,
   selectedID,
@@ -62,6 +62,7 @@ export function EpisodeLibrary({
               <li key={sample.sample_id}>
                 <button
                   type="button"
+                  className="episode-select"
                   aria-current={
                     sample.sample_id === selectedID ? "true" : undefined
                   }
@@ -76,11 +77,19 @@ export function EpisodeLibrary({
                   <span>
                     {clock(episode.length / episode.fps)} ·{" "}
                     {episode.cameras.length} 机位
-                    {annotations?.length
-                      ? " · " + annotations.length + " 标注"
-                      : ""}
                   </span>
                 </button>
+                {!!annotations?.length && (
+                  <button
+                    className="episode-steps"
+                    type="button"
+                    aria-haspopup="dialog"
+                    aria-label={"Episode " + episode.episode_index + " 步骤"}
+                    onClick={() => onSelect(sample.sample_id, true)}
+                  >
+                    步骤 <span>{annotations.length}</span>
+                  </button>
+                )}
               </li>
             );
           })}

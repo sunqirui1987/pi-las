@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/netip"
+	"strings"
 	"testing"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
@@ -13,6 +14,7 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/operator/builtin"
 	"github.com/sunqirui1987/pi-las/api/service/operator/embodiedcaption"
 	"github.com/sunqirui1987/pi-las/api/service/operator/embodiedcaption/actiontimeline"
+	"github.com/sunqirui1987/pi-las/api/service/operator/embodiedcaption/annotationquality"
 )
 
 // fixtureResolver 返回固定解析结果，不访问网络。
@@ -115,5 +117,21 @@ func TestVideoExamplePairs(t *testing.T) {
 		if err != nil || string(result.Output) != string(def.ExampleOutput) {
 			t.Fatalf("%s 示例输入与场景输出不匹配：%v", def.ID, err)
 		}
+	}
+}
+
+// TestAuditClipDuration 取片索引是工作流的时间依据，不能因模型时长近似而凭空增加质检问题。
+func TestAuditClipDuration(t *testing.T) {
+	model := inferenceFunc(func(ctx context.Context, call embodiedcaption.InferenceCall) (embodiedcaption.InferenceResult, error) {
+		seconds := 7.9
+		return embodiedcaption.InferenceResult{VideoDuration: &seconds, Summary: `{"reviews":[{"index":1,"verdict":"PASS","issues":[],"evidence":"移动夹爪"}]}`}, call.BeforeDispatch(ctx)
+	})
+	task := annotationquality.NewTask(model, nil)
+	result, err := task.Submit(t.Context(), operator.TaskCall{
+		Input:       []byte(`{"model_name":"fixture","template_name":"action_timeline","inputs":{"annotation_format":"segment_list","annotation":[{"start":0,"end":8,"description":"移动夹爪"}]}}`),
+		EpisodeClip: []byte("clip"), ClipSeconds: 8, BeforeDispatch: func(context.Context) error { return nil },
+	})
+	if err != nil || !strings.Contains(string(result.Output), `"verdict":"PASS"`) || strings.Contains(string(result.Output), "boundary_end") {
+		t.Fatal("模型近似时长覆盖了本条录制的结束时间", err)
 	}
 }

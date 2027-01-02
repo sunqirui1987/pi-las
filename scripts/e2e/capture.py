@@ -18,19 +18,18 @@ IMAGE = "ros:jazzy-ros-core"
 CAMERAS = ("front", "wrist")
 
 
-def sample(root):
+def sample(files, root):
     """读取单集实录的真实反馈和指令，按相同帧号重编码双机位画面。"""
-    info = json.loads((root / "meta/info.json").read_bytes())
+    info = json.loads(files[root + "meta/info.json"])
     features = info["features"]
     names = features["action"]["names"]
     require(
         names == features["observation.state"]["names"] and len(names) == 6,
         "实录轴定义不匹配",
     )
-    (metadata,) = (root / "meta/episodes").rglob("*.parquet")
+    metadata = io.BytesIO(files[root + "meta/episodes/chunk-000/file-000.parquet"])
     (episode,) = pq.read_table(metadata).to_pylist()
-    (path,) = (root / "data").rglob("*.parquet")
-    table = pq.read_table(path)
+    table = pq.read_table(io.BytesIO(files[root + "data/chunk-000/file-000.parquet"]))
     count = len(table)
     require(
         info["fps"] == 30 and count == episode["length"] == 240,
@@ -44,8 +43,8 @@ def sample(root):
         require(np.isfinite([state, target]).all(), "实录存在非有限值")
         rows.append(dict(joints=state, target=target))
     for key, width in zip(CAMERAS, (320, 240), strict=True):
-        (path,) = (root / "videos" / ("observation.images." + key)).rglob("*.mp4")
-        with av.open(str(path)) as video:
+        path = root + f"videos/observation.images.{key}/chunk-000/file-000.mp4"
+        with av.open(io.BytesIO(files[path])) as video:
             for i, (frame, row) in enumerate(
                 zip(video.decode(video=0), rows, strict=True)
             ):

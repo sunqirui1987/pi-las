@@ -60,8 +60,8 @@ type sampleCatalog struct {
 	database *store.Database
 }
 
-// install 复核算子登记、检查录制并导入完整画布。只显示可用输入，不触发计费调用。
-func (c *sampleCatalog) install(ctx context.Context, root storage.Location, out io.Writer, bindings string) error {
+// install 复核算子登记、检查录制、导入完整画布并显示可用输入。
+func (c *sampleCatalog) install(ctx context.Context, root storage.Location, out io.Writer, bindings io.Writer) error {
 	actor, err := auth.RequireMember(ctx)
 	if err != nil {
 		return err
@@ -96,7 +96,7 @@ func (c *sampleCatalog) install(ctx context.Context, root storage.Location, out 
 	if len(details) != len(sampleInputs) {
 		return domain.Problem("INVALID_SAMPLE", "workflows", "内嵌画布与输入清单数量不一致")
 	}
-	if bindings != "" {
+	if bindings != nil {
 		if err := writeBindings(bindings, details, items); err != nil {
 			return err
 		}
@@ -108,7 +108,7 @@ func (c *sampleCatalog) install(ctx context.Context, root storage.Location, out 
 			fmt.Fprintf(out, "  %s  %s\n", key, items[key+"-full"].Name)
 		}
 	}
-	fmt.Fprintln(out, "8 个数据集和 11 条工作流已就绪。运行前请核对视频模型与 LAS 连接，导入未发起计费调用。")
+	fmt.Fprintln(out, "8 个数据集和 11 条工作流已就绪。")
 	return nil
 }
 

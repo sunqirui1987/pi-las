@@ -1,11 +1,14 @@
 /** 以颜色和名称展示连续动作，使用时间轴相同的相对时间进行定位。 */
 import type { ActionSegment } from "../../adapters/datasets/datasets";
+import { ChevronRight, ScanLine } from "lucide-react";
 import { useState, type PointerEvent } from "react";
 import type { TimelineEditor } from "./use-timeline-editor";
-import { clock } from "./episode-time";
+import { activeInstruction, clock, startFrame } from "./episode-time";
 
 /** 动作轨道消费已由索引校验的区间和当前播放位置。 */
 type ActionTrackProps = {
+  source?: string;
+  instructions: number;
   segments: ActionSegment[];
   duration: number;
   fps: number;
@@ -20,11 +23,11 @@ type ActionTrackProps = {
 };
 
 /** 常见动作在不同样本中使用同一标签、颜色和纹理。 */
-const standardActions = new Map([
-  ["approach", { label: "接近", color: "blue" }],
-  ["grasp", { label: "抓取", color: "amber" }],
-  ["transport", { label: "搬运", color: "deep" }],
-  ["release", { label: "放下", color: "green" }],
+const standardColors = new Map([
+  ["approach", "blue"],
+  ["grasp", "amber"],
+  ["transport", "deep"],
+  ["release", "green"],
 ]);
 
 /** 自定义动作沿用原名称，在同一条轨道内分配颜色。 */
@@ -40,6 +43,8 @@ function actionRange(segment: ActionSegment) {
 
 /** 用片段真实起止时间绘制可跳转色块，空档保留在对应位置。 */
 export function EpisodeActionTrack({
+  source,
+  instructions,
   segments,
   duration,
   fps,
@@ -52,18 +57,20 @@ export function EpisodeActionTrack({
   const current = editor
     ? segments[editor.index]
     : segments.find(({ start, end }) => time >= start && time < end);
-  const instruction = segments
-    .filter((segment) => segment.subtask?.trim() && segment.start <= time)
-    .at(-1);
+  const frameNumber = Math.min(
+    Math.round(duration * fps) - 1,
+    Math.floor(time * fps + 1e-6),
+  );
+  const instruction = activeInstruction(segments, frameNumber, fps);
   const labels = new Map<string, ActionLabel>();
   let custom = 0;
   const entries = segments.map((segment) => {
     let action = labels.get(segment.skill);
     if (!action) {
-      const standard = standardActions.get(segment.skill);
+      const standard = standardColors.get(segment.skill.toLowerCase());
       action = {
-        label: standard?.label ?? segment.skill,
-        color: standard?.color ?? customColors[custom % customColors.length],
+        label: segment.skill,
+        color: standard ?? customColors[custom % customColors.length],
         number: labels.size + 1,
       };
       labels.set(segment.skill, action);
@@ -71,7 +78,16 @@ export function EpisodeActionTrack({
         custom += 1;
       }
     }
-    return { segment, action, range: actionRange(segment) };
+    const range = actionRange(segment);
+    const title = [
+      range,
+      action.label,
+      segment.subtask?.trim(),
+      segment.description,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    return { segment, action, range, title };
   });
   const active = entries.find(({ segment }) => segment === current);
   const [drag, setDrag] = useState<{
@@ -223,16 +239,14 @@ export function EpisodeActionTrack({
               style={{ left: (100 * current[side]) / duration + "%" }}
             />
           ))}
-        {entries.map(({ segment, action, range }, index) => (
+        {entries.map(({ segment, action, title }, index) => (
           <button
             key={segment.start}
             type="button"
             className="dataset-action-segment"
-            aria-label={
-              range + " · " + action.label + " · " + segment.description
-            }
+            aria-label={title}
             aria-current={active?.segment === segment ? "true" : undefined}
-            title={range + " · " + action.label + " · " + segment.description}
+            title={title}
             data-action-color={action.color}
             onClick={() => choose(index)}
             style={{
@@ -243,13 +257,13 @@ export function EpisodeActionTrack({
             <span className="dataset-action-segment-content" aria-hidden>
               <span className="dataset-action-number">{action.number}</span>
               <span className="dataset-action-segment-label">
-                {action.label}
+                {segment.subtask?.trim() || action.label}
               </span>
             </span>
           </button>
         ))}
       </div>
-      {editor ? (
+      {editor && (
         <div className="timeline-fields">
           <div className="review-row">
             {active ? (
@@ -349,40 +363,44 @@ export function EpisodeActionTrack({
           )}
           {editor.error && <span role="alert">{editor.error}</span>}
         </div>
-      ) : (
-        entries.length > 0 && (
-          <div className="dataset-action-caption">
-            {active ? (
-              <>
-                <div>
-                  <strong>{active.action.label}</strong>
-                  <span className="dataset-action-time">{active.range}</span>
-                </div>
-                {active.segment.description && (
-                  <p>{active.segment.description}</p>
-                )}
-              </>
-            ) : (
-              <p className="muted">此处无片段</p>
-            )}
-            <p>
-              {instruction ? (
-                <>
-                  子任务指令 · {instruction.subtask}（从{" "}
-                  {clock(instruction.start, true)} 生效）
-                </>
-              ) : active ? (
-                "这段只有动作标注，训练时使用总任务"
-              ) : (
-                "当前使用总任务"
-              )}
-            </p>
-          </div>
-        )
       )}
       {entries.length > 0 && (
         <details className="dataset-action-list">
-          <summary>查看全部 {entries.length} 段动作</summary>
+          <summary className="episode-disclosure">
+            <ScanLine size={16} aria-hidden />
+            动作时间轴
+            <span>
+              {entries.length} 段
+              {instructions > 0 && " · " + instructions + " 段有子任务"}
+            </span>
+            {!editor && (
+              <span className="action-now">
+                {active && <strong>{active.action.label} · </strong>}
+                {instruction ? (
+                  <>子任务指令 · {instruction.subtask}</>
+                ) : (
+                  "使用总任务"
+                )}
+              </span>
+            )}
+            <ChevronRight size={16} aria-hidden />
+          </summary>
+          {!editor && (
+            <div className="timeline-source muted">
+              {source && <span>{source}</span>}
+              {instruction ? (
+                <span>
+                  子任务从{" "}
+                  {clock(startFrame(instruction.start, fps) / fps, true)} · 第{" "}
+                  {startFrame(instruction.start, fps) + 1} 帧生效
+                </span>
+              ) : (
+                !instructions && (
+                  <span>自动生成子任务可运行「动作时序标注」。</span>
+                )
+              )}
+            </div>
+          )}
           <ol>
             {entries.map(({ segment, action, range }, index) => (
               <li key={segment.start}>
@@ -403,11 +421,16 @@ export function EpisodeActionTrack({
                   <span>
                     <strong>{action.label}</strong>{" "}
                     <span className="dataset-action-time">{range}</span>
-                    <span className="dataset-action-description">
-                      {segment.subtask?.trim()
-                        ? "子任务 · " + segment.subtask
-                        : segment.description}
-                    </span>
+                    {segment.subtask?.trim() && (
+                      <span className="dataset-action-description">
+                        子任务 · {segment.subtask}
+                      </span>
+                    )}
+                    {segment.description && (
+                      <span className="dataset-action-description">
+                        {segment.description}
+                      </span>
+                    )}
                   </span>
                 </button>
               </li>

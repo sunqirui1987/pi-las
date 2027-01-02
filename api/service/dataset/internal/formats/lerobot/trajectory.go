@@ -9,6 +9,7 @@ import (
 	"io"
 	"maps"
 	"math"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,13 +20,37 @@ import (
 
 // Trajectory 按帧号和时间锁定一个窗口，列内的第零项对应 Start。
 type Trajectory struct {
-	Start      int                 `json:"start"`
-	Timestamps []float32           `json:"timestamps"`
-	Features   []TrajectoryFeature `json:"features"`
+	FirstIndex  int64                                 `json:"first_index"`
+	TaskIndices []int64                               `json:"task_indices"`
+	Tasks       map[int64]string                      `json:"tasks"`
+	Events      map[int][]FrameEvent                  `json:"language_events,omitempty"`
+	Scores      map[int]map[string]map[string]float64 `json:"scores,omitempty"`
+	Robot       string                                `json:"robot_type,omitempty"`
+	Schema      map[string]FeatureSpec                `json:"feature_specs"`
+	Annotations map[string]map[int]float64            `json:"frame_annotations,omitempty"`
+	Start       int                                   `json:"start"`
+	Timestamps  []float32                             `json:"timestamps"`
+	Features    []TrajectoryFeature                   `json:"features"`
+}
+
+// FeatureSpec 保留原录制的特征名、物理类型和形状，不返回对象路径。
+type FeatureSpec struct {
+	Type  string `json:"dtype"`
+	Shape []int  `json:"shape"`
+}
+
+// FrameEvent 只属于当前帧，不能沿用到下一帧。
+type FrameEvent struct {
+	Role    string   `json:"role"`
+	Content *string  `json:"content,omitempty"`
+	Style   *string  `json:"style,omitempty"`
+	Camera  *string  `json:"camera,omitempty"`
+	Tools   []string `json:"tool_calls,omitempty"`
 }
 
 // TrajectoryFeature 的每一行对应一个轴的连续采样，未解码消息只公开长度。
 type TrajectoryFeature struct {
+	Units  []string    `json:"units,omitempty"`
 	Key    string      `json:"key"`
 	Names  []string    `json:"names"`
 	Values [][]float32 `json:"values"`
@@ -47,21 +72,23 @@ func trajectoryKeys(features map[string]feature) []string {
 	return keys
 }
 
-// trajectoryWindow 按列宽限制每次响应最多包含约 26 万个数值，纯视频无需取轨迹。
+// trajectoryWindow 按列宽限制每次响应最多包含约 26 万个数值，纯视频仍需对齐每帧任务和事件。
 func trajectoryWindow(features map[string]feature) int {
 	width := 0
 	for _, key := range trajectoryKeys(features) {
 		width += vectorSize(features[key])
 	}
-	if width == 0 {
-		return 0
+	for key, f := range features {
+		if strings.HasPrefix(key, "annotation.") && vectorSize(f) == 1 {
+			width++
+		}
 	}
-	return min(maxFramesPerEpisode, (1<<18)/(width+1))
+	return min(maxFramesPerEpisode, (1<<18)/(width+3))
 }
 
 // trajectoryFields 为封存时声明的轴分配有界空间，禁止按消息里的长度任意扩容。
 func trajectoryFields(features map[string]feature, length int) ([]TrajectoryFeature, error) {
-	var fields []TrajectoryFeature
+	fields := []TrajectoryFeature{}
 	for _, key := range trajectoryKeys(features) {
 		f := features[key]
 		var names []string
@@ -78,7 +105,7 @@ func trajectoryFields(features map[string]feature, length int) ([]TrajectoryFeat
 		for i := range values {
 			values[i] = make([]float32, 0, length)
 		}
-		fields = append(fields, TrajectoryFeature{Key: key, Names: names, Values: values})
+		fields = append(fields, TrajectoryFeature{Key: key, Names: names, Units: f.Units, Values: values})
 	}
 	return fields, nil
 }
@@ -125,9 +152,9 @@ func (r *Record) ReadTrajectory(ctx context.Context, reader ObjectReader, worksp
 	if err != nil || file.NumRows() != r.shardLength {
 		return Trajectory{}, invalidDataset("轨迹行数与 Episode 不符")
 	}
-	columns := make(parquetColumns)
-	for i, path := range file.Schema().Columns() {
-		columns[path[0]] = i
+	columns, err := tableColumns(file)
+	if err != nil {
+		return Trajectory{}, err
 	}
 	length := min(r.Episode.TrajectoryWindow, int(r.Episode.Length)-start)
 	fields, err := trajectoryFields(r.features, length)
@@ -135,9 +162,22 @@ func (r *Record) ReadTrajectory(ctx context.Context, reader ObjectReader, worksp
 		return Trajectory{}, err
 	}
 	result := Trajectory{
-		Start:      start,
-		Features:   fields,
-		Timestamps: make([]float32, 0, length),
+		FirstIndex:  r.frameStart + int64(start),
+		TaskIndices: make([]int64, 0, length),
+		Tasks:       make(map[int64]string),
+		Events:      make(map[int][]FrameEvent),
+		Robot:       r.Robot,
+		Schema:      make(map[string]FeatureSpec, len(r.features)),
+		Annotations: make(map[string]map[int]float64),
+		Start:       start,
+		Features:    fields,
+		Timestamps:  make([]float32, 0, length),
+	}
+	for key, f := range r.features {
+		result.Schema[key] = FeatureSpec{Type: f.Type, Shape: f.Shape}
+		if strings.HasPrefix(key, "annotation.") && vectorSize(f) == 1 {
+			result.Annotations[key] = make(map[int]float64)
+		}
 	}
 	rows := parquet.NewReader(file)
 	defer rows.Close()
@@ -157,9 +197,29 @@ func (r *Record) ReadTrajectory(ctx context.Context, reader ObjectReader, worksp
 		stamp := columns.number(row, "timestamp")
 		frame := start + i
 		wrongEpisode := columns.integer(row, "episode_index") != r.Episode.Index
-		wrongFrame := columns.integer(row, "frame_index") != int64(frame)
+		wrongFrame := columns.integer(row, "frame_index") != int64(frame) || columns.integer(row, "index") != r.frameStart+int64(frame)
 		if wrongEpisode || wrongFrame || !finite(stamp) || !frameTimeMatches(stamp, int64(frame), r.Episode.FPS) {
 			return Trajectory{}, invalidDataset("轨迹帧与 Episode 时间轴不一致")
+		}
+		task := columns.integer(row, "task_index")
+		if task < 0 || task >= int64(len(r.taskNames)) {
+			return Trajectory{}, invalidDataset("轨迹引用的总任务不存在")
+		}
+		result.TaskIndices = append(result.TaskIndices, task)
+		result.Tasks[task] = r.taskNames[task]
+		if _, ok := columns[eventsKey]; ok {
+			events, err := instructions(columns, row, eventsKey)
+			if err != nil {
+				return Trajectory{}, err
+			}
+			for _, event := range events {
+				result.Events[frame] = append(result.Events[frame], FrameEvent{event.role, event.content, event.style, event.camera, event.tools})
+			}
+		}
+		for key, values := range result.Annotations {
+			if value, ok := scalar(columns.values(row, key)); ok {
+				values[frame] = value
+			}
 		}
 		result.Timestamps = append(result.Timestamps, float32(stamp))
 		for j := range result.Features {
@@ -169,7 +229,81 @@ func (r *Record) ReadTrajectory(ctx context.Context, reader ObjectReader, worksp
 			}
 		}
 	}
+	if len(r.Scores) > 0 {
+		result.Scores = make(map[int]map[string]map[string]float64)
+		for _, object := range r.Scores {
+			body, err := reader.ReadSmall(ctx, workspace, location, object, MaxVideoBytes)
+			if err != nil {
+				return Trajectory{}, err
+			}
+			name := strings.TrimSuffix(path.Base(object.Key), ".parquet")
+			if err := r.addScores(ctx, &result, name, body); err != nil {
+				return Trajectory{}, err
+			}
+		}
+	}
 	return result, nil
+}
+
+// scalar 只公开单个有限数值，避免将缺值、向量和超出浏览器精度的整数当作标量。
+func scalar(values []parquet.Value) (float64, bool) {
+	if len(values) != 1 || values[0].IsNull() {
+		return 0, false
+	}
+	v := values[0]
+	switch v.Kind() {
+	case parquet.Int32:
+		return float64(v.Int32()), true
+	case parquet.Int64:
+		n := v.Int64()
+		return float64(n), n > -(1<<53) && n < 1<<53
+	default:
+		x := asNumber(v)
+		return x, finite(x)
+	}
+}
+
+// addScores 使用原录制的三种帧编号，仅返回窗口内实际存在的数值评分。
+func (r *Record) addScores(ctx context.Context, window *Trajectory, name string, body []byte) error {
+	var names map[int]string
+	return visitParquet(ctx, body, MaxEpisodes*maxFramesPerEpisode, func(cols parquetColumns, row parquet.Row) error {
+		if cols.integer(row, "episode_index") != r.Episode.Index {
+			return nil
+		}
+		frame := cols.integer(row, "frame_index")
+		if frame < 0 || frame >= r.Episode.Length || cols.integer(row, "index") != r.frameStart+frame {
+			return invalidDataset("评分与原始帧号不一致")
+		}
+		i := int(frame)
+		if i < window.Start || i >= window.Start+len(window.Timestamps) {
+			return nil
+		}
+		if window.Scores[i] == nil {
+			window.Scores[i] = make(map[string]map[string]float64)
+		}
+		if _, exists := window.Scores[i][name]; exists {
+			return invalidDataset("同一帧的评分重复")
+		}
+		if names == nil {
+			names = make(map[int]string)
+			for key, col := range cols {
+				if col >= 0 && key != "index" && key != "episode_index" && key != "frame_index" {
+					names[col] = key
+				}
+			}
+		}
+		values := make(map[string]float64)
+		row.Range(func(col int, vs []parquet.Value) bool {
+			if key, ok := names[col]; ok {
+				if value, ok := scalar(vs); ok {
+					values[key] = value
+				}
+			}
+			return true
+		})
+		window.Scores[i][name] = values
+		return nil
+	})
 }
 
 // TrainingAxes 返回状态与动作的原始轴顺序，缺失时不以其他特征冒充。

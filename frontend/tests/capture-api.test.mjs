@@ -444,6 +444,12 @@ test("设备 API 生成 LeRobot，详情展示状态、动作和统一帧时钟"
     },
     "/datasets/ds",
   );
+  const frames = await screen.findByRole("button", {
+    name: /帧数据/,
+    expanded: false,
+  });
+  assert.deepEqual(reads, []);
+  fireEvent.click(frames);
   await screen.findByText("force.sensor");
   screen.getByText("2");
   screen.getByText("4 帧");
@@ -466,7 +472,8 @@ test("设备 API 生成 LeRobot，详情展示状态、动作和统一帧时钟"
     target: { value: "1.5" },
   });
   await screen.findByText("14");
-  screen.getByText("帧 3 · 1.500 s");
+  screen.getByText("第 4 帧 / 共 4 帧");
+  screen.getByText("1.500 s");
   assert.deepEqual(reads, [0, 2]);
   await click("播放");
   await screen.findByRole("button", { name: "播放" });

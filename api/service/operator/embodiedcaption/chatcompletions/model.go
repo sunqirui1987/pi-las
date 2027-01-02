@@ -57,8 +57,14 @@ type modelMessage struct {
 	Content []inputPart `json:"content"`
 }
 
+// responseFormat 要求模型生成一个 JSON 对象，字段和业务约束仍由算子校验。
+type responseFormat struct {
+	Type string `json:"type"`
+}
+
 // modelRequest 固定使用一次非流式 Chat Completions。
 type modelRequest struct {
+	ResponseFormat  responseFormat `json:"response_format"`
 	Model           string         `json:"model"`
 	ReasoningEffort string         `json:"reasoning_effort,omitempty"`
 	Messages        []modelMessage `json:"messages"`
@@ -119,6 +125,7 @@ func requestFor(call embodiedcaption.InferenceCall) modelRequest {
 		content = append([]inputPart{{Type: "video_url", Video: video}}, content...)
 	}
 	return modelRequest{
+		ResponseFormat:  responseFormat{Type: "json_object"},
 		Model:           data.ModelName,
 		ReasoningEffort: data.ReasoningEffort,
 		Messages:        []modelMessage{{Role: "user", Content: content}},
@@ -127,7 +134,7 @@ func requestFor(call embodiedcaption.InferenceCall) modelRequest {
 
 // logModelRequest 记录即将发送的请求结构，仅从实际请求读取方法和长度，不记录业务值或完整 URL。
 func logModelRequest(ctx context.Context, request *http.Request, body modelRequest) {
-	fields := []string{"model", "messages[].role", "messages[].content[].type"}
+	fields := []string{"model", "response_format.type", "messages[].role", "messages[].content[].type"}
 	if body.ReasoningEffort != "" {
 		fields = append(fields, "reasoning_effort")
 	}

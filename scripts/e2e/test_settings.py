@@ -1,6 +1,5 @@
-"""离线核对配置导入、部署寻址和固定实录清单。只使用合成凭证和临时文件。"""
+"""离线核对配置导入、部署寻址和登录校验。只使用合成凭证和临时文件。"""
 
-import hashlib
 import json
 import tempfile
 import unittest
@@ -8,7 +7,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 from gateway import Failure, Gateway, instance_url
-from samples import verify_files
 from settings import platform_settings, read_values, synchronize
 from environment import prepare
 import yaml
@@ -125,28 +123,3 @@ class SettingsTest(unittest.TestCase):
                 port.return_value = address
                 with self.assertRaises(Failure):
                     instance_url()
-
-    def test_pinned_files(self):
-        """旧目录重新核验，禁止未登记文件、软链、缺失文件和内容替换。"""
-        root = Path(self.temp.name)
-        path = root / "demo"
-        path.write_bytes(b"complete")
-        manifest = root / "SHA256SUMS"
-        manifest.write_text(hashlib.sha256(path.read_bytes()).hexdigest() + "  demo\n")
-        with patch(
-            "samples.MANIFEST_SHA256", hashlib.sha256(manifest.read_bytes()).hexdigest()
-        ):
-            verify_files(root)
-            self.path.touch()
-            with self.assertRaises(Failure):
-                verify_files(root)
-            self.path.unlink()
-            path.write_bytes(b"bad")
-            with self.assertRaises(Failure):
-                verify_files(root)
-            path.unlink()
-            with self.assertRaises(Failure):
-                verify_files(root)
-            path.symlink_to(manifest)
-            with self.assertRaises(Failure):
-                verify_files(root)

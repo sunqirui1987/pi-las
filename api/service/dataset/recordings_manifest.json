@@ -1,0 +1,436 @@
+{
+  "files": [
+    {
+      "path": "clips/so101-d1v2-cube-pick-place-clip/UPSTREAM.md",
+      "size": 9760,
+      "etag": "FgHFS5VFW2WhNqR4ZkB_Y7a7DHRJ",
+      "sha256": "24eb30ae35d7367e70789575bb990dfe71aa4a906acdf4acd4f6bd89a6488aa7"
+    },
+    {
+      "path": "clips/so101-d1v2-cube-pick-place-clip/data/chunk-000/file-000.parquet",
+      "size": 16403,
+      "etag": "Fj-Ks78mbvZ7dtBLx7scTNUaGrZv",
+      "sha256": "ed53d0caa8fdc8e2a45a9a01aaf479975914dfbf70a2de989c2dfe4a68578591"
+    },
+    {
+      "path": "clips/so101-d1v2-cube-pick-place-clip/meta/episodes/chunk-000/file-000.parquet",
+      "size": 62689,
+      "etag": "FsPxTIImWY1UU9jf1n-9Ac_l9O0h",
+      "sha256": "d3d849f23697d1e75e2a255e7e7e9152a125cf5157f940cdf2901d773aaaeed1"
+    },
+    {
+      "path": "clips/so101-d1v2-cube-pick-place-clip/meta/info.json",
+      "size": 2804,
+      "etag": "FqzztBYE5sGYpOVzOZE0tYd8EGIT",
+      "sha256": "f61759be11a7574f1f8afa50c3d697661f94d3dc557496cda1202efd41d3b1de"
+    },
+    {
+      "path": "clips/so101-d1v2-cube-pick-place-clip/meta/stats.json",
+      "size": 9588,
+      "etag": "Fswf7nvmWLDgcqwLo6Q8hhFAD8Mw",
+      "sha256": "ab81790e426da6aabf2f9c81a215473010f0467f204455729acfa6110f0bfd15"
+    },
+    {
+      "path": "clips/so101-d1v2-cube-pick-place-clip/meta/tasks.parquet",
+      "size": 2244,
+      "etag": "Fub7469te4M5D3W7auStgjyuLz6h",
+      "sha256": "da5caea8fb7726badd9b7cd83c0a2de5f5441001bd187780d3179d3d8113e716"
+    },
+    {
+      "path": "clips/so101-d1v2-cube-pick-place-clip/source.json",
+      "size": 2087,
+      "etag": "Fgc7M-GXQMTHSPDXcyBZbZtF6mMv",
+      "sha256": "843645bb25f954cd0922b1cb6262399b385c0493072ffbc96024ac14d2cbc614"
+    },
+    {
+      "path": "clips/so101-d1v2-cube-pick-place-clip/videos/observation.images.front/chunk-000/file-000.mp4",
+      "size": 1696393,
+      "etag": "FsV2CJLD-VYPl85Gv5LLI7ddZX2_",
+      "sha256": "223e0665196b99c70664f94b3d993cb5d1142079460572f8fcf913e1fc386523"
+    },
+    {
+      "path": "clips/so101-d1v2-cube-pick-place-clip/videos/observation.images.wrist/chunk-000/file-000.mp4",
+      "size": 2787291,
+      "etag": "FmxDvLGyAPw_up_1m_M7ApZvKajt",
+      "sha256": "f35219d6f87b85bfcddbb472b30aa89382d78abcc1d162117e2fd0dfdebba507"
+    },
+    {
+      "path": "episodes/so101-d1v2-cube-pick-place-full/UPSTREAM.md",
+      "size": 9760,
+      "etag": "FgHFS5VFW2WhNqR4ZkB_Y7a7DHRJ",
+      "sha256": "24eb30ae35d7367e70789575bb990dfe71aa4a906acdf4acd4f6bd89a6488aa7"
+    },
+    {
+      "path": "episodes/so101-d1v2-cube-pick-place-full/data/chunk-000/file-000.parquet",
+      "size": 102463,
+      "etag": "FocM8ZGbxM_iT7cLTkEFOP7S1Wdh",
+      "sha256": "5639e133b9df7da9f8e577fd14c0e8ab28a4427f464e641d95b78e473ae70c60"
+    },
+    {
+      "path": "episodes/so101-d1v2-cube-pick-place-full/meta/episodes/chunk-000/file-000.parquet",
+      "size": 72123,
+      "etag": "FltgVvM3KPg2mubbUhVt3oAGjUai",
+      "sha256": "a15a66642766924f84c650007adc4a3e343a5cd491c8ebbbdc6e080e35e31c65"
+    },
+    {
+      "path": "episodes/so101-d1v2-cube-pick-place-full/meta/info.json",
+      "size": 2805,
+      "etag": "FsqS_8h-L0GuWBXJZfazyKXyBZtB",
+      "sha256": "292bf30a5c0d6d66c1474f4e7154d930f9078ffd2976fac3a77326383fe95ca7"
+    },
+    {
+      "path": "episodes/so101-d1v2-cube-pick-place-full/meta/stats.json",
+      "size": 9574,
+      "etag": "Fl-Ci9sQfvPdailkBReJd1KmJa9h",
+      "sha256": "2d20a6b9cd56d1136f94044c73e01892612bb0d77f37c345e6ddd2bc27873c17"
+    },
+    {
+      "path": "episodes/so101-d1v2-cube-pick-place-full/meta/tasks.parquet",
+      "size": 2244,
+      "etag": "Fub7469te4M5D3W7auStgjyuLz6h",
+      "sha256": "da5caea8fb7726badd9b7cd83c0a2de5f5441001bd187780d3179d3d8113e716"
+    },
+    {
+      "path": "episodes/so101-d1v2-cube-pick-place-full/source.json",
+      "size": 3897,
+      "etag": "FrA-IZKNCom8AxMPpuntL1G5P_qI",
+      "sha256": "15c2c6c835168e864070569d9c09c67d90bca922f2421fd752314b975995443b"
+    },
+    {
+      "path": "episodes/so101-d1v2-cube-pick-place-full/videos/observation.images.front/chunk-000/file-000.mp4",
+      "size": 20623817,
+      "etag": "lrdKeAoYhkNDa5piTHZPoxatENo8",
+      "sha256": "737c8b553ba0f9916540580b4f02f2eb4d25056a0883f1bf0c952754fb44f522"
+    },
+    {
+      "path": "episodes/so101-d1v2-cube-pick-place-full/videos/observation.images.wrist/chunk-000/file-000.mp4",
+      "size": 33568785,
+      "etag": "lhSxlCKZV6c0DZh5zN7lzu43QEBf",
+      "sha256": "31acd1560d40dab9426e10246162f57d01e7346f10637c34172447476f4c8223"
+    },
+    {
+      "path": "clips/so101-d2v1-case-open-clip/UPSTREAM.md",
+      "size": 11314,
+      "etag": "Fp5aHG3G3FxJ3Nhdiv9v92q7K7uE",
+      "sha256": "e42845ab148e2419a694cf188c3db7cc9956b755d18aa12cbf34f6950692f7b7"
+    },
+    {
+      "path": "clips/so101-d2v1-case-open-clip/data/chunk-000/file-000.parquet",
+      "size": 17277,
+      "etag": "Fooyg6icy_GPWkOHSu942oDyMpss",
+      "sha256": "1199de99c24880bb946dd09444c052c50a9dd6497a66d72802024be17e968597"
+    },
+    {
+      "path": "clips/so101-d2v1-case-open-clip/meta/episodes/chunk-000/file-000.parquet",
+      "size": 57848,
+      "etag": "FkakDzDBfd8jOE-2NGxRo0_jXoDH",
+      "sha256": "a101b590b780644abec09ab3adece5f1dbe8c4378dce85bcd2e320aa181a43a7"
+    },
+    {
+      "path": "clips/so101-d2v1-case-open-clip/meta/info.json",
+      "size": 2681,
+      "etag": "FsQcZGFJwuA9EXIW2U_6OrbXuwrM",
+      "sha256": "af548e14255bc5adaa58ce32db6ec2e7cca36c6dfcecda797f448c7eaeafaf48"
+    },
+    {
+      "path": "clips/so101-d2v1-case-open-clip/meta/stats.json",
+      "size": 9218,
+      "etag": "Fkc-AaUy8mM0JWS64uRK320wP_Fe",
+      "sha256": "58f61564226450b00aefcf710dec3b0d211fa096b49ee75b6d5a9e394b01a714"
+    },
+    {
+      "path": "clips/so101-d2v1-case-open-clip/meta/tasks.parquet",
+      "size": 2279,
+      "etag": "FmVvKJDynTX7gGqNOiZzZ6cFaSzB",
+      "sha256": "b1a6a61091893ab129731161f94b51526ad0201a091a540cf82ea18ad69aa4eb"
+    },
+    {
+      "path": "clips/so101-d2v1-case-open-clip/source.json",
+      "size": 2081,
+      "etag": "Flv6e2AISbG0fajxpPRc2FLEVMKz",
+      "sha256": "2351b304fe4787dfd1adc391ae09b4dc343ad2a5882cac9fe69875e87cebd6d6"
+    },
+    {
+      "path": "clips/so101-d2v1-case-open-clip/videos/observation.images.front/chunk-000/file-000.mp4",
+      "size": 1786942,
+      "etag": "FlhMB9Ekc0AS4wTWVmC7pGcjQ_vd",
+      "sha256": "e4b81750e8d8acf4e369557fa416b535113e7bf26db675fe08c24ea2e4614cc1"
+    },
+    {
+      "path": "clips/so101-d2v1-case-open-clip/videos/observation.images.wrist/chunk-000/file-000.mp4",
+      "size": 3541864,
+      "etag": "Fv2an9z0DBepkt40dKL-kzHZZt7K",
+      "sha256": "bf4b594d8d9b2cce4d7839a0ed3dfaadec5f02308553e52d47f7c68c9b4aa675"
+    },
+    {
+      "path": "episodes/so101-d2v1-case-open-full/UPSTREAM.md",
+      "size": 11314,
+      "etag": "Fp5aHG3G3FxJ3Nhdiv9v92q7K7uE",
+      "sha256": "e42845ab148e2419a694cf188c3db7cc9956b755d18aa12cbf34f6950692f7b7"
+    },
+    {
+      "path": "episodes/so101-d2v1-case-open-full/data/chunk-000/file-000.parquet",
+      "size": 85212,
+      "etag": "FuDxneTu4WV_04_7Z6haTV_5W7o4",
+      "sha256": "4ba106a5efd31ac9285c2310afb0011decbbabc6d9bcfcbf6d6a1badb325251f"
+    },
+    {
+      "path": "episodes/so101-d2v1-case-open-full/meta/episodes/chunk-000/file-000.parquet",
+      "size": 66693,
+      "etag": "FnpActrefkXsIaXSkZ_Crygdj-v5",
+      "sha256": "a9e95d821b3f8e222a0dee69672e3f96146e6c3f976053713de794b3bb7fabe6"
+    },
+    {
+      "path": "episodes/so101-d2v1-case-open-full/meta/info.json",
+      "size": 2682,
+      "etag": "FuFf_oiH0w3BzfZ9SvB7t2pX_Dk8",
+      "sha256": "591218b2fec2c9b00972fdc6d63f2928bfe6723487dec8beed20caab100d623c"
+    },
+    {
+      "path": "episodes/so101-d2v1-case-open-full/meta/stats.json",
+      "size": 9242,
+      "etag": "FjTcx3LiHwrOGTFpbx_3r5UHHHSZ",
+      "sha256": "5cf1206d42c04c5ca09a22cf13ad9a44b297ea6c2abc6cef9005c14cd6424b20"
+    },
+    {
+      "path": "episodes/so101-d2v1-case-open-full/meta/tasks.parquet",
+      "size": 2279,
+      "etag": "FmVvKJDynTX7gGqNOiZzZ6cFaSzB",
+      "sha256": "b1a6a61091893ab129731161f94b51526ad0201a091a540cf82ea18ad69aa4eb"
+    },
+    {
+      "path": "episodes/so101-d2v1-case-open-full/source.json",
+      "size": 3888,
+      "etag": "FnZHcR2RNeHLBsnPfG7ho3CGtWlm",
+      "sha256": "be1a065f48c8f2e16cb762aea358a32acb010a8e1985859cad8a08e1ba7cc5b7"
+    },
+    {
+      "path": "episodes/so101-d2v1-case-open-full/videos/observation.images.front/chunk-000/file-000.mp4",
+      "size": 16301899,
+      "etag": "lqoJqEGI6LrNEGuUwR9hhrUwT9Ke",
+      "sha256": "91cd0b58d7a316ee7f6911dc0871f38ba4ab8612ee15650ce08a7dcc6749ed18"
+    },
+    {
+      "path": "episodes/so101-d2v1-case-open-full/videos/observation.images.wrist/chunk-000/file-000.mp4",
+      "size": 31260038,
+      "etag": "luJNPQoC2vEfUjRD7X3yqUbXM-nx",
+      "sha256": "d8f732c5ac92990a11127957bfa935fe06b20f3fa7bde3d7c04a83fe49a06f0c"
+    },
+    {
+      "path": "clips/so101-d3v1-pen-cup-clip/UPSTREAM.md",
+      "size": 10884,
+      "etag": "FkDL4933pfi_NN3Lyhj0C9JLRRwY",
+      "sha256": "28bd433e1893b2346f84950990475f122ffcf4f9485d9ecf7f0b96dbffbdf9f0"
+    },
+    {
+      "path": "clips/so101-d3v1-pen-cup-clip/data/chunk-000/file-000.parquet",
+      "size": 16628,
+      "etag": "Flm42ViPKEYjsAIFRNf2wnPzw8Nn",
+      "sha256": "f5d9367fad410fbbede4cab17e95a150095807fecd929b6f9b6ac424d875e191"
+    },
+    {
+      "path": "clips/so101-d3v1-pen-cup-clip/meta/episodes/chunk-000/file-000.parquet",
+      "size": 62667,
+      "etag": "Ft83CeIQZHj05bCrmfZmthAfRA1R",
+      "sha256": "e7bfd0a7b8c846a2e1ad6bd79da7de8292e3e1c4f15ee316660f83db77b974f7"
+    },
+    {
+      "path": "clips/so101-d3v1-pen-cup-clip/meta/info.json",
+      "size": 2804,
+      "etag": "FqzztBYE5sGYpOVzOZE0tYd8EGIT",
+      "sha256": "f61759be11a7574f1f8afa50c3d697661f94d3dc557496cda1202efd41d3b1de"
+    },
+    {
+      "path": "clips/so101-d3v1-pen-cup-clip/meta/stats.json",
+      "size": 9649,
+      "etag": "Fs2fXgG7IX5DTH-9ZgyFxnPEsKH1",
+      "sha256": "3ba70e0011d8ca8293049601bd0a9ce1d54af73478c069f3a9c1a734734a0ab5"
+    },
+    {
+      "path": "clips/so101-d3v1-pen-cup-clip/meta/tasks.parquet",
+      "size": 2239,
+      "etag": "FjaBXqJ5VzCk6NvMLJaYl68G3X5J",
+      "sha256": "0aebdb7ccc24c94ce55706320ae76e1a395503a9a3dffe2213a52d5c63ded3f4"
+    },
+    {
+      "path": "clips/so101-d3v1-pen-cup-clip/source.json",
+      "size": 2077,
+      "etag": "FjeJDR08zBaJrMfh1dBXX2scrx0g",
+      "sha256": "f416b8ec3cc165cccc93917c96b5586949cba1b229a2e41ed225eeb59be13ad4"
+    },
+    {
+      "path": "clips/so101-d3v1-pen-cup-clip/videos/observation.images.front/chunk-000/file-000.mp4",
+      "size": 1859474,
+      "etag": "FpflIlOO3Ps2QR-q9VKdeA-yxVO2",
+      "sha256": "fa82d640644de046755f2a4b29bf1bf123b030647874a661ab7e72711717a89d"
+    },
+    {
+      "path": "clips/so101-d3v1-pen-cup-clip/videos/observation.images.wrist/chunk-000/file-000.mp4",
+      "size": 3553383,
+      "etag": "Fjx9ILVzDb5l02ebicAxuPSDg008",
+      "sha256": "962899993538c34116b204a2f5445af3ae98be059fad35d155278e4fa7378434"
+    },
+    {
+      "path": "episodes/so101-d3v1-pen-cup-full/UPSTREAM.md",
+      "size": 10884,
+      "etag": "FkDL4933pfi_NN3Lyhj0C9JLRRwY",
+      "sha256": "28bd433e1893b2346f84950990475f122ffcf4f9485d9ecf7f0b96dbffbdf9f0"
+    },
+    {
+      "path": "episodes/so101-d3v1-pen-cup-full/data/chunk-000/file-000.parquet",
+      "size": 127368,
+      "etag": "Fjmau6aRN3ESWKfUeeAEhSf4Hi6x",
+      "sha256": "46a46225647c5e7dc5b8613fea23c287021b1d3a2daab13576636713e8668b6a"
+    },
+    {
+      "path": "episodes/so101-d3v1-pen-cup-full/meta/episodes/chunk-000/file-000.parquet",
+      "size": 72151,
+      "etag": "FltXzErOtSOGigKzAIMyx6XV9LFM",
+      "sha256": "2bf2ad7b619c0a9feeabbe740826d79b861cb1cebeb409e768dbb29e609a4dd7"
+    },
+    {
+      "path": "episodes/so101-d3v1-pen-cup-full/meta/info.json",
+      "size": 2805,
+      "etag": "FnAF5fOZNAvaxqIgfkuySj1ju9Jb",
+      "sha256": "0cfa8f96f578ad149b3b15229d50adb5d4144bf7c247dba9cbeb20c7995ca461"
+    },
+    {
+      "path": "episodes/so101-d3v1-pen-cup-full/meta/stats.json",
+      "size": 9592,
+      "etag": "FkSvM9u73v1oRbUgG18ZOK7Cf0ps",
+      "sha256": "cf4413ae15d40fbb036ff5db7a8728aed3a2bfda1ba6ce3cba4a2e2658bae15e"
+    },
+    {
+      "path": "episodes/so101-d3v1-pen-cup-full/meta/tasks.parquet",
+      "size": 2239,
+      "etag": "FjaBXqJ5VzCk6NvMLJaYl68G3X5J",
+      "sha256": "0aebdb7ccc24c94ce55706320ae76e1a395503a9a3dffe2213a52d5c63ded3f4"
+    },
+    {
+      "path": "episodes/so101-d3v1-pen-cup-full/source.json",
+      "size": 3887,
+      "etag": "FlqH2YVZhwr8wbejacH2FkaLBMiJ",
+      "sha256": "d3b72408bf5e73ff3c3680ad13a9c539511c070ce1bb05c83c624c011fd6e3c5"
+    },
+    {
+      "path": "episodes/so101-d3v1-pen-cup-full/videos/observation.images.front/chunk-000/file-000.mp4",
+      "size": 28115670,
+      "etag": "lu51TPU3o_8I3YNKnb-1L8MPdFYO",
+      "sha256": "55ad7227e31b2a54260dcb433732ccf359adfa26bb3b228be8cb185b04d51135"
+    },
+    {
+      "path": "episodes/so101-d3v1-pen-cup-full/videos/observation.images.wrist/chunk-000/file-000.mp4",
+      "size": 48662470,
+      "etag": "lr02hSNMOLJd1nXAFHUD-qjmmKNe",
+      "sha256": "bf281a37e945083d33ebe26e68f1309a1a74034bde923bb7ae38215fef9b738f"
+    },
+    {
+      "path": "clips/so101-d4v1-push-box-clip/UPSTREAM.md",
+      "size": 14152,
+      "etag": "FiPvI-Z982jAnq2CdqQP4gl4H3ON",
+      "sha256": "2845a63a385fe2e47d0c0c6504ab466488be62205f2510179f59c7aa44b03f09"
+    },
+    {
+      "path": "clips/so101-d4v1-push-box-clip/data/chunk-000/file-000.parquet",
+      "size": 15789,
+      "etag": "FuP75roj3wmnqjLjFUs5iVdY27Yo",
+      "sha256": "8c6f94217b8937848fb46aa60b901b63688d3eda6db415d11e6b11a374e1d02e"
+    },
+    {
+      "path": "clips/so101-d4v1-push-box-clip/meta/episodes/chunk-000/file-000.parquet",
+      "size": 57801,
+      "etag": "FlhcrahBM6Y60vJCVNyOUvRGcLs2",
+      "sha256": "1f56d7f34e65cbb34980a3bf3f34128e02f20754ad331173a7a5cbce235f31ef"
+    },
+    {
+      "path": "clips/so101-d4v1-push-box-clip/meta/info.json",
+      "size": 2681,
+      "etag": "FsQcZGFJwuA9EXIW2U_6OrbXuwrM",
+      "sha256": "af548e14255bc5adaa58ce32db6ec2e7cca36c6dfcecda797f448c7eaeafaf48"
+    },
+    {
+      "path": "clips/so101-d4v1-push-box-clip/meta/stats.json",
+      "size": 9036,
+      "etag": "Fq_c8RO1OSTV0pVy8-Zu_MXqmWnj",
+      "sha256": "df9421ff6398ca24df97c2bd40464b711efe82848e6c132bf6a1c7cef80c2ded"
+    },
+    {
+      "path": "clips/so101-d4v1-push-box-clip/meta/tasks.parquet",
+      "size": 2269,
+      "etag": "FtZrtPsHA34zR2zZfZctyFmUbSOj",
+      "sha256": "45d79bff2aeeccf9d7fe23df752c04c0e5e2862824a9cf7a6b386e4d0dd970f4"
+    },
+    {
+      "path": "clips/so101-d4v1-push-box-clip/source.json",
+      "size": 2444,
+      "etag": "FosnTRKsN84Mp8BcGM-nv7oFv8px",
+      "sha256": "b1ee7e6f8729a486739e2b26a98d9c2f567c5fe6a3402bedb307fcda148c6db0"
+    },
+    {
+      "path": "clips/so101-d4v1-push-box-clip/videos/observation.images.front/chunk-000/file-000.mp4",
+      "size": 1797989,
+      "etag": "FiAkf8HqX5yNt05SGjh0Qk3EpVrG",
+      "sha256": "4c272de5bbb449507c44e1e09df4ac399e8758280144bc180dfb8cc1f0650d4d"
+    },
+    {
+      "path": "clips/so101-d4v1-push-box-clip/videos/observation.images.wrist/chunk-000/file-000.mp4",
+      "size": 1673712,
+      "etag": "FqNbz6pXj-lL34ovIblMokWz77oh",
+      "sha256": "4f492a5128ae24088df69ef9118b991c080b351bad0e3d036dd24822a7a2d98f"
+    },
+    {
+      "path": "episodes/so101-d4v1-push-box-full/UPSTREAM.md",
+      "size": 14152,
+      "etag": "FiPvI-Z982jAnq2CdqQP4gl4H3ON",
+      "sha256": "2845a63a385fe2e47d0c0c6504ab466488be62205f2510179f59c7aa44b03f09"
+    },
+    {
+      "path": "episodes/so101-d4v1-push-box-full/data/chunk-000/file-000.parquet",
+      "size": 109917,
+      "etag": "FveOmWT7vYxP_uurrxHUMangkDxf",
+      "sha256": "0f77953e25abd635d5c99f29e4e581073098a95c5e672bbccd4446c692903371"
+    },
+    {
+      "path": "episodes/so101-d4v1-push-box-full/meta/episodes/chunk-000/file-000.parquet",
+      "size": 66460,
+      "etag": "Fn0eXoj-XlViuP438ArCr7cY9WT9",
+      "sha256": "bce49589708041377623420b59f9462b1806641841645bc7357ffde92f17145d"
+    },
+    {
+      "path": "episodes/so101-d4v1-push-box-full/meta/info.json",
+      "size": 2682,
+      "etag": "FqmpRKBm5WCuqW4taG7vy17tZMEC",
+      "sha256": "df7b75657d8f113d495655d0d0c7b62843f2736d2855b479a292122b9884de8f"
+    },
+    {
+      "path": "episodes/so101-d4v1-push-box-full/meta/stats.json",
+      "size": 9194,
+      "etag": "Fq9Y9DLUs3MJ0hm0aSmguP3t18G4",
+      "sha256": "1908fcbe33e16a1ab4e8476b2043592f89a9ef46d64db274ded001098363dcb5"
+    },
+    {
+      "path": "episodes/so101-d4v1-push-box-full/meta/tasks.parquet",
+      "size": 2269,
+      "etag": "FtZrtPsHA34zR2zZfZctyFmUbSOj",
+      "sha256": "45d79bff2aeeccf9d7fe23df752c04c0e5e2862824a9cf7a6b386e4d0dd970f4"
+    },
+    {
+      "path": "episodes/so101-d4v1-push-box-full/source.json",
+      "size": 5508,
+      "etag": "FtgM7VnPgN28HZtQO1xO8TqpidZR",
+      "sha256": "40db4c7b84afdbc229ae8e5266e9a16ccde1f603912a4805ba0c763220c0f580"
+    },
+    {
+      "path": "episodes/so101-d4v1-push-box-full/videos/observation.images.front/chunk-000/file-000.mp4",
+      "size": 21461835,
+      "etag": "lmPBGcW96tTaJ1Bk2ULJ3vbhnqus",
+      "sha256": "3d24b8eb7eb1efd7043b8fe45c9150d4e4bae720aaa451f77aab250882f2ddb2"
+    },
+    {
+      "path": "episodes/so101-d4v1-push-box-full/videos/observation.images.wrist/chunk-000/file-000.mp4",
+      "size": 35886495,
+      "etag": "lhRpwNNRTwniU_Ela6EJEgicW6u7",
+      "sha256": "e9a77c7985fa9d86c6744a11f780e9f666676d5538ab382f105abaebe4f99c7c"
+    }
+  ]
+}

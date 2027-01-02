@@ -1,68 +1,19 @@
 """逐个预检和运行本次导入的内置画布，不重复提交失败或状态未知的任务。"""
 
 import json
-import subprocess
 from functools import partial
-from pathlib import Path
 
 import requests
 
 from gateway import Failure, code, poll, require
 
-# 前八条各使用一个短片，九至十一条追加完整录制。最后复用第九条连接两路新采集。
+# 前八条各使用一个短片，九至十一条追加完整录制。采集登记复用第九条的追加能力。
 EPISODES = (1, 1, 1, 1, 1, 1, 1, 1, 16, 16, 32)
-SUBMISSIONS = (3, 2, 2, 1, 2, 1, 1, 2, 0, 0, 0)
+STEPS = (3, 2, 2, 1, 2, 1, 1, 2, 0, 0, 0)
 
 
-def install(directory, *, installed):
-    """使用导入命令返回的实际编号和修订，避免同名误选或复用旧运行。"""
-    path = directory / "bindings.json"
-    if installed:
-        # 临时目录仅宿主操作者能进入。只挂载空的回执文件供非特权容器回填。
-        path.touch(exist_ok=False)
-        path.chmod(0o622)
-        command = [
-            "docker",
-            "compose",
-            "run",
-            "--rm",
-            "--no-deps",
-            "--volume",
-            f"{Path.cwd() / 'test_data'}:/samples:ro",
-            "--volume",
-            f"{path}:/bindings.json:rw",
-            "api",
-            "sh",
-            "-ec",
-            "load-test-data -bindings /tmp/bindings.json\ncat /tmp/bindings.json > /bindings.json",
-        ]
-    else:
-        command = [
-            "go",
-            "run",
-            "./api/cmd/load-test-data",
-            "-config",
-            "configs/config.yaml",
-            "-samples",
-            "test_data",
-            "-bindings",
-            str(path),
-        ]
-    subprocess.run(command, check=True)
-    items = json.loads(path.read_bytes())
-    require(
-        len(items) == len(EPISODES) == len({x["workflow_id"] for x in items}),
-        "工作流登记不完整",
-    )
-    datasets = {x["dataset_id"] for x in items}
-    for x in items:
-        datasets.update(x["inputs"].values())
-    require(len(datasets) == 8, "未覆盖全部八个样例数据集")
-    return items
-
-
-def prepare(api, binding, count, limit):
-    """预检所有输入和外发规模，固定受理摘要，避免提交时配置或输入已变化。"""
+def prepare(api, binding, count, steps):
+    """核对示范数和画布步骤，固定受理摘要。"""
     request = dict(binding)
     path = "/internal/workflows/" + request.pop("workflow_id")
     view = api.call(path + "/preflight", request)
@@ -71,11 +22,35 @@ def prepare(api, binding, count, limit):
         raise Failure("工作流预检被阻止 " + issues)
     require(view["episodes"] == count, "预检示范数量不一致")
     require(
-        view["max_submissions"] == limit and view["reused_steps"] == 0,
-        "实际外发次数或复用步骤不符合本轮预期",
+        view["expanded_steps"] == steps and view["reused_steps"] == 0,
+        "预检展开的算子步骤与画布不一致，或存在复用步骤",
     )
     require(view.get("basis"), "预检缺少受理摘要")
     return path, dict(request, basis=view["basis"]), view
+
+
+def verify_annotations(run_id, steps, sample):
+    """按运行、节点和输出字段逐项比较，两个同类节点也必须分别写回。"""
+    published = {}
+    for annotation in sample.get("annotations", []):
+        key = annotation["id"]
+        if key.startswith(run_id + "/"):
+            require(key not in published, "同一工作节点的标注重复写入")
+            published[key] = annotation
+    require(len(published) == len(steps), "本次运行的算子标注数量不符")
+    for step in steps:
+        output = step["output"]
+        key = f"{run_id}/{step['node_id']}/{output['field']}"
+        annotation = published.pop(key, None)
+        require(
+            annotation is not None
+            and step["episode"] == sample["episode"]["episode_index"]
+            and annotation["operator_id"] == step["operator_id"]
+            and annotation["field"] == output["field"]
+            and annotation["text"] == output["text"]
+            and isinstance(json.loads(output["text"]), dict),
+            "结果标注与该条示范的算子输出不一致",
+        )
 
 
 def collect(api, prepared, run_id, report):
@@ -92,7 +67,8 @@ def collect(api, prepared, run_id, report):
     require(
         receipt["run_id"] == run_id
         and receipt["revision"] == request["revision"]
-        and receipt["input_dataset_id"] == request["dataset_id"],
+        and receipt["input_dataset_id"] == request["dataset_id"]
+        and receipt.get("inputs", {}) == request.get("inputs", {}),
         "工作流输入或版本不符",
     )
     require(
@@ -111,6 +87,36 @@ def collect(api, prepared, run_id, report):
         and item["episodes"] == view["episodes"],
         "结果登记或示范数异常",
     )
+    if steps:
+        sample = api.call(f"/internal/datasets/{result}/preview")["samples"][0]
+        verify_annotations(run_id, steps, sample)
+    action_steps = [
+        step for step in steps if step.get("operator_id") == "embodied_action_timeline"
+    ]
+    if action_steps:
+        require(len(action_steps) == 1, "样例动作节点应输出一条完整轨道")
+        step = action_steps[0]
+        output = step["output"]
+        expected = json.loads(output["text"])["segments"]
+        track = sample["episode"].get("action_segments", [])
+        require(
+            sample["episode"]["episode_index"] == step["episode"]
+            and sample.get("primary_action")
+            == f"{run_id}/{step['node_id']}/{output['field']}"
+            and expected
+            and len(track) == len(expected)
+            and all(
+                a.get("subtask")
+                and a["subtask"] == b["subtask"].strip()
+                and a["start"] == b["start"]
+                and a["end"] == b["end"]
+                for a, b in zip(track, expected, strict=True)
+            ),
+            "结果详情主轨与动作时序标注不一致或缺少子任务",
+        )
+        report(
+            "结果详情子任务核验通过", run=run_id, dataset=result, segments=len(track)
+        )
     report(
         "工作流完成",
         run=run_id,
@@ -123,21 +129,20 @@ def collect(api, prepared, run_id, report):
 
 def submit(api, prepared, report):
     """每条画布只提交一次，立即记录编号，等待阶段只按原编号查询。"""
-    path, request, view = prepared
+    path, request, _ = prepared
     receipt = api.call(path + "/runs", request)
     run_id = receipt["run_id"]
-    report("工作流受理", run=run_id, submissions=view["max_submissions"])
+    report("工作流受理", run=run_id)
     return run_id
 
 
-def verify_all(api, bindings, captured, report):
-    """预检后提交所有符合预期的独立任务。编号 0 沿用第九条画布合并采集。"""
+def verify_all(api, bindings, report):
+    """只运行 11 条已登记画布，采集合并由 testdata 单独结算。"""
     pending = {}
     failed = []
     results = {}
     plans = {}
     jobs = dict(enumerate(bindings, 1))
-    jobs[0] = dict(bindings[8], dataset_id=captured[0], inputs={"d3": captured[1]})
 
     def record(number, stage, **fields):
         """每行状态包含输入清单里的画布编号，便于定位并行任务。"""
@@ -153,6 +158,8 @@ def verify_all(api, bindings, captured, report):
             KeyError,
             ValueError,
             StopIteration,
+            IndexError,
+            TypeError,
         ) as exc:
             failed.append(number)
             reason = str(exc) if isinstance(exc, Failure) else type(exc).__name__
@@ -161,22 +168,15 @@ def verify_all(api, bindings, captured, report):
 
     for number, binding in jobs.items():
         record(number, "工作流预检")
-        count, limit = (
-            (EPISODES[number - 1], SUBMISSIONS[number - 1]) if number else (2, 0)
-        )
-        plan = attempt(number, "工作流预检失败", prepare, api, binding, count, limit)
+        count, steps = EPISODES[number - 1], STEPS[number - 1]
+        plan = attempt(number, "工作流预检失败", prepare, api, binding, count, steps)
         if plan:
             plans[number] = plan
     require(plans, "没有通过预检的工作流")
-    model = sum(plan[2]["max_submissions"] for n, plan in plans.items() if 1 <= n <= 5)
-    lake = sum(plan[2]["max_submissions"] for n, plan in plans.items() if 6 <= n <= 8)
-    print(f"本轮通过预检 {len(plans)}/12，将逐条提交。编号 0 为采集合并。")
-    print(
-        f"公开短片、任务和上游标注将发送至已配置的视频模型和 LAS，最多 {model} 次模型提交、{lake} 次 LAS 提交，可能计费。"
-    )
+    report("工作流预检汇总", passed=len(plans), total=len(jobs))
 
     def dispatch(number):
-        """请求结果未知时不补发，避免触发重复费用。"""
+        """每条通过预检的画布只提交一次。"""
         if number not in plans:
             return
         run_id = attempt(
@@ -206,13 +206,19 @@ def verify_all(api, bindings, captured, report):
         if result:
             results[number] = result
 
-    for number in range(1, len(bindings) + 1):
-        dispatch(number)
-    # 同一发起人的同一画布不允许并发，先结算第九条再合并两路采集。
-    settle(9)
-    dispatch(0)
+    # 01–05 共用模型配额，限制同时在途的画布数。LAS 和合并无需等待模型。
+    for number in plans:
+        if number > 5:
+            dispatch(number)
+    models = [number for number in plans if number <= 5]
+    for start in range(0, len(models), 2):
+        batch = models[start : start + 2]
+        for number in batch:
+            dispatch(number)
+        for number in batch:
+            settle(number)
     for number in pending:
-        if number != 9:
+        if number > 5:
             settle(number)
     report(
         "工作流汇总",
@@ -224,4 +230,4 @@ def verify_all(api, bindings, captured, report):
         not failed and len(results) == len(jobs), "部分工作流未通过，请按编号检查回执"
     )
     require(len(set(results.values())) == len(jobs), "结果编号重复")
-    return results[0], [results[n] for n in range(1, len(bindings) + 1)]
+    return [results[n] for n in range(1, len(bindings) + 1)]

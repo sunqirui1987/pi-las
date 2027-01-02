@@ -34,6 +34,7 @@
 
 | 方法和相对路径        | 数据与约束                                                                                                                                                                                                                 |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /{id}/preview/depth` | 传 `episode`、`input_revision` 和当前步骤的 `annotation`。按授权读取伪彩 MP4，支持 Range。旧结果首次访问时尝试补存，不接受外部 URL。 |
 | `GET /{id}/quality`   | 返回总条数 `total`、含标注条数 `annotated`、动作段数 `actions`、待复核编号 `inspect`。覆盖数不衡量语义准确性。                                                                                                       |
 | `POST /{id}/reviews` | 传 `Idempotency-Key` 和 `{"result_revision":"预览返回的摘要","changes":[{"episode":0,"id":"原标注 ID","text":"修正后的完整值"}]}`。原始录制使用空串和示范的 `input_revision`。成功返回同一 `dataset_id`，过期返回 409。另存时用 `name` 替代 `result_revision`。删除传 `"remove":true` 并省略 `text`。上限 1000 项、4 MiB。 |
 | `GET /result-targets` | 返回启用的结果存储根列表。                                                                                                                                                                                                 |

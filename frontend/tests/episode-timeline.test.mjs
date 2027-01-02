@@ -30,8 +30,11 @@ test("相邻动作在交界处切换，保留帧步长与真实区间", () => {
   const html = timeline(2);
   assert.match(html, /aria-valuetext="0:02\.00"/);
   assert.match(html, /step="0\.04"/);
-  assert.match(html, /<p>夹起绿瓶<\/p>/);
-  assert.doesNotMatch(html, /<p>接近瓶身<\/p>/);
+  assert.match(html, /<strong>Pick · <\/strong>使用总任务/);
+  assert.match(
+    html,
+    /aria-label="0:02.00–0:03.00 · Pick · 夹起绿瓶" aria-current="true"/,
+  );
   assert.match(html, /left:25%;width:12\.5%/);
   assert.match(html, /0:00\.00–0:02\.00 · 接近 · 接近瓶身/);
   assert.doesNotMatch(html, /动作图例/);
@@ -41,11 +44,11 @@ test("相邻动作在交界处切换，保留帧步长与真实区间", () => {
 test("区分片段结束、未覆盖时段与整条无标注", () => {
   for (const time of [3, 4, 6, 8]) {
     const html = timeline(time);
-    assert.match(html, /此处无片段/);
+    assert.match(html, /class="action-now">使用总任务/);
     assert.doesNotMatch(html, /aria-current/);
-    assert.match(html, /查看全部 3 段动作/);
+    assert.match(html, /动作时间轴<span>3 段/);
   }
-  assert.match(timeline(5), /<p>夹起蓝瓶<\/p>/);
+  assert.match(timeline(5), /夹起蓝瓶" aria-current="true"/);
   const empty = timeline(0, []);
   assert.match(empty, /暂无动作片段/);
   assert.doesNotMatch(empty, /动作图例/);
@@ -64,8 +67,9 @@ test("只有动作时说明如何补充子任务，含指令时展示该段的�
       onSeek: assert.fail,
     }),
   );
-  assert.match(html, /3 段 · 0 段有子任务/);
-  assert.match(html, /这段只有动作标注，训练时使用总任务/);
+  assert.match(html, /动作时间轴<span>3 段/);
+  assert.doesNotMatch(html, /0 段有子任务/);
+  assert.match(html, /使用总任务/);
   assert.match(html, /动作时序标注/);
   const withTask = timeline(1, [{ ...actions[0], subtask: "移到瓶口上方" }]);
   assert.match(withTask, /1 段 · 1 段有子任务/);
@@ -79,7 +83,7 @@ test("跨过动作空档仍沿用上一条子任务", () => {
     { ...actions[2], subtask: "放下瓶子" },
   ];
   const gap = timeline(4, segments);
-  assert.match(gap, /此处无片段/);
+  assert.doesNotMatch(gap, /aria-current="true"/);
   assert.match(gap, /子任务指令 · 拿起瓶子/);
   assert.match(timeline(5, segments), /子任务指令 · 放下瓶子/);
 });

@@ -24,4 +24,4 @@ api/testutil/
 !scripts/e2e/requirements.txt
 scripts/e2e/test*.py
 !sdk/python/src/pilas_dataset/*.py
-!api/service/dataset/sample_manifest.json
+!api/service/dataset/recordings_manifest.json

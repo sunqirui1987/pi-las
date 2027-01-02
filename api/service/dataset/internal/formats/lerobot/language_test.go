@@ -81,3 +81,27 @@ func TestSparseScoreIndex(t *testing.T) {
 		}
 	}
 }
+
+// TestPreviewScores 评分沿用原帧号，不能跨示范、跨窗口或延续到没有评分的帧。
+func TestPreviewScores(t *testing.T) {
+	type score struct {
+		Episode int64   `parquet:"episode_index"`
+		Frame   int64   `parquet:"frame_index"`
+		Index   int64   `parquet:"index"`
+		Quality float32 `parquet:"quality"`
+		Errors  int32   `parquet:"errors"`
+	}
+	var data bytes.Buffer
+	if err := parquet.Write(&data, []score{{0, 1, 1, 1, 1}, {1, 0, 3, 1, 1}, {1, 1, 4, 0.875, 0}}); err != nil {
+		t.Fatal(err)
+	}
+	r := Record{frameStart: 3, Episode: Episode{Index: 1, Length: 3}}
+	window := Trajectory{Start: 1, Timestamps: []float32{1, 2}, Scores: make(map[int]map[string]map[string]float64)}
+	if err := r.addScores(t.Context(), &window, "demo", data.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	values := window.Scores[1]["demo"]
+	if len(window.Scores) != 1 || len(values) != 2 || values["quality"] != 0.875 || values["errors"] != 0 {
+		t.Fatal("评分未对齐", window.Scores)
+	}
+}

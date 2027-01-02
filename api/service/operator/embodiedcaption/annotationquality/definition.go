@@ -89,7 +89,7 @@ func Definition() operator.TaskDefinition {
 			ModelField:     "model_name",
 			Dependency: operator.Dependency{
 				Connection:     operator.ModelConnection,
-				ConfigRevision: "annotation-quality-model-v3",
+				ConfigRevision: "annotation-quality-model-v4",
 			},
 		},
 	}

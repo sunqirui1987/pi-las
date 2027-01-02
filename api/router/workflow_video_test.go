@@ -250,6 +250,7 @@ type workflowVideoModel struct {
 	timeline     bool
 	combined     bool
 	sopCandidate string
+	invalidArm   bool
 }
 
 // respond 验证实际发送的每一帧仅属于本条 Episode。
@@ -309,6 +310,9 @@ func (m *workflowVideoModel) respond(request *http.Request) (*http.Response, err
 				m.t.Fatal("动作提示必须只包含本条 Episode 的物品识别结果")
 			}
 		}
+	}
+	if m.invalidArm {
+		summary = strings.Replace(summary, `"arm":"unknown"`, `"arm":"private-invalid-value"`, 1)
 	}
 	m.clips++
 	response := fmt.Sprintf(`{"choices":[{"finish_reason":"stop","message":{"content":%s}}]}`, mustJSONText(m.t, summary))
@@ -395,6 +399,30 @@ func TestWorkflowObjectActions(t *testing.T) {
 			if annotation.Field != field || !strings.Contains(annotation.Text, fmt.Sprintf("fixture-episode-%d", i)) {
 				t.Fatal("节点结果的字段或 Episode 不符")
 			}
+		}
+	}
+}
+
+// TestWorkflowObjectFailure 拒绝不合契约的物品标注，不执行动作节点，也不转发上游原文。
+func TestWorkflowObjectFailure(t *testing.T) {
+	model := &workflowVideoModel{t: t, combined: true, invalidArm: true}
+	routes, pool, id := mockVideoWorkflow(t, model)
+	flow := createWorkflowJSON(t, routes, "testdata/workflows/objects-motion.json")
+	path := consoleWorkflows + "/" + flow.ID + "/runs"
+	input := flowrun.Request{Revision: flow.Revision, DatasetID: id, Parallelism: 1}
+	response := call(routes, http.MethodPost, path, consoleToken, consoleOrigin, "invalid-arm", testDatasetJSON(t, input))
+	accepted := workflowResponse[flowrun.View](t, response, http.StatusAccepted)
+	result := finishCacheRun(t, t.Context(), routes, pool, path, accepted.ID)
+	if result.Status != "FAILED" || result.Code != "OPERATOR_OUTPUT_INVALID" || result.ResultID != "" || len(result.Steps) != 4 || model.clips != 1 {
+		t.Fatalf("错误结算 %s %s，外发 %d 次", result.Status, result.Code, model.clips)
+	}
+	first := result.Steps[0]
+	if first.Status != "FAILED" || first.Output != nil || first.Code != result.Code || !strings.Contains(first.Message, "arm") || strings.Contains(first.Message, "private-invalid-value") {
+		t.Fatal("失败步骤没有返回安全的 arm 诊断")
+	}
+	for _, step := range result.Steps[1:] {
+		if step.Output != nil || step.Message != "" || step.Status != "PENDING" {
+			t.Fatal("后续步骤不能执行或继承失败原因")
 		}
 	}
 }

@@ -217,6 +217,42 @@ test("从运行详情定位结果数据集", async (t) => {
   assert.match(element(".run-details").textContent, /caption/);
 });
 
+test("相同错误码按所选示范展示各自的失败原因", async (t) => {
+  const code = "OPERATOR_OUTPUT_INVALID";
+  const messages = ["物品实例编号重复。", "物品交互记录缺少可见证据。"];
+  const failed = {
+    ...run,
+    status: "FAILED",
+    result_dataset_id: undefined,
+    code,
+    steps: run.steps.map((item, index) => ({
+      ...item,
+      status: "FAILED",
+      reused: false,
+      output: undefined,
+      code,
+      message: messages[index],
+    })),
+  };
+  mount(
+    t,
+    h(List.default),
+    {
+      ...routes,
+      ["GET " + runs]: { items: [failed] },
+      ["GET " + runs + "/" + runID]: failed,
+    },
+    "/workflows?history=" + id + "&run=" + runID,
+  );
+  await screen.findByText(messages[0]);
+  assert.equal(screen.getAllByText(messages[0]).length, 1);
+  assert.equal(screen.getByText(code).tagName, "CODE");
+  fireEvent.change(element(".workflow-episode-choice select"), {
+    target: { value: "1" },
+  });
+  await screen.findByText(messages[1], { exact: false });
+});
+
 /** 删除数据集不改变运行状态，详情仍解释结果链接缺失的原因。 */
 test("结果数据集删除后列表保留成功记录，详情显示删除提示", async (t) => {
   const deleted = {

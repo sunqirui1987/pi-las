@@ -1,10 +1,9 @@
-/** 验证时间轴即时校对、删除和跨条隔离，不访问控制台。 */
+/** 验证时间轴指令与主轨选择，不访问控制台。 */
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
   actionValue,
-  changeKey,
-  reviewTimeline,
+  timelineEntry,
 } from "../src/features/datasets/result-draft.ts";
 
 /** 服务端允许只填写子任务，刷新后该主轨仍应允许再次编辑。 */
@@ -27,7 +26,7 @@ function action(end) {
   });
 }
 
-test("同字段跨 Episode 的草稿互相隔离，删除主轨后不提升旁路标注", () => {
+test("时间轴使用已指定主轨，清空后不提升旁路标注", () => {
   const sample = {
     episode: {
       episode_index: 3,
@@ -41,15 +40,13 @@ test("同字段跨 Episode 的草稿互相隔离，删除主轨后不提升旁�
       { id: "second", text: action(2), kind: "actions" },
     ],
   };
-  const changes = { [changeKey(4, "second")]: { text: action(4) } };
-  assert.equal(reviewTimeline(sample, changes)[0].end, 2);
-  changes[changeKey(3, "second")] = { text: action(6) };
-  assert.equal(reviewTimeline(sample, changes)[0].end, 6);
-  changes[changeKey(3, "second")] = { text: action(null) };
-  assert.equal(reviewTimeline(sample, changes)[0].end, 2);
-  changes[changeKey(3, "second")] = { remove: true };
-  assert.deepEqual(reviewTimeline(sample, changes), []);
-  changes[changeKey(3, "first")] = { remove: true };
-  assert.deepEqual(reviewTimeline(sample, changes), []);
-  assert.equal(sample.episode.action_segments[0].end, 2);
+  assert.equal(timelineEntry(sample).id, "second");
+  assert.equal(
+    timelineEntry({ ...sample, timeline_cleared: true }).id,
+    "manual/actions",
+  );
+  assert.equal(
+    timelineEntry({ ...sample, primary_action: undefined }).id,
+    "manual/actions",
+  );
 });

@@ -72,6 +72,7 @@ export type DirectoryPage = { prefixes: string[]; marker?: string };
 /** 机位时间范围在原始视频分片内，单位为秒。 */
 export type EpisodeCamera = {
   camera_key: string;
+  depth_unit?: string;
   from_seconds: number;
   to_seconds: number;
 };
@@ -98,6 +99,7 @@ export type Episode = {
 
 /** 固定结果中单条工作流标注。 */
 export type WorkflowAnnotation = {
+  camera_key?: string;
   kind?: string;
   operator_id?: string;
   id: string;
@@ -132,6 +134,7 @@ export type DatasetPreview = {
 
 /** 每个特征按元数据轴序排列，同一轴的所有帧连续存放。 */
 export type TrajectoryFeature = {
+  units?: string[];
   key: string;
   names: string[];
   values: number[][];
@@ -139,6 +142,23 @@ export type TrajectoryFeature = {
 
 /** 窗口中的时间戳是相对 Episode 起点的秒数。 */
 export type EpisodeTrajectory = {
+  first_index?: number;
+  task_indices?: number[];
+  tasks?: Record<number, string>;
+  robot_type?: string;
+  feature_specs?: Record<string, { dtype: string; shape: number[] | null }>;
+  frame_annotations?: Record<string, Record<number, number>>;
+  language_events?: Record<
+    number,
+    {
+      role: string;
+      content?: string;
+      style?: string;
+      camera?: string;
+      tool_calls?: string[];
+    }[]
+  >;
+  scores?: Record<number, Record<string, Record<string, number>>>;
   start: number;
   timestamps: number[];
   features: TrajectoryFeature[];
@@ -407,4 +427,18 @@ export function resultQuality(id: string, signal: AbortSignal) {
 /** 按仍有效的工作台登记下载原件，不能通过此入口访问个人记录。 */
 export function datasetDownloadURL(id: string) {
   return "/internal/datasets/" + encodeURIComponent(id) + "/download";
+}
+
+/** 深度播放器只传结果内的标注标识，不能指定外部媒体地址。 */
+export function depthPreviewURL(
+  id: string,
+  sample: PreviewSample,
+  annotation: string,
+) {
+  const query = new URLSearchParams({
+    episode: String(sample.episode.episode_index),
+    input_revision: sample.input_revision,
+    annotation,
+  });
+  return endpoint() + "/" + encodeURIComponent(id) + "/preview/depth?" + query;
 }

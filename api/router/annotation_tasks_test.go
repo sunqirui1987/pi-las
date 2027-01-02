@@ -186,6 +186,9 @@ func TestIndependentVideoAnnotations(t *testing.T) {
 		receipt := taskReceipt(t, submit(scenario.id, memberOperators, "run-"+scenario.id, scenario.fields, true), http.StatusAccepted, "PENDING")
 		runQueuedStep(t, ctx, tasks)
 		result := taskReceipt(t, annotationPoll(routes, memberOperators, consoleToken, scenario.id, receipt.Metadata.ID), http.StatusOK, "COMPLETED")
+		if !strings.Contains(requests[i], `"response_format":{"type":"json_object"}`) {
+			t.Fatal("模型请求必须指定 JSON 对象输出")
+		}
 		if calls != i+1 || !strings.Contains(logs.String(), receipt.Metadata.ID) {
 			t.Fatal("独立运行应只调用一次模型并留下任务关联编号")
 		}

@@ -9,7 +9,7 @@ import (
 
 const (
 	// PolicyRevision 标记视频外发规则，变更后需重新验证。
-	PolicyRevision = "episode-video-prompts-v3"
+	PolicyRevision = "episode-video-prompts-v4"
 	// ExternalData 用于每次外发前的授权确认。
 	ExternalData = "视频地址、提示词和标注参数会发送给平台配置的视频模型服务。"
 	// InputHint 说明独立调用时的视频来源。

@@ -28,6 +28,7 @@ export function useSampleBrowser(id: string) {
     focus ? Math.floor(focus.episode / 20) + 1 : 1,
   );
   const [sampleID, setSampleID] = useState<string>();
+  const [stepsOpen, setStepsOpen] = useState(false);
   const [query, setQuery] = useState("");
   const load = useCallback(
     (signal: AbortSignal) => getDatasetPreview(id, page, signal),
@@ -41,6 +42,7 @@ export function useSampleBrowser(id: string) {
 
   /** 翻页清除本页筛选，默认打开新页的第一条录制。 */
   function changePage(next: number) {
+    setStepsOpen(false);
     setQuery("");
     setSampleID(undefined);
     setJump(undefined);
@@ -48,7 +50,8 @@ export function useSampleBrowser(id: string) {
   }
 
   /** 手工选择后取消校对定位。 */
-  function select(value: string) {
+  function select(value: string, steps = false) {
+    setStepsOpen(steps);
     setJump(undefined);
     setSampleID(value);
   }
@@ -74,6 +77,8 @@ export function useSampleBrowser(id: string) {
     query,
     setQuery,
     select,
+    stepsOpen,
+    closeSteps: () => setStepsOpen(false),
     changePage,
     jump,
     setJump,

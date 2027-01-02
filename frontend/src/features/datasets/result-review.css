@@ -1,88 +1,109 @@
-/* 标注弹窗复用工作台暗色表面，原始输出仅在用户请求时展开。 */
+/* 每条示范的步骤按原顺序展示，标题保留结论，答案可逐项展开。 */
 .annotation-dialog[open] {
   display: flex;
   flex-direction: column;
 }
 .annotation-dialog > .modal-body {
   overflow: auto;
-  gap: 1.3rem;
 }
-.annotation-edit,
-.review-segments,
-.review-segment,
-.annotation-group,
-.annotation-item {
-  display: grid;
-  gap: 0.7rem;
+.dataset-steps {
   min-width: 0;
 }
-.annotation-edit {
-  margin: 0;
-  border: 0;
-  padding: 0;
+.annotation-step {
+  min-width: 0;
   font-size: 0.9rem;
   overflow-wrap: anywhere;
 }
-.annotation-edit + .annotation-edit {
-  border-top: 1px solid var(--border-strong);
-  padding-top: 1.25rem;
+.annotation-step + .annotation-step {
+  border-top: 1px solid var(--border);
 }
-.annotation-title {
+.annotation-step > summary {
   display: grid;
-  gap: 0.18rem;
-  margin-right: auto;
-  min-width: 0;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  cursor: pointer;
+  list-style: none;
+  gap: 0.2rem 0.55rem;
+  padding: 0.9rem 0.5rem;
+  border-radius: var(--control-radius);
 }
-.annotation-title strong {
-  font-size: 1rem;
+.annotation-step > summary::-webkit-details-marker {
+  display: none;
 }
-.annotation-title small,
-.annotation-edit p,
-.annotation-edit summary {
+.annotation-step > summary:hover {
+  background: var(--soft);
+}
+.annotation-step > summary svg {
+  grid-column: 3;
+  grid-row: 1;
   color: var(--muted);
 }
-.annotation-edit p {
-  margin: 0;
-  line-height: 1.65;
-  white-space: pre-wrap;
+.annotation-step[open] > summary svg {
+  transform: rotate(90deg);
 }
-.review-segment,
+.annotation-order {
+  font:
+    0.76rem ui-monospace,
+    monospace;
+  color: var(--active);
+}
+.annotation-step > summary strong {
+  font-size: 0.96rem;
+}
+.annotation-brief {
+  grid-column: 2/-1;
+  color: var(--muted);
+  font-size: 0.83rem;
+  font-variant-numeric: tabular-nums;
+}
+.annotation-answer,
+.annotation-item,
+.annotation-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 0.55rem;
+}
+.annotation-answer {
+  padding: 0 0.2rem 0.75rem;
+}
+.annotation-answer button {
+  font-size: 0.86rem;
+}
 .annotation-item {
-  padding: 0.85rem 1rem;
+  padding: 0.9rem;
   border-radius: var(--control-radius);
   background: var(--ground);
 }
+.annotation-step p,
+.annotation-answer pre {
+  margin: 0;
+  line-height: 1.65;
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.annotation-answer pre {
+  max-height: 18rem;
+  overflow: auto;
+  font:
+    13px/1.65 ui-monospace,
+    monospace;
+}
 .review-row,
-.annotation-more,
 .annotation-contact {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 0.5rem;
 }
-.annotation-contact p,
-.annotation-contact label {
+.annotation-contact p {
   flex-basis: 100%;
 }
-.annotation-more {
-  justify-content: space-between;
-}
-.annotation-more details {
-  min-width: 0;
-  flex: 1 1 12rem;
-}
-.annotation-edit summary {
-  cursor: pointer;
-  padding-block: 0.4rem;
-}
-.annotation-edit button {
-  min-height: 2rem;
-  padding: 0.35rem 0.7rem;
-  font-size: 0.83rem;
-}
-.annotation-edit .annotation-time {
+.annotation-time {
   color: var(--active);
   font-variant-numeric: tabular-nums;
+  font-size: 0.83rem;
   background: none;
   border: none;
   padding-inline: 0;
@@ -91,42 +112,46 @@
 .annotation-time:hover {
   text-decoration: underline;
 }
-.annotation-edit pre,
-.review-json {
-  margin: 0;
-  max-height: 16rem;
-  overflow: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font:
-    13px/1.65 ui-monospace,
-    monospace;
-}
-.annotation-edit label {
-  display: grid;
-  gap: 0.35rem;
+.dataset-target,
+.dataset-target select {
   min-width: 0;
-  font-size: 0.84rem;
 }
-.annotation-edit input,
-.annotation-edit textarea,
 .dataset-target select {
   width: 100%;
-  min-width: 0;
   text-overflow: ellipsis;
 }
-.dataset-target {
-  min-width: 0;
-}
-.annotation-edit textarea {
-  min-height: 5rem;
-  resize: vertical;
-}
-.annotation-edit .review-json {
-  min-height: 14rem;
-}
-.review-time {
+.annotation-checks,
+.annotation-metrics {
+  margin: 0;
   display: grid;
-  gap: 0.65rem;
-  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+  gap: 0.5rem;
+  font-size: 0.86rem;
+}
+.annotation-metrics {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6rem), 1fr));
+}
+.annotation-checks {
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+}
+.annotation-checks div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.7rem;
+  align-items: baseline;
+  border-top: 1px solid var(--border);
+  padding-top: 0.55rem;
+}
+.annotation-metrics dt {
+  color: var(--muted);
+}
+.annotation-step dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.annotation-metrics dd {
+  font-size: 0.95rem;
+  margin-top: 0.25rem;
+}
+.annotation-checks dd[data-passed="true"] {
+  color: var(--success);
 }

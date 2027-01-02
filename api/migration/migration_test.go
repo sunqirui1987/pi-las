@@ -40,7 +40,7 @@ func TestMigrationConcurrency(t *testing.T) {
 	slices.Sort(tables)
 	want := []string{
 		"pilas_capture_files", "pilas_capture_parts", "pilas_captures",
-		"pilas_client_tokens", "pilas_dataset_label_revisions", "pilas_dataset_version_sources", "pilas_dataset_versions", "pilas_datasets", "pilas_kodo_connections",
+		"pilas_client_tokens", "pilas_dataset_label_revisions", "pilas_dataset_version_sources", "pilas_dataset_versions", "pilas_datasets", "pilas_depth_previews", "pilas_kodo_connections",
 		"pilas_las_connections", "pilas_model_connections", "pilas_operator_tasks", "pilas_operators", "pilas_receipts", "pilas_training_plans", "pilas_users",
 		"pilas_work_node_versions", "pilas_work_nodes", "pilas_workflow_definitions", "pilas_workflow_node_results", "pilas_workflow_releases", "pilas_workflow_run_inputs", "pilas_workflow_run_steps", "pilas_workflow_runs",
 	}
@@ -419,5 +419,22 @@ func TestLabelRevisionUpgrade(t *testing.T) {
 			t.Fatal("升级修改了已有结果引用")
 		}
 		assertRowCount(t, db, &entity.DatasetLabelRevision{}, 0)
+	}
+}
+
+// 已有工作台升级时只增加深度索引，旧标注按需补存视频。
+func TestDepthPreviewUpgrade(t *testing.T) {
+	db := testdb.Open(t)
+	if err := migration.Apply(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrator().DropTable(&entity.DepthPreview{}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := migration.Apply(t.Context(), db); err != nil {
+			t.Fatal(err)
+		}
+		assertRowCount(t, db, &entity.DepthPreview{}, 0)
 	}
 }

@@ -2,19 +2,17 @@
 package main
 
 import (
-	"bufio"
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
-	"strconv"
 	"strings"
 	"time"
-
-	"golang.org/x/term"
 
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/cmd/internal/gateway"
@@ -30,20 +28,30 @@ import (
 	"github.com/sunqirui1987/pi-las/api/store"
 )
 
-// main 只从交互终端收集成员口令，不从参数、配置或环境接受身份。
+// sampleRequest 只从父进程管道接收登录凭证与录制根选择，不接受自定义对象路径。
+type sampleRequest struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+	Bucket   string `json:"bucket"`
+	Prefix   string `json:"prefix"`
+}
+
+// main 核验账号后准备云端样例。标准输出仅向回放程序交付工作流编号和固定实录。
 func main() {
-	configPath := flag.String("config", "/config/config.yaml", "工作台 YAML 配置路径")
-	samples := flag.String("samples", "/samples", "公开采集数据根目录")
-	bindings := flag.String("bindings", "", "仅供验收使用的新建输入清单路径")
+	configPath := flag.String("config", config.DefaultPath, "工作台 YAML 配置路径")
+	localRelease := flag.Bool("local-release", false, "使用本地已解包的 test_data 发布版补齐七牛")
 	flag.Parse()
-	if flag.NArg() != 0 || !term.IsTerminal(int(os.Stdin.Fd())) {
-		fmt.Fprintln(os.Stderr, "请在交互终端执行 pi-las demo")
+	var input sampleRequest
+	decoder := json.NewDecoder(io.LimitReader(os.Stdin, 16384))
+	decoder.DisallowUnknownFields()
+	if flag.NArg() != 0 || decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF {
+		fmt.Fprintln(os.Stderr, "请执行 make testdata 或 pi-las testdata")
 		os.Exit(2)
 	}
 	logger := logging.New(os.Stderr).With("process", "load-test-data", "import_id", domain.ID("imp_"))
 	ctx := logging.WithLogger(context.Background(), logger)
 	logger.InfoContext(ctx, "test_data.started")
-	if err := run(ctx, *configPath, *samples, *bindings); err != nil {
+	if err := run(ctx, *configPath, input, *localRelease); err != nil {
 		logger.LogAttrs(ctx, slog.LevelError, "test_data.failed", logging.ErrorAttrs(err)...)
 		var problem *domain.Error
 		if errors.As(err, &problem) {
@@ -54,28 +62,22 @@ func main() {
 	logger.InfoContext(ctx, "test_data.completed")
 }
 
-// chooseRoot 只有一个启用录制根时自动选择，多个时只接受本次列表的序号。
-func chooseRoot(roots []storage.Location, input *bufio.Reader, out io.Writer) (storage.Location, error) {
-	if len(roots) == 0 {
-		return storage.Location{}, domain.Problem("NO_ALLOWED_ROUTE", "location", "请在平台管理的存储管理中启用可写的录制来源")
+// chooseRoot 优先精确匹配配置，未指定时只允许唯一的启用录制根。
+func chooseRoot(roots []storage.Location, bucket, prefix string) (storage.Location, error) {
+	var matches []storage.Location
+	for _, root := range roots {
+		if (bucket == "" && prefix == "") || (root.Bucket == bucket && root.Prefix == prefix) {
+			matches = append(matches, root)
+		}
 	}
-	if len(roots) == 1 {
-		return roots[0], nil
+	if len(matches) != 1 {
+		return storage.Location{}, domain.Problem("NO_ALLOWED_ROUTE", "location", "请核对 .env 与平台管理中启用的七牛录制授权")
 	}
-	for i, root := range roots {
-		fmt.Fprintf(out, "%d. %s/%s\n", i+1, root.Bucket, root.Prefix)
-	}
-	fmt.Fprint(out, "请选择录制来源编号：")
-	line, err := input.ReadString('\n')
-	index, parseErr := strconv.Atoi(strings.TrimSpace(line))
-	if err != nil || parseErr != nil || index < 1 || index > len(roots) {
-		return storage.Location{}, domain.Problem("INVALID_INPUT", "location", "录制来源编号无效，未上传")
-	}
-	return roots[index-1], nil
+	return matches[0], nil
 }
 
 // run 复用工作台配置、只读密钥和账户权限，凭证校验不签发网页会话。
-func run(ctx context.Context, path, samples, bindings string) (err error) {
+func run(ctx context.Context, path string, input sampleRequest, localRelease bool) (err error) {
 	cfg, err := config.Load(path)
 	if err != nil {
 		return logging.Diagnose(err, logging.Failure{Component: "test_data", Operation: "load_configuration", Reason: "invalid_configuration"})
@@ -94,20 +96,7 @@ func run(ctx context.Context, path, samples, bindings string) (err error) {
 	}
 	database := store.NewDatabase(db)
 	accounts := account.NewAccountService(store.NewAccountRepository(database))
-	input := bufio.NewReader(io.LimitReader(os.Stdin, 1024))
-	fmt.Print("工作台成员邮箱：")
-	email, err := input.ReadString('\n')
-	if err != nil {
-		return domain.Problem("INVALID_INPUT", "email", "请输入成员邮箱")
-	}
-	fmt.Print("密码（输入时不显示）：")
-	password, err := term.ReadPassword(int(os.Stdin.Fd()))
-	fmt.Println()
-	if err != nil {
-		return domain.Problem("INVALID_INPUT", "password", "未能从终端读取密码")
-	}
-	profile, err := accounts.VerifyMember(ctx, strings.TrimSpace(email), string(password))
-	clear(password)
+	profile, err := accounts.VerifyMember(ctx, strings.TrimSpace(input.Email), input.Password)
 	if err != nil {
 		return err
 	}
@@ -129,18 +118,12 @@ func run(ctx context.Context, path, samples, bindings string) (err error) {
 	if err != nil {
 		return err
 	}
-	root, err := chooseRoot(roots, input, os.Stdout)
+	root, err := chooseRoot(roots, input.Bucket, input.Prefix)
 	if err != nil {
 		return err
 	}
-	dir, err := os.OpenRoot(samples)
-	if err != nil {
-		return domain.Problem("INVALID_INPUT", "file", "无法读取测试目录，请检查目录权限")
-	}
-	defer dir.Close()
-	fmt.Printf("正在核对并上传到 %s/%s\n", root.Bucket, storage.SampleFolder(root).Prefix)
-	service := dataset.NewSampleService(accounts, objects)
-	if err := service.Upload(ctx, root, dir); err != nil {
+	service := dataset.NewPublicRecordingService(accounts, objects)
+	if err := ensureRelease(ctx, service, root, localRelease); err != nil {
 		return err
 	}
 	catalog := sampleCatalog{
@@ -148,5 +131,18 @@ func run(ctx context.Context, path, samples, bindings string) (err error) {
 		database: database,
 		datasets: dataset.NewDatasetService(store.NewDatasetRepository(database), objects, nil, nil),
 	}
-	return catalog.install(ctx, root, os.Stdout, bindings)
+	var output bytes.Buffer
+	if err := catalog.install(ctx, root, os.Stderr, &output); err != nil {
+		return err
+	}
+	clips := []string{"clips/" + recordings[0].dir + "-clip/", "clips/" + recordings[2].dir + "-clip/"}
+	files, err := service.ReplayFiles(ctx, root, clips)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(struct {
+		Bindings json.RawMessage   `json:"bindings"`
+		Clips    []string          `json:"clips"`
+		Files    map[string][]byte `json:"files"`
+	}{Bindings: output.Bytes(), Clips: clips, Files: files})
 }

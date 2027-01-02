@@ -49,7 +49,7 @@ export function DatasetBrowser({
   const result = !!item.is_result;
   const datasetName = item.display_name || item.name;
   const capture = item.source === "CAPTURE" && !result;
-  const [dialog, setDialog] = useState<"storage" | "save" | "export">();
+  const [dialog, setDialog] = useState<"storage" | "export">();
   const [editing, setEditing] = useState(false);
   const {
     preview,
@@ -61,6 +61,8 @@ export function DatasetBrowser({
     query,
     setQuery,
     select,
+    stepsOpen,
+    closeSteps,
     changePage,
     jump,
     setJump,
@@ -79,7 +81,7 @@ export function DatasetBrowser({
     editing,
     dialog === "export",
   );
-  /** 未完成的片段独立于已确认草稿，切换前仅询问本次修改。 */
+  /** 切换前仅询问当前时间轴的修改。 */
   function leaveEpisode() {
     if (review.draft.busy) {
       return false;
@@ -94,7 +96,8 @@ export function DatasetBrowser({
     return true;
   }
   const quality = review.quality.value;
-  const singleCapture = capture && preview?.total === 1;
+  const singleCapture =
+    capture && preview?.total === 1 && !sample?.annotations?.length;
 
   return (
     <section
@@ -118,7 +121,7 @@ export function DatasetBrowser({
                   下载 LeRobot
                 </a>
               )}
-              {!editing && review.count === 0 && (
+              {!editing && (
                 <Link
                   className="primary icon-button"
                   href={"/training-api?dataset=" + encodeURIComponent(id)}
@@ -126,27 +129,12 @@ export function DatasetBrowser({
                   发布训练 <ArrowRight size={16} aria-hidden />
                 </Link>
               )}
-              {!editing && review.count > 0 && (
-                <button
-                  className="primary"
-                  type="button"
-                  onClick={() => setDialog("save")}
-                >
-                  <Save size={16} aria-hidden />
-                  保存到当前数据集
-                </button>
-              )}
             </>
           }
         />
         <div className="dataset-summary">
           {review.confirmed && !editing && (
             <span role="status">已保存到七牛云</span>
-          )}
-          {review.count > 0 && (
-            <span className="draft-indicator">
-              草稿 · {review.count} 项未保存
-            </span>
           )}
           <span className="dataset-ready">{statusLabel(item)}</span>
           <span>{result ? "云端结果" : sourceLabel(item.source)}</span>
@@ -235,7 +223,7 @@ export function DatasetBrowser({
               LeRobot 目录时可另行导出。
             </p>
           )}
-          {sample && !editing && !review.count && (
+          {sample && !editing && (
             <button type="button" onClick={() => setDialog("export")}>
               导出 LeRobot 文件
             </button>
@@ -305,28 +293,6 @@ export function DatasetBrowser({
           )}
         </Modal>
       )}
-      {dialog === "save" && review.count > 0 && (
-        <Modal
-          title="保存到当前数据集"
-          description={
-            "待保存 " + review.count + " 项修改，已发布的训练版本保持不变。"
-          }
-          busy={review.draft.busy}
-          onClose={() => setDialog(undefined)}
-          footer={
-            <button
-              className="primary"
-              type="button"
-              disabled={review.draft.busy || !preview}
-              onClick={() => void review.save()}
-            >
-              {review.draft.busy ? "正在保存…" : "确认保存"}
-            </button>
-          }
-        >
-          {review.error && <Feedback kind="error">{review.error}</Feedback>}
-        </Modal>
-      )}
       {loading && <Feedback kind="loading">正在读取样本库…</Feedback>}
       {error && (
         <Feedback
@@ -355,9 +321,9 @@ export function DatasetBrowser({
               selectedID={sample.sample_id}
               query={query}
               onQuery={setQuery}
-              onSelect={(next) => {
-                if (next !== sample.sample_id && leaveEpisode()) {
-                  select(next);
+              onSelect={(next, steps) => {
+                if (next === sample.sample_id || leaveEpisode()) {
+                  select(next, steps);
                 }
               }}
               onPage={(page) => {
@@ -368,6 +334,8 @@ export function DatasetBrowser({
             />
           )}
           <EpisodePreview
+            stepsOpen={stepsOpen}
+            closeSteps={closeSteps}
             datasetName={datasetName}
             initialTime={initialTime}
             onEditing={setEditing}

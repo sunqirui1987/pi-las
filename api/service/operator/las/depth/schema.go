@@ -67,13 +67,13 @@ func projectResult(template string, data json.RawMessage) (json.RawMessage, erro
 			Name string `json:"name"`
 		} `json:"artifacts"`
 	}
-	if json.Unmarshal(data, &report) != nil || len(report.Artifacts) == 0 {
+	if json.Unmarshal(data, &report) != nil || len(report.Artifacts) == 0 || report.Count != nil && *report.Count <= 0 {
 		return nil, invalid
 	}
 	var names []string
 	for _, item := range report.Artifacts {
 		// LAS 按分块返回相对路径，标注只保留文件名，拒绝链接和越级路径。
-		if !fs.ValidPath(item.Name) || item.Name == "." || strings.ContainsAny(item.Name, `\?:#%`) || strings.ContainsFunc(item.Name, unicode.IsControl) {
+		if !validArtifactName(item.Name) {
 			return nil, invalid
 		}
 		names = append(names, path.Base(item.Name))
@@ -97,4 +97,9 @@ func exampleTemplate(raw json.RawMessage) string {
 		return "packed"
 	}
 	return input.Template
+}
+
+// validArtifactName 确保独立任务与工作流对同一产物名称的判断一致。
+func validArtifactName(name string) bool {
+	return fs.ValidPath(name) && name != "." && strings.TrimSpace(path.Base(name)) != "" && !strings.ContainsAny(name, `\?:#%`) && !strings.ContainsFunc(name, unicode.IsControl)
 }

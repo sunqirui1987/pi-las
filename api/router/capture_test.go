@@ -150,6 +150,9 @@ func TestCaptureRecovery(t *testing.T) {
 	requireStatus(t, accountCall(routes, "GET", stale+"0", other, "", ""), 409)
 	page := accountCall(routes, "GET", trajectoryURL+"1", other, "", "")
 	trace := workflowResponse[dataset.Trajectory](t, page, 200)
+	if trace.FirstIndex != 1 || !reflect.DeepEqual(trace.TaskIndices, []int64{0}) || trace.Tasks[0] == "" {
+		t.Fatal("窗口没有按原始帧号解析总任务")
+	}
 	if page.Header().Get("Cache-Control") != "no-store" || len(trace.Features) != 1 || len(trace.Timestamps) != 1 || trace.Timestamps[0] != 1 || trace.Features[0].Values[0][0] != 3 {
 		t.Fatal("单轴测力轨迹与 Parquet 帧不一致")
 	}

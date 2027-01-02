@@ -121,8 +121,7 @@
   }
 }
 .dataset-episode-heading,
-.dataset-timeline > header,
-.dataset-annotations > header {
+.dataset-timeline > header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -179,7 +178,34 @@
   gap: 0.2rem;
 }
 
-.dataset-episodes li button {
+.dataset-episodes li {
+  position: relative;
+  min-width: 0;
+}
+.dataset-episodes li:has(.episode-steps) strong {
+  padding-inline-end: 4.35rem;
+  min-height: 1.45rem;
+}
+.dataset-episodes .episode-steps {
+  position: absolute;
+  top: 0.39rem;
+  right: 0.48rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  font-size: 0.77rem;
+  font-weight: 500;
+  color: var(--accent);
+  min-height: 1.7rem;
+  padding: 0.16rem 0.46rem;
+  background: var(--ground);
+  border: 1px solid var(--border-strong);
+}
+.dataset-episodes .episode-steps:hover {
+  border-color: var(--active);
+  background: var(--soft);
+}
+.dataset-episodes .episode-select {
   display: grid;
   gap: 0.2rem;
   width: 100%;
@@ -201,7 +227,7 @@
   overflow-wrap: anywhere;
 }
 
-.dataset-episodes li button:hover {
+.dataset-episodes .episode-select:hover {
   background: var(--surface-raised);
 }
 .dataset-episodes li button[aria-current="true"] {
@@ -254,8 +280,7 @@
 }
 
 .dataset-episode-heading p,
-.dataset-no-samples p,
-.dataset-annotations p {
+.dataset-no-samples p {
   margin: 0;
   overflow-wrap: anywhere;
 }
@@ -420,7 +445,6 @@
 }
 
 .dataset-transport-time,
-.dataset-timeline-clock,
 .dataset-ticks {
   font-variant-numeric: tabular-nums;
 }
@@ -443,8 +467,7 @@
   font-size: 0.84rem;
 }
 
-.dataset-timeline,
-.dataset-annotations {
+.dataset-timeline {
   min-width: 0;
   display: grid;
   gap: 0.55rem;
@@ -454,15 +477,9 @@
 
 .dataset-timeline {
   grid-area: timeline;
+  container-type: inline-size;
 }
 
-.dataset-timeline-clock {
-  color: var(--accent);
-  font-size: 0.85rem;
-  font-weight: 650;
-}
-
-.dataset-timeline-clock span,
 .dataset-action-time {
   color: var(--muted);
   font-size: 0.76rem;
@@ -478,8 +495,25 @@
   padding: 0;
   border: 0;
   background: transparent;
-  accent-color: var(--accent);
+  appearance: none;
   cursor: pointer;
+  background: linear-gradient(
+      to right,
+      var(--active) var(--episode-progress),
+      var(--border-strong) var(--episode-progress)
+    )
+    center / 100% 0.25rem no-repeat;
+}
+.dataset-timeline-body input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 0.8rem;
+  height: 0.8rem;
+  border-radius: 50%;
+  background: var(--active);
+}
+.dataset-timeline-body input[type="range"]::-moz-range-thumb {
+  border: none;
+  background: var(--active);
 }
 
 .dataset-ticks {
@@ -659,39 +693,80 @@
   font-weight: 650;
 }
 
-.dataset-action-caption {
-  min-width: 0;
-  margin: 0;
-  padding: 0.6rem 0.7rem;
-  border-radius: var(--control-radius);
-  background: var(--surface);
-  font-size: 0.82rem;
-  overflow-wrap: anywhere;
+.dataset-action-list,
+.episode-trajectory {
+  border-block-start: 1px solid var(--border);
 }
-
-.dataset-action-caption strong {
-  margin-inline-end: 0.35rem;
+.dataset-episode-view > .episode-trajectory {
+  margin-top: -0.6rem;
 }
-
-.dataset-action-caption p {
-  margin: 0;
-}
-
-.dataset-action-caption div + p {
-  margin-top: 0.25rem;
-}
-
-.dataset-action-list {
-  font-size: 0.8rem;
-}
-
-.dataset-action-list summary {
-  min-height: 2rem;
-  padding-block: 0.3rem;
-  color: var(--accent);
+.dataset-episode-view .episode-disclosure {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 0.55rem;
+  min-height: 2.85rem;
+  padding: 0.55rem 0.25rem;
+  text-align: left;
+  font-size: 0.88rem;
+  font-weight: 600;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  list-style: none;
   cursor: pointer;
 }
-
+.episode-disclosure::-webkit-details-marker {
+  display: none;
+}
+.dataset-episode-view .episode-disclosure:hover {
+  background: var(--soft);
+}
+.episode-disclosure > svg {
+  flex: none;
+}
+.episode-disclosure > svg:first-child {
+  color: var(--accent);
+}
+.episode-disclosure > svg:last-child {
+  margin-inline-start: auto;
+  color: var(--muted);
+}
+.episode-disclosure[aria-expanded="true"] > svg:last-child,
+.dataset-action-list[open] > summary svg:last-child {
+  transform: rotate(90deg);
+}
+.episode-disclosure > span {
+  font-weight: 400;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.episode-disclosure .action-now {
+  margin-inline-start: auto;
+  overflow-wrap: anywhere;
+  text-align: right;
+  max-width: 60%;
+}
+.action-now strong {
+  font-weight: 500;
+  color: var(--text);
+}
+.episode-disclosure .action-now + svg {
+  margin-inline-start: 0;
+}
+.timeline-source {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1.2rem;
+  font-size: 0.8rem;
+  margin: 0 0.25rem 0.4rem;
+}
+.dataset-action-list {
+  font-size: 0.82rem;
+}
+.dataset-action-list[open] {
+  padding-bottom: 0.6rem;
+}
 .dataset-action-list ol {
   display: grid;
   gap: 0.25rem;
@@ -723,24 +798,11 @@
   color: var(--muted);
 }
 
-.dataset-annotations {
-  grid-area: annotations;
-  border-top: 1px solid var(--border);
-  padding-top: 0.8rem;
-  font-size: 0.83rem;
-}
-
-.dataset-annotations header button {
-  min-height: 2rem;
-  font-size: 0.85rem;
-  padding: 0.35rem 0.8rem;
-}
-.dataset-annotations h3 span {
-  font-size: 0.8rem;
-  font-weight: 400;
+.dataset-camera-picker .depth-toggle {
+  margin-inline-start: auto;
 }
 .dataset-episode-view {
-  grid-template-areas: "heading" "player" "timeline" "annotations";
+  grid-template-areas: "heading" "player" "timeline" "frames";
 }
 
 .dataset-episode-view > .workspace-empty {
@@ -769,9 +831,68 @@
 
 /* 时间轴的查看与编辑共享同一轨道，拖柄和预选范围只在编辑中出现。 */
 .dataset-timeline > header {
-  padding-top: 0.55rem;
-  border-top: 1px solid var(--border);
-  margin-top: 0.35rem;
+  gap: 0.5rem;
+}
+.dataset-transport {
+  flex: 1 1 auto;
+}
+.dataset-timeline .timeline-edit {
+  margin-inline-start: auto;
+}
+.timeline-dialog .dataset-transport {
+  flex-basis: 100%;
+}
+.timeline-save-note {
+  font-size: 0.83rem;
+}
+.dataset-timeline > header :is(button, select) {
+  min-height: 2.25rem;
+  padding-block: 0.32rem;
+}
+@container (max-width: 32rem) {
+  .timeline-edit span {
+    display: none;
+  }
+  .dataset-timeline .timeline-edit {
+    width: 2.1rem;
+    justify-content: center;
+    padding-inline: 0;
+  }
+  .dataset-timeline .dataset-transport button:first-child {
+    font-size: 0;
+    gap: 0;
+  }
+  .dataset-transport select {
+    padding-inline: 0.15rem;
+  }
+}
+@container (max-width: 35rem) {
+  .dataset-timeline > header {
+    gap: 0.35rem;
+  }
+  .dataset-transport button {
+    min-width: 2rem;
+    padding-inline: 0.42rem;
+  }
+  .dataset-transport {
+    gap: 0.25rem;
+  }
+  .dataset-transport-time {
+    font-size: 0.77rem;
+  }
+  .dataset-episode-view .episode-disclosure {
+    flex-wrap: wrap;
+  }
+  .episode-disclosure .action-now {
+    max-width: 100%;
+    order: 1;
+    flex-basis: 100%;
+    text-align: left;
+    padding-inline-start: 1.55rem;
+  }
+  .episode-disclosure .action-now + svg {
+    margin-inline-start: auto;
+  }
 }
 .dataset-timeline > header button,
 .timeline-fields button {
@@ -781,13 +902,9 @@
   min-height: 2rem;
   font-size: 0.84rem;
 }
-.dataset-timeline h3 .muted,
-.draft-indicator {
+.dataset-timeline h3 .muted {
   font-size: 0.8rem;
   font-weight: 400;
-}
-.draft-indicator {
-  color: var(--accent);
 }
 .track-empty {
   display: grid;
@@ -887,8 +1004,9 @@
   width: min(82rem, calc(100% - 2rem));
 }
 .timeline-dialog .dataset-episode-view {
-  grid-template-areas: "player" "timeline";
+  grid-template-areas: "player" "timeline" "frames";
 }
+
 .timeline-dialog .dataset-episode-heading {
   display: none;
 }

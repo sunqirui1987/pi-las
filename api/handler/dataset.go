@@ -60,6 +60,7 @@ type datasetConsole interface {
 	Delete(context.Context, string) error
 	// PreviewDataset 读取录制通道、容器摘要或一页 Episode；已发布结果按固定清单展示，不更新快照。
 	PreviewDataset(context.Context, string, int) (dataset.Preview, error)
+	PreviewDepth(context.Context, string, int, string, string) ([]byte, error)
 	// PreviewTrajectory 按 Episode、索引修订和起始帧读取状态与动作。
 	PreviewTrajectory(context.Context, string, int, string, int) (dataset.Trajectory, error)
 	// PreviewVideo 返回指定机位的限时播放信息或经校验的托管文件。

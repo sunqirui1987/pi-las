@@ -9,14 +9,57 @@ python3 -m deploy.docker.package sunqirui1987/pi-las v1.0.0 > "$work/install.sh"
 cd "$work"
 bash install.sh --install-only
 bash -n pi-las/bin/pi-las
-# 实例只提供八个日常操作，拒绝旧命令、数字和多余参数。
-diff -u <(printf '%s\n' info start restart stop passwd env testdata demo) <(pi-las/bin/pi-las | awk '/^  pi-las / { print $2 }')
+# 实例命令拒绝旧命令、数字和多余参数。
+diff -u <(printf '%s\n' info start restart stop passwd env testdata demo cleandata) <(pi-las/bin/pi-las | awk '/^  pi-las / { print $2 }')
 for action in 2 admin init-admin test_data upgrade backup purge run; do
     if pi-las/bin/pi-las "$action" >/dev/null 2>&1; then
         echo '实例接受了已删除的命令。' >&2
         exit 1
     fi
 done
+# 使用伪终端核对实际生成的命令，Docker 和文件锁均使用替身。
+mkdir fake
+export PATH="$work/fake:$PATH"
+printf '#!/bin/sh\nexit 0\n' > fake/flock
+cat > fake/docker <<'EOF'
+#!/usr/bin/env bash
+set -eu
+echo "$*" >> docker.log
+[[ $* == 'compose run --rm --no-deps admin cleandata --installed' ]] || exit 9
+exit "${CLEAR_STATUS:-0}"
+EOF
+chmod +x fake/flock fake/docker
+python3 - <<'PY'
+import os
+import pty
+import subprocess
+from pathlib import Path
+
+os.chdir("pi-las")
+project = next(x.split("=", 1)[1] for x in Path(".env").read_text().splitlines()
+               if x.startswith("COMPOSE_PROJECT_NAME="))
+config = Path("initial/config.yaml")
+config.write_text("fixture")
+log = Path("docker.log")
+
+def confirm(text, status=0):
+    master, slave = pty.openpty()
+    try:
+        os.write(master, (text + "\n").encode())
+        return subprocess.run(["bin/pi-las", "cleandata"], stdin=slave, timeout=10,
+                              env=dict(os.environ, CLEAR_STATUS=str(status))).returncode
+    finally:
+        os.close(master)
+        os.close(slave)
+
+assert subprocess.run(["bin/pi-las", "cleandata"], input=(project + "\n").encode()).returncode
+assert subprocess.run(["bin/pi-las", "cleandata", "--force"]).returncode
+assert not log.exists() and config.exists()
+assert confirm("cleandata", 1) != 0
+assert confirm("cleandata") == 0
+assert log.read_text().splitlines() == ["compose run --rm --no-deps admin cleandata --installed"] * 2
+assert config.read_text() == "fixture"
+PY
 # 密钥校验仅由安装器的备份和升级流程执行。
 source <(sed -n '/^verify_gateway_keys() {/,/^}/p' install.sh)
 mkdir keys

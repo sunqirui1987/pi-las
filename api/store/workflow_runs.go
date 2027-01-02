@@ -8,6 +8,7 @@ import (
 
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
+	"github.com/sunqirui1987/pi-las/api/service/operatortask"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
 	flowrun "github.com/sunqirui1987/pi-las/api/service/workflow/run"
 	"gorm.io/gorm"
@@ -206,13 +207,43 @@ func (r *WorkflowRunRepository) Get(ctx context.Context, scope flowrun.Scope) (e
 		if callbackErr != nil {
 			return callbackErr
 		}
-		callbackErr = r.readSteps(tx, row.WorkflowRun, &steps)
+		if callbackErr = r.readSteps(tx, row.WorkflowRun, &steps); callbackErr != nil {
+			return callbackErr
+		}
+		callbackErr = readFailedTasks(tx, scope, steps)
 		return callbackErr
 	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return entity.WorkflowRun{}, nil, notFound("run_id")
 	}
 	return row.view(), steps, databaseError("读取工作流回执与步骤", err)
+}
+
+// readFailedTasks 在回执快照内批量读取失败说明，排除独立任务、原始正文和上游编号。
+func readFailedTasks(tx *gorm.DB, scope flowrun.Scope, steps []entity.WorkflowRunStep) error {
+	failed := make(map[string]*entity.WorkflowRunStep)
+	ids := make([]string, 0)
+	for i := range steps {
+		step := &steps[i]
+		if step.Status == "FAILED" && step.TaskID != nil {
+			failed[*step.TaskID] = step
+			ids = append(ids, *step.TaskID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	var tasks []entity.OperatorTask
+	if err := tx.Select("id", "operator_id", "code", "message").
+		Where("workspace_id = ? AND subject = ? AND purpose = ? AND status IN ? AND id IN ?", scope.Workspace, scope.Subject, operatortask.WorkflowTask, []string{"FAILED", "TIMEOUT"}, ids).
+		Find(&tasks).Error; err != nil {
+		return err
+	}
+	for i := range tasks {
+		task := &tasks[i]
+		failed[task.ID].Task = task
+	}
+	return nil
 }
 
 // workflowRunReceipt 保留已结算状态，并标记结果是否仍在共享目录可读。

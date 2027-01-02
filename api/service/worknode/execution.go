@@ -41,8 +41,14 @@ func (s *Service) SubmitStep(ctx context.Context, step entity.WorkflowRunStep, s
 	return task.Metadata.ID, nil
 }
 
+// StepResult 将共享投影与待归档的私有深度回执分开。后者不写入结果正文。
+type StepResult struct {
+	Text        string
+	DepthOutput []byte `json:"-"`
+}
+
 // PollStep 只查询原子任务。nil 表示继续等待，空文本仍然是完整结果。
-func (s *Service) PollStep(ctx context.Context, step entity.WorkflowRunStep, steps []entity.WorkflowRunStep, snapshot operatortask.WorkflowSnapshot, call operatortask.EpisodeCall) (*string, error) {
+func (s *Service) PollStep(ctx context.Context, step entity.WorkflowRunStep, steps []entity.WorkflowRunStep, snapshot operatortask.WorkflowSnapshot, call operatortask.EpisodeCall) (*StepResult, error) {
 	task, err := s.tasks.PollWorkflow(ctx, operatortask.TaskPoll{
 		TaskRef: operatortask.TaskRef{OperatorID: step.OperatorID},
 		ID:      *step.TaskID,
@@ -54,7 +60,15 @@ func (s *Service) PollStep(ctx context.Context, step entity.WorkflowRunStep, ste
 	case stepPending, stepRunning:
 		return nil, nil
 	case stepCompleted:
-		return s.projectStep(step, steps, snapshot, call, task.Data)
+		text, err := s.projectStep(step, steps, snapshot, call, task.Data)
+		if err != nil {
+			return nil, err
+		}
+		value := &StepResult{Text: *text}
+		if step.OperatorID == "las_video_depth" {
+			value.DepthOutput = task.Data
+		}
+		return value, nil
 	default:
 		return nil, domain.Problem(task.Metadata.Code, "", task.Metadata.Message)
 	}

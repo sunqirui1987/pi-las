@@ -4,6 +4,7 @@ import { ContainerPreview } from "./container-preview";
 import { ResourceFeedback } from "../../components/resource-feedback";
 import { EpisodeLibrary } from "./episode-library";
 import { EpisodePreview } from "./episode-preview";
+import "./result-review.css";
 
 /** 数据集详情和画布按同一预览响应选择读取器，选中样本和时间均不写回图。 */
 export function SampleBrowser({ id }: { id: string }) {
@@ -16,6 +17,8 @@ export function SampleBrowser({ id }: { id: string }) {
     query,
     setQuery,
     select,
+    stepsOpen,
+    closeSteps,
     changePage,
   } = useSampleBrowser(id);
   return (
@@ -34,6 +37,8 @@ export function SampleBrowser({ id }: { id: string }) {
             onPage={changePage}
           />
           <EpisodePreview
+            stepsOpen={stepsOpen}
+            closeSteps={closeSteps}
             id={id}
             key={sample.sample_id + ":" + sample.input_revision}
             sample={sample}

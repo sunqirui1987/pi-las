@@ -1,4 +1,4 @@
-/* 单机位与轨迹并排，窄屏和多机位保留播放器宽度。 */
+/* 深度图沿用原帧数据栏，窄屏和多机位保留播放器宽度。 */
 .dataset-media {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -12,9 +12,9 @@
   container-type: inline-size;
   grid-template-columns: minmax(0, 1fr);
 }
-@container (min-width: 42rem) {
+@container (min-width: 36rem) {
   .dataset-media[data-split="true"] {
-    grid-template-columns: minmax(0, 1.45fr) minmax(18rem, 1fr);
+    grid-template-columns: minmax(0, 1.45fr) minmax(14rem, 1fr);
   }
   .dataset-media[data-split="true"] .dataset-video-tile {
     display: grid;
@@ -22,22 +22,21 @@
     grid-template-rows: minmax(0, 1fr);
   }
   .dataset-media[data-split="true"] .dataset-video-stage {
-    aspect-ratio: 4/3;
+    aspect-ratio: 16/9;
     max-height: clamp(15rem, calc(100dvh - 22rem), 33rem);
   }
 }
 .episode-trajectory {
+  grid-area: frames;
   min-width: 0;
   overflow-wrap: anywhere;
-  border: 1px solid var(--border);
-  background: var(--ground);
-  border-radius: var(--card-radius);
-  padding: 0.85rem;
-  font-variant-numeric: tabular-nums;
   font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
 }
-.episode-trajectory > header,
-.episode-trajectory strong,
+.frame-details {
+  padding: 0 0.85rem 0.85rem;
+}
+
 .trajectory-pages,
 .trajectory-range,
 .trajectory-features {
@@ -46,7 +45,6 @@
   flex-wrap: wrap;
   gap: 0.45rem;
 }
-.episode-trajectory > header,
 .trajectory-pages,
 .trajectory-range {
   justify-content: space-between;
@@ -140,4 +138,32 @@
 }
 .trajectory-pages {
   margin-top: 0.5rem;
+}
+.frame-fields {
+  display: grid;
+  margin: 0.65rem 0;
+  gap: 0.38rem;
+  line-height: 1.45;
+}
+.frame-fields:empty {
+  display: none;
+}
+.frame-fields div {
+  display: grid;
+  grid-template-columns: minmax(5rem, 36%) minmax(0, 1fr);
+  gap: 0.55rem;
+}
+.frame-fields dt,
+.frame-index summary {
+  color: var(--muted);
+}
+.frame-fields dd {
+  margin: 0;
+}
+.frame-index summary {
+  cursor: pointer;
+  padding: 0.35rem 0;
+}
+.frame-index[open] {
+  border-bottom: 1px solid var(--border);
 }

@@ -33,7 +33,7 @@ cd pi-las
 
 ## 命令行管理
 
-直接执行 `pi-las` 显示以下八个命令。停止或重启前，请确认在途任务已经结束。
+直接执行 `pi-las` 显示以下命令。停止或重启前，请确认在途任务已经结束。
 
 | 命令 | 作用 |
 | --- | --- |
@@ -43,8 +43,9 @@ cd pi-las
 | `pi-las stop` | 停止 Web、API 和 PostgreSQL，保留数据卷 |
 | `pi-las passwd` | 交互选择创建首位管理员或重设已有管理员邮箱和密码 |
 | `pi-las env` | 以管理员身份同步实例 `.env` 的[平台连接配置](../docs/development.md#从-env-同步平台配置) |
-| `pi-las testdata` | 构建并验证[完整实录](#公开测试数据)，不上传 |
-| `pi-las demo` | 运行实录回放、工作流、训练发布与 ACT 验证，可能计费 |
+| `pi-las testdata` | 补齐七牛[公开实录](#公开测试数据)，回放并登记双路采集 |
+| `pi-las demo` | 运行全部工作流、训练发布与 ACT 验证 |
+| `pi-las cleandata` | 只清空数据集、工作流、算子任务和训练记录 |
 
 `passwd` 的首次创建不会改动已有账号。重设只针对启用的管理员，多位管理员时须填写原邮箱。确认更新后原会话失效。限制服务器和 Docker 的操作权限。
 
@@ -60,6 +61,14 @@ pi-las info
 ```
 
 配置外部 HTTPS 代理后，可在实例的 `.env` 添加 `PILAS_PUBLIC_URL=https://las.example.com` 以显示公网入口。此项只供面板展示，实际代理与原点校验见[自定义端口与 HTTPS](#自定义端口与-https)。
+
+### 清理业务数据
+
+在交互终端执行 `pi-las cleandata`，核对实例目录和项目名，输入 `cleandata` 确认，直接回车取消。多实例部署可用目标目录的 `./bin/pi-las cleandata`。**清空后无法撤销**，按需先做[备份](#更新备份与恢复)。
+
+命令只清理当前工作台的数据集和标注、工作流和运行历史、算子任务、训练记录及这些资源的回执。设备和 ROS 2 采集记录仍可重新登记。账号、会话、API Key、平台连接、算子定义、网关密钥、配置文件和七牛对象均保留。
+
+数据库需要在线。管理容器使用本版 API 镜像，无需停服或重新初始化。存在排队或运行中的相关任务时，命令会中止，待任务结束后再执行。已有部署须同时更新管理命令和 API 镜像。
 
 ## 从源码启动
 
@@ -206,11 +215,11 @@ pi-las demo
 ```
 
 1. `env` 经管理员身份验证同步连接。确认录制授权可列举、查看和新增对象，结果存储只有一个启用根。
-2. `testdata` 下载或复用 `test_data/`，校验发布清单和全部文件，解码双机位，生成本地索引。文件损坏时请移动原目录后重试。
-3. `demo` 重新核验同一批文件，按提示登录并选择录制授权。上传缺失的 72 个文件到授权下的 `test_data/`，同内容复用，同名不同内容时停止。登记 8 个数据集与 11 条内置工作流。
-4. 设备 API 和 ROS 2 DDS 回放两段公开实录，随后运行全部画布及一次采集合并，向已配置的视频模型和 LAS 发送样本与标注，最多分别提交 10 次与 4 次。成功后发布采集、子任务和完整录制三个版本，进行 SDK 回读、导出和 ACT 训练。报告在 `data/e2e/<运行编号>/report.jsonl`，详见[真实链路验收](../docs/development.md#真实链路验收)。
+2. `testdata` 按发布清单核对七牛 72 个实录对象，下载发布包补传缺件，同名不同内容时停止。登记 8 个数据集与 11 条工作流，通过设备 API 和 ROS 2 DDS 回放两段实录，合并登记为 `testdata`。已核实的对象和采集结果可复用。
+3. `demo` 从七牛回读实录，执行 11 条工作流，向配置的视频模型和 LAS 发送样本与标注。核对运行回执和动作主轨后发布采集、子任务和完整录制三个版本。
+4. 通过 SDK 回读，核验 LeRobot 导出一致性并训练 ACT。报告在 `data/e2e/<运行编号>/report.jsonl`，详见[真实链路验收](../docs/development.md#真实链路验收)。
 
-**本地准备数据**可在源码根目录执行 `make testdata`，或[直接下载 ZIP（约 244 MiB）](https://github.com/sunqirui1987/pi-las/releases/download/test-data-v1/pi-las-test-data-v1.zip)并[核对 SHA-256](https://github.com/sunqirui1987/pi-las/releases/download/test-data-v1/pi-las-test-data-v1.zip.sha256)。这两种方式无需账号或存储配置。打开 `test_data/preview.jpg` 可查看四项任务。
+仅需离线查看时，可[直接下载 ZIP（约 244 MiB）](https://github.com/sunqirui1987/pi-las/releases/download/test-data-v1/pi-las-test-data-v1.zip)并[核对 SHA-256](https://github.com/sunqirui1987/pi-las/releases/download/test-data-v1/pi-las-test-data-v1.zip.sha256)。解包后打开 `test_data/preview.jpg` 可查看四项任务。
 
 4 个完整目录各含 8 条双视角录制，另 4 个目录为对应任务截取的 8 秒片段。源数据来自 lsalomme 发布的 [方块入盒](https://huggingface.co/datasets/lsalomme/so101-d1v2-cube-pick-place)、[开耳机盒](https://huggingface.co/datasets/lsalomme/so101-d2v1-case-open)、[放笔](https://huggingface.co/datasets/lsalomme/so101-d3v1-pen-cup) 和 [推盒](https://huggingface.co/datasets/lsalomme/so101-d4v1-push-box)，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。各目录的 `source.json` 记录来源和处理信息，视频已转码，片段与完整录制有重叠。
 

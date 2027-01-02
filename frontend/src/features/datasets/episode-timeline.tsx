@@ -1,17 +1,17 @@
 /** 使用 Episode 相对秒数定位播放和动作分段。 */
 import type { TimelineEditor } from "./use-timeline-editor";
 import { ScanLine, Pencil, Undo2, CloudUpload } from "lucide-react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import type { ActionSegment } from "../../adapters/datasets/datasets";
 import { EpisodeActionTrack } from "./episode-action-track";
 import { clock } from "./episode-time";
 
 /** 时间轴接收以秒为单位的播放位置与录制时长。 */
 type TimelineProps = {
+  controls?: ReactNode;
   segments?: ActionSegment[];
   source?: string;
   editor?: TimelineEditor;
-  changed?: boolean;
   /** 进入当前时间轴的独立编辑会话。 */
   onEdit?: () => void;
   /** 在跳转或结束编辑前暂停。 */
@@ -27,10 +27,10 @@ type TimelineProps = {
 
 /** 在共用刻度下突出动作分段，定位作用于所有已加载的画面。 */
 export function EpisodeTimeline({
+  controls,
   segments,
   source,
   editor,
-  changed,
   onEdit,
   onPause,
   onTrial,
@@ -45,14 +45,16 @@ export function EpisodeTimeline({
   return (
     <section className="dataset-timeline" aria-label="录制时间轴">
       <header>
-        <h3>
-          <ScanLine size={16} aria-hidden />
-          动作时间轴
-          <span className="muted">
-            {segments?.length ?? 0} 段 · {instructions} 段有子任务
-          </span>
-          {changed && <small className="draft-indicator">草稿 · 未保存</small>}
-        </h3>
+        {controls}
+        {editor && (
+          <h3>
+            <ScanLine size={16} aria-hidden />
+            动作时间轴
+            <span className="muted">
+              {segments?.length ?? 0} 段 · {instructions} 段有子任务
+            </span>
+          </h3>
+        )}
         {editor ? (
           <div className="review-row">
             <button
@@ -88,20 +90,25 @@ export function EpisodeTimeline({
           </div>
         ) : (
           onEdit && (
-            <button type="button" onClick={onEdit}>
+            <button
+              className="timeline-edit"
+              type="button"
+              aria-label="编辑时间轴"
+              title="编辑动作时间轴"
+              onClick={onEdit}
+            >
               <Pencil size={14} aria-hidden />
-              编辑
+              <span>编辑时间轴</span>
             </button>
           )
         )}
       </header>
-      {source && (
-        <p className="muted">
+      {editor && source && (
+        <p className="muted timeline-source">
           {source}
-          {!editor?.modified &&
-            instructions === 0 &&
-            onEdit &&
-            "。当前没有子任务指令。需要自动生成时，请在工作流中将「动作时序标注」连接到输出。"}
+          {!editor.modified &&
+            !instructions &&
+            "。当前没有子任务指令，可在下方填写。"}
         </p>
       )}
       {editor && (
@@ -139,6 +146,8 @@ export function EpisodeTimeline({
           ))}
         </div>
         <EpisodeActionTrack
+          source={source}
+          instructions={instructions}
           segments={segments ?? []}
           duration={duration}
           time={time}

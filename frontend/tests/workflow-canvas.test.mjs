@@ -148,6 +148,13 @@ test("工作流失败提示保留诊断编号和未重发语义", () => {
     workflowFailure(code, true),
     /没有自动重发.*MODEL_RESULT_UNKNOWN/,
   );
+  const step = {
+    code: "OPERATOR_FAILED",
+    message: "模型服务达到调用限制（HTTP 429）。",
+  };
+  assert.equal(workflowFailure(step.code, false, step), step.message);
+  assert.match(workflowFailure(step.code, true, step), /429.*OPERATOR_FAILED/);
+  assert.doesNotMatch(workflowFailure("TIMEOUT", false, step), /429/);
   assert.match(workflowFailure("OPERATOR_FAILED"), /模型 ID/);
   assert.match(workflowFailure("STORAGE_UNAVAILABLE"), /录制来源/);
   assert.equal(workflowFailure("OTHER_CODE", true), "OTHER_CODE");

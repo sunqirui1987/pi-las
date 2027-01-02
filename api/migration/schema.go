@@ -20,6 +20,7 @@ func schemaModels() []any {
 		&entity.DatasetFile{},
 		&entity.Dataset{},
 		&entity.OperatorTask{},
+		&entity.DepthPreview{},
 		&entity.Receipt{},
 		&entity.WorkNode{},
 		&entity.WorkNodeVersion{},

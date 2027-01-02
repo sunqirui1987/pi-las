@@ -91,11 +91,8 @@ def platform_settings(values):
     return result
 
 
-def synchronize(values, settings, installed):
-    """只通过匿名管道传递本次凭证，不经命令行参数或子进程环境。"""
-    if not settings:
-        print("未配置平台连接字段，保留工作台设置。")
-        return
+def login_fields(values):
+    """凭证仅交付给本次配置或实录命令，不写入报告。"""
     if "ADMIN_EMAIL" in values:
         email = values["ADMIN_EMAIL"]
         password = values["ADMIN_PASSWORD"]
@@ -106,6 +103,15 @@ def synchronize(values, settings, installed):
         )
         email = input("平台管理员邮箱 > ").strip()
         password = getpass.getpass("管理员密码 > ")
+    return dict(email=email, password=password)
+
+
+def synchronize(values, settings, installed):
+    """只通过匿名管道传递本次凭证，不经命令行参数或子进程环境。"""
+    if not settings:
+        print("未配置平台连接字段，保留工作台设置。")
+        return
+    credentials = login_fields(values)
     command = ["go", "run", "./api/cmd/configure"]
     if installed:
         command = [
@@ -120,7 +126,7 @@ def synchronize(values, settings, installed):
             "-config",
             "/config/config.yaml",
         ]
-    payload = dict(settings, email=email, password=password)
+    payload = dict(settings, **credentials)
     subprocess.run(command, input=json.dumps(payload).encode(), check=True)
     print("已核对平台管理配置", "、".join(settings))
 

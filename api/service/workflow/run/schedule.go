@@ -6,9 +6,12 @@ import (
 	"time"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
+	"github.com/sunqirui1987/pi-las/api/logging"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
+	"github.com/sunqirui1987/pi-las/api/service/dataset"
 	"github.com/sunqirui1987/pi-las/api/service/operatortask"
 	"github.com/sunqirui1987/pi-las/api/service/workflow/artifact"
+	"github.com/sunqirui1987/pi-las/api/service/workflow/graph"
 )
 
 // readyBatch 以节点和录制为调度单位。同一组的窗口和步骤顺序执行，所有分支共用并发预算。
@@ -75,7 +78,16 @@ func (s *Service) advanceBatch(
 			return s.stopIfRejected(ctx, row, &step, err)
 		}
 		if output != nil {
-			return s.completeStep(ctx, row, step, artifact.Group(steps, index), steps, plan.Calls, plan.WorkflowInput, *output)
+			// 预览为附加产物。归档暂时失败时保留已成功的算子回执，首次查看可重试取片。
+			if row.Mode == graph.ModeAll && output.DepthOutput != nil && step.TaskID != nil {
+				archive, cancel := context.WithTimeout(ctx, 20*time.Second)
+				_, err := s.datasets.ArchiveDepth(archive, plan.ResultRoot, dataset.DepthTask{ID: *step.TaskID, Output: output.DepthOutput})
+				cancel()
+				if err != nil {
+					logging.FromContext(ctx).WarnContext(ctx, "workflow.depth_preview_unavailable", "node_id", step.NodeID, "episode", step.Episode)
+				}
+			}
+			return s.completeStep(ctx, row, step, artifact.Group(steps, index), steps, plan.Calls, plan.WorkflowInput, output.Text)
 		}
 	}
 	if failed < 0 && pending >= 0 && len(running) < max(1, plan.Parallelism) {
