@@ -15,7 +15,7 @@ from rosidl_runtime_py.utilities import get_message
 
 
 def emit(capture_id, **event):
-    """管道背压传递给订阅线程，禁止在内存中无限积压。"""
+    """每个事件独占一行，由网关限量缓冲并按序提交。"""
     print(json.dumps(dict(capture_id=capture_id, **event)), flush=True)
 
 

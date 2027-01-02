@@ -3,6 +3,7 @@ package ros2
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	_ "embed"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"sync/atomic"
 	"time"
 )
 
@@ -43,7 +45,7 @@ func (p *Process) command(ctx context.Context, id string) *exec.Cmd {
 	return cmd
 }
 
-// Run 将单条事件交给网关同步确认，独立续租可在没有消息时通知子进程排空退出。
+// Run 持续读取订阅事件，按原顺序交给网关确认，独立续租可在没有消息时通知子进程排空退出。
 func (p *Process) Run(ctx context.Context, id string, plan []byte, refresh func(context.Context) (bool, error), accept func(context.Context, []byte) error) (string, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -81,6 +83,9 @@ func (p *Process) Run(ctx context.Context, id string, plan []byte, refresh func(
 	cancel()
 	if err := <-done; err != nil {
 		return "INTERRUPTED", err
+	}
+	if errors.Is(readErr, errBacklog) {
+		return "RECEIVER_BACKLOG", readErr
 	}
 	if readErr != nil {
 		return "REJECTED", readErr
@@ -132,14 +137,50 @@ func monitor(ctx context.Context, input io.WriteCloser, refresh func(context.Con
 	}
 }
 
-// readEvents 每行最多容纳一片转义后的 JSON，避免损坏的输出无限占用内存。
-func readEvents(ctx context.Context, output io.Reader, accept func(context.Context, []byte) error) error {
-	scanner := bufio.NewScanner(output)
-	scanner.Buffer(make([]byte, 65536), 16<<20)
-	for scanner.Scan() {
-		if err := accept(ctx, scanner.Bytes()); err != nil {
-			return err
+var errBacklog = errors.New("ROS 2 接收缓冲已满")
+
+// readEvents 把管道读取与云端存储分开。分片仍逐条提交，finish 不能越过在途写入。
+// 每个接收器限制事件数和总字节，超限即中止，避免订阅阻塞后把截断的数据封存为成功。
+func readEvents(ctx context.Context, output io.ReadCloser, accept func(context.Context, []byte) error) error {
+	ctx, abort := context.WithCancelCause(ctx)
+	defer abort(nil)
+	events := make(chan []byte, 128)
+	var pending atomic.Int64
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer close(events)
+		scanner := bufio.NewScanner(output)
+		scanner.Buffer(make([]byte, 65536), 16<<20)
+		for scanner.Scan() {
+			data := scanner.Bytes()
+			if pending.Add(int64(len(data))) > 32<<20 {
+				abort(errBacklog)
+				return
+			}
+			select {
+			case events <- bytes.Clone(data):
+			default:
+				abort(errBacklog)
+				return
+			}
 		}
+		if err := scanner.Err(); err != nil {
+			abort(err)
+		}
+	}()
+	for data := range events {
+		if ctx.Err() != nil {
+			break
+		}
+		if err := accept(ctx, data); err != nil {
+			abort(err)
+			// 读取端可能仍在等待下一行。关闭管道后等它结束，再由 Run 回收进程。
+			output.Close()
+			break
+		}
+		pending.Add(-int64(len(data)))
 	}
-	return scanner.Err()
+	<-done
+	return context.Cause(ctx)
 }

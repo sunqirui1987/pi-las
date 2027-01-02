@@ -4,8 +4,10 @@ package ros2
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -99,5 +101,53 @@ esac
 				t.Fatalf("退出原因 %s，错误 %v", reason, err)
 			}
 		})
+	}
+}
+
+// TestReadEventsDrainsDuringUpload 模拟云端写入阻塞，订阅进程仍能写完后续分片与停止事件。
+func TestReadEventsDrainsDuringUpload(t *testing.T) {
+	out, writer := io.Pipe()
+	defer out.Close()
+	written := make(chan struct{})
+	go func() {
+		defer writer.Close()
+		for _, event := range []string{"first", "second", "finish"} {
+			if _, err := io.WriteString(writer, event+"\n"); err != nil {
+				return
+			}
+		}
+		close(written)
+	}()
+	var got []string
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	err := readEvents(ctx, out, func(ctx context.Context, data []byte) error {
+		select {
+		case <-written:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		got = append(got, string(data))
+		return nil
+	})
+	if err != nil || strings.Join(got, ",") != "first,second,finish" {
+		t.Fatalf("事件顺序 %v，错误 %v", got, err)
+	}
+}
+
+// TestReadEventsBacklog 缓冲用尽后立即取消阻塞中的写入，绝不提交尾部清单。
+func TestReadEventsBacklog(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	out := io.NopCloser(strings.NewReader(strings.Repeat("part\n", 140) + "finish\n"))
+	err := readEvents(ctx, out, func(ctx context.Context, data []byte) error {
+		if string(data) == "finish" {
+			t.Fatal("超限后提交了结束事件")
+		}
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	if !errors.Is(err, errBacklog) {
+		t.Fatalf("缓冲超限未中止: %v", err)
 	}
 }

@@ -157,7 +157,7 @@ func (r *Receiver) receive(ctx context.Context, row entity.Capture) (string, err
 		return "REJECTED", err
 	}
 	ctx = auth.WithIdentity(ctx, auth.Identity{Kind: auth.Device, Subject: row.ID, WorkspaceID: row.WorkspaceID})
-	ctx, cancel := context.WithTimeout(ctx, time.Duration(request.Seconds+150)*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(request.Seconds+450)*time.Second)
 	defer cancel()
 	sealed := false
 	refresh := func(ctx context.Context) (bool, error) {

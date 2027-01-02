@@ -34,6 +34,8 @@ function failureMessage(reason?: string) {
       return "至少一个话题没有消息，请检查发布器、域编号、话题类型和 DDS 网络。";
     case "SOURCE_CLOCK":
       return "DDS 发布时间无效或倒退，请同步发布设备与网关时钟后重新采集。";
+    case "RECEIVER_BACKLOG":
+      return "接收缓冲已满，请检查存储上传速度或降低图像码率后重新录制。";
     case "MESSAGE_GAP":
       return "DDS 发布序号不连续，请确认每个话题只有一个发布器，检查网络和接收负载后重新录制。";
     case "MESSAGE_SIZE":

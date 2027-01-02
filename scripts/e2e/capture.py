@@ -149,7 +149,7 @@ def upload(api, token, namespace, data, report):
     report("设备接收", capture=rid)
 
     def send(op, **fields):
-        """用本轮临时凭证访问指定录制。"""
+        """用工作台 API Key 访问指定录制。"""
         return api.call(
             "/v1/captures/" + rid,
             dict(op=op, capture_id=rid, **fields),
@@ -256,6 +256,6 @@ def record(api, namespace, data, report):
     finally:
         if current()["state"] == "RECEIVING":
             api.call(f"{CAPTURES}/{rid}/receiver", {"action": "stop"})
-    result = poll(current, "state", {"RECEIVING", "STOPPING"}, "SEALED", 180)
+    result = poll(current, "state", {"RECEIVING", "STOPPING"}, "SEALED", 540)
     require(result["parts"] >= 4 and result["bytes"] > 0, "ROS 2 接收为空")
     return register(api, rid, name, report)
