@@ -7,6 +7,7 @@ import "github.com/sunqirui1987/pi-las/api/model/entity"
 func schemaModels() []any {
 	return []any{
 		&entity.User{},
+		&entity.AuthKey{},
 		&entity.Capture{},
 		&entity.CapturePart{},
 		&entity.CaptureFile{},

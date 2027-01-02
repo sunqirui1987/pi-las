@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 )
 
@@ -34,7 +35,7 @@ type Repository interface {
 	IssueSession(ctx context.Context, userID string, verifiedHash []byte, digest string, expiresAt time.Time) error
 	// SessionUser 按摘要读取当前未过期会话的启用账号，不返回密码摘要。
 	SessionUser(context.Context, string, time.Time) (entity.User, error)
-	// RevokeSession 只撤销匹配摘要的会话，旧 Cookie 的退出不影响较新的登录。
+	// RevokeSession 只撤销匹配摘要的会话，其他登录继续有效。
 	RevokeSession(context.Context, string) error
 	// ListUsers 读取平台成员管理所需的非凭证资料。
 	ListUsers(context.Context) ([]entity.User, error)
@@ -66,6 +67,7 @@ type Profile struct {
 type AccountService struct {
 	repository    Repository
 	passwordSlots chan struct{}
+	signer        *auth.JWT
 }
 
 // NewAccountService 装配账号服务，不创建默认用户。
@@ -75,6 +77,13 @@ func NewAccountService(repository Repository) *AccountService {
 		repository:    repository,
 		passwordSlots: make(chan struct{}, parallelPasswordChecks),
 	}
+}
+
+// NewLoginService 仅由网关注入实例密钥，普通导入和配置命令不签发凭证。
+func NewLoginService(repository Repository, root [32]byte) *AccountService {
+	service := NewAccountService(repository)
+	service.signer = auth.NewJWT(root, auth.ConsoleAudience)
+	return service
 }
 
 // profile 投影公开字段，避免直接把数据库记录交给 Handler。

@@ -8,7 +8,6 @@ import { useState, type FormEvent } from "react";
 import {
   issueToken,
   displayTokens,
-  restoreToken,
   type DisplayToken,
   revokeToken,
 } from "../../adapters/tokens/tokens";
@@ -23,14 +22,7 @@ import { useResource } from "../shared/use-resource";
 import { field, useTask } from "../shared/use-task";
 
 /** 完整值只在当前管理页渲染，复制失败时保留手动选择。 */
-function KeyValue({
-  token,
-  restore,
-}: {
-  token: DisplayToken;
-  /** 仅允许管理员为缺失密文的凭证补存。 */
-  restore: () => void;
-}) {
+function KeyValue({ token }: { token: DisplayToken }) {
   const [hidden, setHidden] = useState(false);
   const [copied, setCopied] = useState("");
   /** 操作系统剪贴板由用户明确触发，不把明文写入浏览器存储。 */
@@ -68,17 +60,6 @@ function KeyValue({
       </div>
     );
   }
-  if (token.state === "missing") {
-    return (
-      <div className="key-value">
-        <span className="muted">旧 Key · 需核验</span>
-        <button aria-haspopup="dialog" onClick={restore}>
-          <Eye size={14} aria-hidden />
-          显示
-        </button>
-      </div>
-    );
-  }
   return (
     <span className="muted">
       {token.state === "unavailable"
@@ -93,7 +74,6 @@ export function ApiKeys() {
   const canRevoke = useAccount().role === "platform_admin";
   const tokens = useResource(displayTokens);
   const task = useTask();
-  const [restoring, setRestoring] = useState<DisplayToken>();
   const [issuing, setIssuing] = useState(false);
   const [secret, setSecret] = useState("");
   const [revoking, setRevoking] = useState<{ id: string; name: string }>();
@@ -101,7 +81,6 @@ export function ApiKeys() {
   /** 打开独立的创建表单，不会更改或删除正在使用的 Key。 */
   function openIssue() {
     task.clearError();
-    setRestoring(undefined);
     setIssuing(true);
   }
 
@@ -109,20 +88,6 @@ export function ApiKeys() {
   function closeIssue() {
     setSecret("");
     setIssuing(false);
-  }
-
-  /** 提交已有 Key 供服务端比对摘要，失败时不切换当前凭证。 */
-  function restore(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!restoring) {
-      return;
-    }
-    const data = new FormData(event.currentTarget);
-    void task.run(async () => {
-      await restoreToken(restoring.id, field(data, "secret").trim());
-      setRestoring(undefined);
-      tokens.retry();
-    });
   }
 
   /** 签发后立即展示，同时刷新管理列表。 */
@@ -140,7 +105,7 @@ export function ApiKeys() {
     <>
       <PageHeading
         title="API Keys"
-        description="工作台通用凭证。设备上传、算子调用和训练取数统一使用 API Key。"
+        description="每个 API Key 都是独立的程序访问 JWT，有效期 90 天，可调用设备上传、算子和训练取数等全部客户 API。"
         action={
           <button
             className="primary"
@@ -172,6 +137,7 @@ export function ApiKeys() {
                       <th>名称</th>
                       <th>API Key</th>
                       <th>创建时间</th>
+                      <th>到期时间</th>
                       {canRevoke && <th>操作</th>}
                     </tr>
                   </thead>
@@ -185,15 +151,10 @@ export function ApiKeys() {
                           </small>
                         </td>
                         <td>
-                          <KeyValue
-                            token={token}
-                            restore={() => {
-                              task.clearError();
-                              setRestoring(token);
-                            }}
-                          />
+                          <KeyValue token={token} />
                         </td>
                         <td>{recordingTime(token.created_at)}</td>
+                        <td>{recordingTime(token.expires_at)}</td>
                         {canRevoke && (
                           <td>
                             <button
@@ -259,58 +220,6 @@ export function ApiKeys() {
               </div>
             </form>
           )}
-        </Modal>
-      )}
-      {canRevoke && restoring && (
-        <Modal
-          title="显示 API Key"
-          description={
-            "「" +
-            restoring.name +
-            "」创建时只保存了摘要，无法直接显示。粘贴原 Key 并核验一次，之后即可查看和复制。"
-          }
-          busy={task.busy}
-          onClose={() => setRestoring(undefined)}
-        >
-          <form onSubmit={restore} className="modal-form">
-            <label>
-              原 API Key
-              <input
-                data-initial-focus
-                name="secret"
-                type="password"
-                spellCheck={false}
-                autoComplete="off"
-                required
-                maxLength={1024}
-              />
-            </label>
-            {task.error && <Feedback kind="error">{task.error}</Feedback>}
-            <p className="muted">
-              找不到原值？
-              <button
-                className="key-new"
-                type="button"
-                disabled={task.busy}
-                onClick={openIssue}
-              >
-                生成新 Key
-              </button>
-              ，原 Key 仍然有效。
-            </p>
-            <div className="modal-actions">
-              <button
-                type="button"
-                disabled={task.busy}
-                onClick={() => setRestoring(undefined)}
-              >
-                取消
-              </button>
-              <button className="primary" disabled={task.busy}>
-                核验并显示
-              </button>
-            </div>
-          </form>
         </Modal>
       )}
       {canRevoke && revoking && (

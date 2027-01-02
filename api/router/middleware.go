@@ -17,7 +17,7 @@ import (
 // clientIdentity 只从唯一 Authorization 请求头绑定客户令牌身份。
 func clientIdentity(authenticator *auth.ClientAuthenticator, next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		identity, err := authenticator.Authenticate(r.Context(), bearerToken(r))
+		identity, err := authenticator.Authenticate(r.Context(), handler.BearerToken(r))
 		if err != nil {
 			var problem *domain.Error
 			if errors.As(err, &problem) && problem.Code == "UNAUTHENTICATED" {
@@ -63,19 +63,6 @@ func consoleOrigin(origin string, next http.HandlerFunc) http.Handler {
 		}
 		next(w, r)
 	})
-}
-
-// bearerToken 拒绝重复或格式无效的客户凭证头。
-func bearerToken(r *http.Request) string {
-	values := r.Header.Values("Authorization")
-	if len(values) != 1 {
-		return ""
-	}
-	parts := strings.Fields(values[0])
-	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
-		return ""
-	}
-	return parts[1]
 }
 
 // allowedConsoleOrigin 检查浏览器的同源信号和 Next.js 以原始 Host 覆写的转发主机。

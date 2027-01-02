@@ -43,19 +43,6 @@ func (h *ClientTokenHandler) Display(w http.ResponseWriter, r *http.Request) {
 	respondResult(w, http.StatusOK, items, err)
 }
 
-// Restore 核验旧 Key，明文不进入日志与幂等回执。
-func (h *ClientTokenHandler) Restore(w http.ResponseWriter, r *http.Request) {
-	var form struct {
-		Secret string `json:"secret"`
-	}
-	if err := ReadFormLimit(w, r, &form, 2048); err != nil {
-		Error(w, err)
-		return
-	}
-	err := h.service.Restore(r.Context(), r.PathValue("id"), form.Secret)
-	respondResult(w, http.StatusNoContent, nil, err)
-}
-
 // Revoke 撤销工作台的指定令牌。
 func (h *ClientTokenHandler) Revoke(w http.ResponseWriter, r *http.Request) {
 	err := h.service.Revoke(r.Context(), r.PathValue("id"))

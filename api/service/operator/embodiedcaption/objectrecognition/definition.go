@@ -49,7 +49,7 @@ func Definition() operator.TaskDefinition {
 		TaskExecution: operator.TaskExecution{
 			Dependency: operator.Dependency{
 				Connection:     operator.ModelConnection,
-				ConfigRevision: embodiedcaption.PolicyRevision + "-fixed-camera",
+				ConfigRevision: embodiedcaption.PolicyRevision + "-fixed-camera-zh-v1",
 			},
 			ModelField:   "model_name",
 			EpisodeVideo: true,

@@ -15,7 +15,7 @@ export function clock(seconds: number, precise = false) {
 
 /** 优先使用常见相机的中文名；未知机位显示实际名称。 */
 export function cameraLabel(key: string) {
-  const name = key.replace(/^observation.images./, "");
+  const name = key.replace(/^observation\.images\./, "");
   switch (name) {
     case "front":
       return "前置相机";

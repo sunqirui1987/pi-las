@@ -233,22 +233,27 @@ func (m *acceptanceCloud) RoundTrip(r *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	prompt := string(data)
+	// 用最后的返回模板识别场景，避免上游上下文或开头的描述影响模拟分派。
+	_, format, ok := strings.Cut(prompt, "【输出格式】")
+	if !ok {
+		return nil, errors.New("标注请求缺少输出格式")
+	}
 	var text string
 	switch {
-	case strings.Contains(prompt, "你负责标注视频中的交互物品"):
+	case strings.Contains(format, `\"objects\":`):
 		text = `{"objects":[]}`
-	case strings.Contains(prompt, "你负责标注视频中的操作时序"):
+	case strings.Contains(format, `\"task_description\":`):
 		// 串联画布逐条传递物品结果，并行画布的动作请求应保持独立。
 		if strings.Contains(prompt, "物品信息或动作词表：") {
 			m.motionHints++
 		}
 		text = `{"task_description":"自动化动作样例","segments":[{"start":0,"end":1,"skill":"Pick","description":"拿起物品","subtask":"拿起蓝色方块"}]}`
-	case strings.Contains(prompt, "你负责从视频定位候选"):
+	case strings.Contains(format, `\"segments\":`):
 		if strings.Contains(prompt, "自动化动作样例") {
 			m.sopHints++
 		}
 		text = `{"segments":[]}`
-	case strings.Contains(prompt, "你是具身数据质检员"):
+	case strings.Contains(format, `\"reviews\":`):
 		if !strings.Contains(prompt, "拿起蓝色方块") {
 			return nil, errors.New("质检请求未包含上游子任务指令")
 		}

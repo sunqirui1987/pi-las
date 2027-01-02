@@ -63,7 +63,7 @@ def source_segments(items, duration):
         if result:
             result[-1]["end"] = t
         result.append(
-            dict(start=t, end=duration, skill="子任务", subtask=item["content"])
+            dict(start=t, end=duration, skill="", subtask=item["content"])
         )
     return result
 

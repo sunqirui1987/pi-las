@@ -133,6 +133,8 @@ func TestManualSubtask(t *testing.T) {
 		valid     bool
 	}{
 		{valid, "rev", false, true},
+		{`{"task_description":"","segments":[{"start":0,"end":1,"skill":"","subtask":"抓杯子"}]}`, "rev", false, true},
+		{`{"task_description":"","segments":[{"start":0,"end":1,"skill":"","description":"动作"}]}`, "rev", false, false},
 		{valid, "", false, false},
 		{valid, "rev", true, false},
 		{strings.Replace(valid, "抓杯子", `抓\u0000杯子`, 1), "rev", false, false},

@@ -56,7 +56,7 @@ def instance_url():
 
 
 class Gateway:
-    """控制台 Cookie 和客户 Bearer 使用不同的连接。"""
+    """控制台 AuthKey 和客户 API Key 使用不同的连接。"""
 
     def __init__(self, *, installed=False):
         """禁止从代理配置或本地认证文件自动添加凭证。"""
@@ -68,6 +68,7 @@ class Gateway:
         self.device.trust_env = False
         self.console.headers["Origin"] = self.url
         self._admin = None
+        self._key = None
 
     def health(self):
         """本机控制台必须能转发健康检查。"""
@@ -93,6 +94,8 @@ class Gateway:
         else:
             require(path.startswith("/internal/"), "控制台请求路径错误")
         for attempt in range(2):
+            if client is self.console and self._key and path != "/internal/auth/login":
+                headers = {**headers, "Authorization": "Bearer " + self._key}
             response = client.request(
                 verb,
                 self.url + path,
@@ -121,15 +124,28 @@ class Gateway:
                 f"{verb} {path} 返回 HTTP {response.status_code}，错误 {error}"
             )
 
+    def _sign_in(self, credentials):
+        """每次登录领取独立 AuthKey，凭证仅保存在当前进程。"""
+        self._key = None
+        profile = self.call("/internal/auth/login", credentials)
+        key = profile.pop("auth_key", None)
+        require(
+            isinstance(key, str)
+            and re.fullmatch(r"[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+){2}", key),
+            "登录未返回 AuthKey，请更新并重启工作台",
+        )
+        self._key = key
+        return profile
+
     def _renew_session(self):
         """只接受本轮原管理员，失败时禁止用其他身份继续业务和清理。"""
         user_id, credentials = self._admin
         self._admin = None
         print(
-            "控制台会话已失效，正在重新验证管理员。请避免用同一账号同时登录。",
+            "登录凭证已失效，正在重新验证管理员。",
             file=sys.stderr,
         )
-        profile = self.call("/internal/auth/login", credentials)
+        profile = self._sign_in(credentials)
         require(
             profile["id"] == user_id and profile["role"] == "platform_admin",
             "管理员身份已变化，已停止执行",
@@ -144,7 +160,7 @@ class Gateway:
                 email=input("平台管理员邮箱 > ").strip(),
                 password=getpass.getpass("管理员密码 > "),
             )
-        profile = self.call("/internal/auth/login", credentials)
+        profile = self._sign_in(credentials)
         try:
             require(profile["role"] == "platform_admin", "需要平台管理员权限")
             self._admin = profile["id"], credentials
@@ -159,8 +175,26 @@ class Gateway:
                     raise
                 print("退出管理员会话失败，请核对登录状态。", file=sys.stderr)
             finally:
+                self._key = None
                 self.console.close()
                 self.device.close()
+
+    @contextmanager
+    def capture_token(self, name):
+        """优先按名称复用采集 Key，其次选可读取的工作台 Key，只清理本轮新建项。"""
+        keys = self.call("/internal/tokens")
+        for item in sorted(keys, key=lambda k: k["name"] not in (name, "testdata")):
+            key_id = item["id"]
+            rows = self.call(f"/internal/tokens/{key_id}/display", {})
+            if not rows:
+                continue
+            require(len(rows) == 1 and rows[0]["id"] == key_id, "采集 Key 编号不匹配")
+            key = rows[0]
+            if key["state"] == "visible" and key.get("secret"):
+                yield key
+                return
+        with self.token(name) as key:
+            yield key
 
     @contextmanager
     def token(self, name):

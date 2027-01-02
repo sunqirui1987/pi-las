@@ -102,7 +102,7 @@ func TestDeleteWorkflow(t *testing.T) {
 	requireStatus(t, accountCall(logged, http.MethodGet, path, other, "", ""), http.StatusNotFound)
 	requireStatus(t, accountCall(logged, http.MethodDelete, path, other, consoleOrigin, ""), http.StatusNotFound)
 
-	if strings.Contains(logs.String(), name) || strings.Contains(logs.String(), other.Value) || strings.Contains(logs.String(), consoleToken) {
+	if strings.Contains(logs.String(), name) || strings.Contains(logs.String(), other) || strings.Contains(logs.String(), consoleToken) {
 		t.Fatal("删除流程日志包含名称或会话凭证")
 	}
 	requestID := deleted.Header().Get(handler.RequestIDHeader)

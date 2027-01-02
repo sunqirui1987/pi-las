@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   getDatasetVideo,
+  getDepthVideo,
   type PreviewSample,
 } from "../../adapters/datasets/datasets";
 import { ApiError } from "../../adapters/shared/http";
@@ -22,6 +23,7 @@ export function useDatasetVideo(
   id: string,
   sample: PreviewSample,
   cameraKey: string,
+  depth = false,
 ) {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<VideoState>({});
@@ -37,7 +39,7 @@ export function useDatasetVideo(
     /** 首次加载立即展示。续签保留新地址，只在旧地址失效时换源。 */
     async function load(renewing: boolean) {
       try {
-        const source = await getDatasetVideo(
+        const source = await (depth ? getDepthVideo : getDatasetVideo)(
           id,
           sample,
           cameraKey,
@@ -102,7 +104,7 @@ export function useDatasetVideo(
         URL.revokeObjectURL(blobURL);
       }
     };
-  }, [id, sample, cameraKey, attempt]);
+  }, [id, sample, cameraKey, attempt, depth]);
 
   /** 手动重试时重新校验工作台权限和来源。 */
   function retry() {
@@ -130,7 +132,11 @@ export function useDatasetVideo(
       }
       return;
     }
-    setState({ error: "浏览器无法播放此视频，请重新加载。" });
+    setState({
+      error: depth
+        ? "深度画面暂时无法加载，原产物可能已过期。"
+        : "浏览器无法播放此视频，请重新加载。",
+    });
   }
 
   /** 新地址读到元数据后允许下一轮过期恢复。 */

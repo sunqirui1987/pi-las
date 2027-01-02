@@ -6,6 +6,7 @@ export type Token = {
   id: string;
   name: string;
   created_at: string;
+  expires_at: string;
 };
 
 const tokenPath = "/internal/tokens";
@@ -17,7 +18,7 @@ export function listTokens(signal: AbortSignal) {
 
 /** 仅供凭证管理和已关联版本的调用示例展示，业务选择器只能读取 Token。 */
 export type DisplayToken = Token & {
-  state: "visible" | "private" | "missing" | "unavailable";
+  state: "visible" | "private" | "unavailable";
   secret?: string;
 };
 
@@ -39,14 +40,6 @@ export async function displayBoundToken(id: string, signal: AbortSignal) {
     throw new Error("关联的 API Key 已失效，请检查关联。");
   }
   return items[0];
-}
-
-/** 管理员验证旧原值并加密保存，不能替换或重新签发。 */
-export function restoreToken(id: string, secret: string) {
-  return requestWithoutBody(
-    "/internal/admin/tokens/" + encodeURIComponent(id) + "/secret",
-    jsonBody("PUT", { secret }),
-  );
 }
 
 /** 签发客户令牌。 */

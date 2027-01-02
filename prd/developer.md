@@ -17,7 +17,7 @@
 
 ## 统一 API Key
 
-在「通用 → API Keys」创建 Key。创建人和平台管理员可查看完整值。设备使用创建录制时关联的 Key，训练机使用发布页关联的 Key，算子提交和查询必须使用同一把 Key。
+在「通用 → API Keys」创建程序访问令牌。每把 API Key 都使用 JWT 格式，有效期为 90 天，能调用所有客户 API。请在到期前创建新 Key 并更新程序与资源关联。工作台登录令牌仅用于内部接口，网页退出不影响程序。旧版 API Key 已停用。创建人和平台管理员可查看完整值。设备使用创建录制时关联的 Key，训练机使用发布页关联的 Key，算子提交和查询必须使用同一把 Key。
 
 将 `PILAS_BASE_URL` 设为可访问的工作台根地址，不带 `/v1` 或末尾斜杠。Docker 本机默认 `http://127.0.0.1:13000`，远程使用 HTTPS。通过密钥管理工具注入 `PILAS_API_KEY`。分享调用示例前，在工作台选择「改用环境变量」。
 
@@ -181,7 +181,7 @@ Request 列给出提交时的 `data`。视频标注和质检示例的 `model_nam
 在「发布训练 → 调用数据集」关联 Key，将发布编号设置为 `PILAS_PLAN`。训练机使用 Python 3.10+，安装工作台提供的 SDK。
 
 ```sh
-python -m pip install "pilas-dataset[video] @ $PILAS_BASE_URL/sdk/pilas_dataset-0.5.0-py3-none-any.whl"
+python -m pip install "pilas-dataset[video] @ $PILAS_BASE_URL/sdk/pilas_dataset-0.6.0-py3-none-any.whl"
 ```
 
 ```python
@@ -219,7 +219,7 @@ for episode in plan.episodes("train"):
 | HTTP | 处理方式 |
 | --- | --- |
 | `400`、`422` | 按 `field` 和 `message` 修正请求。`field` 仅在能定位字段时返回 |
-| `401` | 检查 Bearer Key 是否有效或已撤销 |
+| `401` | 检查程序 API Key 是否过期、已撤销或误用了登录 JWT |
 | `403`、`404` | 检查资源授权、外发路径、关联 Key 和编号。查询任务需使用原调用者身份 |
 | `409` | 按 `code` 区分幂等冲突、缺片和来源修订变化。缺片先查询进度，来源变化需重新预检 |
 | `5xx` | 保存 `request_id` 便于排查。结合 `retryable` 和操作类型决定是否退避重试 |

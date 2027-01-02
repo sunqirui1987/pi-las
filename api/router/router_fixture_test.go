@@ -47,10 +47,28 @@ const (
 	greetingTask  = greeting.ID
 	consoleOrigin = "https://console.example.test"
 	testKodoKey   = "0123456789abcdef0123456789abcdef"
-	consoleToken  = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	publicToken   = "pi_client_test-client-credential-not-for-production"
-	otherToken    = "pi_client_test-other-workspace-credential-not-for-production"
 )
+
+var (
+	publicToken  = fixtureClientJWT("client")
+	otherToken   = fixtureClientJWT("other")
+	consoleToken = fixtureAuthKey("alpha")
+)
+
+func fixtureClientJWT(id string) string { return fixtureJWT(id, auth.ClientAudience) }
+
+// fixtureAuthKey 只供隔离测试库预置账号登录，测试签名密钥与生产实例无关。
+func fixtureAuthKey(id string) string {
+	return fixtureJWT(id, auth.ConsoleAudience)
+}
+
+func fixtureJWT(id, audience string) string {
+	token, err := auth.NewJWT([32]byte([]byte(testKodoKey)), audience).Issue(id, time.Now().Add(time.Hour))
+	if err != nil {
+		panic(err)
+	}
+	return token
+}
 
 // newMemberTestDatabase 开启独立测试库，供路由测试核对数据库中的历史引用。
 func newMemberTestDatabase(t *testing.T) *gorm.DB {
@@ -62,11 +80,14 @@ func newMemberTestDatabase(t *testing.T) *gorm.DB {
 	key := digest(consoleToken)
 	expires := time.Now().Add(time.Hour)
 	users := []entity.User{
-		{ID: "alpha", Email: "alpha@example.test", Name: "Alpha", Role: account.Member, PasswordHash: []byte("not-used"), AuthKey: &key, AuthExpiresAt: &expires},
+		{ID: "alpha", Email: "alpha@example.test", Name: "Alpha", Role: account.Member, PasswordHash: []byte("not-used")},
 		{ID: "beta", Email: "beta@example.test", Name: "Beta", Role: account.Member, PasswordHash: []byte("not-used")},
 	}
 	if err := db.WithContext(t.Context()).Create(&users).Error; err != nil {
 		t.Fatal("无法创建测试账号")
+	}
+	if err := db.Create(&entity.AuthKey{UserID: "alpha", Digest: key, ExpiresAt: expires}).Error; err != nil {
+		t.Fatal(err)
 	}
 	seedTokens(t, db)
 	return db
@@ -76,8 +97,8 @@ func newMemberTestDatabase(t *testing.T) *gorm.DB {
 func seedTokens(t *testing.T, db *gorm.DB) {
 	t.Helper()
 	tokens := []entity.ClientToken{
-		{ID: "client", Name: "Client", Digest: digest(publicToken), WorkspaceID: domain.WorkspaceID},
-		{ID: "other", Name: "Other", Digest: digest(otherToken), WorkspaceID: "beta"},
+		{ID: "client", Name: "Client", ExpiresAt: time.Now().Add(time.Hour), Digest: digest(publicToken), WorkspaceID: domain.WorkspaceID},
+		{ID: "other", Name: "Other", ExpiresAt: time.Now().Add(time.Hour), Digest: digest(otherToken), WorkspaceID: "beta"},
 	}
 	if err := db.WithContext(t.Context()).Create(&tokens).Error; err != nil {
 		t.Fatal("无法登记测试令牌")
@@ -137,7 +158,7 @@ func assembleBatchRoutes(t *testing.T, db *gorm.DB, objects dataset.Storage, cli
 	if err != nil {
 		t.Fatal(err)
 	}
-	authenticator := auth.NewClientAuthenticator(tokens)
+	authenticator := auth.NewClientAuthenticator(tokens, [32]byte([]byte(testKodoKey)))
 	provider, err := store.NewModelConnectionRepository(database, []byte(testKodoKey))
 	if err != nil {
 		t.Fatal(err)
@@ -177,7 +198,7 @@ func assembleBatchRoutes(t *testing.T, db *gorm.DB, objects dataset.Storage, cli
 	recordings := capture.NewService(captures, writer, tokens, 0)
 	datasets := dataset.NewDatasetService(repository, objects, writer, recordings)
 	datasetHandler := handler.NewDatasetHandler(datasets, receipts)
-	accounts := account.NewAccountService(store.NewAccountRepository(database))
+	accounts := account.NewLoginService(store.NewAccountRepository(database), [32]byte([]byte(testKodoKey)))
 	connections := admin.NewConnectionService(grants, provider, lake, testKodoRegions{})
 	taskRepo := store.NewOperatorTaskRepository(database)
 	tasks := operatortask.NewTaskService(catalog, store.NewOperatorBindingRepository(provider, lake), taskRepo, accounts, tokens, datasets)
@@ -229,11 +250,7 @@ func call(routes http.Handler, method, path, token, origin, key, body string) *h
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Origin", origin)
 	request.Header.Set("Idempotency-Key", key)
-	if token == consoleToken {
-		request.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: token})
-	} else {
-		request.Header.Set("Authorization", "Bearer "+token)
-	}
+	request.Header.Set("Authorization", "Bearer "+token)
 	response := httptest.NewRecorder()
 	routes.ServeHTTP(response, request)
 	return response

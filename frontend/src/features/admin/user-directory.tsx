@@ -101,7 +101,7 @@ export function UserDirectory() {
         <PasswordDialog
           title="修改成员密码"
           description={
-            passwordTarget.email + " · 保存后该成员的当前登录会话将立即失效。"
+            passwordTarget.email + " · 保存后该成员的所有登录会话将立即失效。"
           }
           onSave={(_, password) => reset(passwordTarget, password)}
           onClose={close}
@@ -228,7 +228,7 @@ export function UserDirectory() {
           description={
             stateTarget.disabled
               ? stateTarget.name + " 将可以重新登录。"
-              : stateTarget.name + " 的当前登录会话将立即失效。"
+              : stateTarget.name + " 的所有登录会话将立即失效。"
           }
           label={stateTarget.disabled ? "确认启用" : "确认停用"}
           onClose={close}

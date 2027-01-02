@@ -7,16 +7,13 @@ import (
 	"encoding/hex"
 )
 
-// SessionCookie 是控制台会话的唯一 Cookie 名称。
-const SessionCookie = "pilas_session"
-
 // Kind 区分客户令牌与控制台会话，防止一种凭证被另一组路由接受。
 type Kind string
 
 const (
 	// APIKey 只用于客户 Bearer 认证，不代表任何控制台账号。
 	APIKey Kind = "client_token"
-	// ConsoleSession 只用于控制台会话 Cookie。
+	// ConsoleSession 只用于工作台账号身份。
 	ConsoleSession Kind = "console_session"
 )
 

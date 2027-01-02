@@ -46,7 +46,7 @@ export function timelineEntry(sample: PreviewSample): WorkflowAnnotation {
     field: "actions",
     kind: "actions",
     text: JSON.stringify({
-      task_description: sample.episode.tasks?.join("、") || "人工标注",
+      task_description: sample.episode.tasks?.join("、") ?? "",
       segments: sample.episode.action_segments ?? [],
     }),
   };

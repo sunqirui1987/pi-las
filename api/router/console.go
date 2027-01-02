@@ -17,7 +17,7 @@ func registerConsole(mux *http.ServeMux, origin string, handlers Handlers) {
 	accounts := handlers.Accounts
 	datasets := handlers.Datasets
 
-	// 登录与退出同样校验原点；退出允许已过期或已被替换的 Cookie。
+	// 登录与退出同样校验原点；重复退出不影响其他 AuthKey。
 	mux.Handle("POST /internal/auth/login", consoleOrigin(origin, accounts.Login))
 	mux.Handle("POST /internal/auth/logout", consoleOrigin(origin, accounts.Logout))
 	mux.HandleFunc("GET /internal/auth/me", accounts.Current)

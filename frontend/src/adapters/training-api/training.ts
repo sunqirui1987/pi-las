@@ -2,7 +2,7 @@
 import { jsonBody, jsonWrite, request } from "../shared/http";
 
 const root = "/internal/training";
-export const sdkVersion = "0.5.0";
+export const sdkVersion = "0.6.0";
 export const wheel = "pilas_dataset-" + sdkVersion + "-py3-none-any.whl";
 export const sdkURL = "/sdk/" + wheel;
 

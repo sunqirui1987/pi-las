@@ -1,4 +1,4 @@
-// 本文件集中维护平台账号和单会话的条件读写。
+// 本文件集中维护平台账号和多端登录凭证的条件读写。
 package store
 
 import (
@@ -13,7 +13,7 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// AccountRepository 持久化账号与用户行中的单会话状态。
+// AccountRepository 持久化账号与独立登录凭证。
 type AccountRepository struct {
 	database *Database
 }
@@ -71,64 +71,89 @@ func (r *AccountRepository) UserByEmail(ctx context.Context, email string) (enti
 	return user, accountLookupError("查询登录账号", err)
 }
 
-// IssueSession 发放时复核已验证的密码摘要，防止并发改密后旧密码仍能登录。
+// IssueSession 与改密及停用串行，复核登录期间验证过的密码，保留其他有效登录。
 func (r *AccountRepository) IssueSession(ctx context.Context, userID string, verifiedHash []byte, digest string, expiresAt time.Time) error {
-	result := r.database.Session(ctx).Model(&entity.User{}).
-		Where("id = ? AND disabled = ? AND password_hash = ?", userID, false, verifiedHash).
-		Updates(map[string]any{"auth_key": digest, "auth_expires_at": expiresAt})
-	return accountUpdateError("发放控制台会话", result)
+	return r.database.Transaction(ctx, func(ctx context.Context) error {
+		tx := r.database.Session(ctx)
+		var user entity.User
+		err := tx.Select("id").Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id = ? AND NOT disabled AND password_hash = ?", userID, verifiedHash).Take(&user).Error
+		if err != nil {
+			return accountLookupError("复核登录账号", err)
+		}
+		if err := tx.Where("user_id = ? AND expires_at <= ?", userID, time.Now()).Delete(&entity.AuthKey{}).Error; err != nil {
+			return databaseError("清理过期登录凭证", err)
+		}
+		return accountLookupError("签发登录凭证", tx.Create(&entity.AuthKey{UserID: userID, Digest: digest, ExpiresAt: expiresAt}).Error)
+	})
 }
 
-// SessionUser 只接受当前、未过期且启用账号的摘要，不读取密码列。
+// activeSession 同时核对登录凭证和当前账号状态，只从数据库推导身份。
+func (r *AccountRepository) activeSession(ctx context.Context, digest string, now time.Time) *gorm.DB {
+	db := r.database.Session(ctx)
+	owner := db.Model(&entity.AuthKey{}).Select("user_id").Where("digest = ? AND expires_at > ?", digest, now)
+	return db.Model(&entity.User{}).Where("id IN (?) AND NOT disabled", owner)
+}
+
+// SessionUser 读取有效登录对应的账号资料。
 func (r *AccountRepository) SessionUser(ctx context.Context, digest string, now time.Time) (entity.User, error) {
 	var user entity.User
-	err := r.database.Session(ctx).Model(&entity.User{}).Select(accountProfileColumns).
-		Where("auth_key = ? AND auth_expires_at > ? AND disabled = ?", digest, now, false).
-		Take(&user).Error
-	return user, accountLookupError("校验控制台会话", err)
+	err := r.activeSession(ctx, digest, now).Select(accountProfileColumns).Take(&user).Error
+	return user, accountLookupError("校验登录凭证", err)
 }
 
-// SessionPasswordHash 仅在校验本人当前密码时读取密码摘要。
+// SessionPasswordHash 仅为当前登录读取本人密码摘要。
 func (r *AccountRepository) SessionPasswordHash(ctx context.Context, userID, digest string) ([]byte, error) {
 	var user entity.User
-	err := r.activeSession(ctx, userID, digest).Select("password_hash").Take(&user).Error
+	err := r.activeSession(ctx, digest, time.Now()).Where("id = ?", userID).Select("password_hash").Take(&user).Error
 	return user.PasswordHash, accountLookupError("读取本人密码摘要", err)
 }
 
-// activeSession 将本人改密限定在同一账号和未撤销的有效会话内。
-func (r *AccountRepository) activeSession(ctx context.Context, userID, digest string) *gorm.DB {
-	return r.database.Session(ctx).Model(&entity.User{}).
-		Where("id = ? AND auth_key = ? AND auth_expires_at > ? AND disabled = ?", userID, digest, time.Now(), false)
-}
-
-// ChangePassword 散列期间退出、重新登录或被重设密码都会使原会话失效。
+// ChangePassword 加锁后再次确认凭证有效，避免并发改密后旧凭证继续写入。
 func (r *AccountRepository) ChangePassword(ctx context.Context, userID, digest string, hash []byte) error {
-	result := r.activeSession(ctx, userID, digest).Updates(passwordChanges(hash))
-	return accountUpdateError("修改本人密码", result)
+	return r.database.Transaction(ctx, func(ctx context.Context) error {
+		tx := r.database.Session(ctx)
+		var user entity.User
+		if err := tx.Select("id").Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND NOT disabled", userID).Take(&user).Error; err != nil {
+			return accountLookupError("锁定改密账号", err)
+		}
+		var key entity.AuthKey
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("user_id = ? AND digest = ? AND expires_at > ?", userID, digest, time.Now()).Take(&key).Error; err != nil {
+			return accountLookupError("复核改密凭证", err)
+		}
+		if err := accountUpdateError("修改本人密码", tx.Model(&user).Update("password_hash", hash)); err != nil {
+			return err
+		}
+		return r.revokeAll(ctx, userID)
+	})
 }
 
-// ResetMemberPassword 通过角色条件排除管理员，不改变成员启停状态。
+// ResetMemberPassword 同时撤销该成员在所有设备上的登录。
 func (r *AccountRepository) ResetMemberPassword(ctx context.Context, userID string, hash []byte) error {
-	result := r.database.Session(ctx).Model(&entity.User{}).
-		Where("id = ? AND role = ?", userID, account.Member).
-		Updates(passwordChanges(hash))
-	return accountUpdateError("重设成员密码", result)
+	return r.updateMember(ctx, userID, map[string]any{"password_hash": hash}, true)
 }
 
-// passwordChanges 将密码变更和旧会话撤销合并为一次条件更新。
-func passwordChanges(hash []byte) map[string]any {
-	return map[string]any{
-		"password_hash":   hash,
-		"auth_key":        nil,
-		"auth_expires_at": nil,
-	}
+// updateMember 密码重置、停用与撤销全部登录必须同时提交。
+func (r *AccountRepository) updateMember(ctx context.Context, id string, changes map[string]any, revoke bool) error {
+	return r.database.Transaction(ctx, func(ctx context.Context) error {
+		result := r.database.Session(ctx).Model(&entity.User{}).Where("id = ? AND role = ?", id, account.Member).Updates(changes)
+		if err := accountUpdateError("更新成员账号", result); err != nil {
+			return err
+		}
+		if revoke {
+			return r.revokeAll(ctx, id)
+		}
+		return nil
+	})
 }
 
-// RevokeSession 只清除匹配摘要的会话；退出旧 Cookie 不会误撤销新会话。
+func (r *AccountRepository) revokeAll(ctx context.Context, userID string) error {
+	return accountLookupError("撤销账号全部登录凭证", r.database.Session(ctx).Where("user_id = ?", userID).Delete(&entity.AuthKey{}).Error)
+}
+
+// RevokeSession 幂等退出，只删除当前 AuthKey。
 func (r *AccountRepository) RevokeSession(ctx context.Context, digest string) error {
-	err := r.database.Session(ctx).Model(&entity.User{}).Where("auth_key = ?", digest).
-		Updates(map[string]any{"auth_key": nil, "auth_expires_at": nil}).Error
-	return accountLookupError("撤销控制台会话", err)
+	return accountLookupError("撤销登录凭证", r.database.Session(ctx).Where("digest = ?", digest).Delete(&entity.AuthKey{}).Error)
 }
 
 // accountProfileColumns 限定公开投影使用的数据库列。
@@ -144,14 +169,7 @@ func (r *AccountRepository) ListUsers(ctx context.Context) ([]entity.User, error
 
 // SetUserDisabled 只更新普通账号；停用时原子清除会话。
 func (r *AccountRepository) SetUserDisabled(ctx context.Context, id string, disabled bool) error {
-	changes := map[string]any{"disabled": disabled}
-	if disabled {
-		changes["auth_key"] = nil
-		changes["auth_expires_at"] = nil
-	}
-	result := r.database.Session(ctx).Model(&entity.User{}).
-		Where("role = ? AND id = ?", account.Member, id).Updates(changes)
-	return accountUpdateError("更新成员状态", result)
+	return r.updateMember(ctx, id, map[string]any{"disabled": disabled}, disabled)
 }
 
 // accountLookupError 区分记录缺失与存储故障，不附带查询参数。

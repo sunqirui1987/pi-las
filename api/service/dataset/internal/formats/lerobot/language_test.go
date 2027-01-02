@@ -52,6 +52,15 @@ func TestLanguageRoundTrip(t *testing.T) {
 			if err := reconcileSubtasks(&ep, items); err != nil {
 				return err
 			}
+			native := Episode{FPS: 10, Length: 3}
+			if err := reconcileSubtasks(&native, items); err != nil || len(native.ActionSegments) != want {
+				t.Fatal("原生指令回读失败", err)
+			}
+			for i, actual := range native.ActionSegments {
+				if actual.Skill != "" || actual.Description != "" || actual.Subtask != steps[i].Subtask {
+					t.Fatal("原生指令被补写动作名称或说明")
+				}
+			}
 			if want > 0 && reconcileSubtasks(&Episode{FPS: 10, Length: 3, ActionSegments: steps[:1]}, items) == nil {
 				t.Fatal("冲突的动作扩展不能静默覆盖官方指令")
 			}

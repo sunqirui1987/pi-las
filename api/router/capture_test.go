@@ -74,8 +74,8 @@ func TestCaptureRecovery(t *testing.T) {
 	requireStatus(t, send("begin", strings.Replace(beginForce, "夹爪测力", "异参", 1)), 409)
 	requireStatus(t, send("bad", strings.Replace(forcePart(0, 2), "sha256\":\"", "sha256\":\"0", 1)), 422)
 	requireStatus(t, send("one", forcePart(1, 3)), 200)
-	second := publicToken + "-second"
-	keyRow := entity.ClientToken{ID: "next", WorkspaceID: "workspace", Name: "备用设备", Digest: digest(second)}
+	second := fixtureClientJWT("next")
+	keyRow := entity.ClientToken{ExpiresAt: time.Now().Add(time.Hour), ID: "next", WorkspaceID: "workspace", Name: "备用设备", Digest: digest(second)}
 	if err := db.WithContext(t.Context()).Create(&keyRow).Error; err != nil {
 		t.Fatal(err)
 	}

@@ -24,7 +24,7 @@ import (
 // TestResultStorageIsolation 覆盖配置校验、管理员权限、脱敏及录制用途隔离。
 func TestResultStorageIsolation(t *testing.T) {
 	routes, db, platform, first, _ := permissionsFixture(t)
-	reader := loginCookie(t, routes, first.Email, account.Member)
+	reader := loginKey(t, routes, first.Email, account.Member)
 	const path = "/internal/admin/storage"
 	const endpoint = "https://s3.cn-south-1.qiniucs.com"
 	const payload = `{"purpose":"result","bucket":"fixture-space","prefix":"fixture-output/","s3_endpoint":"` + endpoint + `","download_domain":"","access_key":"result-test-ak","secret_key":"result-test-sk"}`
@@ -44,7 +44,7 @@ func TestResultStorageIsolation(t *testing.T) {
 	request := httptest.NewRequest("POST", path, strings.NewReader(payload))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Origin", consoleOrigin)
-	request.AddCookie(platform)
+	request.Header.Set("Authorization", "Bearer "+platform)
 	response := httptest.NewRecorder()
 	routes.ServeHTTP(response, request.WithContext(logging.WithLogger(request.Context(), logging.New(&logs))))
 	requireStatus(t, response, http.StatusInternalServerError)

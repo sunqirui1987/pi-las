@@ -984,7 +984,12 @@ test("原始录制可在原链接保存人工子任务", async (t) => {
             ...sample,
             primary_action: undefined,
             annotations: [],
-            episode: { ...sample.episode, action_segments: [], cameras: [] },
+            episode: {
+              ...sample.episode,
+              tasks: [],
+              action_segments: [],
+              cameras: [],
+            },
           },
         ],
       },
@@ -1005,7 +1010,10 @@ test("原始录制可在原链接保存人工子任务", async (t) => {
   const [change] = calls.find((c) => c.key === review).body.changes;
   assert.equal(change.input_revision, "rev-7");
   assert.equal(change.id, "manual/actions");
-  assert.equal(JSON.parse(change.text).segments[0].subtask, "夹住瓶子");
+  const saved = JSON.parse(change.text);
+  assert.equal(saved.task_description, "");
+  assert.equal(saved.segments[0].skill, "");
+  assert.equal(saved.segments[0].subtask, "夹住瓶子");
 });
 
 /** 预检沿用原始动作，编辑时不能把接触描述冒充训练指令。 */
@@ -1180,6 +1188,12 @@ test("从样本行打开只读步骤，深度画面与原片共享相对时钟�
     h(DatasetDetail, { id: "record" }),
     {
       ...resultRoutes,
+      ["GET " + detail + "/preview/depth"]: ({ query }) => {
+        assert.equal(query.get("annotation"), "las_video_depth");
+        return new Response("depth", {
+          headers: { "Content-Type": "video/mp4" },
+        });
+      },
       ["GET " + detail + "/preview/video"]: () =>
         new Response("original", { headers: { "Content-Type": "video/mp4" } }),
       [preview]: {
@@ -1231,11 +1245,7 @@ test("从样本行打开只读步骤，深度画面与原片共享相对时钟�
   fill("input[type=range]", "3");
   assert.equal(original.currentTime, 13);
   assert.equal(video.currentTime, 3);
-  assert.equal(
-    video.getAttribute("src"),
-    detail +
-      "/preview/depth?episode=0&input_revision=rev-7&annotation=las_video_depth",
-  );
+  assert.match(video.getAttribute("src"), /^blob:/);
   assert.doesNotMatch(
     panel.textContent,
     /移除标注|校对|恢复原值|预览草稿|更多|保存到云端|part_00000|\.mp4/,
@@ -1244,7 +1254,7 @@ test("从样本行打开只读步骤，深度画面与原片共享相对时钟�
   fireEvent.error(video);
   await screen.findByText(/深度画面暂时无法加载/);
   await click("重新加载视频");
-  const retried = screen.getByLabelText("深度图视频");
+  const retried = await screen.findByLabelText("深度图视频");
   ready(retried, 8);
   assert.equal(retried.currentTime, 3);
   await click("深度图");

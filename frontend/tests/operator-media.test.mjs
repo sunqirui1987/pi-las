@@ -100,7 +100,7 @@ test("选择录制空间后上传，失败保留输入，成功回填对应地�
   await screen.findByText("录制空间写入失败");
   assert.equal(element("textarea").value, draft);
   assert.equal(calls.at(-1).body, file);
-  assert.equal(calls.at(-1).options.headers["X-Recording-ID"], "two");
+  assert.equal(calls.at(-1).options.headers.get("X-Recording-ID"), "two");
   const url = "https://example.org/upload.mp4?e=1&token=test";
   handlers[post] = { url };
   await click("上传并填入");

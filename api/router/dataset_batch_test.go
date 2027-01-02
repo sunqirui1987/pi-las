@@ -112,7 +112,7 @@ func TestDatasetBatchRecovery(t *testing.T) {
 	bucket.interrupt = false
 	retry := `{"position":1}`
 	request := httptest.NewRequest("POST", path+"/retry", strings.NewReader(retry))
-	request.AddCookie(other)
+	request.Header.Set("Authorization", "Bearer "+other)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Idempotency-Key", "other")
 	request.Header.Set("Origin", consoleOrigin)

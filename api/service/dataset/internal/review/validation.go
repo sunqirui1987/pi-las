@@ -11,6 +11,9 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/formats/lerobot"
 )
 
+// ManualTimeline 是人工创建的轨道标识，不能冒用算子身份。
+const ManualTimeline = "manual/actions"
+
 // IsAction 使用字段声明及可独立识别的动作摘要确定轨道来源。
 func IsAction(item lerobot.Annotation) bool {
 	if item.Kind != "" {
@@ -77,7 +80,8 @@ func ValidateCorrection(item lerobot.Annotation, text string, duration float64) 
 	if json.Unmarshal([]byte(text), &after) != nil {
 		return invalid
 	}
-	if IsAction(item) && strings.TrimSpace(after.Task) == "" {
+	// 人工建轨时原录制可能没有任务，允许留空，已有任务和算子描述不能清空。
+	if IsAction(item) && strings.TrimSpace(after.Task) == "" && (item.ID != ManualTimeline || strings.TrimSpace(before.Task) != "") {
 		return invalid
 	}
 	if before.Segments != nil {

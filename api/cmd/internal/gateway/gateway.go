@@ -3,6 +3,7 @@ package gateway
 
 import (
 	"context"
+
 	"errors"
 	"log/slog"
 	"net"
@@ -86,9 +87,9 @@ func Run(ctx context.Context, configPath string, force, dev bool) (err error) {
 	if err != nil {
 		return gatewayFailure(err, "configure_client_keys", "assembly_failed", "")
 	}
-	authenticator := auth.NewClientAuthenticator(tokens)
+	authenticator := auth.NewClientAuthenticator(tokens, [32]byte(conn.clientKey))
 	accountRepository := store.NewAccountRepository(database)
-	accounts := account.NewAccountService(accountRepository)
+	accounts := account.NewLoginService(accountRepository, [32]byte(conn.clientKey))
 	accountHandler := handler.NewAccountHandler(accounts)
 	bindings := store.NewOperatorBindingRepository(conn.models, conn.lake)
 	receipts := store.NewReceiptRepository(database)

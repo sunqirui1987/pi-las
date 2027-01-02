@@ -95,7 +95,7 @@ export function ReceiverDialog({
               required
               maxLength={512}
               disabled={busy}
-              placeholder="把蓝色方块放进盒子"
+              placeholder="描述本次采集的目标"
             />
           </label>
           <div className="capture-row">

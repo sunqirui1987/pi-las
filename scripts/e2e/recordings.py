@@ -163,7 +163,7 @@ def prepare_captures(api, bindings, clips, report):
         require(device and ros, "已有 testdata 不是本次两路录制，未覆盖")
     if not device:
         report("设备 API 分片上传")
-        with api.token(namespace + "-capture") as token:
+        with api.capture_token(namespace + "-capture") as token:
             device = upload(api, token, namespace, clips[0], report)
     if not ros:
         report("ROS 2 DDS 实录回放")

@@ -36,7 +36,7 @@ test("相邻动作在交界处切换，保留帧步长与真实区间", () => {
     /aria-label="0:02.00–0:03.00 · Pick · 夹起绿瓶" aria-current="true"/,
   );
   assert.match(html, /left:25%;width:12\.5%/);
-  assert.match(html, /0:00\.00–0:02\.00 · 接近 · 接近瓶身/);
+  assert.match(html, /0:00\.00–0:02\.00 · approach · 接近瓶身/);
   assert.doesNotMatch(html, /动作图例/);
 });
 

@@ -215,7 +215,7 @@ test("成员新建授权并登记服务端已封存的录制", async (t) => {
 
 /** 预览失败时仍可确认原始录制格式并下载原件。 */
 test("设备登记详情仅展示封存后的 LeRobot", async (t) => {
-  mount(
+  const { calls } = mount(
     t,
     h(Detail.DatasetDetail, { id: "ds_01" }),
     {
@@ -227,12 +227,20 @@ test("设备登记详情仅展示封存后的 LeRobot", async (t) => {
         source: "CAPTURE",
       },
       "GET /internal/datasets/ds_01/preview": failure(503, "暂时无法预览录制"),
+      "GET /internal/datasets/ds_01/download": failure(409, "录制暂不可下载"),
     },
     "/datasets/ds_01",
   );
   await screen.findByText("暂时无法预览录制");
-  const link = await screen.findByRole("link", { name: "下载 LeRobot" });
-  assert.equal(link.getAttribute("href"), "/internal/datasets/ds_01/download");
+  window.sessionStorage.setItem("pilas.login.jwt", "header.payload.signature");
+  await click("下载 LeRobot");
+  await screen.findByText("录制暂不可下载");
+  assert.equal(
+    calls
+      .find((c) => c.key.endsWith("/download"))
+      .options.headers.get("Authorization"),
+    "Bearer header.payload.signature",
+  );
   assert.ok(screen.getAllByText(/LeRobot/).length > 0);
 });
 
@@ -457,10 +465,7 @@ test("设备 API 生成 LeRobot，详情展示状态、动作和统一帧时钟"
   assert.equal(screen.queryByText("此 Episode 暂无动作标注。"), null);
   screen.getByText("夹爪 01");
   assert.equal(screen.queryByText("30.7 秒"), null);
-  assert.equal(
-    screen.getByRole("link", { name: "下载 LeRobot" }).getAttribute("href"),
-    "/internal/datasets/ds/download",
-  );
+  screen.getByRole("button", { name: "下载 LeRobot" });
   fireEvent.click(screen.getByRole("button", { name: "下一帧" }));
   await screen.findByText("3");
   fireEvent.click(screen.getByText("force.pressure"));

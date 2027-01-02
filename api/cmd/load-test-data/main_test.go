@@ -38,7 +38,7 @@ func TestVerifyMemberSession(t *testing.T) {
 	if err := migration.Apply(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	accounts := account.NewAccountService(store.NewAccountRepository(store.NewDatabase(db)))
+	accounts := account.NewLoginService(store.NewAccountRepository(store.NewDatabase(db)), [32]byte{1})
 	input := account.CreateInput{Name: "导入测试", Email: "member@example.test", Password: "login-fixture-password"}
 	if err := accounts.Bootstrap(ctx, input); err != nil {
 		t.Fatal(err)
@@ -54,7 +54,7 @@ func TestVerifyMemberSession(t *testing.T) {
 	if err != nil || verified.ID != profile.ID {
 		t.Fatal("未获得原成员身份")
 	}
-	current, err := accounts.Current(ctx, token)
+	current, err := accounts.Current(ctx, token.Key)
 	if err != nil || current.ID != profile.ID {
 		t.Fatal("网页会话被修改")
 	}

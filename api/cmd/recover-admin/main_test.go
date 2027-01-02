@@ -70,7 +70,7 @@ func TestAdminRecovery(t *testing.T) {
 		t.Fatal("恢复命令不得创建首位管理员")
 	}
 	repo := store.NewAccountRepository(store.NewDatabase(db))
-	accounts := account.NewAccountService(repo)
+	accounts := account.NewLoginService(repo, [32]byte{1})
 	if err := accounts.Bootstrap(ctx, account.CreateInput{
 		Email: original, Password: password, Name: "测试管理员",
 	}); err != nil {
@@ -83,7 +83,7 @@ func TestAdminRecovery(t *testing.T) {
 	if err := recoverLogin("", "Changed@example.test", replacement); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := accounts.Current(ctx, token); err == nil {
+	if _, err := accounts.Current(ctx, token.Key); err == nil {
 		t.Fatal("恢复后原会话仍然有效")
 	}
 	if _, _, err := accounts.Login(ctx, original, password); err == nil {
@@ -118,7 +118,7 @@ func TestAdminRecovery(t *testing.T) {
 		if recoverLogin(input.from, input.to, input.secret) == nil {
 			t.Fatal("错误目标、邮箱冲突或口令非法时不应成功")
 		}
-		if _, err := accounts.Current(ctx, token); err != nil {
+		if _, err := accounts.Current(ctx, token.Key); err != nil {
 			t.Fatal("恢复失败误撤销会话")
 		}
 	}

@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/logging"
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
 )
@@ -38,7 +37,7 @@ func TestConsoleTestMedia(t *testing.T) {
 		var logs bytes.Buffer
 		ctx := logging.WithLogger(t.Context(), logging.New(&logs))
 		request := httptest.NewRequestWithContext(ctx, http.MethodPost, path, strings.NewReader(clip))
-		request.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: consoleToken})
+		request.Header.Set("Authorization", "Bearer "+consoleToken)
 		request.Header.Set("Origin", consoleOrigin)
 		request.Header.Set("X-Recording-ID", tc.connection)
 		request.Header.Set("X-File-Format", tc.format)

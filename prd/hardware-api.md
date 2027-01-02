@@ -51,7 +51,7 @@ ros2:
 
 ## 设备通过 HTTP 上传
 
-在「通用 → API Keys」创建工作台 Key。成员在「数据采集 → API 上传 → 新建上传录制」选择该 Key，复制生成的录制编号。设备设置 `PILAS_BASE_URL`、`PILAS_API_KEY` 与 `PILAS_RECORDING_ID`。录制窗口为 24 小时，未结束的录制可换绑 Key，保留分片进度和原到期时间。撤销 Key、停用发起成员或删除记录会阻止后续上传。设备不能直接登记数据集。生产环境使用 HTTPS，凭证不放入 URL、源码或日志。
+在「通用 → API Keys」创建程序 API Key（JWT，90 天有效）。旧版凭证需更换。成员在「数据采集 → API 上传 → 新建上传录制」选择该 Key，复制生成的录制编号。设备设置 `PILAS_BASE_URL`、`PILAS_API_KEY` 与 `PILAS_RECORDING_ID`。录制窗口为 24 小时，未结束的录制可换绑 Key，保留分片进度和原到期时间。撤销 Key、停用发起成员或删除记录会阻止后续上传。设备不能直接登记数据集。生产环境使用 HTTPS，凭证不放入 URL、源码或日志。
 
 所有操作向 `POST /v1/captures/{recording_id}` 提交 JSON，携带 `Authorization: Bearer $PILAS_API_KEY`。除 status 外的操作均须提供 `Idempotency-Key`。幂等键建议包含录制编号、操作、通道和片号。同一次写入在有效授权下用同键同参重试，24 小时内返回原回执，同键异参返回 409。所有报文包含 `op` 和 `capture_id`，后者限 1 至 80 个英文字母、数字、下划线或短横线，同一条录制始终使用相同编号。
 

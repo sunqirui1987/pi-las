@@ -94,6 +94,21 @@ func TestSharedVideoRules(t *testing.T) {
 func TestVideoExamplePairs(t *testing.T) {
 	var reply embodiedcaption.InferenceResult
 	model := inferenceFunc(func(ctx context.Context, call embodiedcaption.InferenceCall) (embodiedcaption.InferenceResult, error) {
+		// 模板必须是可解析的单个对象，字段名和内层回执保持一致。
+		_, section, ok := strings.Cut(call.Prompt, "【输出格式】")
+		lines := strings.Split(section, "\n")
+		if !ok || len(lines) < 2 || !json.Valid([]byte(lines[1])) {
+			t.Fatal("缺少结构化输出模板")
+		}
+		var example, format map[string]json.RawMessage
+		if json.Unmarshal([]byte(reply.Summary), &example) != nil || json.Unmarshal([]byte(lines[1]), &format) != nil || len(example) != len(format) {
+			t.Fatal("模板和算子回执的字段不一致")
+		}
+		for key := range example {
+			if _, ok := format[key]; !ok {
+				t.Fatalf("输出模板缺少字段 %q", key)
+			}
+		}
 		return reply, call.BeforeDispatch(ctx)
 	})
 	resolver := fixtureResolver{netip.MustParseAddr("8.8.8.8")}
@@ -133,5 +148,37 @@ func TestAuditClipDuration(t *testing.T) {
 	})
 	if err != nil || !strings.Contains(string(result.Output), `"verdict":"PASS"`) || strings.Contains(string(result.Output), "boundary_end") {
 		t.Fatal("模型近似时长覆盖了本条录制的结束时间", err)
+	}
+}
+
+// TestActionLanguagePolicy 确认模型收到中文要求，回执保留本次推理的原始用词和显式技能标签。
+func TestActionLanguagePolicy(t *testing.T) {
+	for _, tc := range []struct{ vocabulary, summary string }{
+		{"", `{"task_description":"操作者转动阀门","segments":[{"start":0,"end":2,"skill":"旋转","description":"阀柄向右转动","subtask":"向右转动阀柄"}]}`},
+		{"技能词表：Align_J7", `{"task_description":"操作者对齐两条刻线","segments":[{"start":1,"end":3,"skill":"Align_J7","description":"两条刻线重合","subtask":"对齐刻线"}]}`},
+	} {
+		model := inferenceFunc(func(ctx context.Context, call embodiedcaption.InferenceCall) (embodiedcaption.InferenceResult, error) {
+			for _, want := range []string{"task_description", "简体中文", "简短中文动词", "subtask", "description", tc.vocabulary} {
+				if !strings.Contains(call.Prompt, want) {
+					t.Fatalf("模型指令缺少 %q", want)
+				}
+			}
+			if err := call.BeforeDispatch(ctx); err != nil {
+				return embodiedcaption.InferenceResult{}, err
+			}
+			return embodiedcaption.InferenceResult{Summary: tc.summary}, nil
+		})
+		input, err := json.Marshal(map[string]string{"model_name": "fixture-model", "prompt_context": tc.vocabulary})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := actiontimeline.NewTask(model, nil).Submit(t.Context(), operator.TaskCall{
+			Input: input, EpisodeClip: []byte("fixture"), ClipSeconds: 4,
+			BeforeDispatch: func(context.Context) error { return nil },
+		})
+		var result embodiedcaption.InferenceResult
+		if err != nil || json.Unmarshal(got.Output, &result) != nil || result.Summary != tc.summary {
+			t.Fatalf("动作回执与模型输出不一致：%v, %s", err, got.Output)
+		}
 	}
 }

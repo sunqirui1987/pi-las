@@ -107,7 +107,7 @@ You can self-host the console, Go gateway, task queue, and PostgreSQL. Members s
 
 ## API
 
-Try the [runnable Submit and Poll example](../prd/developer.md#quickstart) with a ten-second black-screen video. Create a PI-LAS service token under **General (通用) → API Keys**. The creator and platform administrators can return to this page to view and copy the full key. Use it in `Authorization: Bearer <token>`. The gateway supplies provider credentials.
+Try the [runnable Submit and Poll example](../prd/developer.md#quickstart) with a ten-second black-screen video. Create a program API key (a JWT valid for 90 days) under **General (通用) → API Keys**. The creator and platform administrators can return to this page to view and copy the full key. Use it in `Authorization: Bearer <token>`. The gateway supplies provider credentials.
 
 | Request                     | Send                                                           | Response                                                                         |
 | --------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -126,7 +126,7 @@ Run from the repository root with Python 3.10+, uv and Make. The first download 
 
 ```sh
 make testdata
-python -m pip install "./frontend/public/sdk/pilas_dataset-0.5.0-py3-none-any.whl[video]"
+python -m pip install "./frontend/public/sdk/pilas_dataset-0.6.0-py3-none-any.whl[video]"
 ```
 
 ```python

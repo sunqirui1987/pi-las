@@ -71,7 +71,7 @@ func TestConsoleDatasetVideo(t *testing.T) {
 	var logs bytes.Buffer
 	ctx := logging.WithLogger(t.Context(), logging.New(&logs))
 	req := httptest.NewRequestWithContext(ctx, http.MethodGet, first, nil)
-	req.AddCookie(other)
+	req.Header.Set("Authorization", "Bearer "+other)
 	response := httptest.NewRecorder()
 	routes.ServeHTTP(response, req)
 	requireStatus(t, response, http.StatusOK)

@@ -13,12 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/handler"
 	"github.com/sunqirui1987/pi-las/api/logging"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
-	"github.com/sunqirui1987/pi-las/api/service/account"
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
 	"github.com/sunqirui1987/pi-las/api/service/operator"
 	"github.com/sunqirui1987/pi-las/api/service/operator/modelconnection"
@@ -308,14 +306,13 @@ func requireDirectoryRunStatus(t *testing.T, response *httptest.ResponseRecorder
 	return time.Time{}
 }
 
-// workflowOtherMember 发放夹具中的第二个会话，复用真实 Cookie 认证路径。
-func workflowOtherMember(t *testing.T, db *gorm.DB) *http.Cookie {
+// workflowOtherMember 发放夹具中的第二个会话，复用真实 AuthKey 认证路径。
+func workflowOtherMember(t *testing.T, db *gorm.DB) string {
 	t.Helper()
-	const token = "9876543210abcdef9876543210abcdef9876543210abcdef9876543210abcdef"
-	result := db.WithContext(t.Context()).Model(&entity.User{}).Where("id = ? AND role = ?", "beta", account.Member).
-		Updates(map[string]any{"auth_key": digest(token), "auth_expires_at": time.Now().Add(time.Hour)})
-	if result.Error != nil || result.RowsAffected != 1 {
-		t.Fatal("无法在临时测试 schema 设置第二个测试会话")
+	token := fixtureAuthKey("beta")
+	key := entity.AuthKey{UserID: "beta", Digest: digest(token), ExpiresAt: time.Now().Add(time.Hour)}
+	if err := db.WithContext(t.Context()).Create(&key).Error; err != nil {
+		t.Fatal(err)
 	}
-	return &http.Cookie{Name: auth.SessionCookie, Value: token}
+	return token
 }

@@ -3,7 +3,6 @@ package router_test
 
 import (
 	"bytes"
-	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
@@ -128,11 +127,8 @@ func TestTrainingPlan(t *testing.T) {
 	if !bytes.Equal(partial.Body.Bytes(), response.Body.Bytes()[12:40]) {
 		t.Fatal("续传内容不一致")
 	}
-	beta := strings.Repeat("b", 64)
-	update := db.WithContext(t.Context()).Model(&entity.User{}).Where("id = ?", "beta").Updates(struct {
-		AuthKey       string
-		AuthExpiresAt time.Time
-	}{digest(beta), time.Now().Add(time.Hour)})
+	beta := fixtureAuthKey("beta")
+	update := db.WithContext(t.Context()).Create(&entity.AuthKey{UserID: "beta", Digest: digest(beta), ExpiresAt: time.Now().Add(time.Hour)})
 	if update.Error != nil || update.RowsAffected != 1 {
 		t.Fatal("未能设置测试成员会话")
 	}
@@ -143,7 +139,7 @@ func TestTrainingPlan(t *testing.T) {
 			endpoint += "/key"
 		}
 		req := httptest.NewRequest(method, endpoint, strings.NewReader(`{"api_key_id":"client"}`))
-		req.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: beta})
+		req.Header.Set("Authorization", "Bearer "+beta)
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Origin", consoleOrigin)
 		req.Header.Set("Idempotency-Key", "foreign")
@@ -183,8 +179,8 @@ func TestTrainingPlan(t *testing.T) {
 		storage.objects[i].PutTime++
 	}
 	requireStatus(t, read("set-01/index"), 409)
-	extra := publicToken + "-second"
-	row := entity.ClientToken{ID: "second", WorkspaceID: "workspace", Name: "第二台", Digest: digest(extra)}
+	extra := fixtureClientJWT("second")
+	row := entity.ClientToken{ExpiresAt: time.Now().Add(time.Hour), ID: "second", WorkspaceID: "workspace", Name: "第二台", Digest: digest(extra)}
 	if err := db.WithContext(t.Context()).Create(&row).Error; err != nil {
 		t.Fatal(err)
 	}

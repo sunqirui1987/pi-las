@@ -47,7 +47,7 @@ cd pi-las
 | `pi-las demo` | 运行全部工作流、训练发布与 ACT 验证 |
 | `pi-las cleandata` | 只清空数据集、工作流、算子任务和训练记录 |
 
-`passwd` 的首次创建不会改动已有账号。重设只针对启用的管理员，多位管理员时须填写原邮箱。确认更新后原会话失效。限制服务器和 Docker 的操作权限。
+`passwd` 的首次创建不会改动已有账号。重设只针对启用的管理员，多位管理员时须填写原邮箱。确认更新后该账号的全部登录失效。限制服务器和 Docker 的操作权限。
 
 `env`、`testdata` 和 `demo` 需要本版 API 容器及宿主机 uv，下载样例还需要 Python 3。工具从实例镜像读取，SDK 与网关使用同一版本。`env` 通过一次性容器验证管理员并同步平台连接，保留部署数据库、端口和首位管理员。演示登录和训练取数使用 Compose 发布的回环端口，限制为单一外部 HTTPS 原点的部署可能会拒绝本机登录。检查日志请在实例目录执行 `docker compose logs`。
 
@@ -139,7 +139,9 @@ location / {
 
 ## 更新、备份与恢复
 
-在实例目录中使用已核对的安装脚本执行 `bash /path/to/install.sh --backup` 创建备份，备份目录为 `backup.*`。升级前请暂停新任务，确认在途任务已结算。首次升级到支持完整查看 API Key 的版本前，请先[刷新管理命令](#命令行管理)，以便校验新增的密钥。
+在实例目录中使用已核对的安装脚本执行 `bash /path/to/install.sh --backup` 创建备份，备份目录为 `backup.*`。升级前请暂停新任务，确认在途任务已结算。升级前请先[刷新管理命令](#命令行管理)。
+
+**首次升级到 JWT 认证时**，迁移保留账号和业务数据，停用旧登录 Cookie 和原 API Key。重启后请重新登录，在「通用 → API Keys」生成程序凭证，更新各程序的 `PILAS_API_KEY`，重新关联未结束的录制与训练版本，并更新到 [Python SDK 0.6.0](../sdk/python/README.md)。登录 JWT 有效期 12 小时，程序 API Key 有效期 90 天。反向代理需保留 `Authorization` 请求头。
 
 备份会核对数据库快照和密钥卷。已有工作台首次升级前应有存储、模型和 LAS 三把密钥。升级后还须有 `client-token.key` 和 `client-token.ready`。恢复时使用同一批次的数据库和完整密钥目录，保留 `.volume` 与 `keys.ready`。不要删除就绪标记或重新生成密钥。
 
@@ -215,8 +217,8 @@ pi-las demo
 ```
 
 1. `env` 经管理员身份验证同步连接。确认录制授权可列举、查看和新增对象，结果存储只有一个启用根。
-2. `testdata` 按发布清单核对七牛 72 个实录对象，下载发布包补传缺件，同名不同内容时停止。登记 8 个数据集与 11 条工作流，通过设备 API 和 ROS 2 DDS 回放两段实录，合并登记为 `testdata`。已核实的对象和采集结果可复用。
-3. `demo` 从七牛回读实录，执行 11 条工作流，向配置的视频模型和 LAS 发送样本与标注。核对运行回执和动作主轨后发布采集、子任务和完整录制三个版本。
+2. `testdata` 按发布清单核对七牛 72 个实录对象，下载发布包补传缺件，同名不同内容时停止。登记 8 个数据集与 11 条工作流，通过设备 API 和 ROS 2 DDS 回放两段实录，合并登记为 `testdata`。已核实的对象和采集结果可复用。导入进程验证管理员，不影响网页登录。设备上传优先复用已有可读 API Key，没有可用 Key 时才创建并撤销临时 Key。
+3. `demo` 使用独立的登录 JWT，结束时只撤销本次登录。它从七牛回读实录，执行 11 条工作流，向配置的视频模型和 LAS 发送样本与标注。核对运行回执和动作主轨后发布采集、子任务和完整录制三个版本。
 4. 通过 SDK 回读，核验 LeRobot 导出一致性并训练 ACT。报告在 `data/e2e/<运行编号>/report.jsonl`，详见[真实链路验收](../docs/development.md#真实链路验收)。
 
 仅需离线查看时，可[直接下载 ZIP（约 244 MiB）](https://github.com/sunqirui1987/pi-las/releases/download/test-data-v1/pi-las-test-data-v1.zip)并[核对 SHA-256](https://github.com/sunqirui1987/pi-las/releases/download/test-data-v1/pi-las-test-data-v1.zip.sha256)。解包后打开 `test_data/preview.jpg` 可查看四项任务。

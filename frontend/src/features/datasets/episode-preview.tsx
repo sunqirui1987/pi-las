@@ -17,7 +17,6 @@ import type {
 } from "../../adapters/datasets/datasets";
 import { EmptyState, Feedback } from "../../components/feedback";
 import { cameraLabel, clock } from "./episode-time";
-import { depthPreviewURL } from "../../adapters/datasets/datasets";
 import { timelineEntry } from "./result-draft";
 import { Modal } from "../../components/modal";
 import { AnnotationReview, isDepth } from "./annotation-review";
@@ -441,7 +440,6 @@ function DepthVideo({
   annotation: string;
   cameraKey?: string;
 }) {
-  const [failed, setFailed] = useState(false);
   const camera = useMemo(
     () => ({
       camera_key: annotation,
@@ -450,12 +448,7 @@ function DepthVideo({
     }),
     [annotation, sample],
   );
-  const media = {
-    url: failed ? undefined : depthPreviewURL(id, sample, annotation),
-    error: failed ? "深度画面暂时无法加载，原产物可能已过期。" : undefined,
-    retry: () => setFailed(false),
-    playbackFailed: () => setFailed(true),
-  };
+  const media = useDatasetVideo(id, sample, annotation, true);
   return (
     <VideoTile
       {...events}

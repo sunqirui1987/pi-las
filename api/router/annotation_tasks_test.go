@@ -239,7 +239,7 @@ func TestIndependentVideoAnnotations(t *testing.T) {
 		t.Fatal("标注校验失败应保留安全的故障阶段和原因")
 	}
 	// 客户 API 和在线测试共用动作契约，缺少子任务不能当作成功结果或触发自动重试。
-	prompt = "每个动作段必须"
+	prompt = `\"subtask\":`
 	summary = strings.Replace(caseTable[1].expected, `,"subtask":"夹起纸盒"`, "", 1)
 	incomplete := taskReceipt(t, submit(actionTask, clientOperators, "missing-subtask", actionInput, false), http.StatusAccepted, "PENDING")
 	runQueuedStep(t, ctx, tasks)

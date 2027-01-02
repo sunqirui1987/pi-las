@@ -20,7 +20,7 @@ import (
 func TestModelConnectionSettingsIsolation(t *testing.T) {
 	routes, db, admin, first, _ := permissionsFixture(t)
 	seedTokens(t, db)
-	member := loginCookie(t, routes, first.Email, account.Member)
+	member := loginKey(t, routes, first.Email, account.Member)
 	var logs bytes.Buffer
 	logger := logging.New(&logs)
 	logged := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -58,7 +58,7 @@ func TestModelConnectionSettingsIsolation(t *testing.T) {
 	assertModelSettings(t, read(), endpoint, fixtureModelKey, "updated-model", true)
 
 	memberRead := accountCall(logged, http.MethodGet, path, member, "", "")
-	anonymousRead := accountCall(logged, http.MethodGet, path, nil, "", "")
+	anonymousRead := accountCall(logged, http.MethodGet, path, "", "", "")
 	clientRead := call(logged, http.MethodGet, path, publicToken, "", "", "")
 	requireStatus(t, memberRead, http.StatusForbidden)
 	requireStatus(t, anonymousRead, http.StatusUnauthorized)

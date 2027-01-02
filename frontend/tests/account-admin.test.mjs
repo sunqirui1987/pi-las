@@ -14,6 +14,7 @@ import {
 } from "./console.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { saveLogin, send } from "../src/adapters/shared/http.ts";
 import Home from "../src/app/page.tsx";
 import Login from "../src/app/login/page.tsx";
 import { ConsoleShell } from "../src/app/_components/console-shell.tsx";
@@ -44,7 +45,13 @@ test("登录失败保留邮箱，成功后恢复数据集路径", async (t) => {
     h(Login.default),
     {
       "POST /internal/auth/login": () =>
-        failed ? failure(401, "账号信息错误") : member,
+        failed
+          ? failure(401, "账号信息错误")
+          : {
+              ...member,
+              auth_key: "header.payload.signature",
+              expires_at: "2030-01-01T00:00:00Z",
+            },
     },
     "/login?next=/datasets",
   );
@@ -62,6 +69,46 @@ test("登录失败保留邮箱，成功后恢复数据集路径", async (t) => {
   failed = false;
   await click("登录");
   await until(() => navigation[0] === "/datasets");
+  assert.equal(
+    window.sessionStorage.getItem("pilas.login.jwt"),
+    "header.payload.signature",
+  );
+  assert.equal(calls.at(-1).options.headers.has("Authorization"), false);
+});
+
+test("旧请求的 401 不清除新登录，退出只清除当次 JWT", async (t) => {
+  let finish;
+  const pending = new Promise((resolve) => {
+    finish = resolve;
+  });
+  const { calls } = mount(
+    t,
+    h("span"),
+    {
+      "GET /internal/datasets": () => pending,
+      "POST /internal/auth/logout": undefined,
+    },
+    "/login",
+  );
+  saveLogin("first.payload.signature");
+  const late = send("/internal/datasets");
+  const options = calls.at(-1).options;
+  assert.equal(
+    options.headers.get("Authorization"),
+    "Bearer first.payload.signature",
+  );
+  assert.equal(options.credentials, "omit");
+  assert.equal(options.redirect, "error");
+  saveLogin("next.payload.signature");
+  finish(failure(401, "登录已过期"));
+  await assert.rejects(late, { status: 401 });
+  await assert.rejects(send("https://other.invalid/internal/datasets"));
+  await send("/internal/auth/logout", { method: "POST" });
+  assert.equal(
+    calls.at(-1).options.headers.get("Authorization"),
+    "Bearer next.payload.signature",
+  );
+  assert.equal(window.sessionStorage.getItem("pilas.login.jwt"), null);
 });
 
 /** 成员从侧栏修改密码，失败可重试，成功后仅返回登录页。 */
@@ -264,8 +311,7 @@ test("成员在工作台生成 API Key 并持续查看自己的完整密钥", as
 });
 
 /** 管理员也使用工作台入口创建令牌，撤销需要二次确认。 */
-test("管理员核验旧 Key 后可以查看，删除前二次确认", async (t) => {
-  let saved = false;
+test("管理员可以查看程序 JWT 到期时间，删除前二次确认", async (t) => {
   const { calls } = mount(
     t,
     h(Keys.default),
@@ -274,33 +320,19 @@ test("管理员核验旧 Key 后可以查看，删除前二次确认", async (t)
         {
           id: "token",
           name: "标注管线",
-          state: saved ? "visible" : "missing",
-          secret: saved ? "test-original" : undefined,
+          state: "visible",
+          expires_at: "2030-01-01T00:00:00Z",
+          secret: "test-original",
         },
       ],
       "POST /internal/tokens": { secret: "temporary-value" },
-      "PUT /internal/admin/tokens/token/secret": () => {
-        saved = true;
-      },
       "DELETE /internal/admin/tokens/token": undefined,
     },
     "/api-keys",
   );
   await screen.findByText("标注管线");
-  await click("显示");
-  await screen.findByText("显示 API Key");
-  await click("生成新 Key");
-  await screen.findByText("API Key 名称");
-  await click("取消");
-  assert.ok(!calls.some((c) => c.key.startsWith("DELETE")));
-  await click("显示");
-  fill("dialog input", "test-original");
-  await click("核验并显示");
-  await screen.findByText("test-original");
-  await until(() => !document.querySelector("dialog"));
-  assert.deepEqual(calls.find((c) => c.key.endsWith("/secret")).body, {
-    secret: "test-original",
-  });
+  screen.getByText("到期时间");
+  screen.getByText("test-original");
   await click("生成 API Key");
   fill("[name=name]", "质检");
   fireEvent.submit(element("dialog form"));

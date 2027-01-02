@@ -27,3 +27,25 @@ func TestRequiredSubtask(t *testing.T) {
 		t.Fatal("算子广场展示的回执违反逐段必填契约")
 	}
 }
+
+// TestActionContract 仅接受可直接写入主轨的字段、类型、用量与有序时间段。
+func TestActionContract(t *testing.T) {
+	const segment = `{"start":0,"end":1,"skill":"旋转","description":"转动旋钮","subtask":"向右旋转"}`
+	const prefix = `{"task_description":"调节音量","segments":[`
+	for _, tc := range []struct{ body, reason string }{
+		{strings.Replace(segment, "skill", "label", 1), "structure"},
+		{strings.Replace(segment, `"end":1`, `"end":"1"`, 1), "structure"},
+		{strings.Replace(segment, `"end":1`, `"end":1,"result":"成功"`, 1), "structure"},
+		{strings.Replace(segment, `"end":1`, `"end":null`, 1), "time"},
+		{strings.Replace(segment, "旋转", "", 1), "action"},
+		{strings.Replace(segment, "旋转", strings.Repeat("s", 129), 1), "action"},
+		{strings.Replace(segment, "转动旋钮", strings.Repeat("转", 342), 1), "action"},
+		{segment + "," + segment, "overlap"},
+		{strings.Repeat(segment+",", 128) + segment, "size"},
+		{strings.Repeat(segment+",", 600) + segment, "size"},
+	} {
+		if reason := validateActions([]byte(prefix+tc.body+`]}`), &input{}, nil); reason != "invalid_annotation_"+tc.reason {
+			t.Errorf("期望 %s，得到 %s", tc.reason, reason)
+		}
+	}
+}

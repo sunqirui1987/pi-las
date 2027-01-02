@@ -62,8 +62,14 @@ class Client:
             raise ValueError("请使用训练机可达的 HTTPS 工作台根地址")
         if not re.fullmatch(r"train_[a-f0-9]{32}", plan_id):
             raise ValueError("发布编号无效")
-        if not re.fullmatch(r"pi_client_[a-zA-Z0-9_-]{22,1014}", token):
-            raise ValueError("请通过工作台 /api-keys 获取 API Key 并设置 PILAS_API_KEY")
+        if (
+            not isinstance(token, str)
+            or len(token) > 2048
+            or not re.fullmatch(r"[a-zA-Z0-9_-]+(?:[.][a-zA-Z0-9_-]+){2}", token)
+        ):
+            raise ValueError(
+                "请通过工作台 /api-keys 获取 JWT 格式的 API Key 并设置 PILAS_API_KEY"
+            )
         if type(cache_bytes) is not int or cache_bytes < LIMIT:
             raise ValueError("缓存至少需要 128 MiB")
         self.root = url.rstrip("/") + "/v1/training/" + plan_id + "/"

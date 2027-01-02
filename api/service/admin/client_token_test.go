@@ -28,11 +28,6 @@ func (r *tokenRepository) Display(context.Context, auth.Identity, string) ([]ent
 	return []entity.ClientToken{*r.inserted}, nil
 }
 
-// Restore 不参与签发测试。
-func (r *tokenRepository) Restore(context.Context, string, string, string, []byte) error {
-	return nil
-}
-
 // List 返回空列表。
 func (r *tokenRepository) List(context.Context, string) ([]entity.ClientToken, error) {
 	return nil, nil
@@ -60,7 +55,7 @@ func TestIssueCreatesUnifiedClientKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(issued.Secret, auth.ClientTokenPrefix) {
+	if service.signer.Subject(issued.Secret) != issued.ID {
 		t.Fatal("新 Key 未使用统一客户格式")
 	}
 	if repository.inserted == nil || repository.inserted.WorkspaceID != domain.WorkspaceID {

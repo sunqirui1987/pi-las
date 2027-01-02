@@ -80,7 +80,8 @@ func DecodeActionSegments(body []byte, duration float64) ([]ActionSegment, error
 		skill := strings.TrimSpace(entry.Skill)
 		description := strings.TrimSpace(entry.Description)
 		subtask := strings.TrimSpace(entry.Subtask)
-		if skill == "" || len(skill) > maxActionSkillBytes || (description == "" && subtask == "") || len(description) > maxActionDescriptionBytes {
+		// 原生语言指令和人工指令可以没有技能名，纯动作仍需名称与说明。
+		if (subtask == "" && (skill == "" || description == "")) || len(skill) > maxActionSkillBytes || len(description) > maxActionDescriptionBytes {
 			return nil, invalidDataset("Episode 动作分段的动作名称或说明无效")
 		}
 		segments = append(segments, ActionSegment{

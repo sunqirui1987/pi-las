@@ -3,7 +3,7 @@
   "version": 1,
   "workflows": [
     {
-      "name": "SO-101 01 · 方块入盒 · 物品 → 动作 → SOP",
+      "name": "SO-101 01 · 交互物品与动作分段 → 方块入盒 SOP 核对",
       "graph": {
         "nodes": [
           {
@@ -21,11 +21,6 @@
                     "target": "/video",
                     "source": "camera",
                     "camera": "observation.images.front"
-                  },
-                  {
-                    "target": "/query",
-                    "source": "literal",
-                    "value": "关注蓝色方块与收纳盒，区分夹持对象和容器。只记录画面中实际可见的交互物品及时间，不标记桌面和背景。"
                   },
                   {
                     "target": "/model_name",
@@ -59,11 +54,6 @@
                     "source": "upstream",
                     "node_id": "obj",
                     "output": "embodied_object_recognition"
-                  },
-                  {
-                    "target": "/query",
-                    "source": "literal",
-                    "value": "以蓝色方块为目标，区分靠近、夹持、带物移动和释放。仅在方块随夹爪移动时标记搬运，不能从候选步骤推断成功入盒。 按这段 8 秒画面内的实际动作分段，不强求覆盖全片。每段用简短中文动词作技能名，description 记录所见，subtask 单独写只针对该段的可执行指令，每段都必须有非空指令，无法辨认的时段跳过。"
                   },
                   {
                     "target": "/model_name",
@@ -142,7 +132,7 @@
       }
     },
     {
-      "name": "SO-101 02 · 耳机盒 · 掀盖动作与时间线质检",
+      "name": "SO-101 02 · 动作分段与时间线质检",
       "graph": {
         "nodes": [
           {
@@ -160,11 +150,6 @@
                     "target": "/video",
                     "source": "camera",
                     "camera": "observation.images.front"
-                  },
-                  {
-                    "target": "/query",
-                    "source": "literal",
-                    "value": "目标是已解开拉链的耳机盒。区分接近盒盖、接触边缘、掀起与退开。没有可见的盖子位移就不要标记掀起，不要补写拉拉链。 按这段 8 秒画面内的实际动作分段，不强求覆盖全片。每段用简短中文动词作技能名，description 记录所见，subtask 单独写只针对该段的可执行指令，每段都必须有非空指令，无法辨认的时段跳过。"
                   },
                   {
                     "target": "/model_name",
@@ -203,7 +188,7 @@
                   {
                     "target": "/inputs/audit_rule",
                     "source": "literal",
-                    "value": "逐段核对首次接触和盖子位移的时间，说明与指令是否对应同一动作。若虚构拉拉链、搬运整盒或画外结果，指出具体时间和证据。"
+                    "value": "逐段对照画面核实动作边界、操作对象和指令，指出缺乏可见依据的内容及其对应时间。"
                   },
                   {
                     "target": "/model_name",
@@ -234,7 +219,7 @@
       }
     },
     {
-      "name": "SO-101 03 · 橙色笔入杯 · 物品引导动作分段",
+      "name": "SO-101 03 · 物品引导动作分段",
       "graph": {
         "nodes": [
           {
@@ -252,11 +237,6 @@
                     "target": "/video",
                     "source": "camera",
                     "camera": "observation.images.front"
-                  },
-                  {
-                    "target": "/query",
-                    "source": "literal",
-                    "value": "关注橙色笔和杯子，区分被操作的笔与目标容器。只记录画面中实际可见的交互物品及时间，不标记桌面和背景。"
                   },
                   {
                     "target": "/model_name",
@@ -292,11 +272,6 @@
                     "output": "embodied_object_recognition"
                   },
                   {
-                    "target": "/query",
-                    "source": "literal",
-                    "value": "追踪橙色笔与杯口的相对位置。区分接近、夹笔、调姿、移至杯口与松开。笔尖被遮挡时不推断已插入。 按这段 8 秒画面内的实际动作分段，不强求覆盖全片。每段用简短中文动词作技能名，description 记录所见，subtask 单独写只针对该段的可执行指令，每段都必须有非空指令，无法辨认的时段跳过。"
-                  },
-                  {
                     "target": "/model_name",
                     "source": "literal",
                     "value": "bytedance/doubao-seed-2-1-pro"
@@ -325,7 +300,7 @@
       }
     },
     {
-      "name": "SO-101 04 · 推盒 · 接触与位移分段",
+      "name": "SO-101 04 · 视频动作分段",
       "graph": {
         "nodes": [
           {
@@ -343,11 +318,6 @@
                     "target": "/video",
                     "source": "camera",
                     "camera": "observation.images.front"
-                  },
-                  {
-                    "target": "/query",
-                    "source": "literal",
-                    "value": "先判断盒子是否可见。区分靠近、接触、推动和撤离，只有盒子确实发生位移才标记推动。无盒时仅记录可见的空移动。 按这段 8 秒画面内的实际动作分段，不强求覆盖全片。每段用简短中文动词作技能名，description 记录所见，subtask 单独写只针对该段的可执行指令，每段都必须有非空指令，无法辨认的时段跳过。"
                   },
                   {
                     "target": "/model_name",
@@ -374,7 +344,7 @@
       }
     },
     {
-      "name": "SO-101 05 · 方块入盒 · 正面与腕部物品对照",
+      "name": "SO-101 05 · 正面与腕部物品对照",
       "graph": {
         "nodes": [
           {
@@ -392,11 +362,6 @@
                     "target": "/video",
                     "source": "camera",
                     "camera": "observation.images.front"
-                  },
-                  {
-                    "target": "/query",
-                    "source": "literal",
-                    "value": "跟踪蓝色方块在夹爪附近的出现与接触。只记录画面中实际可见的交互物品及时间，不标记桌面和背景。"
                   },
                   {
                     "target": "/model_name",
@@ -424,11 +389,6 @@
                     "target": "/video",
                     "source": "camera",
                     "camera": "observation.images.wrist"
-                  },
-                  {
-                    "target": "/query",
-                    "source": "literal",
-                    "value": "跟踪蓝色方块在夹爪附近的出现与接触。腕部相机随夹爪移动，勿将相机运动当作物体位移。只记录画面中实际可见的交互物品及时间，不标记桌面和背景。"
                   },
                   {
                     "target": "/model_name",

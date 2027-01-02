@@ -372,6 +372,7 @@ def test_official_language(tmp_path):
     pq.write_table(table, path)
     with Dataset.open_lerobot(tmp_path) as ds:
         first, second = ds.episodes
+        assert [step["skill"] for step in first.segments] == ["", ""]
         assert first.frame(1).subtask == "接近"
         assert first.frame(2).subtask == "抓取"
         assert first.frame(2).language_events == (question,)

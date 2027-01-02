@@ -32,7 +32,7 @@ func (r *AccountRepository) RecoverAdmin(ctx context.Context, currentEmail, newE
 		if len(users) != 1 {
 			return domain.Problem("CONFLICT", "current_email", "存在多位管理员，请指定原管理员邮箱")
 		}
-		changes := passwordChanges(hash)
+		changes := map[string]any{"password_hash": hash}
 		if newEmail != "" {
 			changes["email"] = newEmail
 		}
@@ -42,6 +42,9 @@ func (r *AccountRepository) RecoverAdmin(ctx context.Context, currentEmail, newE
 		if logging.SQLState(result.Error) == "23505" {
 			return domain.Problem("CONFLICT", "new_email", "新邮箱已被占用，请换一个邮箱")
 		}
-		return accountUpdateError("恢复平台管理员登录信息", result)
+		if err := accountUpdateError("恢复平台管理员登录信息", result); err != nil {
+			return err
+		}
+		return r.revokeAll(txCtx, users[0].ID)
 	})
 }

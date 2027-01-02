@@ -254,7 +254,7 @@ test("发布记录按版本搜索并删除", async (t) => {
 /** 独立接入页按编号读取固定版本，不依赖最近发布列表。关联只发送 Key 编号。 */
 test("π0.7 版本可复制样本和组批代码，使用工作台 API Key", async (t) => {
   const release = { ...plan, plan_id: "released" };
-  const secret = "pi_client_" + "x".repeat(32);
+  const secret = "header.payload.signature";
   const { calls } = mount(
     t,
     h(TrainingGuide),

@@ -11,6 +11,7 @@ import (
 func NewTask(model embodiedcaption.VideoInference, resolver modelconnection.VideoResolver) operator.TaskExecutor {
 	return embodiedcaption.NewTask[input](model, resolver, embodiedcaption.Scenario[input]{
 		Instructions:    actionInstructions,
+		OutputFormat:    actionFormat,
 		Context:         promptContext,
 		Validate:        validateContext,
 		ValidateSummary: validateActions,

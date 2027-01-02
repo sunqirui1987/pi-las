@@ -1,5 +1,10 @@
 /** 控制台账号认证和本人密码操作仅通过同源接口完成。 */
-import { jsonBody, request, requestWithoutBody } from "../shared/http";
+import {
+  jsonBody,
+  request,
+  requestWithoutBody,
+  saveLogin,
+} from "../shared/http";
 
 /** 控制台公开账号资料，不包含密码或会话摘要。 */
 export type Account = {
@@ -11,12 +16,13 @@ export type Account = {
   created_at: string;
 };
 
-/** 用邮箱密码向后端换取 Cookie，前端不接触会话值。 */
-export function login(email: string, password: string) {
-  return request<Account>(
-    "/internal/auth/login",
-    jsonBody("POST", { email, password }),
-  );
+/** 登录凭证和到期时间不进入账号资料。 */
+export async function login(email: string, password: string) {
+  const { auth_key, expires_at, ...profile } = await request<
+    Account & { auth_key: string; expires_at: string }
+  >("/internal/auth/login", jsonBody("POST", { email, password }));
+  saveLogin(auth_key);
+  return profile;
 }
 
 /** 查询当前账号；请求中断时不把网络异常视为退出。 */
@@ -24,12 +30,12 @@ export function currentAccount(signal: AbortSignal) {
   return request<Account>("/internal/auth/me", { signal });
 }
 
-/** 撤销当前会话，服务端同时清理浏览器 Cookie。 */
+/** 只撤销当前登录 JWT。 */
 export function logout() {
   return requestWithoutBody("/internal/auth/logout", { method: "POST" });
 }
 
-/** 修改本人密码，成功后后端已撤销会话并清除 Cookie。 */
+/** 修改本人密码，成功后撤销该账号的全部登录 JWT。 */
 export function changePassword(currentPassword: string, password: string) {
   return requestWithoutBody(
     "/internal/auth/password",

@@ -104,7 +104,14 @@ class SettingsTest(unittest.TestCase):
         """普通成员不能触发保存，被拒绝后退出当前会话。"""
         api = Gateway()
         with (
-            patch.object(api, "call", side_effect=[{"role": "member"}, None]) as call,
+            patch.object(
+                api,
+                "call",
+                side_effect=[
+                    {"role": "member", "auth_key": "header.claims.signature"},
+                    None,
+                ],
+            ) as call,
             patch("builtins.input", return_value="test@example.org"),
             patch("getpass.getpass", return_value="dummy"),
             self.assertRaises(Failure),

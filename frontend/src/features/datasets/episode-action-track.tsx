@@ -22,16 +22,19 @@ type ActionTrackProps = {
   onSeek: (seconds: number) => void;
 };
 
-/** 常见动作在不同样本中使用同一标签、颜色和纹理。 */
-const standardColors = new Map([
-  ["approach", "blue"],
-  ["grasp", "amber"],
-  ["transport", "deep"],
-  ["release", "green"],
-]);
-
-/** 自定义动作沿用原名称，在同一条轨道内分配颜色。 */
-const customColors = ["violet", "teal", "rose", "indigo", "ochre", "slate"];
+/** 仅按本轨实际出现的动作名分配颜色，无动作名的指令段独立编号。 */
+const actionColors = [
+  "blue",
+  "amber",
+  "deep",
+  "green",
+  "violet",
+  "teal",
+  "rose",
+  "indigo",
+  "ochre",
+  "slate",
+];
 
 /** 编号与图例绑定，使短色块和重复动作也能辨认。 */
 type ActionLabel = { number: number; label: string; color: string };
@@ -62,21 +65,17 @@ export function EpisodeActionTrack({
     Math.floor(time * fps + 1e-6),
   );
   const instruction = activeInstruction(segments, frameNumber, fps);
-  const labels = new Map<string, ActionLabel>();
-  let custom = 0;
-  const entries = segments.map((segment) => {
-    let action = labels.get(segment.skill);
+  const labels = new Map<string | number, ActionLabel>();
+  const entries = segments.map((segment, index) => {
+    const key = segment.skill || index;
+    let action = labels.get(key);
     if (!action) {
-      const standard = standardColors.get(segment.skill.toLowerCase());
       action = {
         label: segment.skill,
-        color: standard ?? customColors[custom % customColors.length],
+        color: actionColors[labels.size % actionColors.length],
         number: labels.size + 1,
       };
-      labels.set(segment.skill, action);
-      if (!standard) {
-        custom += 1;
-      }
+      labels.set(key, action);
     }
     const range = actionRange(segment);
     const title = [
@@ -268,7 +267,8 @@ export function EpisodeActionTrack({
           <div className="review-row">
             {active ? (
               <strong>
-                {active.action.label} · {active.range}
+                {active.action.label && active.action.label + " · "}
+                {active.range}
               </strong>
             ) : (
               <span className="muted">选择片段，或在空白处拖出新区间</span>
@@ -375,7 +375,9 @@ export function EpisodeActionTrack({
             </span>
             {!editor && (
               <span className="action-now">
-                {active && <strong>{active.action.label} · </strong>}
+                {active?.action.label && (
+                  <strong>{active.action.label} · </strong>
+                )}
                 {instruction ? (
                   <>子任务指令 · {instruction.subtask}</>
                 ) : (
@@ -419,7 +421,7 @@ export function EpisodeActionTrack({
                     {action.number}
                   </span>
                   <span>
-                    <strong>{action.label}</strong>{" "}
+                    {action.label && <strong>{action.label} </strong>}
                     <span className="dataset-action-time">{range}</span>
                     {segment.subtask?.trim() && (
                       <span className="dataset-action-description">

@@ -30,7 +30,7 @@ import (
 )
 
 // permissionsFixture 建立三个可独立登录的账号。
-func permissionsFixture(t *testing.T) (http.Handler, *gorm.DB, *http.Cookie, account.Profile, account.Profile) {
+func permissionsFixture(t *testing.T) (http.Handler, *gorm.DB, string, account.Profile, account.Profile) {
 	t.Helper()
 	db := testdb.Open(t)
 	if err := migration.Apply(t.Context(), db); err != nil {
@@ -42,14 +42,14 @@ func permissionsFixture(t *testing.T) (http.Handler, *gorm.DB, *http.Cookie, acc
 		t.Fatal(err)
 	}
 	routes := assembleTestRoutes(t, db, nil)
-	manager := loginCookie(t, routes, platform.Email, account.PlatformAdmin)
+	manager := loginKey(t, routes, platform.Email, account.PlatformAdmin)
 	reader := addTestUser(t, routes, manager, "reader@example.test")
 	writer := addTestUser(t, routes, manager, "writer@example.test")
 	return routes, db, manager, reader, writer
 }
 
 // addTestUser 由管理员直接创建普通成员，检查回执不泄露密码或签发登录会话。
-func addTestUser(t *testing.T, routes http.Handler, manager *http.Cookie, email string) account.Profile {
+func addTestUser(t *testing.T, routes http.Handler, manager string, email string) account.Profile {
 	t.Helper()
 	body := `{"name":"测试成员","role":"user","email":"` + email + `","password":"` + testPassword + `"}`
 	created := accountCall(routes, "POST", usersPath, manager, consoleOrigin, body)
@@ -70,8 +70,8 @@ func addTestUser(t *testing.T, routes http.Handler, manager *http.Cookie, email 
 // TestKodoPermissionIsolation 验证管理员编辑凭证及共享录制源的读权限；七牛路由查询为模拟。
 func TestKodoPermissionIsolation(t *testing.T) {
 	routes, db, platform, first, second := permissionsFixture(t)
-	reader := loginCookie(t, routes, first.Email, account.Member)
-	writer := loginCookie(t, routes, second.Email, account.Member)
+	reader := loginKey(t, routes, first.Email, account.Member)
+	writer := loginKey(t, routes, second.Email, account.Member)
 	alpha := "/internal/admin/storage"
 	beta := usersPath + "/" + second.ID + "/storage"
 	const endpoint = "https://samples.s3.cn-south-1.qiniucs.com"
@@ -185,7 +185,7 @@ func assertKodoSettings(t *testing.T, response *httptest.ResponseRecorder, endpo
 // TestKodoCredentialRecovery 验证旧凭证不可读时停止签名，且仅管理员可在原连接恢复访问。
 func TestKodoCredentialRecovery(t *testing.T) {
 	routes, db, platform, first, _ := permissionsFixture(t)
-	reader := loginCookie(t, routes, first.Email, account.Member)
+	reader := loginKey(t, routes, first.Email, account.Member)
 	database := store.NewDatabase(db)
 	repo, err := store.NewKodoRepository(database, []byte(testKodoKey))
 	if err != nil {
@@ -248,7 +248,7 @@ func TestKodoCredentialRecovery(t *testing.T) {
 	start.Header.Set("Content-Type", "application/json")
 	start.Header.Set("Origin", consoleOrigin)
 	start.Header.Set("Idempotency-Key", "credential-recovery")
-	start.AddCookie(reader)
+	start.Header.Set("Authorization", "Bearer "+reader)
 	failed := httptest.NewRecorder()
 	routes.ServeHTTP(failed, start)
 	runProblem := workflowResponse[domain.Error](t, failed, http.StatusBadGateway)
@@ -265,7 +265,7 @@ func TestKodoCredentialRecovery(t *testing.T) {
 	}
 	logs.Reset()
 	request := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
-	request.AddCookie(platform)
+	request.Header.Set("Authorization", "Bearer "+platform)
 	response := httptest.NewRecorder()
 	routes.ServeHTTP(response, request)
 	assertKodoSettings(t, response, endpoint, download, "", "")
@@ -275,7 +275,7 @@ func TestKodoCredentialRecovery(t *testing.T) {
 			t.Fatal("回填日志须提供关联编号和故障原因")
 		}
 	}
-	for _, secret := range []string{accessKey, secretKey, download, endpoint, location.Prefix, platform.Value} {
+	for _, secret := range []string{accessKey, secretKey, download, endpoint, location.Prefix, platform} {
 		if strings.Contains(logs.String(), secret) {
 			t.Fatal("回填日志不得记录私有配置或会话凭证")
 		}
@@ -298,9 +298,9 @@ func TestKodoCredentialRecovery(t *testing.T) {
 }
 
 // assertLocation 检查数据集选择器只收到预期连接；空标识表示没有可读目录。
-func assertLocation(t *testing.T, routes http.Handler, path string, cookie *http.Cookie, id string) {
+func assertLocation(t *testing.T, routes http.Handler, path string, authKey string, id string) {
 	t.Helper()
-	response := accountCall(routes, "GET", path, cookie, "", "")
+	response := accountCall(routes, "GET", path, authKey, "", "")
 	requireStatus(t, response, http.StatusOK)
 	var page struct {
 		Items []storage.Location `json:"items"`
@@ -332,7 +332,7 @@ func assertOperators(t *testing.T, body string, present, absent []string) {
 func TestMemberTokens(t *testing.T) {
 	routes := assembleTestRoutes(t, newMemberTestDatabase(t), nil)
 	const path = "/internal/tokens"
-	requireStatus(t, accountCall(routes, http.MethodGet, path, nil, "", ""), http.StatusUnauthorized)
+	requireStatus(t, accountCall(routes, http.MethodGet, path, "", "", ""), http.StatusUnauthorized)
 	requireStatus(t, call(routes, http.MethodGet, path, publicToken, "", "", ""), http.StatusUnauthorized)
 	requireStatus(t, call(routes, http.MethodPost, path, publicToken, consoleOrigin, "", `{"name":"CI"}`), http.StatusUnauthorized)
 
@@ -351,7 +351,7 @@ func TestMemberTokens(t *testing.T) {
 	request := httptest.NewRequestWithContext(ctx, http.MethodPost, path, strings.NewReader(`{"name":"private-token-name"}`))
 	request.Header.Set("Origin", consoleOrigin)
 	request.Header.Set("Content-Type", "application/json")
-	request.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: consoleToken})
+	request.Header.Set("Authorization", "Bearer "+consoleToken)
 	response := httptest.NewRecorder()
 	routes.ServeHTTP(response, request)
 	requireStatus(t, response, http.StatusCreated)

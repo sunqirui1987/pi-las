@@ -54,8 +54,11 @@ function rangeError(value: Selection, duration: number) {
 /** 与服务端的 UTF-8 文本上限保持一致。 */
 function segmentError(segment: ActionSegment) {
   const encoder = new TextEncoder();
-  if (!segment.skill.trim() || encoder.encode(segment.skill).length > 128) {
-    return "请填写动作名，最多 128 字节";
+  if (
+    (!segment.skill.trim() && !segment.subtask?.trim()) ||
+    encoder.encode(segment.skill).length > 128
+  ) {
+    return "请填写子任务指令或动作名，动作名最多 128 字节";
   }
   if (!segment.description?.trim() && !segment.subtask?.trim()) {
     return "请填写子任务指令或动作说明";
@@ -236,7 +239,7 @@ export function useTimelineEditor(
           next.splice(i, 0, {
             start,
             end: stop,
-            skill: "子任务",
+            skill: "",
             description: "",
           });
           replace(selection(next, i));

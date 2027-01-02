@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/sunqirui1987/pi-las/api/auth"
-	"github.com/sunqirui1987/pi-las/api/domain"
+
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 )
 
@@ -36,12 +36,10 @@ func (s *ClientTokenService) Display(ctx context.Context, id string) ([]DisplayT
 	for i, row := range rows {
 		item := DisplayToken{Token: tokenView(row), State: "private"}
 		if actor.Admin || row.Owner == actor.Subject {
-			item.State = "missing"
+			item.State = "unavailable"
 			if row.SecretCipher != nil {
 				body, err := s.cipher.Open(nil, nil, row.SecretCipher, keyContext(row))
-				if err != nil || auth.TokenDigest(string(body)) != row.Digest {
-					item.State = "unavailable"
-				} else {
+				if err == nil && auth.TokenDigest(string(body)) == row.Digest && s.signer.Subject(string(body)) == row.ID {
 					item.State = "visible"
 					item.Secret = string(body)
 				}
@@ -50,18 +48,4 @@ func (s *ClientTokenService) Display(ctx context.Context, id string) ([]DisplayT
 		result[i] = item
 	}
 	return result, nil
-}
-
-// Restore 只允许管理员用旧 Key 原值补存，不改变摘要、身份或任何调用权限。
-func (s *ClientTokenService) Restore(ctx context.Context, id, secret string) error {
-	actor, err := auth.RequireAdmin(ctx)
-	if err != nil {
-		return err
-	}
-	if len(secret) < 32 || len(secret) > 1024 || !strings.HasPrefix(secret, auth.ClientTokenPrefix) || len(id) > 128 {
-		return domain.Problem("INVALID_INPUT", "secret", "请提供这条记录对应的完整 API Key")
-	}
-	row := entity.ClientToken{ID: id, WorkspaceID: actor.WorkspaceID, Digest: auth.TokenDigest(secret)}
-	encrypted := s.cipher.Seal(nil, nil, []byte(secret), keyContext(row))
-	return s.tokens.Restore(ctx, actor.WorkspaceID, id, row.Digest, encrypted)
 }

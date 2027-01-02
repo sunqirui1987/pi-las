@@ -40,6 +40,7 @@ export function failure(status, message, field) {
 
 /** 挂载一个页面，记录写入及跳转，未声明的请求在测试清理时报告。 */
 export function mount(t, content, routes = {}, path = "/operators") {
+  window.sessionStorage.clear();
   window.history.replaceState(null, "", path);
   const navigation = [];
   const calls = [];

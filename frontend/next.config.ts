@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import type { NextConfig } from "next";
 
-/** 将同源控制台请求转发至 Go，保持会话 Cookie 和浏览器原点校验。 */
+/** 将同源控制台请求转发至 Go，保留 Authorization 和浏览器原点校验。 */
 const config: NextConfig = {
   output: "standalone",
   devIndicators: false,

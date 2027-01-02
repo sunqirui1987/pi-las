@@ -11,6 +11,7 @@ type ClientToken struct {
 	Digest       string    `gorm:"column:digest;type:char(64);not null;uniqueIndex"`
 	Owner        string    `gorm:"column:owner;type:text;not null;default:''"`
 	SecretCipher []byte    `gorm:"column:secret_cipher;type:bytea"`
+	ExpiresAt    time.Time `gorm:"column:expires_at"`
 	CreatedAt    time.Time `gorm:"column:created_at;not null"`
 }
 

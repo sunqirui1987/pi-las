@@ -229,7 +229,7 @@ function ModelReader({
               <p className="muted">
                 {key.state === "private" &&
                   "仅 Key 创建人或管理员可查看完整值。"}
-                {(key.state === "missing" || key.state === "unavailable") &&
+                {key.state === "unavailable" &&
                   "无法显示原值，请到 API Keys 检查或更换关联。"}
                 请在训练机设置环境变量 PILAS_API_KEY，再运行示例。
               </p>

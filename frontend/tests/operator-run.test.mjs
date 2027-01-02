@@ -47,7 +47,7 @@ test("成员直接提交并从任务中心恢复算子回执", async (t) => {
     task_id: id,
   });
   for (const { options } of calls) {
-    assert.equal(options.credentials, "same-origin");
+    assert.equal(options.credentials, "omit");
     assert.equal(options.method, "POST");
   }
 });

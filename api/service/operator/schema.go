@@ -119,9 +119,14 @@ func (f Field) Check(raw json.RawMessage) bool {
 
 // UniqueJSON 拒绝重名键和过深嵌套，避免保存为 JSONB 时改变取值。
 func UniqueJSON(raw []byte) bool {
+	return UniqueJSONWithKeys(raw, nil)
+}
+
+// UniqueJSONWithKeys 在检测重复键的同一遍扫描中应用调用方的字段名约束。
+func UniqueJSONWithKeys(raw []byte, allow func(string) bool) bool {
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.UseNumber()
-	if !readValue(d, 0) {
+	if !readValue(d, 0, allow) {
 		return false
 	}
 	_, err := d.Token()
@@ -129,7 +134,7 @@ func UniqueJSON(raw []byte) bool {
 }
 
 // readValue 使用流式令牌逐个核对对象键，数字保持原文。
-func readValue(d *json.Decoder, depth int) bool {
+func readValue(d *json.Decoder, depth int, allow func(string) bool) bool {
 	v, err := d.Token()
 	if err != nil {
 		return false
@@ -146,12 +151,12 @@ func readValue(d *json.Decoder, depth int) bool {
 		if delim == '{' {
 			key, err := d.Token()
 			name, ok := key.(string)
-			if err != nil || !ok || seen[name] {
+			if err != nil || !ok || seen[name] || (allow != nil && !allow(name)) {
 				return false
 			}
 			seen[name] = true
 		}
-		if !readValue(d, depth+1) {
+		if !readValue(d, depth+1, allow) {
 			return false
 		}
 	}

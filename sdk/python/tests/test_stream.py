@@ -9,7 +9,15 @@ import pytest
 from pilas_dataset.remote import LIMIT, Client, StreamingPlan
 
 PLAN = "train_" + "a" * 32
-TOKEN = "pi_client_" + "b" * 64
+TOKEN = "header.payload.signature"
+
+
+def test_reject_legacy_key(tmp_path):
+    """旧凭证无法用于新版远程取数。"""
+    with pytest.raises(ValueError, match="JWT"):
+        Client(
+            "https://example.invalid", PLAN, "pi_client_" + "b" * 64, tmp_path, LIMIT
+        )
 
 
 def test_resume(tmp_path):
@@ -23,6 +31,7 @@ def test_resume(tmp_path):
 
         def do_GET(self):
             """主动断开第一次连接以模拟传输中断。"""
+            assert self.headers["Authorization"] == "Bearer " + TOKEN
             seen.append((self.headers.get("Range"), self.headers.get("If-Range")))
             start = 0 if len(seen) == 1 else 512
             self.send_response(200 if start == 0 else 206)
@@ -88,7 +97,9 @@ def test_large_manifest(tmp_path, monkeypatch):
         return json.dumps({"plan_id": PLAN, "version": 2, "sources": sources}).encode()
 
     monkeypatch.setattr(Client, "read", manifest)
-    stream = StreamingPlan("https://example.invalid", PLAN, api_key=TOKEN, cache=tmp_path)
+    stream = StreamingPlan(
+        "https://example.invalid", PLAN, api_key=TOKEN, cache=tmp_path
+    )
     opened = []
 
     class FakeDataset:

@@ -430,15 +430,20 @@ export function datasetDownloadURL(id: string) {
 }
 
 /** 深度播放器只传结果内的标注标识，不能指定外部媒体地址。 */
-export function depthPreviewURL(
+export async function getDepthVideo(
   id: string,
   sample: PreviewSample,
   annotation: string,
+  signal: AbortSignal,
 ) {
   const query = new URLSearchParams({
     episode: String(sample.episode.episode_index),
     input_revision: sample.input_revision,
     annotation,
   });
-  return endpoint() + "/" + encodeURIComponent(id) + "/preview/depth?" + query;
+  const response = await send(
+    endpoint() + "/" + encodeURIComponent(id) + "/preview/depth?" + query,
+    { signal },
+  );
+  return response.blob();
 }

@@ -116,7 +116,7 @@ func subtaskSegments(items []instruction, duration float64) ([]ActionSegment, er
 			}
 			result[n-1].End = item.start
 		}
-		result = append(result, ActionSegment{Start: item.start, End: duration, Skill: "子任务", Subtask: *item.content})
+		result = append(result, ActionSegment{Start: item.start, End: duration, Subtask: *item.content})
 	}
 	return result, nil
 }

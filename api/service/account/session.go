@@ -3,8 +3,7 @@ package account
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
+
 	"errors"
 	"strings"
 	"time"
@@ -15,7 +14,6 @@ import (
 )
 
 const (
-	sessionBytes = 32
 	// 固定成本的占位摘要只用于未知账号的比较，永远不会获发会话。
 	missingUserHash = "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy"
 )
@@ -54,30 +52,42 @@ func (s *AccountService) verifyCredentials(ctx context.Context, email, password 
 	return user, nil
 }
 
+// LoginKey 原值仅在成功登录时交付一次。
+type LoginKey struct {
+	Key       string    `json:"auth_key"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
 // Login 验证邮箱和密码；未知、停用或密码错误使用相同诊断。
-func (s *AccountService) Login(ctx context.Context, email, password string) (Profile, string, error) {
+func (s *AccountService) Login(ctx context.Context, email, password string) (Profile, LoginKey, error) {
 	user, err := s.verifyCredentials(ctx, email, password)
 	if err != nil {
-		return Profile{}, "", err
+		return Profile{}, LoginKey{}, err
 	}
-	var random [sessionBytes]byte
-	if _, err := rand.Read(random[:]); err != nil {
-		return Profile{}, "", errors.New("无法生成控制台会话")
+	if s.signer == nil {
+		return Profile{}, LoginKey{}, errors.New("登录服务未配置")
 	}
-	expiresAt := time.Now().Add(SessionLifetime)
-	token := hex.EncodeToString(random[:])
+	expiresAt := time.Now().UTC().Truncate(time.Second).Add(SessionLifetime)
+	token, err := s.signer.Issue(user.ID, expiresAt)
+	if err != nil {
+		return Profile{}, LoginKey{}, errors.New("无法签发登录凭证")
+	}
 	if err := s.repository.IssueSession(ctx, user.ID, user.PasswordHash, auth.TokenDigest(token), expiresAt); err != nil {
 		if errors.Is(err, ErrMissing) {
-			return Profile{}, "", invalidLogin()
+			return Profile{}, LoginKey{}, invalidLogin()
 		}
-		return Profile{}, "", err
+		return Profile{}, LoginKey{}, err
 	}
-	return profile(user), token, nil
+	return profile(user), LoginKey{Key: token, ExpiresAt: expiresAt}, nil
 }
 
 // Current 返回未过期会话的当前账号信息，失效不降级到静态凭证。
 func (s *AccountService) Current(ctx context.Context, token string) (Profile, error) {
-	if len(token) != 2*sessionBytes {
+	if len(token) == 0 || len(token) > 2048 || s.signer == nil {
+		return Profile{}, invalidSession()
+	}
+	subject := s.signer.Subject(token)
+	if subject == "" {
 		return Profile{}, invalidSession()
 	}
 	user, err := s.repository.SessionUser(ctx, auth.TokenDigest(token), time.Now())
@@ -87,12 +97,15 @@ func (s *AccountService) Current(ctx context.Context, token string) (Profile, er
 	if err != nil {
 		return Profile{}, err
 	}
+	if user.ID != subject {
+		return Profile{}, invalidSession()
+	}
 	return profile(user), nil
 }
 
 // Logout 撤销当前会话；已失效会话可重复退出。
 func (s *AccountService) Logout(ctx context.Context, token string) error {
-	if len(token) != 2*sessionBytes {
+	if token == "" || len(token) > 2048 {
 		return nil
 	}
 	return s.repository.RevokeSession(ctx, auth.TokenDigest(token))

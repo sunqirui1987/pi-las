@@ -41,6 +41,13 @@ func applyIncremental(tx *gorm.DB, tables map[string]*tableShape) ([]string, err
 		}
 		steps = append(steps, "client_key_display")
 	}
+	// 旧凭证没有过期时间，保留历史关联，但不再参与展示、认证或后台授权。
+	if previous := tables["pilas_client_tokens"]; previous != nil && previous.columns["expires_at"].dataType == "" {
+		if err := tx.Migrator().AddColumn(&entity.ClientToken{}, "ExpiresAt"); err != nil {
+			return nil, migrationError("增加客户 JWT 到期时间", err)
+		}
+		steps = append(steps, "client_jwt_expiry")
+	}
 	// 两张表必须同时缺失且已有完整转换结构。部分缺失交给最终检查拒绝。
 	if tables["pilas_dataset_batches"] == nil && tables["pilas_dataset_partitions"] == nil && tables["pilas_conversion_tasks"] != nil && tables["pilas_dataset_versions"] != nil {
 		if err := tx.Migrator().CreateTable(&entity.DatasetBatch{}, &entity.DatasetPartition{}); err != nil {
@@ -59,6 +66,21 @@ func applyIncremental(tx *gorm.DB, tables map[string]*tableShape) ([]string, err
 			return nil, err
 		}
 		steps = append(steps, "allow_multiple_admins")
+	}
+	// 旧 Cookie 的摘要不转为 Bearer 凭证，升级时统一失效。
+	if users := tables["pilas_users"]; users != nil && tables["pilas_auth_keys"] == nil {
+		if users.columns["auth_key"] != (columnShape{dataType: "character(64)"}) ||
+			users.columns["auth_expires_at"] != (columnShape{dataType: "timestamp with time zone"}) ||
+			users.constraints["pilas_user_auth_pair"] != "c" || !users.indexes["idx_pilas_users_auth_key"] {
+			return nil, incompatible("无法识别旧版账号登录凭证结构")
+		}
+		if err := tx.Migrator().CreateTable(&entity.AuthKey{}); err != nil {
+			return nil, migrationError("创建独立登录凭证表", err)
+		}
+		if err := tx.Exec("ALTER TABLE pilas_users DROP COLUMN auth_key, DROP COLUMN auth_expires_at").Error; err != nil {
+			return nil, migrationError("移除旧版单会话字段", err)
+		}
+		steps = append(steps, "account_auth_keys")
 	}
 	if table := tables[invitationTable]; table != nil {
 		if err := archiveInvitations(tx, table); err != nil {

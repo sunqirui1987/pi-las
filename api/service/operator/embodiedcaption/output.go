@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/logging"
@@ -33,17 +34,27 @@ func DecodeStrict(raw []byte, output any) bool {
 
 // HasText 检查描述至少包含一个非空白字符。
 func HasText(value string) bool {
-	return strings.TrimSpace(value) != ""
+	return strings.TrimSpace(value) != "" && !strings.ContainsRune(value, 0)
+}
+
+// modelKey 限制字段名，避免 encoding/json 将大小写不同的键解码到同一字段。值由各场景校验。
+func modelKey(key string) bool {
+	for _, c := range key {
+		if c != '_' && (c < 'a' || c > 'z') {
+			return false
+		}
+	}
+	return key != ""
 }
 
 // DecodeSummary 读取完整 JSON 对象，规范化后按场景校验。
 func DecodeSummary(value string, output *json.RawMessage) bool {
 	value = strings.TrimSpace(value)
-	if !strings.HasPrefix(value, "{") || len(value) > operator.MaxTaskData {
+	if !strings.HasPrefix(value, "{") || len(value) > operator.MaxTaskData || !utf8.ValidString(value) {
 		return false
 	}
 	var compact bytes.Buffer
-	if json.Compact(&compact, []byte(value)) != nil || !operator.UniqueJSON(compact.Bytes()) {
+	if json.Compact(&compact, []byte(value)) != nil || !operator.UniqueJSONWithKeys(compact.Bytes(), modelKey) {
 		return false
 	}
 	*output = compact.Bytes()
@@ -66,8 +77,9 @@ var annotationFailures = map[string]string{
 	"invalid_annotation_json":      "模型未返回唯一、完整且不超过 512 KiB 的 JSON 对象，请检查模型的结构化输出能力。",
 	"invalid_annotation_structure": "模型返回的标注字段缺失、类型错误或包含额外字段，请检查模型和附加要求。",
 	"invalid_annotation_time":      "标注时间不在视频区间内，或结束时间未晚于开始时间。",
+	"invalid_annotation_size":      "动作分段超过 128 段或 64 KiB，请缩短标注区间。",
 	"invalid_annotation_overlap":   "动作分段有重叠或顺序错误。",
-	"invalid_annotation_action":    "动作分段缺少技能标签或动作描述。",
+	"invalid_annotation_action":    "动作名或说明为空或无效，动作名最多 128 字节，说明最多 1024 字节。",
 	"invalid_annotation_subtask":   "动作分段缺少有效的 subtask 指令，或指令超过 1024 字节。",
 	"invalid_annotation_category":  "物品类别为空、重复或缺少实例。",
 	"invalid_annotation_id":        "物品实例编号重复或格式错误，应按 obj_001、obj_002 编号。",

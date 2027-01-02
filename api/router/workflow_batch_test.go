@@ -108,7 +108,7 @@ func TestBatchResume(t *testing.T) {
 	}
 	input.ResumeID = first.ID
 	request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(testDatasetJSON(t, input)))
-	request.AddCookie(workflowOtherMember(t, db))
+	request.Header.Set("Authorization", "Bearer "+workflowOtherMember(t, db))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Origin", consoleOrigin)
 	request.Header.Set("Idempotency-Key", "other-resume")

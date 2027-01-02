@@ -21,7 +21,7 @@ func TestOperatorCatalogHTTP(t *testing.T) {
 	requireStatus(t, call(routes, http.MethodGet, "/v1/operators/test.alpha/versions/1", publicToken, "", "", ""), http.StatusNotFound)
 
 	const catalogPath = "/internal/operators"
-	requireStatus(t, accountCall(routes, http.MethodGet, catalogPath, nil, "", ""), http.StatusUnauthorized)
+	requireStatus(t, accountCall(routes, http.MethodGet, catalogPath, "", "", ""), http.StatusUnauthorized)
 
 	listed := call(routes, http.MethodGet, catalogPath, consoleToken, "", "", "")
 	requireStatus(t, listed, http.StatusOK)
@@ -72,7 +72,7 @@ func TestOperatorTemplatePairs(t *testing.T) {
 // TestOperatorSetupHints 成员仅看到缺失连接类别，保存后重新读取即更新，不依赖上游探测。
 func TestOperatorSetupHints(t *testing.T) {
 	routes, _, admin, first, _ := permissionsFixture(t)
-	member := loginCookie(t, routes, first.Email, account.Member)
+	member := loginKey(t, routes, first.Email, account.Member)
 	const modelSettings = `{"base_url":"https://model.example.test/v1","api_key":"fixture-secret"}`
 	const qualityID = "embodied_annotation_quality_check"
 	// check 逐项核对目录和详情一致，默认模型留空时仍须允许用户自行填写。

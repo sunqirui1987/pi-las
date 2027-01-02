@@ -43,7 +43,7 @@ func (lasResolver) LookupNetIP(ctx context.Context, network, host string) ([]net
 func TestLASAdminIsolation(t *testing.T) {
 	routes, db, admin, first, _ := permissionsFixture(t)
 	seedTokens(t, db)
-	member := loginCookie(t, routes, first.Email, account.Member)
+	member := loginKey(t, routes, first.Email, account.Member)
 	var logs bytes.Buffer
 	logger := logging.New(&logs)
 	logged := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

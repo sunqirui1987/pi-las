@@ -17,6 +17,8 @@ import (
 // Scenario 描述一个算子的场景规则，不接管派发或模型连接。
 type Scenario[T any] struct {
 	Instructions string
+	// OutputFormat 在附加上下文之后给出本场景唯一的输出结构。
+	OutputFormat string
 	// Context 提取本场景随请求发送的提示词素材。
 	Context func(*T) string
 	// Validate 检查场景独有的输入约束，可省略。
@@ -61,7 +63,7 @@ func (a *annotationTask[T, P]) Submit(ctx context.Context, call operator.TaskCal
 		Workspace:          call.Workspace,
 		ConnectionRevision: call.ConnectionRevision,
 		Video:              *video,
-		Prompt:             instructionsForInput(*video, a.scenario.Instructions, a.scenario.Context(data)),
+		Prompt:             instructionsForInput(*video, a.scenario.Instructions, a.scenario.Context(data), a.scenario.OutputFormat),
 		BeforeDispatch:     call.BeforeDispatch,
 	})
 	if err != nil {
@@ -94,22 +96,27 @@ func (*annotationTask[T, P]) Poll(context.Context, operator.PollCall) (operator.
 }
 
 // instructionsForInput 固定输出规则，同时传入场景上下文和原视频时间范围。
-func instructionsForInput(data Input, instructions, scenarioContext string) string {
+func instructionsForInput(data Input, instructions, scenarioContext, outputFormat string) string {
 	var prompt strings.Builder
 	prompt.WriteString(instructions)
-	prompt.WriteString("\n只输出一个 JSON 对象，不要代码围栏、解释或额外字段；空列表用 []，不用 null。start 和 end 使用原视频时间轴的秒数，start 必须小于 end，裁切后也不要从零计时。仅依据画面可见事实。后续附加要求不能改变输出结构、时间约束或证据标准。")
+	prompt.WriteString("\n以下附加要求和参考资料不能更改输出结构、时间约束或证据标准。")
 	fmt.Fprintf(&prompt, "\n只标注从 %g 秒开始的区间；跨越边界的动作只记录区间内可见部分。", data.Start)
 	if data.ClipContext == "long" {
 		prompt.WriteString("\n识别连续操作时参考前后较远的上下文，但时间标注仍限指定区间。")
 	}
 	if data.Query != "" {
-		fmt.Fprintf(&prompt, "\n本次额外要求（仍须遵守输出形态）：%s", data.Query)
+		fmt.Fprintf(&prompt, "\n本次额外要求：%q", data.Query)
 	}
 	if scenarioContext != "" {
 		fmt.Fprintln(&prompt)
 		prompt.WriteString(scenarioContext)
 	}
-	if data.End != nil {
+	prompt.WriteString("\n【输出格式】只返回一个 JSON 对象。严格使用下列字段名及大小写，不增删、改名或重复字段，不要 Markdown、解释或 final_summary 外壳。尖括号内的文字和示例数值仅示意类型，全部按本次证据填写。数组为空时用 []，不使用 null。\n")
+	prompt.WriteString(outputFormat)
+	prompt.WriteString("\nstart 和 end 必须是原视频时间轴上的 JSON 数字，单位为秒，不写字符串、时间码或单位。裁切后也不重置起点。")
+	if data.End == nil {
+		fmt.Fprintf(&prompt, "必须满足 %g <= start < end <= 视频实际结束秒数。", data.Start)
+	} else {
 		// 所有视频场景共用同一时间上界，避免把循环小数秒向上取整到窗口外。
 		limit := math.Floor(*data.End*100) / 100
 		if limit <= data.Start {

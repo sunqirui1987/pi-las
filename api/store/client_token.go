@@ -26,7 +26,7 @@ func NewClientTokenRepository(database *Database) *ClientTokenRepository {
 func (r *ClientTokenRepository) ClientIdentity(ctx context.Context, digest string) (auth.Identity, error) {
 	var token entity.ClientToken
 	err := r.database.Session(ctx).Select("id", "workspace_id").
-		Where("workspace_id = ? AND digest = ?", domain.WorkspaceID, digest).Take(&token).Error
+		Where("expires_at > CURRENT_TIMESTAMP AND workspace_id = ? AND digest = ?", domain.WorkspaceID, digest).Take(&token).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return auth.Identity{}, auth.InvalidClientToken()
 	}
@@ -43,7 +43,7 @@ func (r *ClientTokenRepository) ResolveToken(ctx context.Context, id, scope stri
 	}
 	var token entity.ClientToken
 	query := r.database.Session(ctx).Select("id", "workspace_id").
-		Where("workspace_id = ? AND id = ?", scope, id)
+		Where("expires_at > CURRENT_TIMESTAMP AND workspace_id = ? AND id = ?", scope, id)
 	if r.database.InTransaction(ctx) {
 		// 发布结果和撤销 Key 以数据库提交顺序裁决。
 		query = query.Clauses(clause.Locking{Strength: "SHARE"})
@@ -78,8 +78,8 @@ func (r *ClientTokenRepository) Insert(ctx context.Context, token *entity.Client
 // List 读取指定工作台的令牌元数据，不读取凭证摘要。
 func (r *ClientTokenRepository) List(ctx context.Context, workspaceID string) ([]entity.ClientToken, error) {
 	rows := []entity.ClientToken{}
-	err := r.database.Session(ctx).Select("id", "name", "created_at").
-		Where("workspace_id = ?", workspaceID).Order("created_at, id").Find(&rows).Error
+	err := r.database.Session(ctx).Select("id", "name", "created_at", "expires_at").
+		Where("expires_at > CURRENT_TIMESTAMP AND workspace_id = ?", workspaceID).Order("created_at, id").Find(&rows).Error
 	if err != nil {
 		return nil, databaseError("列举客户 API Key", err)
 	}
@@ -103,31 +103,16 @@ func (r *ClientTokenRepository) Revoke(ctx context.Context, workspaceID, id stri
 // Display 同一工作台内只读取创建人有权访问的密文；其余记录直接投影为普通元数据。
 func (r *ClientTokenRepository) Display(ctx context.Context, actor auth.Identity, id string) ([]entity.ClientToken, error) {
 	var rows []entity.ClientToken
-	query := r.database.Session(ctx).Where("workspace_id = ?", actor.WorkspaceID)
+	query := r.database.Session(ctx).Where("expires_at > CURRENT_TIMESTAMP AND workspace_id = ?", actor.WorkspaceID)
 	if id != "" {
 		query = query.Where("id = ?", id)
 	}
 	if !actor.Admin {
 		// 同一查询内按行选择投影，避免逐条查询或将其他成员的密文载入应用内存。
-		query = query.Select("id, workspace_id, name, created_at, owner, CASE WHEN owner = ? THEN digest END AS digest, CASE WHEN owner = ? THEN secret_cipher END AS secret_cipher", actor.Subject, actor.Subject)
+		query = query.Select("id, workspace_id, name, created_at, expires_at, owner, CASE WHEN owner = ? THEN digest END AS digest, CASE WHEN owner = ? THEN secret_cipher END AS secret_cipher", actor.Subject, actor.Subject)
 	}
 	if err := query.Order("created_at DESC, id DESC").Find(&rows).Error; err != nil {
 		return nil, databaseError("读取工作台凭证展示信息", err)
 	}
 	return rows, nil
-}
-
-// Restore 单次条件更新校验原始摘要，不得覆盖新 Key 或恢复已撤销凭证。
-func (r *ClientTokenRepository) Restore(ctx context.Context, scope, id, digest string, encrypted []byte) error {
-	result := r.database.Session(ctx).Model(&entity.ClientToken{}).
-		Where("workspace_id = ? AND id = ? AND digest = ?", scope, id, digest).
-		Where("owner = ? AND secret_cipher IS NULL", "").
-		Update("secret_cipher", encrypted)
-	if result.Error != nil {
-		return databaseError("补存工作台凭证", result.Error)
-	}
-	if result.RowsAffected != 1 {
-		return domain.Problem("INVALID_INPUT", "secret", "原值与记录不匹配或此 Key 已更新，请刷新后检查")
-	}
-	return nil
 }

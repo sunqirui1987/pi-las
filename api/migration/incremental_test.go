@@ -461,6 +461,9 @@ func TestClientKeyUpgrade(t *testing.T) {
 	if err := db.Create(&row).Error; err != nil {
 		t.Fatal(err)
 	}
+	if err := db.Migrator().DropColumn(&row, "ExpiresAt"); err != nil {
+		t.Fatal(err)
+	}
 	if err := db.Migrator().DropColumn(&row, "SecretCipher"); err != nil {
 		t.Fatal(err)
 	}
@@ -479,7 +482,39 @@ func TestClientKeyUpgrade(t *testing.T) {
 	if err := db.Where("workspace_id = ? AND id = ?", row.WorkspaceID, row.ID).Take(&kept).Error; err != nil {
 		t.Fatal(err)
 	}
-	if kept.Digest != row.Digest || kept.Owner != "" || kept.SecretCipher != nil {
+	if !kept.ExpiresAt.IsZero() || kept.Digest != row.Digest || kept.Owner != "" || kept.SecretCipher != nil {
 		t.Fatal("旧 Key 的认证摘要或展示信息不正确")
+	}
+}
+
+// TestJWTUpgrade 验证旧单会话和客户凭证不能在升级后使用，账号和历史引用保留。
+func TestJWTUpgrade(t *testing.T) {
+	ctx := t.Context()
+	db := testdb.Open(t).WithContext(ctx)
+	if err := migration.Apply(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []string{
+		"DROP TABLE pilas_auth_keys",
+		"ALTER TABLE pilas_users ADD COLUMN auth_key char(64), ADD COLUMN auth_expires_at timestamptz, ADD CONSTRAINT pilas_user_auth_pair CHECK ((auth_key IS NULL) = (auth_expires_at IS NULL))",
+		"CREATE UNIQUE INDEX idx_pilas_users_auth_key ON pilas_users(auth_key)",
+		"ALTER TABLE pilas_client_tokens DROP COLUMN expires_at",
+		"INSERT INTO pilas_users (id, email, name, role, password_hash, auth_key, auth_expires_at,created_at) VALUES ('user1','test@example.test','测试','user','hash',repeat('a',64),now()+interval '1 hour',now())",
+		"INSERT INTO pilas_client_tokens (id, workspace_id, name, owner, digest, secret_cipher,created_at) VALUES ('old','workspace','旧凭证','user1',repeat('b',64),'cipher',now())",
+	} {
+		if err := db.Exec(statement).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := migration.Apply(ctx, db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var ok bool
+	if err := db.Raw(`SELECT NOT EXISTS(SELECT 1 FROM pilas_auth_keys)
+		AND EXISTS(SELECT 1 FROM pilas_users WHERE id='user1' AND password_hash='hash')
+		AND EXISTS(SELECT 1 FROM pilas_client_tokens WHERE id='old' AND expires_at IS NULL)`).Scan(&ok).Error; err != nil || !ok {
+		t.Fatal("升级未保留用户或未停用旧凭证", err)
 	}
 }

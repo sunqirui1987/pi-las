@@ -24,6 +24,8 @@ make run
 
 Open the [development console](http://127.0.0.1:3000/login) or [localhost](http://localhost:3000/login) on the same port. Sign in again when switching hosts. `make run` checks required tables and operator IDs without writing to the database. Extra tables do not block startup.
 
+When upgrading, run `make migrate`, restart the gateway, and sign in again. Each browser tab stores its own 12-hour login JWT. Create a new 90-day program JWT in **API Keys**, replace the old key in `PILAS_API_KEY`, update capture and training bindings, and install [SDK 0.6.0](../sdk/python/README.md).
+
 Run `make migrate` on the existing database to apply [declared upgrades](../api/migration/incremental.go) and register new operators. This release preserves data by renaming the retired verification table to `archive_pilas_operator_verifications` in the same schema. Other extra tables are left alone. An archive name conflict or a missing table outside the upgrade plan rolls back the transaction. Review the error and backup before retrying.
 
 Operators, workflows, and subtasks share a PostgreSQL queue. The development configuration starts eight workers per gateway by default. Set `task_queue.concurrency` to a value from 1 to 64 and restart the gateway to change it.
@@ -36,7 +38,9 @@ With Python 3 and uv, run `make testdata` or `pi-las testdata` to verify the 72 
 
 Run `make cleandata` and type `cleandata` to permanently clear datasets, workflows, operator tasks, training records and their associated indexes and receipts. Press Enter to cancel. The gateway stays online. Accounts, sessions, API keys, platform connections, gateway keys, capture records and Qiniu objects are preserved. Wait for any pending or running jobs to finish first. For an installed instance, see [pi-las cleandata](../deploy/README.md#清理业务数据).
 
-Both `testdata` and `demo` read administrator credentials from `.env` or prompt in an interactive terminal. Each account has one console session. Signing in from the CLI replaces that account’s browser session, so use another account to follow progress. On a console `401 UNAUTHENTICATED`, the CLI verifies the same administrator again and retries that request once with the original idempotency key. Device authentication failures, timeouts, and network errors do not trigger a retry.
+`testdata` reads administrator credentials from `.env` or prompts in the terminal. The importer verifies the administrator. The script signs in separately to register captures. Sealed captures are reused. For a new device upload, the command first looks for a readable API key named after the capture batch or `testdata`, then tries other workspace keys in creation order, oldest first. It creates and revokes a temporary key only if no existing key is readable.
+
+Each run of `demo` or `testdata` obtains its own login JWT and revokes only that login when it exits. On a console `401 UNAUTHENTICATED`, it verifies the original administrator again and retries that request once with the same idempotency key. Device authentication failures, timeouts, and network errors do not trigger a retry.
 
 ### Live pipeline verification
 

@@ -2,6 +2,7 @@
 package actiontimeline
 
 import (
+	"encoding/json"
 	"unicode/utf8"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
@@ -18,7 +19,8 @@ type input struct {
 func promptContext(data *input) string {
 	context := ""
 	if data.PromptContext != "" {
-		context = "物品信息或动作词表：" + data.PromptContext
+		encoded, _ := json.Marshal(data.PromptContext)
+		context = "物品信息或动作词表：" + string(encoded)
 	}
 	return context
 }

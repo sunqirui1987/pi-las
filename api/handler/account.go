@@ -1,25 +1,24 @@
-// 本文件管理控制台会话请求与已校验原点对应的主机 Cookie。
+// 本文件管理控制台的独立登录凭证。
 package handler
 
 import (
 	"net/http"
 	"strings"
 
-	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/service/account"
 )
 
-// AccountHandler 处理会话 Cookie，不直接读写数据库。
+// AccountHandler 处理工作台 AuthKey，不直接读写数据库。
 type AccountHandler struct {
 	service *account.AccountService
 }
 
-// NewAccountHandler 装配账号服务，登录和退出只在路由已校验原点后设置 Cookie。
+// NewAccountHandler 装配账号服务，登录前由路由校验原点。
 func NewAccountHandler(service *account.AccountService) *AccountHandler {
 	return &AccountHandler{service: service}
 }
 
-// ChangePassword 校验本人当前密码，只有数据库撤销会话成功后才清除 Cookie。
+// ChangePassword 校验本人当前密码，改密同时撤销全部登录凭证。
 func (h *AccountHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		CurrentPassword string `json:"current_password"`
@@ -29,16 +28,15 @@ func (h *AccountHandler) ChangePassword(w http.ResponseWriter, r *http.Request) 
 		Error(w, err)
 		return
 	}
-	if err := h.service.ChangePassword(r.Context(), h.sessionCookie(r), input.CurrentPassword, input.Password); err != nil {
+	if err := h.service.ChangePassword(r.Context(), BearerToken(r), input.CurrentPassword, input.Password); err != nil {
 		Error(w, err)
 		return
 	}
-	h.setCookie(w, r, "", -1)
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// Login 校验凭证并以 HttpOnly Cookie 交付会话，响应体只含公开资料。
+// Login 通过响应正文一次性交付 AuthKey，禁止缓存。
 func (h *AccountHandler) Login(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Email    string `json:"email"`
@@ -53,14 +51,16 @@ func (h *AccountHandler) Login(w http.ResponseWriter, r *http.Request) {
 		Error(w, err)
 		return
 	}
-	h.setCookie(w, r, key, int(account.SessionLifetime.Seconds()))
 	RecordActor(w, account.WorkspaceIdentity(profile))
-	Respond(w, http.StatusOK, profile)
+	Respond(w, http.StatusOK, struct {
+		account.Profile
+		account.LoginKey
+	}{profile, key})
 }
 
-// ResolveSession 供认证中间件解析 Cookie，不接受 Bearer。
+// ResolveSession 只接受在账号登录凭证表中有效的 AuthKey。
 func (h *AccountHandler) ResolveSession(r *http.Request) (account.Profile, error) {
-	return h.service.Current(r.Context(), h.sessionCookie(r))
+	return h.service.Current(r.Context(), BearerToken(r))
 }
 
 // Current 返回当前账号和角色，用于恢复浏览器工作台。
@@ -74,13 +74,12 @@ func (h *AccountHandler) Current(w http.ResponseWriter, r *http.Request) {
 	Respond(w, http.StatusOK, profile)
 }
 
-// Logout 撤销当前摘要；失效 Cookie 也能清除，不影响其他登录。
+// Logout 仅撤销当前 AuthKey。
 func (h *AccountHandler) Logout(w http.ResponseWriter, r *http.Request) {
-	if err := h.service.Logout(r.Context(), h.sessionCookie(r)); err != nil {
+	if err := h.service.Logout(r.Context(), BearerToken(r)); err != nil {
 		Error(w, err)
 		return
 	}
-	h.setCookie(w, r, "", -1)
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -95,24 +94,15 @@ func readAccountInput(w http.ResponseWriter, r *http.Request, value any) error {
 	return decode(body, value)
 }
 
-// setCookie 使用仅对控制台 API 生效的主机 Cookie，退出沿用相同路径。
-func (h *AccountHandler) setCookie(w http.ResponseWriter, r *http.Request, key string, maxAge int) {
-	http.SetCookie(w, &http.Cookie{
-		Name:     auth.SessionCookie,
-		Value:    key,
-		Path:     "/internal",
-		MaxAge:   maxAge,
-		HttpOnly: true,
-		Secure:   strings.HasPrefix(r.Header.Get("Origin"), "https://"),
-		SameSite: http.SameSiteLaxMode,
-	})
-}
-
-// sessionCookie 拒绝多个同名 Cookie，避免出现不确定的会话选择。
-func (h *AccountHandler) sessionCookie(r *http.Request) string {
-	cookies := r.CookiesNamed(auth.SessionCookie)
-	if len(cookies) != 1 {
+// BearerToken 拒绝重复或格式无效的授权头。
+func BearerToken(r *http.Request) string {
+	values := r.Header.Values("Authorization")
+	if len(values) != 1 {
 		return ""
 	}
-	return cookies[0].Value
+	parts := strings.Fields(values[0])
+	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
+		return ""
+	}
+	return parts[1]
 }

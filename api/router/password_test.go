@@ -37,7 +37,7 @@ func TestCreateUsers(t *testing.T) {
 	} {
 		requireStatus(t, accountCall(routes, "POST", usersPath, manager, consoleOrigin, invalid), http.StatusBadRequest)
 	}
-	member := loginCookie(t, routes, first.Email, account.Member)
+	member := loginKey(t, routes, first.Email, account.Member)
 	requireStatus(t, accountCall(routes, "POST", usersPath, member, consoleOrigin, body), http.StatusForbidden)
 	requireStatus(t, accountCall(routes, "POST", usersPath, manager, otherOrigin, body), http.StatusForbidden)
 	created := accountCall(routes, "POST", usersPath, manager, consoleOrigin, body)
@@ -48,7 +48,7 @@ func TestCreateUsers(t *testing.T) {
 	}
 	duplicate := strings.NewReplacer("Next@", "next@", "platform_admin", "user", testPassword, "another-password").Replace(body)
 	requireStatus(t, accountCall(routes, "POST", usersPath, manager, consoleOrigin, duplicate), http.StatusConflict)
-	another := loginCookie(t, routes, user.Email, account.PlatformAdmin)
+	another := loginKey(t, routes, user.Email, account.PlatformAdmin)
 	requireStatus(t, accountCall(routes, "GET", usersPath, another, "", ""), http.StatusOK)
 	path := usersPath + "/" + user.ID
 	requireStatus(t, accountCall(routes, "PATCH", path, manager, consoleOrigin, `{"disabled":true}`), http.StatusNotFound)
@@ -59,10 +59,11 @@ func TestCreateUsers(t *testing.T) {
 // TestChangePassword 验证两种角色均需本人密码，改密失败保留会话，成功后立即失效。
 func TestChangePassword(t *testing.T) {
 	routes, _, manager, first, _ := permissionsFixture(t)
-	member := loginCookie(t, routes, first.Email, account.Member)
+	member := loginKey(t, routes, first.Email, account.Member)
+	otherLogin := loginKey(t, routes, first.Email, account.Member)
 	const replacement = "短"
 	const body = `{"current_password":"` + testPassword + `","password":"` + replacement + `"}`
-	requireStatus(t, accountCall(routes, "PUT", passwordPath, nil, consoleOrigin, body), http.StatusUnauthorized)
+	requireStatus(t, accountCall(routes, "PUT", passwordPath, "", consoleOrigin, body), http.StatusUnauthorized)
 	requireStatus(t, accountCall(routes, "PUT", passwordPath, member, otherOrigin, body), http.StatusForbidden)
 	for _, invalid := range []string{
 		strings.Replace(body, testPassword, "wrong", 1),
@@ -72,18 +73,18 @@ func TestChangePassword(t *testing.T) {
 	} {
 		requireStatus(t, accountCall(routes, "PUT", passwordPath, member, consoleOrigin, invalid), http.StatusBadRequest)
 	}
-	for email, cookie := range map[string]*http.Cookie{first.Email: member, "platform@example.test": manager} {
-		requireStatus(t, accountCall(routes, "GET", currentPath, cookie, "", ""), http.StatusOK)
-		changed := accountCall(routes, "PUT", passwordPath, cookie, consoleOrigin, body)
+	for email, authKey := range map[string]string{first.Email: member, "platform@example.test": manager} {
+		requireStatus(t, accountCall(routes, "GET", currentPath, authKey, "", ""), http.StatusOK)
+		changed := accountCall(routes, "PUT", passwordPath, authKey, consoleOrigin, body)
 		requireStatus(t, changed, http.StatusNoContent)
-		cookies := changed.Result().Cookies()
-		if len(cookies) != 1 || cookies[0].MaxAge >= 0 || cookies[0].Path != "/internal" || changed.Header().Get("Cache-Control") != "no-store" {
-			t.Fatal("本人改密成功应清理会话 Cookie 且禁止缓存")
+		if changed.Header().Get("Set-Cookie") != "" || changed.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal("本人改密不应设置 Cookie 或允许缓存")
 		}
-		requireStatus(t, accountCall(routes, "GET", currentPath, cookie, "", ""), http.StatusUnauthorized)
-		requireStatus(t, accountCall(routes, "POST", loginPath, nil, consoleOrigin, loginInput(email, testPassword)), http.StatusUnauthorized)
-		requireStatus(t, accountCall(routes, "POST", loginPath, nil, consoleOrigin, loginInput(email, replacement)), http.StatusOK)
+		requireStatus(t, accountCall(routes, "GET", currentPath, authKey, "", ""), http.StatusUnauthorized)
+		requireStatus(t, accountCall(routes, "POST", loginPath, "", consoleOrigin, loginInput(email, testPassword)), http.StatusUnauthorized)
+		requireStatus(t, accountCall(routes, "POST", loginPath, "", consoleOrigin, loginInput(email, replacement)), http.StatusOK)
 	}
+	requireStatus(t, accountCall(routes, "GET", currentPath, otherLogin, "", ""), http.StatusUnauthorized)
 }
 
 // TestLongPassword 验证超过 bcrypt 上限的尾部参与登录和改密，失败不撤销原会话。
@@ -95,11 +96,11 @@ func TestLongPassword(t *testing.T) {
 	reset := `{"password":"` + password + `"}`
 	requireStatus(t, accountCall(routes, "PUT", path, manager, consoleOrigin, reset), http.StatusNoContent)
 	for _, wrong := range []string{prefix, prefix + "乙"} {
-		requireStatus(t, accountCall(routes, "POST", loginPath, nil, consoleOrigin, loginInput(first.Email, wrong)), http.StatusUnauthorized)
+		requireStatus(t, accountCall(routes, "POST", loginPath, "", consoleOrigin, loginInput(first.Email, wrong)), http.StatusUnauthorized)
 	}
-	login := accountCall(routes, "POST", loginPath, nil, consoleOrigin, loginInput(first.Email, password))
+	login := accountCall(routes, "POST", loginPath, "", consoleOrigin, loginInput(first.Email, password))
 	requireStatus(t, login, http.StatusOK)
-	member := login.Result().Cookies()[0]
+	member := workflowResponse[account.LoginKey](t, login, 200).Key
 	body := `{"current_password":"` + password + `","password":"x"}`
 	wrong := strings.Replace(body, "甲", "乙", 1)
 	rejected := accountCall(routes, "PUT", passwordPath, member, consoleOrigin, wrong)
@@ -108,13 +109,13 @@ func TestLongPassword(t *testing.T) {
 		t.Fatal("当前密码错误应明确提示且不得回显输入")
 	}
 	requireStatus(t, accountCall(routes, "PUT", passwordPath, member, consoleOrigin, body), http.StatusNoContent)
-	requireStatus(t, accountCall(routes, "POST", loginPath, nil, consoleOrigin, loginInput(first.Email, "x")), http.StatusOK)
+	requireStatus(t, accountCall(routes, "POST", loginPath, "", consoleOrigin, loginInput(first.Email, "x")), http.StatusOK)
 }
 
 // TestMemberPasswordReset 验证管理员改密与旧密码登录交错时不会重新签发过期会话。
 func TestMemberPasswordReset(t *testing.T) {
 	routes, db, manager, first, _ := permissionsFixture(t)
-	member := loginCookie(t, routes, first.Email, account.Member)
+	member := loginKey(t, routes, first.Email, account.Member)
 	repo := store.NewAccountRepository(store.NewDatabase(db))
 	before, err := repo.UserByEmail(t.Context(), first.Email)
 	if err != nil {
@@ -137,7 +138,7 @@ func TestMemberPasswordReset(t *testing.T) {
 		!strings.Contains(logs, "PUT /internal/admin/users/{user}/password") || !strings.Contains(logs, `"status":204`) {
 		t.Fatal("缺少改密请求编号、操作人或结算信息")
 	}
-	for _, secret := range []string{manager.Value, member.Value, password, first.Email, testPassword} {
+	for _, secret := range []string{manager, member, password, first.Email, testPassword} {
 		if strings.Contains(logs, secret) {
 			t.Fatal("改密日志包含敏感信息")
 		}
@@ -149,9 +150,9 @@ func TestMemberPasswordReset(t *testing.T) {
 	}
 	requireStatus(t, accountCall(routes, "GET", currentPath, member, "", ""), http.StatusUnauthorized)
 	requireStatus(t, accountCall(routes, "GET", currentPath, manager, "", ""), http.StatusOK)
-	requireStatus(t, accountCall(routes, "POST", loginPath, nil, consoleOrigin, loginInput(first.Email, testPassword)), http.StatusUnauthorized)
-	requireStatus(t, accountCall(routes, "POST", loginPath, nil, consoleOrigin, loginInput(first.Email, password)), http.StatusOK)
+	requireStatus(t, accountCall(routes, "POST", loginPath, "", consoleOrigin, loginInput(first.Email, testPassword)), http.StatusUnauthorized)
+	requireStatus(t, accountCall(routes, "POST", loginPath, "", consoleOrigin, loginInput(first.Email, password)), http.StatusOK)
 	requireStatus(t, accountCall(routes, "PATCH", path, manager, consoleOrigin, `{"disabled":true}`), http.StatusNoContent)
 	requireStatus(t, accountCall(routes, "PUT", path+"/password", manager, consoleOrigin, body), http.StatusNoContent)
-	requireStatus(t, accountCall(routes, "POST", loginPath, nil, consoleOrigin, loginInput(first.Email, password)), http.StatusUnauthorized)
+	requireStatus(t, accountCall(routes, "POST", loginPath, "", consoleOrigin, loginInput(first.Email, password)), http.StatusUnauthorized)
 }

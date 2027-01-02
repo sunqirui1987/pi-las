@@ -24,7 +24,9 @@ make run
 
 `make run` 保持前台运行。仅更改平台连接时，重新执行 `make env` 即可。数据库、监听地址或 ROS 2 配置变化时需重启网关。
 
-打开 [开发控制台](http://127.0.0.1:3000/login)，也可以使用同端口的 [localhost](http://localhost:3000/login)。两个地址的 Cookie 独立，切换地址需重新登录。`make run` 只读核对必需表和算子登记，额外表不阻塞启动。
+打开 [开发控制台](http://127.0.0.1:3000/login)，也可以使用同端口的 [localhost](http://localhost:3000/login)。登录 JWT 按标签页保存，刷新后可继续使用，切换地址需重新登录。`make run` 只读核对必需表和算子登记，额外表不阻塞启动。
+
+从旧版升级时，先运行 `make migrate` 再重启网关并重新登录。工作台使用 12 小时登录 JWT，程序通过「通用 → API Keys」获取 90 天的程序 JWT。原 API Key 已停用，请更新 `PILAS_API_KEY`，重新关联录制和训练版本，并安装 [SDK 0.6.0](../sdk/python/README.md)。
 
 升级已有工作台时，在原库执行 `make migrate`。命令按[已声明的迁移步骤](../api/migration/incremental.go)保留业务数据、归档已知废弃表并登记新算子。升级会解除单管理员索引限制，原邀请表和算子验证表分别改名为同一 schema 内的 `archive_pilas_invitations` 和 `archive_pilas_operator_verifications`。旧邀请链接失效，请在「平台管理」中直接添加用户并选择平台角色。未识别的额外表保持原样。归档名冲突或缺少未声明可补建的表时，迁移回滚，请核对报错和备份，勿清库重试。
 
@@ -62,7 +64,9 @@ make run
 
 `make testdata` 先核对七牛的 72 个实录对象。需要补传时，优先校验并复用仓库根目录下的 `test_data/`。本地目录校验失败时，移走该目录再重试。没有本地目录时，临时下载约 244 MiB 的官方发布包，下载期间每 10 秒显示已完成的进度。上传中断后重新运行会复用七牛上已核实的对象。
 
-`testdata` 和 `demo` 从 `.env` 读取管理员凭证，缺少时在终端提示输入。每个账号只有一个控制台会话，命令登录会使同账号的浏览器会话失效。运行期间如需查看进度，请用另一账号。若控制台返回 `401 UNAUTHENTICATED`，命令会重新验证原管理员，再用原幂等键重试该请求一次。设备 Key 失效、超时或网络中断时不会自动重发。
+`testdata` 从 `.env` 读取管理员凭证，缺少时在终端提示输入。导入进程验证管理员，脚本另用独立的登录 JWT 完成采集登记，浏览器可以同时登录同一账号。已封存的录制直接复用。需要设备上传时，优先读取与本批采集同名或名为 `testdata` 的 API Key，其次按创建时间从早到晚选择可读取的工作台 Key。已有 Key 保持不变，只有没有可用 Key 时才临时创建并在上传流程结束时撤销。
+
+`demo` 和 `testdata` 各自登录，退出时只撤销本次登录 JWT。若控制台返回 `401 UNAUTHENTICATED`，脚本重新验证原管理员，用原幂等键重试该请求一次。设备 Key 失效、超时或网络中断时不会自动重发。
 
 ### 真实链路验收
 
@@ -111,7 +115,7 @@ CI 在独立的 Compose 项目中启动控制台及其依赖，等待服务健�
 
 ## 架构选型
 
-参考 qiniu-aicanvas 时，先读 `api/cmd/initadmin/main.go` 的装配，再看 `api/internal/model/models.go` 的实体注册与 `api/internal/service/user/service.go` 的具名构造。PI-LAS 沿用显式注入和按业务拆分，使用 `net/http`、PostgreSQL 与 GORM，不引入 Gin、全局数据库、自动迁移、独立会话表、计费或默认账号。前端依赖方向为 `app → features → adapters / components`。
+参考 qiniu-aicanvas 时，先读 `api/cmd/initadmin/main.go` 的装配，再看 `api/internal/model/models.go` 的实体注册与 `api/internal/service/user/service.go` 的具名构造。PI-LAS 沿用显式注入和按业务拆分，使用 `net/http`、PostgreSQL 与 GORM，不引入 Gin、全局数据库、自动迁移、计费或默认账号。前端依赖方向为 `app → features → adapters / components`。
 
 ## 文档
 

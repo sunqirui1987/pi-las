@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"testing"
+	"time"
 )
 
 // tokenLookup 记录认证是否访问仓储，避免格式有误的凭证触发摘要查询。
@@ -21,14 +22,24 @@ func (l *tokenLookup) ClientIdentity(_ context.Context, digest string) (Identity
 // TestClientAuthenticatorAcceptsOnlyClientFormat 验证只按统一客户格式查询摘要。
 func TestClientAuthenticatorAcceptsOnlyClientFormat(t *testing.T) {
 	lookup := &tokenLookup{}
-	authenticator := NewClientAuthenticator(lookup)
+	authenticator := NewClientAuthenticator(lookup, [32]byte{1})
 	if _, err := authenticator.Authenticate(t.Context(), "not-a-client-credential-with-enough-entropy"); err == nil {
 		t.Fatal("格式有误的凭证不应通过认证")
 	}
 	if lookup.called {
 		t.Fatal("格式有误的凭证不应查询仓储")
 	}
-	secret := "pi_client_0123456789abcdefghijklmnopqrstuvwxyzABCDEFG"
+	secret, err := authenticator.signer.Issue("client", time.Now().Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	expired, _ := authenticator.signer.Issue("client", time.Now().Add(-time.Hour))
+	console, _ := NewJWT([32]byte{1}, ConsoleAudience).Issue("client", time.Now().Add(time.Hour))
+	for _, invalid := range []string{secret + "x", expired, console, "pi_client_0123456789abcdefghijklmnopqrstuvwxyzABCDEFG"} {
+		if _, err := authenticator.Authenticate(t.Context(), invalid); err == nil || lookup.called {
+			t.Fatal("无效 JWT 不能查询仓储")
+		}
+	}
 	identity, err := authenticator.Authenticate(t.Context(), secret)
 	if err != nil {
 		t.Fatal(err)

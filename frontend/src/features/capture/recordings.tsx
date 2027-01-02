@@ -3,6 +3,7 @@ import { KeyDialog } from "../api-keys/key-dialog";
 import { KeyPicker } from "../api-keys/key-picker";
 import { useState } from "react";
 import { ReceiverDialog } from "./receiver-dialog";
+import { DownloadButton } from "../shared/download-button";
 import Link from "next/link";
 import {
   recordingTime,
@@ -397,13 +398,13 @@ export function Recordings({
                 </Link>
               )}
               {row.state === "SEALED" && (
-                <a
+                <DownloadButton
                   className="capture-link"
-                  download
-                  href={recordingURL(row.id)}
+
+                  path={recordingURL(row.id)}
                 >
                   {row.format === "LEROBOT_V3" ? "下载 LeRobot" : "下载原件"}
-                </a>
+                </DownloadButton>
               )}
               {!row.dataset_id && (
                 <button

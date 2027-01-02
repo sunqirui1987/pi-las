@@ -81,7 +81,7 @@ func TestWorkflowNodeCache(t *testing.T) {
 	other := workflowOtherMember(t, db)
 	requireStatus(t, accountCall(routes, http.MethodGet, path+"/"+forced.ID, other, "", ""), http.StatusNotFound)
 	request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(testDatasetJSON(t, input)))
-	request.AddCookie(other)
+	request.Header.Set("Authorization", "Bearer "+other)
 	request.Header.Set("Origin", consoleOrigin)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Idempotency-Key", "other-cold")

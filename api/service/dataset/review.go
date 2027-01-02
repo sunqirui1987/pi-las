@@ -14,7 +14,7 @@ import (
 )
 
 // manualTimeline 是没有主轨时由校对人创建的动作时间线，不能冒用算子身份。
-const manualTimeline = "manual/actions"
+const manualTimeline = review.ManualTimeline
 
 // Correction 按 Episode 和标注 ID 修改或移除，人工建轨须同时核对录制修订。
 type Correction struct {
@@ -153,7 +153,7 @@ func correctSamples(samples []PreviewSample, changes []Correction) error {
 				Kind:  "actions",
 				Node:  "人工标注",
 				Field: "actions",
-				Text:  `{"task_description":"人工标注","segments":[]}`,
+				Text:  `{"task_description":"","segments":[]}`,
 			})
 			sample.PrimaryAction = manualTimeline
 		}

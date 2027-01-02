@@ -48,7 +48,7 @@ func Definition() operator.TaskDefinition {
 		TaskExecution: operator.TaskExecution{
 			Dependency: operator.Dependency{
 				Connection:     operator.ModelConnection,
-				ConfigRevision: embodiedcaption.PolicyRevision + "-all-views-required-subtask-zh-v1",
+				ConfigRevision: embodiedcaption.PolicyRevision + "-all-views-required-subtask-zh-v2",
 			},
 			ModelField:   "model_name",
 			EpisodeVideo: true,

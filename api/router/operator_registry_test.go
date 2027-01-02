@@ -71,8 +71,8 @@ func TestOperatorDirectoryUsesWorkspaceRegistry(t *testing.T) {
 // 只在临时工作台写入模拟连接，不启动执行池或访问外部服务。
 func TestPublishedOperatorsFirstCall(t *testing.T) {
 	routes, db, manager, first, second := permissionsFixture(t)
-	member := loginCookie(t, routes, first.Email, account.Member)
-	other := loginCookie(t, routes, second.Email, account.Member)
+	member := loginKey(t, routes, first.Email, account.Member)
+	other := loginKey(t, routes, second.Email, account.Member)
 	const modelSettings = `{"base_url":"https://model.example.test/v1","api_key":"fixture-key","default_model":"fixture-model"}`
 	requireStatus(t, accountCall(routes, http.MethodPut, "/internal/admin/model-connection", manager, consoleOrigin, modelSettings), http.StatusOK)
 	requireStatus(t, accountCall(routes, http.MethodPut, lasSettingsPath, manager, consoleOrigin, lasSettingsBody), http.StatusOK)
@@ -99,7 +99,7 @@ func TestPublishedOperatorsFirstCall(t *testing.T) {
 				ConfirmExternal: detail.ExternalData != "",
 			}
 			request := httptest.NewRequest(http.MethodPost, memberOperators+"/submit", strings.NewReader(testDatasetJSON(t, input)))
-			request.AddCookie(member)
+			request.Header.Set("Authorization", "Bearer "+member)
 			request.Header.Set("Content-Type", "application/json")
 			request.Header.Set("Origin", consoleOrigin)
 			request.Header.Set("Idempotency-Key", "first-"+id)
@@ -114,8 +114,8 @@ func TestPublishedOperatorsFirstCall(t *testing.T) {
 				ID:      task.Metadata.ID,
 			}
 			body := testDatasetJSON(t, query)
-			for _, cookie := range []*http.Cookie{other, manager} {
-				requireStatus(t, accountCall(routes, http.MethodPost, memberOperators+"/poll", cookie, consoleOrigin, body), http.StatusNotFound)
+			for _, authKey := range []string{other, manager} {
+				requireStatus(t, accountCall(routes, http.MethodPost, memberOperators+"/poll", authKey, consoleOrigin, body), http.StatusNotFound)
 			}
 			taskReceipt(t, accountCall(routes, http.MethodPost, memberOperators+"/poll", member, consoleOrigin, body), http.StatusOK, "PENDING")
 		})

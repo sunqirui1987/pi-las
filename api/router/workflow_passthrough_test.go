@@ -104,12 +104,12 @@ func TestWorkflowDatasetPassthrough(t *testing.T) {
 		t.Fatalf("输入修订变化时不能发布结果，实际 %s/%s", failed.Status, failed.Code)
 	}
 	resultPath := consoleDatasets + "/" + finished.ResultID
-	// deleteResult 使用成员的登录 Cookie 和幂等键，避免将会话误作客户令牌。
+	// deleteResult 使用成员的登录 AuthKey 和幂等键，避免将会话误作客户令牌。
 	deleteResult := func(handler http.Handler, origin, key string) *httptest.ResponseRecorder {
 		request := httptest.NewRequest(http.MethodDelete, resultPath, nil)
 		request.Header.Set("Origin", origin)
 		request.Header.Set("Idempotency-Key", key)
-		request.AddCookie(other)
+		request.Header.Set("Authorization", "Bearer "+other)
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, request)
 		return response
@@ -156,7 +156,7 @@ func TestWorkflowDatasetPassthrough(t *testing.T) {
 			t.Fatal("删除日志缺少可关联的请求或结果编号")
 		}
 	}
-	for _, secret := range []string{other.Value, datasetRoot.Prefix, "delete-result"} {
+	for _, secret := range []string{other, datasetRoot.Prefix, "delete-result"} {
 		if strings.Contains(deleteEvents.String(), secret) {
 			t.Fatal("删除日志不应输出会话、幂等键或存储路径")
 		}

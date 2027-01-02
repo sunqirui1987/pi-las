@@ -1,4 +1,5 @@
 /** 装配录制目录与当前样本，分页和筛选不会改变数据集登记。 */
+import { DownloadButton } from "../shared/download-button";
 import Link from "next/link";
 import { Download, Film, ArrowRight, Info, Save } from "lucide-react";
 import { useState } from "react";
@@ -112,14 +113,14 @@ export function DatasetBrowser({
           action={
             <>
               {capture && !editing && (
-                <a
-                  href={datasetDownloadURL(id)}
-                  download
+                <DownloadButton
+                  path={datasetDownloadURL(id)}
+
                   className="icon-button recording-download"
                 >
                   <Download size={16} aria-hidden />
                   下载 LeRobot
-                </a>
+                </DownloadButton>
               )}
               {!editing && (
                 <Link

@@ -24,7 +24,8 @@ func TestClearData(t *testing.T) {
 	expiry := time.Now().Add(time.Hour)
 	file := entity.CloudFile{ObjectKey: "video", Size: 123, Digest: strings.Repeat("a", 64)}
 	keep := []any{
-		&entity.User{ID: "admin", Email: "admin@example.test", Role: "platform_admin", PasswordHash: []byte("test"), AuthKey: &session, AuthExpiresAt: &expiry},
+		&entity.User{ID: "admin", Email: "admin@example.test", Role: "platform_admin", PasswordHash: []byte("test")},
+		&entity.AuthKey{UserID: "admin", Digest: session, ExpiresAt: expiry},
 		&entity.ClientToken{ID: key, WorkspaceID: ws, Owner: "admin", Digest: "digest", SecretCipher: []byte("test")},
 		&entity.KodoConnection{ID: "kodo", WorkspaceID: ws, Credentials: []byte("test")},
 		&entity.ModelConnection{WorkspaceID: ws, Credentials: []byte("test")},
@@ -61,6 +62,7 @@ func TestClearData(t *testing.T) {
 		var data string
 		if err := db.Raw(`SELECT jsonb_build_array(
             (SELECT jsonb_agg(t ORDER BY id) FROM pilas_users t),
+            (SELECT jsonb_agg(t) FROM pilas_auth_keys t),
             (SELECT jsonb_agg(t) FROM pilas_client_tokens t),
             (SELECT jsonb_agg(t) FROM pilas_model_connections t),
             (SELECT jsonb_agg(t) FROM pilas_las_connections t),

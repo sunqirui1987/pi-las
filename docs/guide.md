@@ -109,7 +109,7 @@ PI-LAS 的控制台、Go 网关、执行队列和 PostgreSQL 可自托管。成�
 
 ## API 接入
 
-先用[可直接运行的 Submit / Poll 示例](../prd/developer.md#quickstart)提交一段 10 秒的黑屏视频。在「通用 → API Keys」生成 PI-LAS 服务令牌。创建人和平台管理员可随时回到该页查看和复制完整 Key。客户端使用 `Authorization: Bearer <令牌>`。云服务密钥仅由网关注入。
+先用[可直接运行的 Submit / Poll 示例](../prd/developer.md#quickstart)提交一段 10 秒的黑屏视频。在「通用 → API Keys」生成程序 API Key（JWT，90 天有效）。创建人和平台管理员可在有效期内回到该页查看和复制完整 Key。客户端使用 `Authorization: Bearer <令牌>`。云服务密钥仅由网关注入。
 
 | 请求                        | 传入                                                   | 如何处理响应                                                        |
 | --------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------- |
@@ -128,7 +128,7 @@ PI-LAS 的控制台、Go 网关、执行队列和 PostgreSQL 可自托管。成�
 
 ```sh
 make testdata
-python -m pip install "./frontend/public/sdk/pilas_dataset-0.5.0-py3-none-any.whl[video]"
+python -m pip install "./frontend/public/sdk/pilas_dataset-0.6.0-py3-none-any.whl[video]"
 ```
 
 ```python
