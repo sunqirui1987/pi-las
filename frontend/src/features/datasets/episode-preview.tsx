@@ -30,6 +30,8 @@ import { useEpisodePlayback } from "./use-episode-playback";
 
 /** 预览仅消费已经过授权的样本概要；修订变化交给外层重读。 */
 type EpisodePreviewProps = {
+  /** 编辑弹窗保留当前数据集名称，区分同一录制的不同工作流结果。 */
+  datasetName?: string;
   /** 同步编辑状态，避免离开时丢失未确认的修改。 */
   onEditing?: (active: boolean) => void;
   initialTime?: number;
@@ -47,6 +49,7 @@ const multiViewLimit = 3;
 /** 切换样本时重置播放，切换机位时保留相对时刻和倍速。 */
 export function EpisodePreview({
   id,
+  datasetName,
   sample,
   onRefresh,
   draft,
@@ -60,9 +63,12 @@ export function EpisodePreview({
   const [reviewing, setReviewing] = useState(false);
 
   const primary = useMemo(() => timelineEntry(sample), [sample]);
+  const recordingSource = result
+    ? "当前数据集沿用了原始录制的时间轴"
+    : "原始录制的时间轴";
   const trackSource = sample.primary_action
     ? "主轨来源 · " + primary.node
-    : "沿用原始录制的时间轴";
+    : recordingSource;
   const [multi, setMulti] = useState(false);
   const selectedCameras = cameras.filter(
     (camera) => camera.camera_key === selected,
@@ -406,6 +412,7 @@ export function EpisodePreview({
   return (
     <Modal
       title={"编辑动作时间轴 · Episode " + episode.episode_index}
+      description={datasetName}
       className="timeline-dialog"
       busy={editor.busy}
       onClose={() => {

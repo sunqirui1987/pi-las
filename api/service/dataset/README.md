@@ -45,6 +45,8 @@
 
 ### 使用导出文件
 
+以下是当前导出布局。工作台只更新平台标注列，原帧表中的语言可能与编辑结果不一致。对外使用前请按 [LeRobotDataset v3.0 数据格式](../../../prd/lerobot.md)核对语言列。
+
 单来源结果从 `<结果根>/<dataset_id>/<清单摘要>/` 读取。跨数据集追加后，每个来源分别生成一个 LeRobot 子目录。顶层清单的 `origins` 按输出序号保存原登记编号、来源键和原 Episode。读取第 3 条时，用 `sources[origins[2].source_key]` 定位目录，再读取 `origins[2].episode`。同一登记换绑前后的目录有各自的来源键。目录名的数字只用于区分来源，追加次序以 `origins` 为准。详见[工作流服务](../workflow/README.md)。
 
 先检查 `_SUCCESS.json` 中每一项的 `path`、`size`、`sha256`。用 LeRobot 读取原有数据、视频、任务和帧索引。标注可从 `meta/annotations.jsonl` 按行读取，也可从 `meta/episodes/` 下 Parquet 的 `pi_las/annotations` 和 `pi_las/action_segments` 两列解码 JSON。起止秒数相对当前 Episode。再次登记时管理员需单独授权录制读取目录。以下命令从已下载的目录运行。

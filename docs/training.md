@@ -1,5 +1,7 @@
 # 发布训练数据
 
+本文说明当前版本的取数和导出行为。当前 SDK 的语言列、深度和统计与官方 0.7.1 写法存在差异，官方格式示例见 [LeRobotDataset v3.0 数据格式](../prd/lerobot.md)。
+
 在「发布训练」选择就绪数据集，直接预检。训练器示例按需展开，通用发布无需填写字段映射。发布后自动进入调用页，已发布的版本从「发布记录 → 调用数据集」进入同一页面。接入指南按模型筛选可用版本，另提供本地读取示例。从「通用 → API Keys」创建 Key，在调用页关联并通过 `PILAS_API_KEY` 注入训练机。训练机用[Python SDK](../sdk/python/README.md)拉取固定版本中实际需要的分片。使用已有本地 LeRobot V3 目录时可直接读取。
 
 ## 重复的录制如何处理
@@ -42,7 +44,7 @@ python -m pilas_dataset --url "$PILAS_BASE_URL" --plan "$PILAS_PLAN" --export-le
 
 **如何训练。** 在「接入训练器」勾选「使用子任务指令」，或使用 [SDK 示例](../sdk/python/README.md#使用子任务和算子结果)。默认只用总任务。开启后，按帧号除以帧率确定当前区间，含起点、不含终点，未覆盖时只用总任务。训练样本的 `instruction` 用换行连接总任务和当前步骤，排除动作描述、质检结论和未来步骤。历史与预测窗口均受边界限制。对补齐步必须屏蔽损失。
 
-**语言列的范围。** 发布版本存在有指令的帧时，SDK 导出的各组训练与验证目录均含 [LeRobot 语言列](https://huggingface.co/docs/lerobot/language_and_recipes) `language_persistent`。使用 `style="subtask"` 和本段首个命中帧的时间戳，每帧只写当前有效指令，空档写空列表。支持取当前步骤，不提供整条示范的未来步骤查询。原有 `task_index` 与任务表保持总任务语义。只读 `task` 的训练器仍需显式接入组合后的文本和窗口掩码。直接用第三方加载器不会自动限制动作窗口，也不会自动学习预测下一步。
+**当前 SDK 的语言列限制。** 发布版本存在有指令的帧时，SDK 导出的各组训练与验证目录均含 [LeRobot 语言列](https://github.com/huggingface/lerobot/blob/v0.7.1/src/lerobot/datasets/language.py) `language_persistent`。使用 `style="subtask"` 和本段首个命中帧的时间戳，每帧只写当前有效指令，空档写空列表。这与[官方标注器](https://github.com/huggingface/lerobot/blob/v0.7.1/src/lerobot/annotations/steerable_pipeline/writer.py)在同一示范每帧保存完整列表的做法不同。官方解析时最后一条指令会持续到示范结束。原有 `task_index` 与任务表保持总任务语义。只读 `task` 的训练器仍需显式接入组合后的文本和窗口掩码。直接用第三方加载器不会自动限制动作窗口，也不会自动学习预测下一步。
 
 ## 如何读质量报告
 

@@ -164,30 +164,29 @@ func correctSamples(samples []PreviewSample, changes []Correction) error {
 		action := review.IsAction(*item)
 		if change.Remove {
 			sample.Annotations = slices.Delete(sample.Annotations, i, i+1)
+			if action && sample.PrimaryAction == change.ID {
+				sample.PrimaryAction = ""
+				sample.Episode.ActionSegments = nil
+			}
 		} else {
 			text := strings.TrimSpace(*change.Text)
 			if err := review.ValidateCorrection(*item, text, float64(sample.Episode.Length)/sample.Episode.FPS); err != nil {
 				return err
 			}
 			if action {
-				copy := *sample
-				if err := copy.ApplyActionSummary(text); err != nil {
+				// 主轨复用工作流的投影，旁路只在副本上校验，不能覆盖已选分支。
+				projected := *sample
+				if err := projected.ApplyActionSummary(text); err != nil {
 					return domain.Problem("INVALID_INPUT", "segments", "动作分段缺少必填字段、交叠或超出时长")
+				}
+				if sample.PrimaryAction == change.ID {
+					sample.Episode.ActionSegments = projected.Episode.ActionSegments
 				}
 			}
 			item.Text = text
 		}
 		if err := sample.ValidateAnnotations(); err != nil {
 			return err
-		}
-		// 修改旁路标注不能覆盖用户选择的主轨。删除主轨时不自动提升其他分支。
-		if action && sample.PrimaryAction == change.ID {
-			sample.Episode.ActionSegments = nil
-			if change.Remove {
-				sample.PrimaryAction = ""
-			} else if err := sample.ApplyActionSummary(item.Text); err != nil {
-				return err
-			}
 		}
 	}
 	return nil

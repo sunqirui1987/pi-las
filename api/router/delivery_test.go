@@ -38,6 +38,12 @@ func TestReviewDelivery(t *testing.T) {
 		return workflowResponse[dataset.Preview](t, call(routes, http.MethodGet, consoleDatasets+"/"+id+"/preview", consoleToken, "", "", ""), http.StatusOK)
 	}
 	before := read(result.ResultID)
+	for _, sample := range before.Samples {
+		if len(sample.Annotations) != 1 || sample.PrimaryAction != sample.Annotations[0].ID ||
+			len(sample.Episode.ActionSegments) != 1 || sample.Episode.ActionSegments[0].Subtask != "夹住方块" {
+			t.Fatal("动作工作流的子任务没有进入编辑器读取的主轨")
+		}
+	}
 	base := consoleDatasets + "/" + result.ResultID
 	endpoint := base + "/reviews"
 	text := `{"task_description":"人工复核","segments":[{"start":0,"end":12,"skill":"Pick","description":"抓取"}]}`
@@ -68,6 +74,22 @@ func TestReviewDelivery(t *testing.T) {
 	}
 	if read(result.ResultID).Samples[0].Episode.ActionSegments[0].End != 1 {
 		t.Fatal("原始回执被修改")
+	}
+	// 同链接保存须更新工作流选中的标注，不能新建一条互相遮挡的人工轨道。
+	edit.Name = ""
+	edit.Base = &before.ResultRevision
+	edit.Changes = edit.Changes[:1]
+	edit.Changes[0].Revision = before.Samples[0].Revision
+	response := call(routes, http.MethodPost, endpoint, consoleToken, consoleOrigin, "review-current", testDatasetJSON(t, edit))
+	if workflowResponse[dataset.Dataset](t, response, http.StatusCreated).ID != result.ResultID {
+		t.Fatal("修改工作流结果后链接发生变化")
+	}
+	current := read(result.ResultID)
+	updated := current.Samples[0]
+	if current.ResultRevision == before.ResultRevision || updated.PrimaryAction != before.Samples[0].PrimaryAction ||
+		len(updated.Annotations) != 1 || updated.Annotations[0].Text != text ||
+		len(updated.Episode.ActionSegments) != 1 || updated.Episode.ActionSegments[0].Subtask != "拿起红瓶" {
+		t.Fatal("同链接保存后工作流标注与编辑器时间轴不一致")
 	}
 	quality := workflowResponse[dataset.Quality](t, call(routes, http.MethodGet, consoleDatasets+"/"+saved+"/quality", consoleToken, "", "", ""), http.StatusOK)
 	if quality.Annotated != 1 || len(quality.Inspect) != 1 || quality.Inspect[0] != 1 {

@@ -95,12 +95,13 @@ export function EpisodeTimeline({
           )
         )}
       </header>
-      {!editor && source && (
+      {source && (
         <p className="muted">
           {source}
-          {instructions === 0 &&
+          {!editor?.modified &&
+            instructions === 0 &&
             onEdit &&
-            "。在工作流中使用「动作时序标注」可从视频自动生成子任务。"}
+            "。当前没有子任务指令。需要自动生成时，请在工作流中将「动作时序标注」连接到输出。"}
         </p>
       )}
       {editor && (

@@ -1027,6 +1027,50 @@ test("原始录制可在原链接保存人工子任务", async (t) => {
   assert.equal(JSON.parse(change.text).segments[0].subtask, "夹住瓶子");
 });
 
+/** 预检沿用原始动作，编辑时不能把接触描述冒充训练指令。 */
+test("预检结果弹窗标明数据集和原始时间轴，保留空指令", async (t) => {
+  const recording = {
+    ...sample,
+    primary_action: undefined,
+    annotations: [],
+    episode: {
+      ...sample.episode,
+      cameras: [],
+      fps: 30,
+      length: 240,
+      action_segments: [
+        {
+          start: 115 / 30,
+          end: 142 / 30,
+          skill: "接触",
+          description: "原作者逐帧标注 · 接触",
+        },
+      ],
+    },
+  };
+  mount(
+    t,
+    h(DatasetDetail, { id: "record" }),
+    {
+      ...resultRoutes,
+      ["GET " + detail]: {
+        ...dataset,
+        is_result: true,
+        display_name: "画面异常预检 · 运行结果",
+      },
+      [preview]: { page: 1, page_size: 20, total: 1, samples: [recording] },
+    },
+    "/datasets/record?episode=0&at=4",
+  );
+  await click("编辑");
+  const dialog = screen.getByRole("dialog", {
+    description: "画面异常预检 · 运行结果",
+  });
+  assert.match(dialog.textContent, /沿用了原始录制的时间轴/);
+  assert.match(dialog.textContent, /当前没有子任务指令/);
+  assert.equal(screen.getByLabelText("子任务指令").value, "");
+});
+
 /** 刷新只用链接定位，子任务正文必须来自新版本返回的主轨。 */
 test("校对版刷新后恢复第二页示范和子任务", async (t) => {
   const updated = [{ ...segments[0], subtask: "拿起绿瓶" }];
@@ -1069,5 +1113,10 @@ test("校对版刷新后恢复第二页示范和子任务", async (t) => {
   );
   await screen.findByText(/子任务指令 · 拿起绿瓶/);
   assert.equal(element("input[type=range]").value, "1");
+  await click("编辑");
+  const dialog = screen.getByRole("dialog", { description: dataset.name });
+  assert.match(dialog.textContent, /主轨来源 · 动作/);
+  assert.doesNotMatch(dialog.textContent, /当前没有子任务指令/);
+  assert.equal(screen.getByLabelText("子任务指令").value, "拿起绿瓶");
   assert.equal(calls.filter((call) => call.key.startsWith("POST")).length, 0);
 });

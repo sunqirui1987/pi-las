@@ -288,7 +288,7 @@ export function EpisodeActionTrack({
                 子任务指令
                 <input
                   autoFocus
-                  placeholder="例如，夹住蓝色方块"
+                  placeholder="留空时，训练使用总任务指令"
                   value={current.subtask ?? ""}
                   onChange={(e) =>
                     editor.patch({ subtask: e.currentTarget.value })

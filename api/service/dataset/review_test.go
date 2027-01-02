@@ -83,6 +83,46 @@ func TestPrimaryReview(t *testing.T) {
 	}
 }
 
+// TestManifestTimeline 核对工作流与校对共用的云清单，原始接触区间不能冒充选定主轨。
+func TestManifestTimeline(t *testing.T) {
+	const generated = `{"task_description":"打开盒子","segments":[{"start":3.7,"end":5.8,"skill":"掀起","description":"抬起盒盖","subtask":"掀起盒盖"}]}`
+	manifest := resultManifest{Samples: []PreviewSample{{}}}
+	sample := &manifest.Samples[0]
+	sample.Episode.Length = 240
+	sample.Episode.FPS = 30
+	if err := sample.ApplyActionSummary(`{"segments":[{"start":3.83,"end":4.73,"skill":"接触","description":"原始动作"}]}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := manifest.validateTimelines(); err != nil {
+		t.Fatal(err)
+	}
+	sample.PrimaryAction = "chosen"
+	if manifest.validateTimelines() == nil {
+		t.Fatal("缺失主轨时沿用了原始动作")
+	}
+	sample.Annotations = []Annotation{{ID: "chosen", Kind: "actions", Text: generated}}
+	if manifest.validateTimelines() == nil {
+		t.Fatal("选定动作与时间轴冲突时仍可发布")
+	}
+	if err := sample.ApplyActionSummary(generated); err != nil {
+		t.Fatal(err)
+	}
+	if err := manifest.validateTimelines(); err != nil {
+		t.Fatal(err)
+	}
+	edited := strings.Replace(generated, "掀起盒盖", "向左掀起盒盖", 1)
+	if err := correctSamples(manifest.Samples, []Correction{{ID: "chosen", Text: &edited}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := manifest.validateTimelines(); err != nil || sample.Episode.ActionSegments[0].Subtask != "向左掀起盒盖" {
+		t.Fatal("人工校对未同步更新同一主轨")
+	}
+	sample.Episode.ActionSegments[0].Subtask = ""
+	if manifest.validateTimelines() == nil {
+		t.Fatal("时间相同但子任务丢失时仍可发布")
+	}
+}
+
 // TestManualSubtask 允许只写指令，拒绝非法区间、无效字符、标识冲突和缺少修订。
 func TestManualSubtask(t *testing.T) {
 	const valid = `{"task_description":"取物","segments":[{"start":0,"end":1,"skill":"Pick","subtask":"抓杯子"}]}`

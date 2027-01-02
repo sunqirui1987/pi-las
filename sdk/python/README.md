@@ -93,6 +93,8 @@ for episode in plan.episodes("train", group=1):
 
 ## 从发布版本导出 LeRobot V3
 
+下文为当前 SDK 行为。任务索引、语言列、深度和统计与官方 0.7.1 写法存在差异，可对照 [LeRobotDataset v3.0 数据格式](../../prd/lerobot.md)。
+
 ```bash
 python -m pilas_dataset --url "$PILAS_BASE_URL" --plan "$PILAS_PLAN" --export-lerobot pilas-data
 ```

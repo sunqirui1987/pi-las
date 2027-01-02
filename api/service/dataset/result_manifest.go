@@ -4,6 +4,7 @@ package dataset
 import (
 	"context"
 	"encoding/json"
+	"slices"
 
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
@@ -29,6 +30,32 @@ type PreparedResult struct {
 // resultManifest 只公开示范数据，来源的物理位置与凭证不写入文件。
 type resultManifest struct {
 	Samples []PreviewSample `json:"samples"`
+}
+
+// validateTimelines 核对工作流或人工选定的主轨与预览、导出和训练共用的分段。
+// 原始录制可以只有动作区间。指定主轨后禁止猜测分支，空数组也必须覆盖原动作。
+func (manifest resultManifest) validateTimelines() error {
+	for _, sample := range manifest.Samples {
+		if sample.PrimaryAction == "" {
+			continue
+		}
+		matched := false
+		for _, annotation := range sample.Annotations {
+			if annotation.ID != sample.PrimaryAction {
+				continue
+			}
+			projected := sample
+			if matched || projected.ApplyActionSummary(annotation.Text) != nil ||
+				!slices.Equal(projected.Episode.ActionSegments, sample.Episode.ActionSegments) {
+				return domain.Problem("OPERATOR_OUTPUT_INVALID", "primary_action", "动作主轨与示范时间轴不一致，请核对结果标注")
+			}
+			matched = true
+		}
+		if !matched {
+			return domain.Problem("OPERATOR_OUTPUT_INVALID", "primary_action", "示范缺少指定的动作主轨")
+		}
+	}
+	return nil
 }
 
 // ResultTarget 在全流程预检和人工另存时确定唯一授权根，不借用录制读权限。
@@ -61,7 +88,11 @@ func (s *DatasetService) PrepareResult(ctx context.Context, root storage.Locatio
 	if !root.Valid() || root.Artifact != "" || len(snapshot.Samples) == 0 {
 		return PreparedResult{}, domain.Problem("NO_ALLOWED_ROUTE", "connection_id", "缺少有效的结果目录或示范，请重新预检")
 	}
-	data, err := json.Marshal(resultManifest{Samples: snapshot.Samples})
+	manifest := resultManifest{Samples: snapshot.Samples}
+	if err := manifest.validateTimelines(); err != nil {
+		return PreparedResult{}, err
+	}
+	data, err := json.Marshal(manifest)
 	if err != nil {
 		return PreparedResult{}, err
 	}
@@ -132,6 +163,9 @@ func (s *DatasetService) samplesForLabels(ctx context.Context, workspace, id, la
 	var manifest resultManifest
 	if json.Unmarshal(data, &manifest) != nil || item.Episodes == nil || len(manifest.Samples) != *item.Episodes || len(manifest.Samples) == 0 {
 		return Dataset{}, previewRevisionChanged()
+	}
+	if err := manifest.validateTimelines(); err != nil {
+		return Dataset{}, err
 	}
 	item.Result.ResultRevision = file.Digest
 	item.Result.Samples = manifest.Samples

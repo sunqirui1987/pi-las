@@ -47,6 +47,7 @@ export function DatasetBrowser({
   onRefresh: () => void;
 }) {
   const result = !!item.is_result;
+  const datasetName = item.display_name || item.name;
   const capture = item.source === "CAPTURE" && !result;
   const [dialog, setDialog] = useState<"storage" | "save" | "export">();
   const [editing, setEditing] = useState(false);
@@ -103,7 +104,7 @@ export function DatasetBrowser({
     >
       <div className="dataset-top">
         <PageHeading
-          title={item.display_name || item.name}
+          title={datasetName}
           back={{ href: "/datasets", label: "返回数据集" }}
           action={
             <>
@@ -367,6 +368,7 @@ export function DatasetBrowser({
             />
           )}
           <EpisodePreview
+            datasetName={datasetName}
             initialTime={initialTime}
             onEditing={setEditing}
             draft={review.draft}

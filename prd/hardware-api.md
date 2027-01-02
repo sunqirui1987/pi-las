@@ -218,6 +218,8 @@ curl --fail-with-body -sS "$PILAS_BASE_URL/v1/captures/$PILAS_RECORDING_ID" \
 
 ## 采集输出
 
+本节描述当前封存和下载格式。通道声明、原始纳秒和轴单位属于平台信息。目录、帧索引和深度特征见 [LeRobot v3.0 数据格式](lerobot.md)。现有接口尚未完成双向回读验收。
+
 设备 API 的 finish 成功回执和封存后的 status 均返回 `format: "LEROBOT_V3"`。
 
 ROS 2 和设备 API 共用封存流程。一次采集生成一份单 Episode 的 LeRobot v3 数据集。下载解压后根目录含 `meta/info.json`、`meta/stats.json`、`meta/tasks.parquet`、`meta/episodes/`、`data/` 及通道声明 `meta/streams.json`，有相机时另含 `videos/`。封存失败不会登记半成品。云端导入不经过这一步。

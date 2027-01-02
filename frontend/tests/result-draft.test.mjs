@@ -2,9 +2,22 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  actionValue,
   changeKey,
   reviewTimeline,
 } from "../src/features/datasets/result-draft.ts";
+
+/** 服务端允许只填写子任务，刷新后该主轨仍应允许再次编辑。 */
+test("只含子任务的校对保留指令和空说明", () => {
+  const segment = { start: 0, end: 1, skill: "Pick", subtask: "拿起杯子" };
+  const text = JSON.stringify({
+    task_description: "取杯",
+    segments: [segment],
+  });
+  assert.deepEqual(actionValue(text).segments, [
+    { ...segment, description: "" },
+  ]);
+});
 
 /** 构造带唯一动作区间的标注。 */
 function action(end) {

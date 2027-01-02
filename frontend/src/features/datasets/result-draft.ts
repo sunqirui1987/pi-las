@@ -17,15 +17,22 @@ export function actionValue(
 ): { segments: ActionSegment[]; task_description: string } | undefined {
   try {
     const v = JSON.parse(text);
-    if (
-      typeof v?.task_description === "string" &&
-      Array.isArray(v.segments) &&
-      v.segments.every(
-        (s: ActionSegment) =>
-          typeof s?.skill === "string" && typeof s.description === "string",
-      )
-    )
-      return v;
+    if (typeof v?.task_description !== "string" || !Array.isArray(v.segments)) {
+      return undefined;
+    }
+    for (const segment of v.segments) {
+      if (typeof segment?.skill !== "string") {
+        return undefined;
+      }
+      // 人工校对允许只写指令，重新打开时仍可编辑，说明保持为空。
+      if (segment.description === undefined && segment.subtask?.trim()) {
+        segment.description = "";
+      }
+      if (typeof segment.description !== "string") {
+        return undefined;
+      }
+    }
+    return v;
   } catch {
     return undefined;
   }
