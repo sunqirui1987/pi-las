@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -204,17 +203,9 @@ func (s *DatasetService) convert(ctx context.Context, job ConversionJob) (map[st
 	if err != nil {
 		return nil, err
 	}
-	prefix := "managed/datasets/" + job.Revision + "/"
+	prefix := storage.RecordPrefix + "converted/" + job.Revision + "/"
 	if root.Bucket == job.Location.Bucket && (strings.HasPrefix(root.Prefix+prefix, job.Location.Prefix) || strings.HasPrefix(job.Location.Prefix, root.Prefix+prefix)) {
 		return nil, domain.Problem("INVALID_INPUT", "location", "托管结果目录不能与原始录制重叠")
 	}
-	refs := make(map[string]entity.CloudFile, len(files))
-	for _, path := range slices.Sorted(maps.Keys(files)) {
-		ref, err := cloudfile.Write(ctx, s.writer, job.Workspace, root, prefix+path, files[path])
-		if err != nil {
-			return nil, err
-		}
-		refs[path] = ref
-	}
-	return refs, nil
+	return cloudfile.WriteRecording(ctx, s.writer, job.Workspace, root, job.Location, prefix, files)
 }

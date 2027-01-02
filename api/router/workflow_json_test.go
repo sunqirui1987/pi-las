@@ -126,7 +126,7 @@ func TestWorkflowJSON(t *testing.T) {
 			if want.twoBatches {
 				expectedFiles = 13
 			}
-			if receipt.Files != expectedFiles || len(bucket.files[result.ResultID+"/"+preview.ResultRevision+"/_SUCCESS.json"]) == 0 {
+			if receipt.Files != expectedFiles || len(bucket.files["output/workflow/exports/"+result.ResultID+"/"+preview.ResultRevision+"/_SUCCESS.json"]) == 0 {
 				t.Fatal("交付文件数量有误或缺少完成清单")
 			}
 			t.Logf("%s · %d 条录制 · %d 步 · 交付 %d 个文件", flow.Name, episodes, len(result.Steps), receipt.Files)

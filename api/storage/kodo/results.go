@@ -42,13 +42,13 @@ func (w *ResultWriter) Targets(ctx context.Context, workspace string) ([]storage
 
 // CheckResultRoot 在预检和登记时仅校验连接、端点与授权，不发出网络请求。
 func (w *ResultWriter) CheckResultRoot(ctx context.Context, workspace string, root storage.Location) error {
-	_, _, err := w.authorize(ctx, workspace, root, "datasets/manifest.json")
+	_, _, err := w.authorize(ctx, workspace, root, storage.WorkflowPrefix+"manifest.json", nil)
 	return err
 }
 
 // WriteResult 每次写入前对比现有内容。连接中断时由下一次导出核实远端，不在错误分支盲目补写。
 func (w *ResultWriter) WriteResult(ctx context.Context, workspace string, root storage.Location, relative string, body []byte) (bool, error) {
-	grant, endpoint, err := w.authorize(ctx, workspace, root, relative)
+	grant, endpoint, err := w.authorize(ctx, workspace, root, relative, body)
 	if err != nil {
 		return false, err
 	}
@@ -113,7 +113,7 @@ func writeFailure(grant Connection, reason string, status int) error {
 }
 
 // authorize 每次读写均检查完整根，录制上下文只允许访问本次采集专属前缀。
-func (w *ResultWriter) authorize(ctx context.Context, workspace string, root storage.Location, relative string) (Connection, s3Endpoint, error) {
+func (w *ResultWriter) authorize(ctx context.Context, workspace string, root storage.Location, relative string, writing []byte) (Connection, s3Endpoint, error) {
 	if root.Artifact != "" || !root.Valid() || !storage.ValidKey(relative) || len(root.Prefix+relative) > 1024 {
 		return Connection{}, s3Endpoint{}, domain.Problem("INVALID_INPUT", "location", "结果路径无效")
 	}
@@ -121,7 +121,12 @@ func (w *ResultWriter) authorize(ctx context.Context, workspace string, root sto
 	if err != nil {
 		return Connection{}, s3Endpoint{}, err
 	}
-	if grant.Purpose != storage.Result || grant.Location != root || grant.WorkspaceID != workspace || !strings.HasPrefix(relative, grant.AllowedPrefix) {
+	// 设备可封存自己提交的精确字节，不能按猜测的摘要读取共享媒体或写入任意共享键。
+	allowed := strings.HasPrefix(relative, grant.AllowedPrefix)
+	if len(writing) > 0 && strings.HasPrefix(relative, storage.RawPrefix) {
+		allowed = relative == storage.VideoKey(workspace, writing)
+	}
+	if grant.Purpose != storage.Result || grant.Location != root || grant.WorkspaceID != workspace || !allowed {
 		return Connection{}, s3Endpoint{}, domain.Problem("NO_ALLOWED_ROUTE", "connection_id", "结果存储范围已变化")
 	}
 	endpoint, err := grant.parseS3Endpoint()
@@ -134,7 +139,7 @@ func (w *ResultWriter) authorize(ctx context.Context, workspace string, root sto
 
 // ReadResult 只读取已登记的有界对象，调用方继续校验内容摘要。
 func (w *ResultWriter) ReadResult(ctx context.Context, workspace string, root storage.Location, relative string, size int64) ([]byte, error) {
-	grant, endpoint, err := w.authorize(ctx, workspace, root, relative)
+	grant, endpoint, err := w.authorize(ctx, workspace, root, relative, nil)
 	if err != nil {
 		return nil, err
 	}

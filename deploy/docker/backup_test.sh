@@ -9,8 +9,16 @@ python3 -m deploy.docker.package sunqirui1987/pi-las v1.0.0 > "$work/install.sh"
 cd "$work"
 bash install.sh --install-only
 bash -n pi-las/bin/pi-las
-# 只加载生成的函数，跳过最后一行命令分发。
-source <(sed '$d' pi-las/bin/pi-las)
+# 实例只提供八个日常操作，拒绝旧命令、数字和多余参数。
+diff -u <(printf '%s\n' info start restart stop passwd env testdata demo) <(pi-las/bin/pi-las | awk '/^  pi-las / { print $2 }')
+for action in 2 admin init-admin test_data upgrade backup purge run; do
+    if pi-las/bin/pi-las "$action" >/dev/null 2>&1; then
+        echo '实例接受了已删除的命令。' >&2
+        exit 1
+    fi
+done
+# 密钥校验仅由安装器的备份和升级流程执行。
+source <(sed -n '/^verify_gateway_keys() {/,/^}/p' install.sh)
 mkdir keys
 touch keys/.volume keys/keys.ready
 for name in kodo model-connection las-connection; do

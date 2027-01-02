@@ -11,6 +11,7 @@ export type Template = "python" | "pi07" | "lingbot";
 
 /** 有序输入和按完整示范预留的验证比例。 */
 export type Selection = {
+  timeline_choices?: Record<string, string>;
   name: string;
   dataset_ids: string[];
   template: Template;
@@ -75,6 +76,16 @@ export type Plan = {
   revision: string;
   issues: string[];
   overlaps?: Overlap[];
+  timeline_conflicts?: {
+    sample_id: string;
+    options: {
+      alias: string;
+      position: number;
+      steps: number;
+      cleared: boolean;
+    }[];
+  }[];
+  timeline_choices?: Record<string, string>;
   sources: TrainingSource[];
 };
 

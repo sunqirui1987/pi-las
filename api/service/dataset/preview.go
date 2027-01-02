@@ -17,15 +17,16 @@ const previewSamples = 20
 
 // PreviewSample 返回样本身份与 Episode 索引摘要。
 type PreviewSample struct {
-	PrimaryAction string          `json:"primary_action,omitempty"`
-	Origin        *Origin         `json:"origin,omitempty"`
-	Annotations   []Annotation    `json:"annotations,omitempty"`
-	ID            string          `json:"sample_id"`
-	Revision      string          `json:"input_revision"`
-	Episode       lerobot.Episode `json:"episode"`
+	TimelineCleared bool            `json:"timeline_cleared,omitempty"`
+	PrimaryAction   string          `json:"primary_action,omitempty"`
+	Origin          *Origin         `json:"origin,omitempty"`
+	Annotations     []Annotation    `json:"annotations,omitempty"`
+	ID              string          `json:"sample_id"`
+	Revision        string          `json:"input_revision"`
+	Episode         lerobot.Episode `json:"episode"`
 }
 
-// Preview 是完整索引的一个有界页面，不读取视频和轨迹正文。
+// Preview 是完整索引的一个有界页面，含持续指令时需解析帧表，不加载视频。
 type Preview struct {
 	ResultRevision string                  `json:"result_revision"`
 	Containers     []formats.ContainerFile `json:"containers,omitempty"`

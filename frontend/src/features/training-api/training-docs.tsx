@@ -267,7 +267,7 @@ function ModelReader({
                     </label>
                     <p className="muted">
                       {plan.quality.subtask_frames.toLocaleString()}{" "}
-                      帧有子任务。开启后将当前步骤追加到总任务，空档只用总任务。动作窗口在步骤结束处补齐，训练时须使用有效步掩码。
+                      帧有子任务。开启后将当前步骤追加到总任务，首条指令前只用总任务。指令持续到下一条或示范结束。短窗口按设置补齐，训练时须使用有效步掩码。
                     </p>
                   </div>
                 )}

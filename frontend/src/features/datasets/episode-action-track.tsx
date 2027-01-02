@@ -52,6 +52,9 @@ export function EpisodeActionTrack({
   const current = editor
     ? segments[editor.index]
     : segments.find(({ start, end }) => time >= start && time < end);
+  const instruction = segments
+    .filter((segment) => segment.subtask?.trim() && segment.start <= time)
+    .at(-1);
   const labels = new Map<string, ActionLabel>();
   let custom = 0;
   const entries = segments.map((segment) => {
@@ -288,7 +291,7 @@ export function EpisodeActionTrack({
                 子任务指令
                 <input
                   autoFocus
-                  placeholder="留空时，训练使用总任务指令"
+                  placeholder="留空沿用上条指令，首条指令前使用总任务"
                   value={current.subtask ?? ""}
                   onChange={(e) =>
                     editor.patch({ subtask: e.currentTarget.value })
@@ -355,20 +358,25 @@ export function EpisodeActionTrack({
                   <strong>{active.action.label}</strong>
                   <span className="dataset-action-time">{active.range}</span>
                 </div>
-                <p>
-                  {active.segment.subtask?.trim() ? (
-                    <>子任务指令 · {active.segment.subtask}</>
-                  ) : (
-                    "这段只有动作标注，训练时使用总任务。"
-                  )}
-                </p>
                 {active.segment.description && (
                   <p>{active.segment.description}</p>
                 )}
               </>
             ) : (
-              <p className="muted">此处无片段 · 使用总任务</p>
+              <p className="muted">此处无片段</p>
             )}
+            <p>
+              {instruction ? (
+                <>
+                  子任务指令 · {instruction.subtask}（从{" "}
+                  {clock(instruction.start, true)} 生效）
+                </>
+              ) : active ? (
+                "这段只有动作标注，训练时使用总任务"
+              ) : (
+                "当前使用总任务"
+              )}
+            </p>
           </div>
         )
       )}

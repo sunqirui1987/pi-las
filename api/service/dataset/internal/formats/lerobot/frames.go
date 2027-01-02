@@ -44,6 +44,18 @@ func NewFrameIndex(records []Record) FrameIndex {
 
 // ValidateFrames 核对所有轨迹正文，拒绝登记或发布有损坏分片的目录。
 func ValidateFrames(ctx context.Context, reader ObjectReader, workspace string, location storage.Location, records []Record) error {
+	if len(records) == 0 {
+		return nil
+	}
+	for _, object := range records[0].Scores {
+		body, err := reader.ReadSmall(ctx, workspace, location, object, MaxVideoBytes)
+		if err != nil {
+			return err
+		}
+		if err := ValidateScores(ctx, records, body); err != nil {
+			return err
+		}
+	}
 	index := NewFrameIndex(records)
 	for _, record := range records {
 		if record.shardStart != 0 {
@@ -119,4 +131,24 @@ func (shards FrameIndex) ValidateShard(ctx context.Context, object storage.Objec
 		return invalid
 	}
 	return nil
+}
+
+// ValidateScores 核对稀疏评分的两套帧编号，允许缺帧与乱序，拒绝重复或串到其他示范。
+func ValidateScores(ctx context.Context, records []Record, body []byte) error {
+	if len(records) == 0 {
+		return invalidDataset("评分缺少示范索引")
+	}
+	last := records[len(records)-1]
+	seen := make(map[int64]bool)
+	return visitParquet(ctx, body, last.frameStart+last.Episode.Length, func(cols parquetColumns, row parquet.Row) error {
+		episode := cols.integer(row, "episode_index")
+		frame := cols.integer(row, "frame_index")
+		index := cols.integer(row, "index")
+		if episode < 0 || episode >= int64(len(records)) || frame < 0 || frame >= records[episode].Episode.Length ||
+			index != records[episode].frameStart+frame || seen[index] {
+			return invalidDataset("逐帧评分重复或与示范索引不一致")
+		}
+		seen[index] = true
+		return nil
+	})
 }

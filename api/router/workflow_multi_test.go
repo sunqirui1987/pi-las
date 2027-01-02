@@ -182,7 +182,7 @@ func TestWorkflowMultiInput(t *testing.T) {
 		Sources map[string]string `json:"sources"`
 		Origins []dataset.Origin  `json:"origins"`
 	}
-	if err := json.Unmarshal(bucket.files[result.ResultID+"/"+preview.ResultRevision+"/_SUCCESS.json"], &manifest); err != nil {
+	if err := json.Unmarshal(bucket.files["output/workflow/exports/"+result.ResultID+"/"+preview.ResultRevision+"/_SUCCESS.json"], &manifest); err != nil {
 		t.Fatal(err)
 	}
 	if len(manifest.Sources) != 2 || manifest.Sources[first] == manifest.Sources[extra] || len(manifest.Origins) != 5 || manifest.Origins[2] != *preview.Samples[2].Origin {

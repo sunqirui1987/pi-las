@@ -22,9 +22,15 @@ func NewTrainingRepository(database *Database) *TrainingRepository {
 	return &TrainingRepository{database: database}
 }
 
-// Create 原子保存个人计划，清单不含存储路径或访问凭证。
+// storedPlan 将不可变业务参数和私有对象引用分开，禁止将引用序列化到客户协议。
+type storedPlan struct {
+	training.Plan
+	Object entity.CloudFile `json:"cloud_file"`
+}
+
+// Create 在回执事务内登记已核验的七牛清单。
 func (r *TrainingRepository) Create(ctx context.Context, actor auth.Identity, plan training.Plan) error {
-	body, err := json.Marshal(plan)
+	body, err := json.Marshal(storedPlan{Plan: plan, Object: plan.File})
 	if err != nil {
 		return err
 	}
@@ -53,9 +59,12 @@ func (r *TrainingRepository) Plans(ctx context.Context, actor auth.Identity, id 
 	}
 	plans := make([]training.Plan, len(rows))
 	for i, row := range rows {
-		if err := json.Unmarshal(row.Manifest, &plans[i]); err != nil {
+		var record storedPlan
+		if err := json.Unmarshal(row.Manifest, &record); err != nil {
 			return nil, databaseError("解析训练接入计划", err)
 		}
+		plans[i] = record.Plan
+		plans[i].File = record.Object
 		if row.APIKeyID != nil {
 			plans[i].APIKeyID = *row.APIKeyID
 		}
@@ -73,11 +82,12 @@ func (r *TrainingRepository) Published(ctx context.Context, actor auth.Identity,
 	if err != nil {
 		return training.Plan{}, "", databaseError("查询训练发布", err)
 	}
-	var plan training.Plan
+	var plan storedPlan
 	if err := json.Unmarshal(row.Manifest, &plan); err != nil {
 		return training.Plan{}, "", databaseError("解析训练发布", err)
 	}
-	return plan, row.Subject, nil
+	plan.Plan.File = plan.Object
+	return plan.Plan, row.Subject, nil
 }
 
 // Bind 只修改本人发布的 Key 关联。空编号解除关联，不改变版本修订。

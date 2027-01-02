@@ -78,11 +78,11 @@ func Run(ctx context.Context, configPath string, force, dev bool) (err error) {
 	logger.InfoContext(ctx, "gateway.database_ready")
 	database := store.NewDatabase(db)
 	tokens := store.NewClientTokenRepository(database)
-	clientKey, err := credentialKey(configPath, clientKeyFile)
+	conn, err := openConnections(configPath, database)
 	if err != nil {
-		return gatewayFailure(err, "load_client_key", "credential_key_unavailable", err.Error())
+		return err
 	}
-	tokenService, err := admin.NewClientTokenService(tokens, clientKey)
+	tokenService, err := admin.NewClientTokenService(tokens, conn.clientKey)
 	if err != nil {
 		return gatewayFailure(err, "configure_client_keys", "assembly_failed", "")
 	}
@@ -90,28 +90,12 @@ func Run(ctx context.Context, configPath string, force, dev bool) (err error) {
 	accountRepository := store.NewAccountRepository(database)
 	accounts := account.NewAccountService(accountRepository)
 	accountHandler := handler.NewAccountHandler(accounts)
-	modelKey, err := credentialKey(configPath, modelConnectionKeyFile)
-	if err != nil {
-		return gatewayFailure(err, "load_model_key", "credential_key_unavailable", err.Error())
-	}
-	modelConnections, err := store.NewModelConnectionRepository(database, modelKey)
-	if err != nil {
-		return gatewayFailure(err, "configure_model_repository", "assembly_failed", "")
-	}
-	lakeKey, err := credentialKey(configPath, lasConnectionKeyFile)
-	if err != nil {
-		return gatewayFailure(err, "load_las_key", "credential_key_unavailable", err.Error())
-	}
-	lake, err := store.NewLASConnectionRepository(database, lakeKey)
-	if err != nil {
-		return gatewayFailure(err, "configure_las_repository", "assembly_failed", "")
-	}
-	bindings := store.NewOperatorBindingRepository(modelConnections, lake)
+	bindings := store.NewOperatorBindingRepository(conn.models, conn.lake)
 	receipts := store.NewReceiptRepository(database)
 	captures := store.NewCaptureRepository(database)
-	videoModel := chatcompletions.NewVideoModel(modelConnections, modelconnection.NewHTTPClient())
+	videoModel := chatcompletions.NewVideoModel(conn.models, modelconnection.NewHTTPClient())
 	registry := store.NewOperatorRegistry(database)
-	lakeClient := las.NewClient(lake, modelconnection.NewHTTPClient(), net.DefaultResolver)
+	lakeClient := las.NewClient(conn.lake, modelconnection.NewHTTPClient(), net.DefaultResolver)
 	publishedTasks := builtin.Tasks(videoModel, net.DefaultResolver, lakeClient)
 	taskCatalog, err := operator.NewTaskCatalog(registry, publishedTasks...)
 	if err != nil {
@@ -122,19 +106,8 @@ func Run(ctx context.Context, configPath string, force, dev bool) (err error) {
 		return gatewayFailure(err, "check_operator_registry", "registration_check_failed", "")
 	}
 	cancel()
-	kodoKey, err := credentialKey(configPath, kodoKeyFile)
-	if err != nil {
-		return gatewayFailure(err, "load_storage_key", "credential_key_unavailable", err.Error())
-	}
-	if err := sealCredentialKeys(configPath); err != nil {
-		return gatewayFailure(err, "seal_keys", "credential_key_unavailable", err.Error())
-	}
-	grants, err := store.NewKodoRepository(database, kodoKey)
-	if err != nil {
-		return gatewayFailure(err, "configure_storage_repository", "assembly_failed", "")
-	}
-	objects := kodo.NewClient(grants)
-	writer := kodo.NewResultWriter(grants)
+	objects := kodo.NewClient(conn.grants)
+	writer := kodo.NewResultWriter(conn.grants)
 	recordings := capture.NewService(captures, writer, tokens, cfg.ROS2.DomainID)
 	repository := store.NewDatasetRepository(database)
 	datasets := dataset.NewDatasetService(repository, objects, writer, recordings)
@@ -148,7 +121,7 @@ func Run(ctx context.Context, configPath string, force, dev bool) (err error) {
 	flows := workflow.NewService(db, nodes, runRepo)
 	runs := flowrun.NewService(flows, datasets, accounts, runRepo, nodes)
 	batches := datasetbatch.NewService(store.NewBatchRepository(database), datasets, flows, runs, accounts)
-	connections := admin.NewConnectionService(grants, modelConnections, lake, kodo.NewRegionResolver())
+	connections := conn.service()
 	routes := router.Handlers{
 		Connections:   handler.NewConnectionHandler(connections),
 		Tokens:        handler.NewClientTokenHandler(tokenService),
@@ -156,7 +129,7 @@ func Run(ctx context.Context, configPath string, force, dev bool) (err error) {
 		OperatorTasks: handler.NewOperatorTaskHandler(tasks, receipts),
 		TaskCenter:    handler.NewTaskCenterHandler(taskcenter.NewService(store.NewTaskCenterRepository(database), taskCatalog), receipts),
 		Datasets:      datasetHandler,
-		Training:      handler.NewTrainingHandler(training.NewTrainingService(store.NewTrainingRepository(database), datasets, accounts, tokens), receipts),
+		Training:      handler.NewTrainingHandler(training.NewTrainingService(store.NewTrainingRepository(database), datasets, accounts, tokens, writer), receipts),
 		Batches:       handler.NewBatchHandler(batches, receipts),
 		Captures:      handler.NewCaptureHandler(recordings, datasets, receipts),
 		Workflows:     handler.NewWorkflowHandler(flows, nodes, runs, receipts),

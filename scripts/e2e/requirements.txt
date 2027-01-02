@@ -2,3 +2,4 @@
 lerobot[dataset]==0.7.1
 requests>=2.32
 filelock>=3.13
+PyYAML>=6.0

@@ -235,7 +235,7 @@ func (p *Plan) mergeRecord(id string, dst *record, src record, selected bool) er
 		if conflict && p.depends(dst.writer, src.writer, map[string]bool{}) {
 			conflict = false
 		}
-		previous := dst.writer == "" && !reflect.DeepEqual(dst.sample.Episode.ActionSegments, src.sample.Episode.ActionSegments)
+		previous := dst.writer == "" && (dst.sample.TimelineCleared != src.sample.TimelineCleared || !reflect.DeepEqual(dst.sample.Episode.ActionSegments, src.sample.Episode.ActionSegments))
 		if conflict || previous {
 			problem := domain.Problem("INVALID_GRAPH", "primary", "两路动作时间线不同，请选择主时间线来源")
 			problem.NodeID = id
@@ -249,6 +249,10 @@ func (p *Plan) mergeRecord(id string, dst *record, src record, selected bool) er
 	dst.sample.Annotations = slices.Clone(dst.sample.Annotations)
 	for _, ann := range src.sample.Annotations {
 		if old, exists := existing[ann.ID]; exists {
+			if old != ann && selected && ann.ID == dst.sample.PrimaryAction && ann.ID == src.sample.PrimaryAction {
+				// 同一动作经过两次校对时以显式选择的分支为准，保留另一分支的其他输出。
+				continue
+			}
 			if old != ann {
 				return graphError(id, "同一标注有不同的校对内容，请重新选择来源")
 			}

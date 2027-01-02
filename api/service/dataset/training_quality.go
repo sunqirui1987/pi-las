@@ -5,14 +5,17 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"sort"
 	"strings"
 
+	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/formats/lerobot"
 	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/review"
 )
 
 // TrainingEvidence 只包含索引与结构化标注可提供的事实，缺少模型评估时不猜测概率。
 type TrainingEvidence struct {
+	Track          []lerobot.ActionSegment
+	Cleared        bool
+	Steps          int
 	Frames         int64
 	SubtaskFrames  int64
 	Camera         bool
@@ -33,15 +36,15 @@ func trainingEvidence(sample PreviewSample, profile TrainingProfile) TrainingEvi
 		Action:   len(profile.Action) > 0,
 		Timeline: len(sample.Episode.ActionSegments) > 0,
 	}
-	// 与 SDK 一致，以帧号除以帧率比较半开区间，避免浮点乘法将边界错移一帧。
-	firstFrame := func(seconds float64) int {
-		return sort.Search(int(sample.Episode.Length), func(i int) bool {
-			return float64(i)/sample.Episode.FPS >= seconds
-		})
-	}
+	facts.Cleared = sample.TimelineCleared
+	facts.Steps = len(sample.Episode.ActionSegments)
+	// 预检持有只读的短轨道，按字段比较内容，避免摘要编码失败导致漏报冲突。
+	facts.Track = sample.Episode.ActionSegments
+	// 从首条持续指令起一直有效，动作观察区间的终点不清空指令。
 	for _, segment := range sample.Episode.ActionSegments {
 		if segment.Subtask != "" {
-			facts.SubtaskFrames += int64(firstFrame(segment.End) - firstFrame(segment.Start))
+			facts.SubtaskFrames = facts.Frames - int64(lerobot.StartFrame(segment.Start, sample.Episode.FPS, facts.Frames))
+			break
 		}
 	}
 	for _, label := range sample.Annotations {
@@ -108,8 +111,12 @@ func (p TrainingProfile) exportIssues() []string {
 			invalidName = true
 		}
 	}
-	for _, shape := range p.CameraShapes {
-		if len(shape) != 3 || shape[0] < 1 || shape[1] < 1 || shape[2] != 3 {
+	for i, shape := range p.CameraShapes {
+		channels := 3
+		if i < len(p.Cameras) && p.DepthUnits[p.Cameras[i]] != "" {
+			channels = 1
+		}
+		if len(shape) != 3 || shape[0] < 1 || shape[1] < 1 || shape[2] != channels {
 			invalidSize = true
 		}
 	}

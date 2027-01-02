@@ -13,6 +13,8 @@
 
 [Python SDK](#python-sdk) · [算子输入与输出](#operators) · [错误处理](#errors)
 
+采集的 `robot_type`、控制通道和任务声明见[设备协议](hardware-api.md)。训练索引通过分片编号引用视频和可选评分表。主轨冲突选择、清空状态和深度单位见[训练读取协议](../docs/training.md#manifest)。数据结构见[LeRobot v3.0 示例](lerobot.md)。设备和训练程序均无需持有七牛凭证。
+
 ## 统一 API Key
 
 在「通用 → API Keys」创建 Key。创建人和平台管理员可查看完整值。设备使用创建录制时关联的 Key，训练机使用发布页关联的 Key，算子提交和查询必须使用同一把 Key。

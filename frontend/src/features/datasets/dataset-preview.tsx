@@ -235,7 +235,7 @@ export function DatasetBrowser({
               LeRobot 目录时可另行导出。
             </p>
           )}
-          {result && !editing && !review.count && (
+          {sample && !editing && !review.count && (
             <button type="button" onClick={() => setDialog("export")}>
               导出 LeRobot 文件
             </button>
@@ -245,7 +245,7 @@ export function DatasetBrowser({
       {dialog === "export" && (
         <Modal
           title="导出 LeRobot 文件"
-          description="将视频、轨迹和标注写入独立目录。多来源数据按原录制分目录存放。"
+          description="独立交付会在 output/workflow/exports/ 另存视频、轨迹和标注，占用额外空间。只需训练时，直接发布即可复用原视频。"
           busy={review.draft.busy}
           onClose={() => setDialog(undefined)}
           footer={

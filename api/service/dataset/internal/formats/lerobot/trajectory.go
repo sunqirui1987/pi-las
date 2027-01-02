@@ -121,7 +121,7 @@ func (r *Record) ReadTrajectory(ctx context.Context, reader ObjectReader, worksp
 	if err != nil {
 		return Trajectory{}, err
 	}
-	file, err := parquet.OpenFile(bytes.NewReader(body), int64(len(body)), parquet.SkipBloomFilters(true))
+	file, err := openTable(body)
 	if err != nil || file.NumRows() != r.shardLength {
 		return Trajectory{}, invalidDataset("轨迹行数与 Episode 不符")
 	}
@@ -198,4 +198,22 @@ func (r Record) CameraShape(key string) []int {
 // TrainingUnits 只使用数据源明示的量纲，不推断 ROS 关节或夹爪单位。
 func (r Record) TrainingUnits() ([]string, []string) {
 	return slices.Clone(r.features["observation.state"].Units), slices.Clone(r.features["action"].Units)
+}
+
+// ExportColumns 返回 SDK 原样保留的附加列声明，避免混合导出时缺列或丢失真实标注。
+func (r Record) ExportColumns() (json.RawMessage, error) {
+	columns := make(map[string]feature)
+	for key, field := range r.features {
+		switch key {
+		case "index", "frame_index", "episode_index", "task_index", "timestamp", "observation.state", "action":
+			continue
+		}
+		if field.Type != "video" {
+			columns[key] = field
+		}
+	}
+	if len(columns) == 0 {
+		return nil, nil
+	}
+	return json.Marshal(columns)
 }

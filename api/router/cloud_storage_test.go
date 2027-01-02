@@ -84,7 +84,12 @@ func TestCloudStorage(t *testing.T) {
 	}
 	source.bodies["raw/cloud/one.mcap"] = raw
 	source = storageFromBodies(source.bodies)
-	routes := assembleTestRoutes(t, db, source)
+	// 只模拟外部输入。屏蔽夹具的内存写入器，强制网关按真实结果授权访问七牛。
+	input := struct {
+		// Storage 提供只读原始容器。
+		dataset.Storage
+	}{Storage: source}
+	routes := assembleTestRoutes(t, db, input)
 	token := publicToken
 	form := `{"name":"云端测力验收","api_key_id":"client"}`
 	created := call(routes, "POST", capturesPath, consoleToken, consoleOrigin, "create", form)
@@ -95,7 +100,7 @@ func TestCloudStorage(t *testing.T) {
 			t.Fatalf("采集事件 %d 失败，状态 %d", i, response.Code)
 		}
 	}
-	routes = assembleTestRoutes(t, db, source)
+	routes = assembleTestRoutes(t, db, input)
 	files := captureArchive(t, call(routes, "GET", capturesPath+"/"+item.ID+"/download", consoleToken, "", "", ""))
 	t.Log("云端封存 ZIP 回读文件数", len(files))
 	workflowRecording(t, db, routes)
@@ -103,8 +108,8 @@ func TestCloudStorage(t *testing.T) {
 	root.Prefix += "cloud/"
 	check := call(routes, "POST", consoleDatasets+"/directory-check", consoleToken, consoleOrigin, "", testDatasetJSON(t, directoryCheckForm{Location: root}))
 	info := workflowResponse[dataset.DirectoryCheck](t, check, 200)
-	input := dataset.DirectoryImport{Name: "云端转换验收", Location: &root, Revision: info.Revision}
-	registered := call(routes, "POST", consoleDatasets, consoleToken, consoleOrigin, "raw", testDatasetJSON(t, input))
+	registration := dataset.DirectoryImport{Name: "云端转换验收", Location: &root, Revision: info.Revision}
+	registered := call(routes, "POST", consoleDatasets, consoleToken, consoleOrigin, "raw", testDatasetJSON(t, registration))
 	id := workflowResponse[dataset.Dataset](t, registered, 201).ID
 	repo := store.NewDatasetRepository(database)
 	writer := kodo.NewResultWriter(grants)
@@ -113,7 +118,7 @@ func TestCloudStorage(t *testing.T) {
 	if processed, err := worker.ConvertNext(ctx); err != nil || !processed {
 		t.Fatal("未完成后台转换")
 	}
-	routes = assembleTestRoutes(t, db, source)
+	routes = assembleTestRoutes(t, db, input)
 	preview := resultPreview(t, routes, id)
 	if len(preview.Samples) != 1 {
 		t.Fatal("云端转换预览缺少样本")
@@ -141,7 +146,7 @@ func TestCloudStorage(t *testing.T) {
 	recording := grant
 	recording.Purpose = storage.Recording
 	recording.ConnectionID = "batch_check"
-	recording.Prefix += "managed/datasets/"
+	recording.Prefix += storage.RecordPrefix + "converted/"
 	recording.ListOrigin = regions.List
 	recording.StatOrigin = regions.Stat
 	if err := grants.Save(ctx, recording, true); err != nil {

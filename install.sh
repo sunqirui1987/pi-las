@@ -38,6 +38,24 @@ install_pilas() (
         download_test_data
         return
     fi
+    # 安装器管理部署维护，实例命令只面向日常使用。
+    if [[ $# -eq 1 && ( $1 == --backup || $1 == --upgrade ) ]]; then
+        local current project backup
+        clean_environment
+        lock_instance
+        check_instance
+        export COMPOSE_FILE=docker-compose.yml
+        export COMPOSE_PROJECT_NAME="$project"
+        if [[ $1 == --backup ]]; then
+            prepare_backup
+            backup_instance "$backup"
+            echo '备份已校验，请加密后另存。'
+        else
+            upgrade_instance
+            write_command
+        fi
+        return
+    fi
     if [[ $# -eq 1 && $1 == --install-cli ]]; then
         check_instance
         write_command
@@ -45,7 +63,7 @@ install_pilas() (
         return
     fi
     if [[ $# -gt 1 || ( $# -eq 1 && $1 != --install-only ) ]]; then
-        echo '用法：bash install.sh [--install-only | --install-cli | --download-test-data]' >&2
+        echo '用法：bash install.sh [--install-only | --install-cli | --download-test-data | --backup | --upgrade]' >&2
         return 2
     fi
     if [[ -e ./pi-las || -L ./pi-las ]]; then
@@ -84,9 +102,9 @@ install_pilas() (
     printf '已生成 %s/docker-compose.yml\n' "$PWD"
     # 首次拉取或启动失败时，实例目录也要保留可独立运行的诊断与重试入口。
     write_command
-    echo '在实例目录用 ./bin/pi-las start 启动或重试，失败时查看 ./bin/pi-las startup-logs。'
+    echo '在实例目录用 ./bin/pi-las start 启动或重试，失败时查看 docker compose logs。'
     if [[ $# -eq 1 ]]; then
-        echo '首次启动后可用 ./bin/pi-las init-admin 创建首位管理员。'
+        echo '首次启动后可用 ./bin/pi-las passwd 创建首位管理员。'
         return 0
     fi
 
@@ -97,11 +115,11 @@ install_pilas() (
     link_command
     check_instance
     echo 'PI-LAS 已启动：http://127.0.0.1:13000/login'
-    # wget 管道占用标准输入。仅从控制终端交互读取，密码由现有 admin 命令处理。
+    # wget 管道占用标准输入。仅从控制终端交互读取，密码由一次性管理容器处理。
     if [[ -t 1 ]] && ( : </dev/tty ) 2>/dev/null; then
-        ./bin/pi-las init-admin </dev/tty
+        docker compose run --rm --no-deps admin </dev/tty
     else
-        echo '未连接交互终端，请在实例目录执行 ./bin/pi-las init-admin 创建首位管理员。'
+        echo '未连接交互终端，请在实例目录执行 ./bin/pi-las passwd 创建首位管理员。'
     fi
     show_panel
 )
@@ -284,7 +302,7 @@ switch_release() (
     docker compose run --rm --no-deps -T migrate migrate -config /config/config.yaml
     trap - EXIT
     if ! docker compose up -d --wait --wait-timeout 180; then
-        echo '迁移已成功，保留新版。请用 pi-las startup-logs 排查，再执行 pi-las start 重试。' >&2
+        echo '迁移已成功，保留新版。请用 docker compose logs 排查，再执行 pi-las start 重试。' >&2
         return 1
     fi
 )
@@ -398,7 +416,7 @@ recover_admin() (
     confirm_action '确认修改该管理员的登录信息并撤销原会话。'
     if ! builtin printf '%s\n' "$current_email" "$new_email" "$replacement" |
         docker compose run --rm --no-deps -T admin recover-admin; then
-        echo '未确认修改成功。请根据上方错误提示修正后重新执行 pi-las admin。' >&2
+        echo '未确认修改成功。请根据上方错误提示修正后重新执行 pi-las passwd。' >&2
         return 1
     fi
     echo '管理员登录信息已更新，请使用新密码重新登录。'
@@ -476,224 +494,100 @@ PILAS_DATA
     )
 }
 
-# show_config 只在运行中的 API 容器内读取配置，宿主终端仅接收允许展示的字段。
-show_config() {
-    docker compose exec -T api python3 - <<'PILAS_CONFIG'
-"""按固定字段展示配置，解析异常不得带出原始 YAML 片段。"""
-import re
-import sys
-from pathlib import Path
-
-import yaml
-
-
-def display_config():
-    """仅投影容器运行设置，不展开凭证、未知字段或嵌套对象。"""
-    path = Path("/config/config.yaml")
-    if not path.is_file() or path.stat().st_size > 1 << 20:
-        raise ValueError
-    settings = yaml.safe_load(path.read_bytes())
-    queue = settings.get("task_queue", {})
-    ros = settings.get("ros2", {})
-    address = settings["listen_address"]
-    origin = settings["console_origin"]
-    if not re.fullmatch(r"[a-zA-Z0-9.:-]+", address):
-        raise ValueError
-    if not re.fullmatch(r"same-origin|https?://[a-zA-Z0-9.:-]+", origin):
-        raise ValueError
-    view = {
-        "listen_address": address,
-        "console_origin": origin,
-        "database_url": "[已隐藏]",
-    }
-    if "concurrency" in queue:
-        if type(queue["concurrency"]) is not int:
-            raise ValueError
-        view["task_queue"] = {"concurrency": queue["concurrency"]}
-    if ros:
-        if ros.get("runtime", "native") not in ("native", "docker"):
-            raise ValueError
-        if type(ros.get("domain_id", 0)) is not int:
-            raise ValueError
-        view["ros2"] = {key: ros[key] for key in ("runtime", "domain_id") if key in ros}
-    if "admin" in settings:
-        view["admin"] = "[已隐藏]"
-    print("# /config/config.yaml（只读）")
-    print(yaml.safe_dump(view, allow_unicode=True, sort_keys=False), end="")
-
-
-try:
-    display_config()
-except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError, yaml.YAMLError):
-    sys.exit("无法安全读取 config.yaml，请检查文件和字段格式。")
-PILAS_CONFIG
-}
-
-# diagnose_instance 分别检查配置、数据库和经 Web 转发的网关，失败不跳过后续探测。
-diagnose_instance() {
-    local failed=0
-    if docker compose config --quiet; then
-        echo 'Compose 配置正常。'
-    else
-        failed=1
-    fi
-    if ! docker compose exec -T postgres pg_isready -h 127.0.0.1 -U postgres -d pilas; then
-        echo '数据库未就绪，请检查 pi-las status。' >&2
-        failed=1
-    fi
-    if docker compose exec -T web node -e '
-        try {
-            const response = await fetch("http://127.0.0.1:3000/healthz", {
-                signal: AbortSignal.timeout(5000),
-                redirect: "error",
-            })
-            if (response.status !== 204) {
-                process.exitCode = 1
-            }
-        } catch {
-            process.exitCode = 1
-        }' --input-type=module; then
-        echo '控制台和网关健康检查通过。'
-    else
-        echo '控制台或网关异常，请检查 pi-las web-logs 和 pi-las logs。' >&2
-        failed=1
-    fi
-    df -h .
-    return "$failed"
-}
-
-# list_backups 仅列出安装器私有备份目录，文件存在不代表可恢复。
-list_backups() {
-    local directory found=0
-    for directory in backup.????????; do
-        if [[ ! -d $directory || -L $directory ]]; then
-            continue
-        fi
-        found=1
-        if [[ ! -s $directory/pilas.dump || ! -s $directory/keys.tar ]]; then
-            printf '文件不完整  %s\n' "$directory"
-        else
-            du -sh "$directory"
-        fi
-    done
-    if [[ $found == 0 ]]; then
-        echo '尚无本地备份。可执行 pi-las backup。'
-    fi
-}
-
-# purge_instance 只删除本项目四个具名卷。先核对所有权，再停应用并验证备份。
-purge_instance() {
-    local reply name volume owner backup
-    local -a volumes=()
-    if [[ -e initial/config.yaml || -L initial/config.yaml ]]; then
-        echo '请先安全移走 initial/config.yaml，避免下次启动重新创建预配账号。' >&2
+# platform_command 通过只读 API 镜像获取本版工具。数据、凭证和报告都留在实例端。
+platform_command() (
+    local action=$1 stage
+    if [[ $action == demo && ! -t 0 ]]; then
+        echo '请在交互终端执行 pi-las demo。' >&2
         return 1
     fi
-    printf '将删除 %s 的数据库、账号、工作流、配置卷和密钥。保留本地备份、部署文件与云端对象。\n' "$project"
-    printf '请输入完整项目名确认删除：'
-    if ! IFS= read -r reply || [[ $reply != "$project" ]]; then
-        echo '项目名不匹配，已取消。' >&2
+    if ! command -v uv >/dev/null; then
+        echo '请先安装 uv，用于运行 Python 3.12 平台工具。' >&2
         return 1
     fi
-    for name in postgres-data database-secrets gateway-config gateway-keys; do
-        volume="${project}_$name"
-        owner=$(docker volume inspect --format '{{index .Labels "com.docker.compose.project"}}/{{index .Labels "com.docker.compose.volume"}}' "$volume")
-        if [[ $owner != "$project/$name" ]]; then
-            echo '卷归属不符，已中止。' >&2
+    stage=$(mktemp -d)
+    trap 'rm -rf -- "$stage"' EXIT
+    if ! docker compose cp api:/opt/pi-las-demo/. "$stage/"; then
+        echo '请检查本版 API 容器是否已启动，旧镜像需要先升级。' >&2
+        return 1
+    fi
+    if [[ $action == env ]]; then
+        uv run --no-project --python 3.12 --with requests "$stage/scripts/e2e/settings.py" --installed
+        return
+    fi
+    download_test_data
+    export PYTHONPATH="$stage/sdk/python/src"
+    export HF_HUB_OFFLINE=1
+    local -a python=(uv run --no-project --python 3.12 --with-requirements "$stage/scripts/e2e/requirements.txt")
+    if [[ $action == testdata ]]; then
+        "${python[@]}" "$stage/scripts/e2e/samples.py"
+    else
+        "${python[@]}" "$stage/scripts/e2e/verify.py" --installed
+    fi
+)
+
+# administrator_password 由操作者选择首次创建或重设，重设失败不会改走创建路径。
+administrator_password() {
+    local choice
+    if [[ ! -t 0 ]]; then
+        echo '请在交互终端执行 pi-las passwd。' >&2
+        return 1
+    fi
+    printf '1 创建首位管理员，2 重设已有管理员登录信息，其他输入取消。请选择：'
+    IFS= read -r choice
+    case $choice in
+        1)
+            docker compose run --rm --no-deps admin
+            ;;
+        2)
+            recover_admin
+            ;;
+        *)
+            echo '已取消。'
             return 1
-        fi
-        volumes+=("$volume")
-    done
-    confirm_action '将停机备份，通过校验后删除数据卷。请确认在途任务已结束。'
-    prepare_backup
-    echo '备份或删除中断时，请检查数据卷后用 pi-las start 恢复。'
-    docker compose stop web api
-    docker compose up -d --no-deps --wait --wait-timeout 120 postgres
-    backup_instance "$backup"
-    echo '备份通过检查，请保管好备份。'
-    docker compose down
-    docker volume rm "${volumes[@]}"
-    echo '实例数据卷已删除。pi-las start 将启动空工作台，请用 pi-las init-admin 创建首位管理员。'
+            ;;
+    esac
 }
 
-# show_panel 常用操作可按编号或名称执行，非交互终端也能阅读。
+# show_panel 仅展示实例的八个命令，无参数时不启动服务或修改设置。
 show_panel() {
-    printf '\n  PI-LAS  工作台管理  ·  %.12s\n' "$current"
-    show_access
     cat <<'PILAS_MENU'
-  ── 服务与版本 ─────────────────────────────────────────
-   1  实例信息     info           5  网关日志     logs
-   2  启动服务     start          6  立即备份     backup
-   3  停止服务     stop           7  升级版本     upgrade
-   4  重启应用     restart        8  修改管理员邮箱和密码  admin
-   9  查看配置     config        10  首位管理员   init-admin
-  11  导入测试数据 test_data     12  启动日志     startup-logs
-  ── 诊断与备份 ─────────────────────────────────────────
-  16  本机状态     status        17  服务自检     doctor
-  18  控制台日志   web-logs      19  资源占用     stats
-  20  本地备份列表 backups
-  ── 实例维护（需要确认）────────────────────────────────
-  21  同版本重装   reinstall     22  卸载保留数据 uninstall
-  23  删除数据卷   purge
-   0  退出
+  PI-LAS 工作台
+  pi-las info       查看实例、版本和服务状态
+  pi-las start      启动服务
+  pi-las restart    重启应用
+  pi-las stop       停止服务
+  pi-las passwd     创建首位管理员或重设管理员密码
+  pi-las env        同步 .env 到平台管理
+  pi-las testdata   构建和校验完整 SO-101 实录
+  pi-las demo       执行真实采集回放、工作流和训练，可能计费
 PILAS_MENU
 }
 
-# panel_loop 每次在独立进程中执行操作，失败返回菜单，不影响子命令的错误退出。
-panel_loop() {
-    local choice
-    while true; do
-        check_instance
-        show_panel
-        printf '请输入编号 [0-12、16-23] 或命令名：'
-        if ! IFS= read -r choice; then
-            return 0
-        fi
-        case $choice in
-            0|q|exit)
-                return 0
-                ;;
-            3|stop|4|restart|7|upgrade|uprade)
-                if ! confirm_action '操作可能中断服务，请确认在途任务已结束。'; then
-                    continue
-                fi
-                ;;
-            "")
-                continue
-                ;;
-        esac
-        if ! "$script" "$choice"; then
-            echo '操作失败，请检查上方提示。' >&2
-        fi
-    done
-}
-
-# manage_instance 从命令文件真实路径定位部署，直接调用和交互菜单共用同一分发。
+# manage_instance 只接受具名命令，所有写操作按实例串行执行。
 manage_instance() {
-    local script current project backup action
-    local -a commands=(
-        exit info start stop restart logs backup upgrade admin
-        config init-admin test_data startup-logs
-        [16]=status doctor web-logs stats backups reinstall uninstall purge
-    )
+    local script current project action
     script=$(realpath "$0")
     cd "$(dirname "$script")/.."
     clean_environment
     if [[ $# -eq 0 ]]; then
-        panel_loop
+        show_panel
         return
     fi
     if [[ $# -ne 1 ]]; then
-        echo '每次只能指定一个操作，请执行 pi-las 查看菜单。' >&2
+        show_panel >&2
         return 2
     fi
     action=$1
-    if [[ $action =~ ^([1-9]|1[0-2]|1[6-9]|2[0-3])$ ]]; then
-        action=${commands[$action]}
-    fi
     case "$action" in
-        start|stop|restart|backup|upgrade|uprade|init-admin|admin|test_data|reinstall|uninstall|purge|delete)
+        info)
+            ;;
+        start|stop|restart|passwd|env|testdata|demo)
             lock_instance
+            ;;
+        *)
+            show_panel >&2
+            return 2
             ;;
     esac
     check_instance
@@ -713,70 +607,11 @@ manage_instance() {
             docker compose stop web api
             docker compose up -d --wait --wait-timeout 180
             ;;
-        startup-logs)
-            docker compose logs --tail=100 prepare postgres migrate api web
+        passwd)
+            administrator_password
             ;;
-        logs)
-            docker compose logs --tail=50 api
-            ;;
-        backup)
-            prepare_backup
-            backup_instance "$backup"
-            echo '数据库与密钥已备份，请加密后另存。'
-            ;;
-        upgrade|uprade)
-            upgrade_instance
-            ;;
-        init-admin)
-            # 只在已启动的实例上补建首位管理员，密码由管理容器从终端读取。
-            docker compose run --rm --no-deps admin
-            ;;
-        admin)
-            recover_admin
-            ;;
-        test_data)
-            download_test_data
-            # 数据只读挂载，API 容器通过终端验证成员并使用本实例的录制授权。
-            docker compose run --rm --no-deps --volume "$PWD/test_data:/samples:ro" api load-test-data
-            ;;
-        status)
-            docker compose ps -a --format 'table {{.Service}}\t{{.Status}}\t{{.Ports}}'
-            ;;
-        doctor)
-            diagnose_instance
-            ;;
-        web-logs)
-            docker compose logs --tail=50 web
-            ;;
-        stats)
-            docker compose stats --no-stream
-            ;;
-        config)
-            show_config
-            ;;
-        backups)
-            list_backups
-            ;;
-        reinstall)
-            confirm_action '将按当前版本重建服务，保留配置和数据卷。请确认在途任务已结束。'
-            docker compose config --quiet
-            docker compose up -d --force-recreate --wait --wait-timeout 180
-            echo '同版本重装成功。'
-            ;;
-        uninstall)
-            confirm_action '将移除本实例容器和网络，保留数据卷、部署目录和命令。请确认在途任务已结束。'
-            docker compose down
-            echo '已卸载服务。可用 pi-las reinstall 恢复。'
-            ;;
-        purge|delete)
-            purge_instance
-            ;;
-        --help|-h|help)
-            show_panel
-            ;;
-        *)
-            echo '无效操作，请执行 pi-las 查看菜单。' >&2
-            return 2
+        env|testdata|demo)
+            platform_command "$action"
             ;;
     esac
 }
@@ -793,11 +628,9 @@ write_command() {
     {
         printf '#!/usr/bin/env bash\n# PI-LAS 实例管理命令，由安装脚本生成。\nset -euo pipefail\n'
         printf 'readonly repository=%q\n' "$repository"
-        declare -f check_docker clean_environment latest_release main_revision download_release \
-            check_instance instance_info compare_release copy_release verify_gateway_keys backup_instance \
-            prepare_backup restore_release switch_release lock_instance upgrade_instance \
-            confirm_action recover_admin download_test_data show_config diagnose_instance list_backups purge_instance \
-            show_access show_panel panel_loop manage_instance
+        declare -f clean_environment latest_release main_revision check_instance instance_info \
+            lock_instance confirm_action recover_admin download_test_data platform_command \
+            administrator_password show_access show_panel manage_instance
         printf 'manage_instance "$@"\n'
     } > "$file"
     bash -n "$file"
@@ -827,7 +660,7 @@ link_command() {
         fi
         ln -s "$PWD/bin/pi-las" "$directory/pi-las"
     fi
-    printf '输入 pi-las 打开管理面板。命令路径：%s/pi-las\n' "$directory"
+    printf '输入 pi-las 查看命令。命令路径：%s/pi-las\n' "$directory"
     if [[ :$PATH: != *":$directory:"* ]]; then
         printf '请把 %s 加入 PATH，或直接使用命令的绝对路径。\n' "$directory"
     fi

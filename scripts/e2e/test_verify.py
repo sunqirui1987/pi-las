@@ -10,9 +10,9 @@ from unittest.mock import Mock, patch
 import numpy as np
 
 from capture import record, upload
-from confirm import confirm
 from gateway import Failure, Gateway, poll
 from training import check_capture, check_language, publish
+from verify import main
 from workflows import EPISODES, SUBMISSIONS, collect, prepare, submit, verify_all
 
 
@@ -20,13 +20,14 @@ class AcceptanceTest(unittest.TestCase):
     """验证任何缺失环节都不能被当作一次成功实跑。"""
 
     def test_noninteractive(self):
-        """无交互终端时拒绝启动。"""
+        """验收仍需交互终端登录，无终端时在导入前退出。"""
         with (
             patch("sys.stdin.isatty", return_value=False),
-            patch("builtins.print"),
-            self.assertRaises(SystemExit),
+            patch("verify.execute") as execute,
+            self.assertRaisesRegex(Failure, "需要交互终端"),
         ):
-            confirm()
+            main()
+        execute.assert_not_called()
 
     def test_catalog(self):
         """平台画布变动时校验外发清单和上限需要同步更新。"""
@@ -45,29 +46,17 @@ class AcceptanceTest(unittest.TestCase):
         self.assertEqual((sum(counts) - las, las), (10, 4))
         self.assertEqual(len(EPISODES), len(flows))
 
-    def test_rejection_before_submit(self):
-        """已完成所有预检但未确认费用时，不能提交任何工作流。"""
+    def test_no_submission_when_all_preflights_fail(self):
+        """全部预检失败时停止，不提交工作流。"""
         bindings = [
             {"workflow_id": str(i), "revision": 1, "dataset_id": "a", "inputs": {}}
             for i in range(11)
         ]
         api = Mock()
-        api.call.side_effect = [
-            dict(
-                runnable=True,
-                max_submissions=limit,
-                reused_steps=0,
-                episodes=count,
-                basis="b",
-            )
-            for count, limit in zip((*EPISODES, 2), (*SUBMISSIONS, 0), strict=True)
-        ]
-        with (
-            patch("sys.stdin.isatty", return_value=True),
-            patch("builtins.input", return_value=""),
-            patch("builtins.print"),
-            self.assertRaises(Failure),
-        ):
+        api.call.return_value = dict(
+            runnable=False, issues=[dict(code="NO_ALLOWED_ROUTE")]
+        )
+        with self.assertRaisesRegex(Failure, "没有通过预检"):
             verify_all(api, bindings, ["a", "b"], Mock())
         self.assertEqual(len(api.call.call_args_list), 12)
         self.assertTrue(
@@ -75,7 +64,7 @@ class AcceptanceTest(unittest.TestCase):
         )
 
     def test_independent_submissions(self):
-        """确认后独立画布先受理，首条失败不阻断其他回执，追加等待第九条结束。"""
+        """预检后自动受理独立画布，首条失败不阻断其他回执，追加等待第九条结束。"""
         bindings = [
             dict(workflow_id=str(i), revision=1, dataset_id=str(i), inputs={})
             for i in range(1, 12)
@@ -122,12 +111,15 @@ class AcceptanceTest(unittest.TestCase):
         api.call.side_effect = respond
         report = Mock()
         with (
-            patch("sys.stdin.isatty", return_value=True),
-            patch("builtins.input", return_value="RUN"),
+            patch("builtins.input") as prompt,
             patch("builtins.print"),
             self.assertRaisesRegex(Failure, "部分工作流"),
         ):
             verify_all(api, bindings, ["0", "other"], report)
+        prompt.assert_not_called()
+        self.assertTrue(
+            all(x.args[0].endswith("/preflight") for x in api.call.call_args_list[:12])
+        )
         self.assertEqual(events[:11], [("submit", i) for i in range(1, 12)])
         self.assertEqual(events[11:13], [("poll", 9), ("submit", 0)])
         self.assertEqual(events.count(("submit", 1)), 1)
@@ -243,7 +235,7 @@ class AcceptanceTest(unittest.TestCase):
 
     def test_ros_receiver_lifecycle(self):
         """网关领取录制后进入启动中，订阅就绪后才能发布并请求封存。"""
-        api = Mock()
+        api = Mock(installed=False)
         api.call.side_effect = [
             {"domain_id": 17},
             {"id": "r"},
@@ -259,7 +251,7 @@ class AcceptanceTest(unittest.TestCase):
         data = {"task": "test"}
         with patch("capture.docker_replay") as publisher, patch("gateway.time.sleep"):
             self.assertEqual(record(api, "e2e", data, Mock()), "d")
-        publisher.assert_called_once_with(data, "e2e", 17)
+        publisher.assert_called_once_with(data, "e2e", 17, installed=False)
         api.call.assert_any_call("/internal/captures/r/receiver", {"action": "stop"})
 
     def test_run_follows_pinned_input(self):

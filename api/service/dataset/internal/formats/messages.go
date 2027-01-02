@@ -20,9 +20,10 @@ import (
 
 // recording 统计所有分片解压后的消息数和字节，禁止按单文件重置预算。
 type recording struct {
-	topics map[string]*stream
-	count  int
-	size   int
+	actions map[string]bool
+	topics  map[string]*stream
+	count   int
+	size    int
 }
 
 // stream 固定一个话题的消息类型。
@@ -80,6 +81,12 @@ func (r *recording) channels(ctx context.Context, report Report) ([]*lerobot.Cha
 			return nil, invalidFormat("话题或消息数量与 ROS 2 清单不一致")
 		}
 	}
+	for topic := range r.actions {
+		stream := r.topics[topic]
+		if stream == nil || !lerobot.IsControlMessage(stream.kind) {
+			return nil, invalidFormat("指定控制话题缺失或消息类型不支持控制动作")
+		}
+	}
 	keys := map[string]bool{}
 	var channels []*lerobot.Channel
 	for _, topic := range slices.Sorted(maps.Keys(r.topics)) {
@@ -96,7 +103,7 @@ func (r *recording) channels(ctx context.Context, report Report) ([]*lerobot.Cha
 		if span <= 0 {
 			return nil, invalidFormat("话题缺少有效时间范围")
 		}
-		c := &lerobot.Channel{Key: key, Hz: float64(len(s.messages)-1) * 1e9 / float64(span)}
+		c := &lerobot.Channel{Key: key, Action: r.actions[topic], Hz: float64(len(s.messages)-1) * 1e9 / float64(span)}
 		for _, msg := range s.messages {
 			if err := ctx.Err(); err != nil {
 				return nil, err

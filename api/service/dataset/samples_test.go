@@ -96,7 +96,7 @@ func TestSampleRecovery(t *testing.T) {
 	ctx := auth.WithIdentity(t.Context(), fixture.actor)
 	// upload 只替换固定发布清单，保留本地校验和所有远端状态检查。
 	upload := func() error {
-		return service.uploadFiles(ctx, fixture.actor, fixture.root, dir, files)
+		return service.uploadFiles(ctx, fixture.actor, fixture.root, dir.FS(), files)
 	}
 	if err := upload(); err == nil || fixture.writes != 1 || fixture.saved[0].Key != "raw/test_data/clips/a.json" {
 		t.Fatal("回执丢失后不应继续上传或重发")
@@ -143,7 +143,7 @@ func TestSampleInput(t *testing.T) {
 	for kind, code := range map[auth.Kind]string{auth.APIKey: "FORBIDDEN", auth.ConsoleSession: "INVALID_INPUT"} {
 		actor := auth.Identity{Kind: kind, Subject: "actor", WorkspaceID: domain.WorkspaceID}
 		var problem *domain.Error
-		err := service.Upload(auth.WithIdentity(t.Context(), actor), root, dir)
+		err := service.Upload(auth.WithIdentity(t.Context(), actor), root, dir.FS())
 		if !errors.As(err, &problem) || problem.Code != code {
 			t.Fatal("未按身份和清单顺序拒绝输入")
 		}
@@ -151,7 +151,7 @@ func TestSampleInput(t *testing.T) {
 	if err := dir.Symlink("manifest.json", "other.json"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readSample(dir, "other.json", 2, fmt.Sprintf("%x", sha256.Sum256([]byte("{}")))); err == nil {
+	if _, err := readSample(dir.FS(), "other.json", 2, fmt.Sprintf("%x", sha256.Sum256([]byte("{}")))); err == nil {
 		t.Fatal("禁止上传符号链接")
 	}
 }

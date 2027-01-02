@@ -29,7 +29,7 @@ func NewTrainingHandler(service *training.TrainingService, receipts Receipts) *T
 // Preview 仅读取当前输入，不保存计划或占用训练资源。
 func (h *TrainingHandler) Preview(w http.ResponseWriter, r *http.Request) {
 	var request training.Request
-	if err := ReadFormLimit(w, r, &request, 16384); err != nil {
+	if err := ReadFormLimit(w, r, &request, 2<<20); err != nil {
 		Error(w, err)
 		return
 	}
@@ -40,14 +40,14 @@ func (h *TrainingHandler) Preview(w http.ResponseWriter, r *http.Request) {
 // Create 在外部核验后通过回执事务冻结个人数据计划。
 func (h *TrainingHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var request training.Request
-	if err := ReadFormLimit(w, r, &request, 16384); err != nil {
+	if err := ReadFormLimit(w, r, &request, 2<<20); err != nil {
 		Error(w, err)
 		return
 	}
 	var prepared training.Prepared
 	prepare := func(ctx context.Context) error {
 		var err error
-		prepared, err = h.service.Prepare(ctx, request)
+		prepared, err = h.service.PreparePublication(ctx, request)
 		return err
 	}
 	commit := func(ctx context.Context) (training.Plan, error) {

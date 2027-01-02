@@ -13,22 +13,16 @@ export GOPROXY='https://goproxy.cn|https://mirrors.aliyun.com/goproxy'
 export GOSUMDB='sum.golang.org https://goproxy.cn/sumdb/sum.golang.org'
 ```
 
-首次开发时在仓库根目录执行以下命令。它只复制缺少的配置样例，已有的 `configs/config.yaml` 和 `configs/postgres.yaml` 原样保留。
+首次开发请安装 uv，在仓库根目录按 [.env.example](../.env.example) 填写 `.env`。未创建文件时，第一次执行 `make env` 会生成一份仅本人可读写的模板，填写后再执行。已有文件无需重新复制。
 
 ```sh
-make config
-```
-
-为 `postgres.yaml` 的 `POSTGRES_PASSWORD` 和 `config.yaml` 的 `database_url` 设置相同的数据库密码。在 `config.yaml` 填写 `admin.email`、`admin.name` 和 `admin.password`，供首次部署创建管理员。请勿提交实际配置和状态目录。
-
-```sh
-make pg
-make migrate
-make ui-install
+make env
 make run
 ```
 
-后续启动只需确保数据库运行，再执行 `make run` 或 `make ui`。登录使用数据库保存的账号。完成首次登录后可以从本地配置删除整个 `admin` 段。
+`make env` 从 `.env` 生成私有的 `configs/config.yaml`、`configs/postgres.yaml`，保留 ROS 2 和任务队列配置。开发库端口已在监听时直接使用，本机端口拒绝连接时才执行 `make pg`。它接着调用 `make migrate`，首次建号，缺少 Next.js 时安装前端依赖，最后验证管理员并同步平台连接。已有账号不会被重置。如果管理员在工作台改过密码，请同步更新本地 `ADMIN_PASSWORD`。更改数据库名或密码不会重命名已有库或重置数据卷。
+
+`make run` 保持前台运行。仅更改平台连接时，重新执行 `make env` 即可。数据库、监听地址或 ROS 2 配置变化时需重启网关。
 
 打开 [开发控制台](http://127.0.0.1:3000/login)，也可以使用同端口的 [localhost](http://localhost:3000/login)。两个地址的 Cookie 独立，切换地址需重新登录。`make run` 只读核对必需表和算子登记，额外表不阻塞启动。
 
@@ -36,26 +30,47 @@ make run
 
 算子、工作流和子算子共用 PostgreSQL 队列。开发配置默认每个网关启动 8 个 worker，可将 `task_queue.concurrency` 设为 1 至 64，重启网关后生效。
 
-### 测试数据和部署命令
+### 日常命令
 
-在仓库根目录执行 `make test_data`，用 Python 3 下载并校验公开样例到 `test_data/`。这个命令只下载文件。
+| 源码 | 安装版 | 执行范围 |
+| --- | --- | --- |
+| `make run` | `pi-las start` | 启动工作台。源码版在前台运行，安装版等待容器健康 |
+| `make env` | `pi-las env` | 将当前工作台目录的 `.env` 同步到「平台管理」 |
+| `make testdata` | `pi-las testdata` | 下载或复用实录，核验完整性并生成本地索引 |
+| `make demo` | `pi-las demo` | 重建同一索引，上传、登记、回放、执行工作流、发布并训练 |
 
-启动过本地网关并配置录制存储后，执行 `make load-test-data`，按提示登录。命令读取 `configs/config.yaml` 和采集目录，上传缺失文件，登记 8 个数据集，安装 11 条内置工作流并列出各自的输入。重复执行会复用相同内容。使用与命令同版本的网关运行，模型和 LAS 的外发需在工作台单独确认。详见[输入与连接要求](../deploy/README.md#公开测试数据)。
+安装 uv 和 Python 3。安装版需使用带演示工具的 API 镜像，详见[部署手册](../deploy/README.md#命令行管理)。工程检查、建库、迁移和打包目标在 [maintenance.mk](../scripts/maintenance.mk)。
 
-在 Linux AMD64 服务器上从仓库运行 `bash install.sh` 会安装已发布的 Docker 镜像和管理命令。运行 `pi-las info` 核对部署目录和登录地址，再用 `pi-las test_data` 上传到该实例配置的录制来源。已有实例可[单独刷新命令](../deploy/README.md#命令行管理)。`pi-las` 不会启停 `make run` 启动的开发进程。
+#### 从 .env 同步平台配置
+
+源码读取仓库根的 `.env`，安装版读取实例根的 `.env`。保留安装器写入的项目名和镜像设置。各字段使用单行 `KEY=value`，仅接受字面值。将文件权限设为仅本人可读写，禁止提交。命令不会执行其中的 shell 表达式。
+
+| 平台管理 | 字段 |
+| --- | --- |
+| 开发库 | `DATABASE_URL`，使用 PostgreSQL URL，密码中的保留字符需做 URL 编码 |
+| 网关和控制台 | `LISTEN_ADDRESS`、`CONSOLE_ORIGIN`，使用不同的回环端口 |
+| 初始管理员及同步身份 | `ADMIN_EMAIL`、`ADMIN_NAME`、`ADMIN_PASSWORD` |
+| 模型 | `MODEL_BASE_URL`、`MODEL_API_KEY`、`MODEL_DEFAULT_MODEL` |
+| LAS | `LAS_DEFAULT_API_KEY` |
+| 七牛录制 | `QINIU_RECORDING_` 后接 `BUCKET`、`PREFIX`、`S3_ENDPOINT`、`ACCESS_KEY`、`SECRET_KEY`、`DOWNLOAD_DOMAIN` |
+| 七牛结果 | `QINIU_RESULT_` 后接相同字段，`DOWNLOAD_DOMAIN` 留空 |
+
+源码不要求工作台已启动。安装版沿用部署数据库与监听配置。两端通过账号服务验证管理员，不创建或替换网页会话。省略全部管理员字段时，同步平台连接会从交互终端读取已有管理员的邮箱和密码。未提供的整组配置不变，默认模型和播放域名可留空。七牛授权按用途、桶和目录匹配，已有授权只更新连接字段。停用、重复或与已启用的其他结果根冲突时停止。保存录制来源时网关向七牛解析区域。各项通过平台管理服务分别保存，失败后已成功的项保留，重跑会跳过相同配置。未提供平台配置时无需登录。
+
+`make testdata` 核对固定发布包的全部文件，逐条校验 32 条完整实录的 11,938 帧和 4 个重叠短片的 960 帧，解码两个机位。原件留在 `test_data/`，轨迹与任务摘要、回放来源写入 `data/testdata/index.json`，本地不复制视频。已有目录损坏时停止，移走后重新下载。
 
 ### 真实链路验收
 
 在运行 `make run` 的开发工作台上，确认七牛录制根、唯一启用的结果根、视频模型和 LAS 已配置。准备 Docker 主机网络和本地 `ros:jazzy-ros-core` 镜像，网关配置 `ros2.runtime: docker`。在另一个交互终端执行以下命令。
 
 ```sh
-make verify-e2e
+make demo
 ```
 
-1. 输入 `E2E` 确认本次写入。命令默认用 uv 和 Python 3.12 准备 [依赖](../scripts/e2e/requirements.txt)，也可用 `E2E_PYTHON=/path/to/python` 指向已安装依赖的环境。使用本机 3000 端口及当前仓库的网关配置。先按导入命令提示验证成员，再登录控制台管理员账号，后一次登录会替换该账号的浏览器会话。运行期间请勿用同一账号再次登录，以免中断验收会话。
+1. 命令默认用 uv 和 Python 3.12 准备 [依赖](../scripts/e2e/requirements.txt)，也可用 `E2E_PYTHON=/path/to/python` 指向已安装依赖的环境。使用本机 3000 端口及当前仓库的网关配置。先按导入命令提示验证成员，再登录控制台管理员账号，后一次登录会替换该账号的浏览器会话。运行期间请勿用同一账号再次登录，以免中断验收会话。
 2. 导入并核对 8 个样例数据集。分别将两段公开实录通过设备 API 和 ROS 2 DDS 回放到网关，登记封存数据。回放保留原实录轨迹，双机位缩小后转 JPEG，不驱动机械臂。
-3. 预检本次导入的 11 条工作流及用第 9 条合并两路采集的额外运行。输入 `RUN` 允许本轮向配置的视频模型和 LAS 发送公开短片、任务及上游标注，最多 10 次模型提交和 4 次 LAS 提交，可能产生费用。取消时已导入的数据与采集仍保留。确认后先提交通过预检的独立画布，再按原编号查回执。第 9 条运行结束后再用同一画布合并两路采集，报告中记为 0。单条工作流失败时继续核对其他任务，整批失败时不发布训练版本。
-4. 回读结果，发布采集、子任务和全量三个独立训练版本。通过 SDK 检查轨迹、子任务开关、π0.7 与灵波输入适配和全部 32 条完整录制。采集与子任务版本分别导出为 LeRobot V3，使用官方随机初始化 ACT 在 CPU 上各更新一步并测独立验证损失。ACT 不消费语言，此项不评估 VLA 微调效果。
+3. 预检本次导入的 11 条工作流和两路采集的合并运行。脚本输出预计外发次数后，直接提交通过预检的独立画布，再按原编号查回执。运行会向配置的视频模型和 LAS 发送公开短片、任务及上游标注，最多 10 次模型提交和 4 次 LAS 提交，可能产生费用。第 9 条运行结束后再用同一画布合并两路采集，报告中记为 0。单条工作流失败时继续核对其他任务，整批失败时不发布训练版本。
+4. 回读结果，发布采集、子任务和全量三个独立训练版本。通过 SDK 检查轨迹、子任务开关、π0.7 与灵波输入适配和全部 32 条完整录制。三个版本都导出为 LeRobot V3。按附加列等特征分组，保留原有 `annotation.contact`。每组以 16 帧动作块覆盖所有示范，尾块带掩码。双机位仅在送入模型时统一到 120 × 160。使用官方随机初始化 ACT 在 CPU 上训练一轮并测独立验证损失。ACT 不消费语言，此项不评估 VLA 微调效果。
 
 每轮的阶段、运行编号、版本和损失写入 `data/e2e/<本轮编号>/report.jsonl`。只有完整通过才返回 0。失败或超时请先按编号查回执，重新执行会新建录制、结果和发布，并可能再次计费。正常退出和捕获异常时均尝试撤销本轮临时 Key 和清理临时导出。中断后若有残留 Key，按报告目录名加 `-capture` 或 `-training` 后缀在工作台撤销。版本继续保留，再次取数需绑定有效 Key。
 

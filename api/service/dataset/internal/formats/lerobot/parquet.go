@@ -1,26 +1,69 @@
-// 本文件有界读取 LeRobot 的 Episode 和任务索引，不读取轨迹。
+// 本文件有界读取 LeRobot 的索引、帧表与评分分片。
 package lerobot
 
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"io"
 	"math"
 
 	"github.com/parquet-go/parquet-go"
+	"github.com/parquet-go/parquet-go/encoding/thrift"
+	"github.com/parquet-go/parquet-go/format"
 )
 
 // parquetColumns 将顶层字段映射到唯一叶列，支持 Arrow 的向量 LIST。
 type parquetColumns map[string]int
 
+// openTable 仅在内存中去掉全空列的 UNKNOWN 注解，保留页、物理类型和空值层级。
+// Arrow 可将未使用的 camera、tool_calls 推断为 Null，parquet-go 无法为 Null 创建字典。
+func openTable(body []byte) (*parquet.File, error) {
+	invalid := invalidDataset("Parquet 文件尾无效")
+	if len(body) < 12 || string(body[len(body)-4:]) != "PAR1" {
+		return nil, invalid
+	}
+	end := len(body) - 8
+	size := int(binary.LittleEndian.Uint32(body[end:]))
+	if size <= 0 || size > end-4 || size > maxIndexBytes {
+		return nil, invalid
+	}
+	var meta format.FileMetaData
+	protocol := new(thrift.CompactProtocol)
+	if err := thrift.Unmarshal(protocol, body[end-size:end], &meta); err != nil {
+		return nil, invalid
+	}
+	changed := false
+	for i := range meta.Schema {
+		field := &meta.Schema[i]
+		if field.LogicalType != nil && field.LogicalType.Unknown != nil {
+			field.LogicalType = nil
+			changed = true
+		}
+	}
+	if changed {
+		footer, err := thrift.Marshal(protocol, &meta)
+		if err != nil {
+			return nil, invalid
+		}
+		body = append(body[:end-size:end-size], footer...)
+		body = binary.LittleEndian.AppendUint32(body, uint32(len(footer)))
+		body = append(body, "PAR1"...)
+	}
+	return parquet.OpenFile(bytes.NewReader(body), int64(len(body)), parquet.SkipPageIndex(true), parquet.SkipBloomFilters(true))
+}
+
 // visitParquet 检查索引行数上限，逐行交付各行组的数据。
 func visitParquet(ctx context.Context, body []byte, limit int64, visit func(parquetColumns, parquet.Row) error) error {
-	file, err := parquet.OpenFile(bytes.NewReader(body), int64(len(body)), parquet.SkipPageIndex(true), parquet.SkipBloomFilters(true))
+	file, err := openTable(body)
 	if err != nil || limit < 0 || file.NumRows() > limit {
 		return invalidDataset("Parquet 文件无效或行数超过索引范围")
 	}
 	columns := make(parquetColumns)
 	for i, path := range file.Schema().Columns() {
+		if (path[0] == persistentKey || path[0] == eventsKey) && len(path) >= 4 {
+			columns[path[0]+"/"+path[3]] = i
+		}
 		if _, exists := columns[path[0]]; exists {
 			columns[path[0]] = -1
 			continue

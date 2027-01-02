@@ -202,7 +202,7 @@ func assembleBatchRoutes(t *testing.T, db *gorm.DB, objects dataset.Storage, cli
 		OperatorTasks: handler.NewOperatorTaskHandler(tasks, receipts),
 		TaskCenter:    handler.NewTaskCenterHandler(taskcenter.NewService(store.NewTaskCenterRepository(database), catalog), receipts),
 		Datasets:      datasetHandler,
-		Training:      handler.NewTrainingHandler(training.NewTrainingService(store.NewTrainingRepository(database), datasets, accounts, tokens), receipts),
+		Training:      handler.NewTrainingHandler(training.NewTrainingService(store.NewTrainingRepository(database), datasets, accounts, tokens, writer), receipts),
 		Batches:       handler.NewBatchHandler(batches, receipts),
 		Captures:      handler.NewCaptureHandler(recordings, datasets, receipts),
 		Workflows:     workflowHandler,

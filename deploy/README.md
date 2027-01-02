@@ -8,7 +8,7 @@
 wget -O- https://raw.githubusercontent.com/sunqirui1987/pi-las/refs/heads/main/install.sh | bash
 ```
 
-脚本会新建 `./pi-las/`，生成 `docker-compose.yml`、`.env` 和所需的挂载文件。默认拉取镜像并等待服务健康，随后从控制终端读取管理员资料。没有交互终端时，运行 `pi-las init-admin`。管理员密码由现有的交互命令读取。安装脚本无需克隆源码，也不会更改系统软件。
+脚本会新建 `./pi-las/`，生成 `docker-compose.yml`、`.env` 和所需的挂载文件。默认拉取镜像并等待服务健康，随后从控制终端读取管理员资料。没有交互终端时，运行 `pi-las passwd`。管理员密码由现有的交互命令读取。安装脚本无需克隆源码，也不会更改系统软件。
 
 **选择镜像版本**时，在仓库根目录执行 `PILAS_VERSION=v1.2.3 bash install.sh`，请替换为 API 和 Web 均已发布的版本。也可设置为 `sha-<完整提交号>`。未指定时，仓库脚本每次通过 GitHub API 查询 main 分支最近成功的 Docker 推送工作流。镜像标签与公开部署文件共用同一提交。查询失败不回退到硬编码版本。下载失败清理临时目录，成功后再创建工作台目录。
 
@@ -26,49 +26,33 @@ less install.sh
 bash install.sh --install-only
 cd pi-las
 ./bin/pi-las start
-./bin/pi-las init-admin
+./bin/pi-las passwd
 ```
 
-`--install-only` 只生成文件。启动前可在 `.env` 中调整端口，或按下文在 `initial/` 中预配管理员。**保留 `.env` 的 `COMPOSE_PROJECT_NAME`**，它决定实例使用哪组容器和数据卷。脚本拒绝覆盖同名目录。拉取失败或启动中断时，在实例目录执行 `./bin/pi-las startup-logs` 排查，用 `./bin/pi-las start` 重试。已有工作台按[更新、备份与恢复](#更新备份与恢复)升级。
+`--install-only` 只生成文件。启动前可在 `.env` 中调整端口，或按下文在 `initial/` 中预配管理员。**保留 `.env` 的 `COMPOSE_PROJECT_NAME`**，它决定实例使用哪组容器和数据卷。脚本拒绝覆盖同名目录。拉取失败或启动中断时，在实例目录执行 `docker compose logs` 排查，用 `./bin/pi-las start` 重试。已有工作台按[更新、备份与恢复](#更新备份与恢复)升级。
 
 ## 命令行管理
 
-在安装服务器执行 `pi-las` 打开编号菜单。也可直接执行 `pi-las 1` 或 `pi-las info`。停止、重启和升级在菜单中需要确认，直接指定这三个命令时立即执行。重装、卸载和删除在两种入口均需确认。请在操作前确认在途任务已结束。
+直接执行 `pi-las` 显示以下八个命令。停止或重启前，请确认在途任务已经结束。
 
-| 编号 | 命令 | 作用 |
-| --- | --- | --- |
-| 1 | `pi-las info` | 查看登录地址、部署目录、当前版本、容器状态、最新发布及 main 提交 |
-| 2 | `pi-las start` | 启动并等待健康 |
-| 3 | `pi-las stop` | 停止应用和数据库，保留卷 |
-| 4 | `pi-las restart` | 重启应用并等待健康 |
-| 5 | `pi-las logs` | 查看最近 50 行网关日志 |
-| 6 | `pi-las backup` | 在私有目录创建数据库快照、网关密钥归档和部署文件副本 |
-| 7 | `pi-las upgrade` | 检查并升级到最新成功发布的版本 |
-| 8 | `pi-las admin` | 恢复管理员登录邮箱和密码，无需原密码 |
-| 9 | `pi-las config` | 只读列出运行中 API 容器的 config.yaml，隐藏数据库连接串和管理员凭证 |
-| 10 | `pi-las init-admin` | 创建首位管理员，保留已有账号 |
-| 11 | `pi-las test_data` | 下载并校验 [SO-101 测试数据](#公开测试数据)，上传录制，登记数据集并安装工作流 |
-| 12 | `pi-las startup-logs` | 查看初始化、数据库、迁移、网关和控制台最近各 100 行日志 |
-| 16 | `pi-las status` | 离线查看本实例的服务状态和监听端口 |
-| 17 | `pi-las doctor` | 检查 Compose、数据库、控制台到网关的健康接口并显示当前文件系统空间 |
-| 18 | `pi-las web-logs` | 查看最近 50 行控制台日志 |
-| 19 | `pi-las stats` | 查看本实例容器的 CPU、内存和网络占用 |
-| 20 | `pi-las backups` | 列出本地备份及大小，提示缺失的归档 |
-| 21 | `pi-las reinstall` | 按当前版本和现有配置重建容器，保留已有卷并等待健康 |
-| 22 | `pi-las uninstall` | 移除本实例容器和网络，保留部署文件、命令和卷，可用 `pi-las reinstall` 恢复 |
-| 23 | `pi-las purge` 或 `pi-las delete` | 停机备份后删除实例容器、网络和四个持久卷 |
-| 按名称 | `pi-las help` | 显示菜单并退出 |
-| 0 | 在菜单中输入 `0` | 退出 |
+| 命令 | 作用 |
+| --- | --- |
+| `pi-las info` | 查看入口、部署目录、版本和容器状态 |
+| `pi-las start` | 启动并等待服务健康 |
+| `pi-las restart` | 重启 Web 和 API |
+| `pi-las stop` | 停止 Web、API 和 PostgreSQL，保留数据卷 |
+| `pi-las passwd` | 交互选择创建首位管理员或重设已有管理员邮箱和密码 |
+| `pi-las env` | 以管理员身份同步实例 `.env` 的[平台连接配置](../docs/development.md#从-env-同步平台配置) |
+| `pi-las testdata` | 构建并验证[完整实录](#公开测试数据)，不上传 |
+| `pi-las demo` | 运行实录回放、工作流、训练发布与 ACT 验证，可能计费 |
 
-**忘记管理员邮箱或密码时**，在有权限操作本实例 Docker 的服务器终端输入 `pi-las`，选择 8。只有一位启用管理员时，原邮箱可直接回车。有多位时必须指定原邮箱。输入新邮箱（回车保留现有邮箱），两次输入新密码，输入 `y` 确认。密码输入时不回显。空白密码或两次输入不一致时会提示原因，不更新账号。更新成功后旧会话失效。邮箱冲突、目标不唯一或输入无效时保留原登录信息。此命令不会创建账号或修改普通成员，成员管理仍在网页中完成。
+`passwd` 的首次创建不会改动已有账号。重设只针对启用的管理员，多位管理员时须填写原邮箱。确认更新后原会话失效。限制服务器和 Docker 的操作权限。
 
-恢复需要数据库就绪和带 `recover-admin` 的 API 镜像。首次安装使用 `pi-las init-admin`，已有管理员时它不修改登录信息。请严格限制服务器登录和 Docker 操作权限。
-
-**删除实例数据前**，请确认没有在途任务，安全移走 `initial/config.yaml`（如有），在提示中输入完整项目名并再次确认。命令核对卷归属，停止应用并备份数据库、密钥和部署文件。备份检查失败会中止删除，请检查卷和备份，原卷完整时用 `pi-las start` 重新启动。删除保留部署目录、本地备份、镜像和远程对象。请将备份加密另存。需要空白重装时，删除成功后执行 `pi-las start`，再执行 `pi-las init-admin`。
+`env`、`testdata` 和 `demo` 需要本版 API 容器及宿主机 uv，下载样例还需要 Python 3。工具从实例镜像读取，SDK 与网关使用同一版本。`env` 通过一次性容器验证管理员并同步平台连接，保留部署数据库、端口和首位管理员。演示登录和训练取数使用 Compose 发布的回环端口，限制为单一外部 HTTPS 原点的部署可能会拒绝本机登录。检查日志请在实例目录执行 `docker compose logs`。
 
 正常安装时，root 用户的命令链接在 `/usr/local/bin`，普通用户在 `$HOME/.local/bin`，可用 `PILAS_BIN_DIR` 指定其他绝对路径。请确保该目录在 PATH 中。命令通过自身路径定位实例。多实例不会覆盖同名命令，请分别使用各实例的 `./bin/pi-las`。`--install-only` 只写实例文件，不创建全局链接。管理命令在 Linux 使用 `realpath`、`flock` 和 `tar`，查询和升级需要 wget。
 
-已有安装脚本创建的实例，可在含 `.env` 和 `docker-compose.yml` 的目录中单独安装或刷新管理命令。此操作不重建容器。旧实例使用自动上传还需执行 `pi-las upgrade`，确保 API 镜像包含 `load-test-data`。
+已有安装脚本创建的实例，可在含 `.env` 和 `docker-compose.yml` 的目录中单独安装或刷新管理命令。此操作不重建容器。旧镜像需同时[升级](#更新备份与恢复)，确保包含本版演示工具。
 
 ```sh
 wget -O- https://raw.githubusercontent.com/sunqirui1987/pi-las/refs/heads/main/install.sh | bash -s -- --install-cli
@@ -146,13 +130,13 @@ location / {
 
 ## 更新、备份与恢复
 
-脚本部署的实例用 `pi-las backup` 创建备份，用 `pi-las backups` 查看备份。升级前请暂停新任务，确认在途任务已结算。首次升级到支持完整查看 API Key 的版本前，请先[刷新管理命令](#命令行管理)，以便校验新增的密钥。
+在实例目录中使用已核对的安装脚本执行 `bash /path/to/install.sh --backup` 创建备份，备份目录为 `backup.*`。升级前请暂停新任务，确认在途任务已结算。首次升级到支持完整查看 API Key 的版本前，请先[刷新管理命令](#命令行管理)，以便校验新增的密钥。
 
 备份会核对数据库快照和密钥卷。已有工作台首次升级前应有存储、模型和 LAS 三把密钥。升级后还须有 `client-token.key` 和 `client-token.ready`。恢复时使用同一批次的数据库和完整密钥目录，保留 `.volume` 与 `keys.ready`。不要删除就绪标记或重新生成密钥。
 
-执行 `pi-las upgrade`。最新发布落后或与当前提交相同时不改动，历史分叉或无法核实版本时停止。升级前先下载同一提交的文件、校验 Compose 并拉取镜像。随后暂停 Web 和 API，在实例的 `backup.*` 目录备份数据库、网关密钥与旧部署文件。保留项目名、端口、原点、`initial/config.yaml` 和所有卷，安装器管理的 Compose 文件、公开脚本和模板会被更新。不要在这些文件内保存自定义配置。备份包含敏感材料，请及时加密并移至安全位置。远程对象需另行备份。
+在实例目录执行 `bash /path/to/install.sh --upgrade`。最新发布落后或与当前提交相同时不改动，历史分叉或无法核实版本时停止。升级前先下载同一提交的文件、校验 Compose 并拉取镜像。随后暂停 Web 和 API，在实例的 `backup.*` 目录备份数据库、网关密钥与旧部署文件。保留项目名、端口、原点、`initial/config.yaml` 和所有卷，安装器管理的 Compose 文件、公开脚本和模板会被更新。不要在这些文件内保存自定义配置。备份包含敏感材料，请及时加密并移至安全位置。远程对象需另行备份。
 
-备份或迁移失败时，命令尝试恢复原部署并返回失败。迁移完成后如新服务未能启动，请检查 `pi-las startup-logs`，解决问题后执行 `pi-las start`。不要用旧镜像直接打开已迁移的数据库。
+备份或迁移失败时，命令尝试恢复原部署并返回失败。迁移完成后如新服务未能启动，请检查 `docker compose logs`，解决问题后执行 `pi-las start`。不要用旧镜像直接打开已迁移的数据库。
 
 ### 源码 Compose 部署的手动备份与升级
 
@@ -213,18 +197,20 @@ bash -n /tmp/pi-las-install.sh
 
 ## 公开测试数据
 
-在「平台管理 → 存储管理」启用录制来源，确保七牛凭证能列举、查看和新增对象。服务器需安装 Python 3，建议预留 600 MiB 空间。
+在已启动的实例执行。请为 Python 依赖、视频和临时训练导出预留数 GB 磁盘空间。
 
 ```sh
-pi-las test_data
+pi-las env
+pi-las testdata
+pi-las demo
 ```
 
-1. 命令从 GitHub Releases 下载 SO-101 样例，校验压缩包并解压到实例的 `test_data/`。已有目录会保留并核验录制文件。若文件损坏，请移走该目录后重试。
-2. 按提示输入工作台成员邮箱和密码。只有一个录制来源时自动选用，有多个时按编号选择。命令将 72 个文件上传到该桶的 `<授权前缀>/test_data/` 下。授权前缀已经是 `test_data/` 或以 `/test_data/` 结尾时直接使用该目录。相同文件会跳过，同名内容不同时停止，不覆盖。中断后重新运行即可补齐。
-3. 命令逐个校验并登记 4 个短片和 4 个完整数据集，安装 11 条来自 `api/cmd/load-test-data/workflows.json` 的工作流。下载目录里的工作流文件不参与导入。重复执行复用相同目录和画布。同名不同内容会停止，请先重命名需要保留的副本。
-4. 使用与导入命令同版本的网关。在「工作流」按输出清单选择数据集，预检后确认外发。导入本身不运行算子。源码环境下载后可执行 `make load-test-data` 导入。
+1. `env` 经管理员身份验证同步连接。确认录制授权可列举、查看和新增对象，结果存储只有一个启用根。
+2. `testdata` 下载或复用 `test_data/`，校验发布清单和全部文件，解码双机位，生成本地索引。文件损坏时请移动原目录后重试。
+3. `demo` 重新核验同一批文件，按提示登录并选择录制授权。上传缺失的 72 个文件到授权下的 `test_data/`，同内容复用，同名不同内容时停止。登记 8 个数据集与 11 条内置工作流。
+4. 设备 API 和 ROS 2 DDS 回放两段公开实录，随后运行全部画布及一次采集合并，向已配置的视频模型和 LAS 发送样本与标注，最多分别提交 10 次与 4 次。成功后发布采集、子任务和完整录制三个版本，进行 SDK 回读、导出和 ACT 训练。报告在 `data/e2e/<运行编号>/report.jsonl`，详见[真实链路验收](../docs/development.md#真实链路验收)。
 
-**仅下载到本地**可在源码根目录执行 `make test_data`，或[直接下载 ZIP（约 244 MiB）](https://github.com/sunqirui1987/pi-las/releases/download/test-data-v1/pi-las-test-data-v1.zip)并[核对 SHA-256](https://github.com/sunqirui1987/pi-las/releases/download/test-data-v1/pi-las-test-data-v1.zip.sha256)。这两种方式无需账号或存储配置。打开 `test_data/preview.jpg` 可查看四项任务。
+**本地准备数据**可在源码根目录执行 `make testdata`，或[直接下载 ZIP（约 244 MiB）](https://github.com/sunqirui1987/pi-las/releases/download/test-data-v1/pi-las-test-data-v1.zip)并[核对 SHA-256](https://github.com/sunqirui1987/pi-las/releases/download/test-data-v1/pi-las-test-data-v1.zip.sha256)。这两种方式无需账号或存储配置。打开 `test_data/preview.jpg` 可查看四项任务。
 
 4 个完整目录各含 8 条双视角录制，另 4 个目录为对应任务截取的 8 秒片段。源数据来自 lsalomme 发布的 [方块入盒](https://huggingface.co/datasets/lsalomme/so101-d1v2-cube-pick-place)、[开耳机盒](https://huggingface.co/datasets/lsalomme/so101-d2v1-case-open)、[放笔](https://huggingface.co/datasets/lsalomme/so101-d3v1-pen-cup) 和 [推盒](https://huggingface.co/datasets/lsalomme/so101-d4v1-push-box)，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。各目录的 `source.json` 记录来源和处理信息，视频已转码，片段与完整录制有重叠。
 

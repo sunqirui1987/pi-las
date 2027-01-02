@@ -14,7 +14,10 @@ import (
 
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
+	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
+	"github.com/sunqirui1987/pi-las/api/service/internal/cloudfile"
+	"github.com/sunqirui1987/pi-las/api/storage"
 )
 
 // Repository 在回执事务内写入计划，读取按工作台和本人隔离。
@@ -52,6 +55,7 @@ type Members interface {
 // TrainingService 复用工作台认证和数据集服务，限制并发读取的分片数。
 type TrainingService struct {
 	repository Repository
+	cloud      dataset.ResultWriter
 	datasets   Datasets
 	slots      chan struct{}
 	members    Members
@@ -61,9 +65,10 @@ type TrainingService struct {
 }
 
 // NewTrainingService 注入计划仓储和数据集服务。
-func NewTrainingService(repository Repository, datasets Datasets, members Members, keys auth.KeyResolver) *TrainingService {
+func NewTrainingService(repository Repository, datasets Datasets, members Members, keys auth.KeyResolver, cloud dataset.ResultWriter) *TrainingService {
 	return &TrainingService{
 		repository: repository,
+		cloud:      cloud,
 		members:    members,
 		keys:       keys,
 		indexes:    make(map[string]*dataset.TrainingIndex),
@@ -74,13 +79,14 @@ func NewTrainingService(repository Repository, datasets Datasets, members Member
 
 // Request 只接受有序登记编号和有界模板参数。确认时须携带预检摘要。
 type Request struct {
-	Name       string   `json:"name"`
-	Merge      bool     `json:"merge"`
-	IDs        []string `json:"dataset_ids"`
-	Template   string   `json:"template"`
-	Horizon    int      `json:"horizon"`
-	Validation int      `json:"validation_percent"`
-	Revision   string   `json:"revision,omitempty"`
+	TimelineChoices map[string]string `json:"timeline_choices,omitempty"`
+	Name            string            `json:"name"`
+	Merge           bool              `json:"merge"`
+	IDs             []string          `json:"dataset_ids"`
+	Template        string            `json:"template"`
+	Horizon         int               `json:"horizon"`
+	Validation      int               `json:"validation_percent"`
+	Revision        string            `json:"revision,omitempty"`
 }
 
 // Source 以输出序号划分完整 Episode，保留原始登记修订供 SDK 核对。
@@ -103,19 +109,23 @@ type Source struct {
 
 // Plan 仅保存用于重建训练输入的不可变业务参数。
 type Plan struct {
-	APIKeyID          string    `json:"api_key_id,omitempty"`
-	ValidationPercent int       `json:"validation_percent"`
-	Name              string    `json:"name"`
-	Quality           Quality   `json:"quality"`
-	Overlaps          []Overlap `json:"overlaps,omitempty"`
-	Version           int       `json:"version"`
-	ID                string    `json:"plan_id,omitempty"`
-	CreatedAt         time.Time `json:"created_at"`
-	Template          string    `json:"template"`
-	Horizon           int       `json:"horizon"`
-	Revision          string    `json:"revision"`
-	Sources           []Source  `json:"sources"`
-	Issues            []string  `json:"issues"`
+	TimelineChoices map[string]string  `json:"timeline_choices,omitempty"`
+	Conflicts       []TimelineConflict `json:"timeline_conflicts,omitempty"`
+	// File 仅用于服务端核对七牛发布清单，不进入回执、清单或下载包。
+	File              entity.CloudFile `json:"-"`
+	APIKeyID          string           `json:"api_key_id,omitempty"`
+	ValidationPercent int              `json:"validation_percent"`
+	Name              string           `json:"name"`
+	Quality           Quality          `json:"quality"`
+	Overlaps          []Overlap        `json:"overlaps,omitempty"`
+	Version           int              `json:"version"`
+	ID                string           `json:"plan_id,omitempty"`
+	CreatedAt         time.Time        `json:"created_at"`
+	Template          string           `json:"template"`
+	Horizon           int              `json:"horizon"`
+	Revision          string           `json:"revision"`
+	Sources           []Source         `json:"sources"`
+	Issues            []string         `json:"issues"`
 }
 
 // Prepared 的私有绑定不会进入 HTTP 响应或用户的下载文件。
@@ -179,6 +189,9 @@ func (s *TrainingService) Prepare(ctx context.Context, r Request) (Prepared, err
 			Train:        []int{},
 			Validation:   []int{},
 		}
+		if input.MissingTask {
+			plan.Issues = append(plan.Issues, src.Alias+" 缺少真实任务指令，请补充原始目录的任务声明")
+		}
 		if input.Oversize {
 			plan.Issues = append(plan.Issues, src.Alias+" 存在超过 128 MiB 的文件，请先将录制重新分片")
 		}
@@ -203,7 +216,12 @@ func (s *TrainingService) Prepare(ctx context.Context, r Request) (Prepared, err
 				src.Excluded = append(src.Excluded, position)
 			}
 			obs.mask |= bit
-			obs.combine(input.Evidence[position])
+			evidence := input.Evidence[position]
+			obs.combine(evidence)
+			if evidence.Timeline || evidence.Cleared {
+				obs.options = append(obs.options, timelineOption{Alias: src.Alias, Position: position, Cleared: evidence.Cleared, Steps: evidence.Steps, evidence: evidence})
+				obs.id = sample
+			}
 		}
 		if r.Template != "python" {
 			if len(src.Profile.Cameras) == 0 || len(src.Profile.Action) == 0 || len(src.Profile.State) == 0 {
@@ -223,6 +241,9 @@ func (s *TrainingService) Prepare(ctx context.Context, r Request) (Prepared, err
 		if len(plan.Sources) > 1 {
 			plan.Name = fmt.Sprintf("%s 等 %d 个来源", plan.Name, len(plan.Sources))
 		}
+	}
+	if err := plan.selectTimelines(ordered, r.TimelineChoices); err != nil {
+		return Prepared{}, err
 	}
 	plan.Overlaps = overlaps(ordered, plan.Sources)
 	plan.Quality = score(ordered)
@@ -276,20 +297,54 @@ func supportsLingBot(p dataset.TrainingProfile) bool {
 		slices.Equal(p.State, axes) && slices.Equal(p.Action, axes)
 }
 
-// Commit 只在回执事务内执行。确认预检未变后锁定全部来源，失败时连同回执一起回滚。
+// PreparePublication 在事务外按发布内容写入七牛。相同选集重试复用同一对象，不上传授权信息。
+func (s *TrainingService) PreparePublication(ctx context.Context, r Request) (Prepared, error) {
+	actor, err := auth.RequireMember(ctx)
+	if err != nil {
+		return Prepared{}, err
+	}
+	p, err := s.Prepare(ctx, r)
+	if err != nil {
+		return Prepared{}, err
+	}
+	if r.Revision == "" || r.Revision != p.Plan.Revision {
+		return Prepared{}, domain.Problem("INPUT_REVISION_CHANGED", "revision", "预检已变化，请重新核对数据")
+	}
+	if len(p.Plan.Overlaps) > 0 && !r.Merge {
+		return Prepared{}, domain.Problem("INVALID_INPUT", "dataset_ids", "请先处理重复示范，再发布训练数据")
+	}
+	if len(p.Plan.Issues) > 0 {
+		return Prepared{}, domain.Problem("INVALID_INPUT", "template", "请解决预检中列出的问题，再发布训练数据")
+	}
+	root, err := cloudfile.Target(ctx, s.cloud, actor.WorkspaceID)
+	if err != nil {
+		return Prepared{}, err
+	}
+	body, err := json.Marshal(p.Plan)
+	if err != nil {
+		return Prepared{}, err
+	}
+	key := storage.TrainPrefix + cloudfile.Digest([]byte(actor.WorkspaceID)) + "/" + cloudfile.Digest(body) + "/manifest.json"
+	p.Plan.File, err = cloudfile.Write(ctx, s.cloud, actor.WorkspaceID, root, key, body)
+	if err != nil {
+		return Prepared{}, err
+	}
+	return p, nil
+}
+
+// Commit 只在回执事务内执行。核对已写入的内容后锁定全部来源，失败时连同回执一起回滚。
 func (s *TrainingService) Commit(ctx context.Context, r Request, p Prepared) (Plan, error) {
 	actor, err := auth.RequireMember(ctx)
 	if err != nil {
 		return Plan{}, err
 	}
-	if r.Revision == "" || r.Revision != p.Plan.Revision {
-		return Plan{}, domain.Problem("INPUT_REVISION_CHANGED", "revision", "预检已变化，请重新核对数据")
+	body, err := json.Marshal(p.Plan)
+	if err != nil || p.Plan.File.Digest != cloudfile.Digest(body) || r.Revision != p.Plan.Revision {
+		return Plan{}, domain.Problem("INPUT_REVISION_CHANGED", "revision", "发布清单与预检不一致")
 	}
-	if len(p.Plan.Overlaps) > 0 && !r.Merge {
-		return Plan{}, domain.Problem("INVALID_INPUT", "dataset_ids", "请先处理重复示范，再发布训练数据")
-	}
-	if len(p.Plan.Issues) > 0 {
-		return Plan{}, domain.Problem("INVALID_INPUT", "template", "请解决预检中列出的问题，再发布训练数据")
+	root := storage.Location{ConnectionID: p.Plan.File.ConnectionID, Bucket: p.Plan.File.Bucket, Prefix: p.Plan.File.Prefix}
+	if err := s.cloud.CheckResultRoot(ctx, actor.WorkspaceID, root); err != nil {
+		return Plan{}, err
 	}
 	if err := s.datasets.CheckWorkflowBinding(ctx, p.bindings); err != nil {
 		return Plan{}, err

@@ -67,6 +67,15 @@ export function ReceiverDialog({
               />
             </label>
             <label>
+              机器人型号（可选）
+              <input
+                name="robot_type"
+                maxLength={100}
+                placeholder="例如 so101_follower"
+                disabled={busy}
+              />
+            </label>
+            <label>
               时长（秒）
               <input
                 name="seconds"

@@ -47,6 +47,12 @@ func (sample *PreviewSample) ApplyActionSummary(text string) error {
 	if err != nil {
 		return invalid
 	}
+	for _, step := range segments {
+		if step.Subtask != "" && lerobot.StartFrame(step.Start, sample.Episode.FPS, sample.Episode.Length) >= lerobot.StartFrame(step.End, sample.Episode.FPS, sample.Episode.Length) {
+			return invalid
+		}
+	}
+	sample.TimelineCleared = len(segments) == 0
 	sample.Episode.ActionSegments = segments
 	return nil
 }

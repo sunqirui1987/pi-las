@@ -3,6 +3,7 @@ package dataset
 
 import (
 	"context"
+	"strings"
 	"sync"
 
 	"github.com/sunqirui1987/pi-las/api/storage"
@@ -34,7 +35,8 @@ func (r *indexReader) ReadSmall(ctx context.Context, workspace string, location 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if object.Size <= 0 || object.Size > limit || object.Size > maxBytes || object.Hash == "" || object.PutTime <= 0 {
+	// 持续语言存放在帧表，禁止把整份轨迹作为元数据留在跨请求缓存。
+	if !strings.HasPrefix(object.Key, location.Prefix+"meta/") || object.Size <= 0 || object.Size > limit || object.Size > maxBytes || object.Hash == "" || object.PutTime <= 0 {
 		return r.files.ReadSmall(ctx, workspace, location, object, limit)
 	}
 	key := indexKey{workspace: workspace, location: location, object: object}

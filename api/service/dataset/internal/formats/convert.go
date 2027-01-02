@@ -32,9 +32,10 @@ func (used *containerBudget) reserve(size int64) error {
 
 // metadata 允许原件显式声明任务、设备以及 HDF5 缺少的帧率。
 type metadata struct {
-	FPS   int    `json:"fps"`
-	Task  string `json:"task"`
-	Robot string `json:"robot_type"`
+	ActionTopics []string `json:"action_topics,omitempty"`
+	FPS          int      `json:"fps"`
+	Task         string   `json:"task"`
+	Robot        string   `json:"robot_type"`
 }
 
 // invalidFormat 只向成员展示固定诊断，不回显上游路径和反序列化错误。
@@ -72,6 +73,18 @@ func Convert(ctx context.Context, reader ConversionReader, workspace string, roo
 		meta.Task = "未提供任务"
 	}
 	var streams recording
+	if len(meta.ActionTopics) > 0 {
+		if report.Format == "HDF5" || len(meta.ActionTopics) > 32 {
+			return nil, invalidFormat("仅允许为 ROS 容器指定控制话题")
+		}
+		streams.actions = make(map[string]bool)
+		for _, topic := range meta.ActionTopics {
+			if !topicName.MatchString(topic) || streams.actions[topic] {
+				return nil, invalidFormat("控制话题名称重复或无效")
+			}
+			streams.actions[topic] = true
+		}
+	}
 	var channels []*lerobot.Channel
 	var budget containerBudget
 	for _, part := range report.Containers {

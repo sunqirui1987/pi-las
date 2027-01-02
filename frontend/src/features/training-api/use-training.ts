@@ -51,7 +51,7 @@ export function useTraining(initial: string) {
       return;
     }
     controller.current?.abort();
-    setSelection({ ...selection, ...patch });
+    setSelection({ ...selection, timeline_choices: undefined, ...patch });
     setBusy(false);
     setPreview(undefined);
 
@@ -109,7 +109,13 @@ export function useTraining(initial: string) {
     try {
       const result = await inspectTraining(input, operation.signal);
       if (!operation.signal.aborted) {
-        if (result.overlaps?.length) {
+        if (
+          result.overlaps?.length &&
+          (!input.timeline_choices ||
+            result.timeline_conflicts?.some(
+              (entry) => !result.timeline_choices?.[entry.sample_id],
+            ))
+        ) {
           setConflict(result);
         } else {
           setPreview(result);
@@ -134,7 +140,15 @@ export function useTraining(initial: string) {
   }
 
   /** 接受服务器按示范归并的固定预检版本，仍需在下一步确认才会写入。 */
-  function resolve() {
+  function resolve(choices: Record<string, string> = {}) {
+    if (Object.keys(choices).length) {
+      const next = { ...selection, timeline_choices: choices };
+      setSelection(next);
+      key.current = "";
+      setConflict(undefined);
+      void inspect(next);
+      return;
+    }
     setPreview(conflict);
     setConflict(undefined);
   }

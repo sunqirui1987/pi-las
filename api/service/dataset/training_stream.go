@@ -6,6 +6,8 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"maps"
+	"path"
+	"strings"
 
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
@@ -22,6 +24,7 @@ type TrainingEpisode struct {
 	Info           string            `json:"info"`
 	Tasks          string            `json:"tasks"`
 	Data           string            `json:"data"`
+	Scores         map[string]string `json:"scores,omitempty"`
 	Videos         map[string]string `json:"videos"`
 	Sample         PreviewSample     `json:"sample"`
 }
@@ -66,6 +69,13 @@ func (idx *TrainingIndex) add(key string, record recordingSample, sample Preview
 	}
 	for _, camera := range record.Episode.Cameras {
 		row.Videos[camera.Key] = ref(camera.Object)
+	}
+	if len(record.Scores) > 0 {
+		row.Scores = make(map[string]string)
+		for _, object := range record.Scores {
+			name := strings.TrimSuffix(path.Base(object.Key), ".parquet")
+			row.Scores[name] = ref(object)
+		}
 	}
 	idx.rows[record.ID] = row
 }

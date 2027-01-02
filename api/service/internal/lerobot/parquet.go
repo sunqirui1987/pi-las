@@ -12,10 +12,10 @@ import (
 // taskRow 的文本列作为 pandas 索引供 SDK 通过任务名查找 task_index。
 type taskRow struct {
 	Index int64  `parquet:"task_index"`
-	Task  string `parquet:"__index_level_0__"`
+	Task  string `parquet:"task"`
 }
 
-const pandasIndex = `{"index_columns":["__index_level_0__"],"column_indexes":[],"columns":[{"name":"task_index","field_name":"task_index","pandas_type":"int64","numpy_type":"int64","metadata":null},{"name":null,"field_name":"__index_level_0__","pandas_type":"unicode","numpy_type":"object","metadata":null}],"pandas_version":"2.2.3"}`
+const pandasIndex = `{"index_columns":["task"],"column_indexes":[],"columns":[{"name":"task_index","field_name":"task_index","pandas_type":"int64","numpy_type":"int64","metadata":null},{"name":"task","field_name":"task","pandas_type":"unicode","numpy_type":"object","metadata":null}],"pandas_version":"2.2.3"}`
 
 // tables 先固定任务与数据索引，所有相机与轨迹都从第零帧开始。
 func (e *episode) tables(ctx context.Context, task string, files map[string][]byte) error {

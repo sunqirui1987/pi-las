@@ -194,13 +194,17 @@ export function StorageConnectionEditor({
                       name="prefix"
                       defaultValue={item?.prefix}
                       readOnly={!!item}
-                      placeholder={isResult ? "results/" : "recordings/"}
+                      placeholder={
+                        isResult ? "pilas/" : "pilas/input/raw/imports/"
+                      }
                       aria-describedby="storage-prefix-hint"
                       required
                     />
                   </label>
                   <p id="storage-prefix-hint" className="storage-hint">
-                    填写相对目录，以 / 结尾。
+                    {isResult
+                      ? "填写公共根目录，以 / 结尾。系统自动追加 input/ 和 output/，无需分别配置。"
+                      : "填写只读录制目录，以 / 结尾。"}
                   </p>
                 </div>
               </div>

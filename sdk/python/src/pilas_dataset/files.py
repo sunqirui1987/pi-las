@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 
+from .language import read_tasks
+
 
 def _file(root, name):
     """仅解析根下的相对文件，不允许越界或不受信的路径模板。"""
@@ -57,17 +59,14 @@ class Recording:
         self.cameras = sorted(k for k, v in features.items() if v["dtype"] == "video")
         if any("/" in k or k in ("", ".", "..") for k in self.cameras):
             raise ValueError("机位名称无效")
-        rows = pq.read_table(self.path("meta/tasks.parquet")).to_pylist()
-        self.tasks = {row["task_index"]: row["__index_level_0__"] for row in rows}
-        if (
-            len(rows) != len(self.tasks)
-            or set(self.tasks) != set(range(self.info["total_tasks"]))
-            or any(
-                not isinstance(text, str) or not text.strip()
-                for text in self.tasks.values()
-            )
-        ):
-            raise ValueError("任务表存在重复、缺失或空指令")
+        self.tasks = read_tasks(
+            pq.read_table(self.path("meta/tasks.parquet")), self.info["total_tasks"]
+        )
+        self.scores = {
+            file.stem: self.path("scores/" + file.name)
+            for file in (self.root / "scores").glob("*.parquet")
+            if re.fullmatch(r"[a-zA-Z0-9_.-]+[.]parquet", file.name)
+        }
         self.rows = []
         if allowed is not None:
             names = [key[len(prefix) :] for key in allowed if key.startswith(prefix)]
@@ -126,6 +125,10 @@ class Recording:
         if self.allowed is not None and key not in self.allowed:
             raise ValueError("索引引用未核验文件")
         return _file(self.root, key)
+
+    def open_score(self, name):
+        """按已核验的评分文件名打开评分表。"""
+        return self.scores[name].open("rb")
 
     def open_shard(self, row, camera=None):
         """在当前调用作用域打开已核对路径的分片。"""

@@ -20,12 +20,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/service/capture"
 	"github.com/sunqirui1987/pi-las/api/service/capture/ros2"
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
 	"github.com/sunqirui1987/pi-las/api/service/taskqueue"
 	"github.com/sunqirui1987/pi-las/api/service/training"
 	flowrun "github.com/sunqirui1987/pi-las/api/service/workflow/run"
+	"github.com/sunqirui1987/pi-las/api/storage"
 	"github.com/sunqirui1987/pi-las/api/store"
 )
 
@@ -50,23 +52,43 @@ func compressedCDR(t *testing.T, value byte) string {
 // TestCaptureTrainingSDK 运行发布给设备的实际示教脚本及正式接口。
 func TestCaptureTrainingSDK(t *testing.T) {
 	db := newMemberTestDatabase(t)
-	routes, pool := workflowFixture(t, db, newManagedBucket(newEpisodeStorage(t)))
+	bucket := newManagedBucket(newEpisodeStorage(t))
+	routes, pool := workflowFixture(t, db, bucket)
 	server := httptest.NewServer(routes)
 	defer server.Close()
-	item := workflowResponse[capture.Summary](t, call(routes, "POST", capturesPath, consoleToken, consoleOrigin, "create", `{"name":"独立录制名","api_key_id":"client"}`), 201)
 	var rows strings.Builder
 	for i := range 10 {
 		front := compressedCDR(t, byte(32+12*i))
 		wrist := compressedCDR(t, byte(216-12*i))
 		fmt.Fprintf(&rows, `{"t_ns":"%d","front":%q,"wrist":%q,"joints":[%d,2,3,4,5,90],"target":[1,2,3,4,5,%d]}`+"\n", i*100000000, front, wrist, i, 10+i)
 	}
-	cmd := exec.CommandContext(t.Context(), "python", "../../frontend/public/samples/upload_demonstration.py", "闭合夹爪", "10")
-	cmd.Env = append(os.Environ(), "PILAS_BASE_URL="+server.URL, "PILAS_API_KEY="+publicToken, "PILAS_RECORDING_ID="+item.ID)
-	cmd.Stdin = strings.NewReader(rows.String())
-	if out, err := cmd.CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != "SEALED" {
-		t.Fatalf("设备示例未封存 %v %s", err, out)
+	// 两次独立录制共用同样的两路视频，第二次不能增加媒体对象。
+	for _, key := range []string{"create", "repeat"} {
+		item := workflowResponse[capture.Summary](t, call(routes, "POST", capturesPath, consoleToken, consoleOrigin, key, `{"name":"独立录制名","api_key_id":"client"}`), 201)
+		cmd := exec.CommandContext(t.Context(), "python", "../../frontend/public/samples/upload_demonstration.py", "闭合夹爪", "10")
+		cmd.Env = append(os.Environ(), "PILAS_BASE_URL="+server.URL, "PILAS_API_KEY="+publicToken, "PILAS_RECORDING_ID="+item.ID)
+		cmd.Stdin = strings.NewReader(rows.String())
+		if out, err := cmd.CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != "SEALED" {
+			t.Fatalf("设备示例未封存 %v %s", err, out)
+		}
+		if key == "create" {
+			verifyCapturePublication(t, routes, pool, item.ID)
+		}
+		videos := 0
+		for path, data := range bucket.files {
+			if strings.HasSuffix(path, ".mp4") {
+				if path != storage.VideoKey(domain.WorkspaceID, data) {
+					t.Fatal("视频没有按工作台和内容复用")
+				}
+				videos++
+			} else if !strings.HasPrefix(path, "input/record/") && !strings.HasPrefix(path, "output/train/") && !strings.HasPrefix(path, "output/workflow/") {
+				t.Fatal("对象超出约定的存储目录")
+			}
+		}
+		if videos != 2 {
+			t.Fatalf("两路视频应始终只有两个对象，实际 %d", videos)
+		}
 	}
-	verifyCapturePublication(t, routes, pool, item.ID)
 }
 
 // TestROSTrainingSDK 在无网络的 Jazzy 容器中执行实际 DDS 回调，隔离所有模拟控制话题。
@@ -204,7 +226,7 @@ func publishCapturePlan(t *testing.T, routes http.Handler, key string, ids ...st
 	if plan.Quality.Total != 1 || plan.Quality.Removed != len(ids)-1 {
 		t.Fatal("同一录制被重复计入发布版本")
 	}
-	if key == "merged" && plan.Quality.SubtaskFrames != 4 {
+	if key == "merged" && plan.Quality.SubtaskFrames != plan.Quality.Frames-1 {
 		t.Fatal("合并后子任务覆盖帧数错误")
 	}
 	return plan.ID

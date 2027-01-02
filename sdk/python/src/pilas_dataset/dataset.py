@@ -8,6 +8,8 @@ import numpy as np
 import pyarrow.parquet as pq
 
 from .files import Recording, read_export
+from .language import source_segments, subtask_starts
+from .depth import decode_depth, depth_info
 
 
 @dataclass(frozen=True)
@@ -21,6 +23,8 @@ class Frame:
     action: np.ndarray | None
     segment: dict | None
     source_times_ns: dict[str, int] | None = None
+    subtask: str = ""
+    language_events: tuple = ()
 
 
 def _image(recording, row, camera, seconds):
@@ -36,7 +40,9 @@ def _image(recording, row, camera, seconds):
     with recording.open_shard(row, camera) as file, av.open(file) as container:
         video = container.streams.video[0]
         video.codec_context.thread_count = 1
-        container.seek(int(target / video.time_base), stream=video)
+        # 含 B 帧的视频按解码时间定位，提前回溯后用展示时间精确选帧。
+        seek = max(0.0, target - (video.codec_context.has_b_frames + 2) / recording.fps)
+        container.seek(int(seek / video.time_base), stream=video)
         tolerance = 0.5 / recording.fps
         for frame in container.decode(video):
             if frame.time is None:
@@ -47,6 +53,9 @@ def _image(recording, row, camera, seconds):
                 start - 1e-6 <= frame.time < end
                 and abs(frame.time - target) <= tolerance
             ):
+                info = depth_info(recording.info["features"][camera])
+                if info is not None:
+                    return decode_depth(frame, info)
                 return frame.to_ndarray(format="rgb24")
     raise ValueError("无法解码指定时间的相机帧")
 
@@ -85,9 +94,11 @@ class Episode:
                 raise ValueError("示范补充标注格式无效")
             self.label = dict(self.label, supplements=supplements)
         self.annotations = json.loads(self.row.get("pi_las/annotations") or "[]")
-        self.segments = json.loads(self.row.get("pi_las/action_segments") or "[]")
+        self._segments = json.loads(self.row.get("pi_las/action_segments") or "[]")
+        if "pi_las/action_segments" not in self.row:
+            self._segments = None
         previous = 0
-        for segment in self.segments:
+        for segment in self._segments or []:
             subtask = segment.get("subtask", "")
             if (
                 not isinstance(subtask, str)
@@ -103,6 +114,28 @@ class Episode:
             ):
                 raise ValueError("动作段超界或交叠")
             previous = segment["end"]
+
+    @property
+    def persistent(self):
+        """按需读取当前示范的持续语言，同一帧表复用数值列缓存。"""
+        if "language_persistent" not in self.recording.info["features"]:
+            return []
+        self.trajectory()
+        return self.dataset._cache["persistent"]
+
+    @property
+    def segments(self):
+        """明确清空的主轨不从源帧复原。"""
+        if self._segments is None:
+            self._segments = source_segments(
+                self.persistent, self.length / self.recording.fps
+            )
+        return self._segments
+
+    @segments.setter
+    def segments(self, value):
+        """本地校对只替换当前示范的动作段。"""
+        self._segments = value
 
     def operator_outputs(self, operator_id, *, include_supplements=False):
         """按算子编号读取本条示范的工作流结果，合并版本的其他标注需显式加入。"""
@@ -166,8 +199,19 @@ class Episode:
         segment = next(
             (s for s in self.segments if s["start"] <= seconds < s["end"]), None
         )
+        current = ""
+        for start, text in subtask_starts(self):
+            if start > t:
+                break
+            current = text
+        table = self.dataset._cache["current"]
+        events = (
+            table["language_events"][t].as_py()
+            if "language_events" in table.column_names
+            else []
+        )
         return Frame(
-            seconds,
+            float(table["timestamp"][t].as_py()),
             images,
             self.recording.tasks[tasks[t]],
             None if states is None else states[t],
@@ -178,6 +222,8 @@ class Episode:
                 for name, values in self.dataset._cache["times"].items()
             }
             or None,
+            current,
+            tuple(events or []),
         )
 
 
@@ -255,6 +301,13 @@ class Dataset:
                 "task_index",
             ]
             columns.extend(time_columns)
+            columns.extend(
+                k
+                for k, feature in features.items()
+                if feature["dtype"] != "video"
+                and k not in columns
+                and k not in ("observation.state", "action")
+            )
             columns.extend(k for k in ("observation.state", "action") if k in features)
             with rec.open_shard(episode.row) as file:
                 cache["table"] = pq.ParquetFile(file).read(columns=columns)
@@ -278,6 +331,13 @@ class Dataset:
         tasks = table["task_index"].to_numpy()
         if not set(tasks).issubset(rec.tasks):
             raise ValueError("轨迹引用未知任务")
+        cache["current"] = table
+        if "language_persistent" in features:
+            column = table["language_persistent"]
+            first = column[0]
+            if any(not item.equals(first) for item in column):
+                raise ValueError("同一示范的持续语言列表不一致")
+            cache["persistent"] = first.as_py() or []
         cache["times"] = {
             name.removeprefix("pi_las.time_ns."): table[name].to_numpy()
             for name in time_columns

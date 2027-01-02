@@ -7,7 +7,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
-	"os"
+	"io/fs"
+	_ "embed"
 
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
@@ -15,6 +16,9 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/directory"
 	"github.com/sunqirui1987/pi-las/api/storage"
 )
+
+//go:embed sample_manifest.json
+var sampleManifest []byte
 
 const sampleManifestSHA256 = "ab00d0982636571e5150d4721645c6873db2e4c6caaad7ea0fea8f94b96ed827"
 
@@ -32,7 +36,7 @@ type SampleMembers interface {
 	ResolveWorkspace(context.Context, string, string) (auth.Identity, error)
 }
 
-// SampleService 负责固定版本的本地校验、远端冲突检查和可重入上传。
+// SampleService 负责固定版本的清单校验、远端冲突检查和可重入上传。
 type SampleService struct {
 	members SampleMembers
 	objects SampleStorage
@@ -52,9 +56,9 @@ type sampleFile struct {
 }
 
 // readSample 限制读取长度，上传时重新读取并校验同一份字节，防止检查后文件被替换。
-func readSample(dir *os.Root, name string, limit int64, expected string) ([]byte, error) {
-	invalid := domain.Problem("INVALID_INPUT", "file", "本地样例缺失或已修改，请移走 test_data 目录并重新下载")
-	info, err := dir.Lstat(name)
+func readSample(dir fs.FS, name string, limit int64, expected string) ([]byte, error) {
+	invalid := domain.Problem("INVALID_INPUT", "file", "发布包中的样例文件缺失或摘要不符")
+	info, err := fs.Lstat(dir,name)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > limit {
 		return nil, invalid
 	}
@@ -76,11 +80,12 @@ func readSample(dir *os.Root, name string, limit int64, expected string) ([]byte
 	return body, nil
 }
 
-// sampleFiles 先固定清单再解释相对路径，不遍历目录或上传本机额外文件。
-func sampleFiles(dir *os.Root) ([]sampleFile, error) {
-	data, err := readSample(dir, "manifest.json", 1<<20, sampleManifestSHA256)
-	if err != nil {
-		return nil, err
+// sampleFiles 从随版本交付的只读清单确定所有云端对象，禁止从本机数据目录推断。
+func sampleFiles() ([]sampleFile, error) {
+	data := sampleManifest
+	digest := sha256.Sum256(data)
+	if hex.EncodeToString(digest[:]) != sampleManifestSHA256 {
+		return nil, domain.Problem("INVALID_INPUT", "manifest", "内置发布清单不匹配")
 	}
 	var manifest struct {
 		Files []sampleFile `json:"files"`
@@ -120,8 +125,25 @@ func (s *SampleService) pendingSamples(ctx context.Context, workspace string, ro
 	return pending, nil
 }
 
-// Upload 只从固定的只读目录读取，部分成功时保留云端对象，下次按真实指纹补齐。
-func (s *SampleService) Upload(ctx context.Context, root storage.Location, dir *os.Root) error {
+// Missing 先核对七牛全部同名对象，已经齐备时不请求 GitHub。
+func (s *SampleService) Missing(ctx context.Context, root storage.Location) (int, error) {
+	actor, err := auth.RequireMember(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if !root.Valid() || root.Artifact != "" {
+		return 0, storage.NoReadRoute()
+	}
+	files, err := sampleFiles()
+	if err != nil {
+		return 0, err
+	}
+	pending, err := s.pendingSamples(ctx, actor.WorkspaceID, root, files)
+	return len(pending), err
+}
+
+// Upload 仅接受已固定摘要的发布包，直接按清单读取，不解压到工作台。
+func (s *SampleService) Upload(ctx context.Context, root storage.Location, dir fs.FS) error {
 	actor, err := auth.RequireMember(ctx)
 	if err != nil {
 		return err
@@ -129,7 +151,7 @@ func (s *SampleService) Upload(ctx context.Context, root storage.Location, dir *
 	if !root.Valid() || root.Artifact != "" {
 		return storage.NoReadRoute()
 	}
-	files, err := sampleFiles(dir)
+	files, err := sampleFiles()
 	if err != nil {
 		return err
 	}
@@ -137,7 +159,7 @@ func (s *SampleService) Upload(ctx context.Context, root storage.Location, dir *
 }
 
 // uploadFiles 在首次外发前预检全部文件，上传中不自动重试任何已发出的写入。
-func (s *SampleService) uploadFiles(ctx context.Context, actor auth.Identity, root storage.Location, dir *os.Root, files []sampleFile) error {
+func (s *SampleService) uploadFiles(ctx context.Context, actor auth.Identity, root storage.Location, dir fs.FS, files []sampleFile) error {
 	for _, file := range files {
 		if _, err := readSample(dir, file.Path, file.Size, file.SHA256); err != nil {
 			return err

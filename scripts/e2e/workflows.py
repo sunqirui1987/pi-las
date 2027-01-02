@@ -2,8 +2,8 @@
 
 import json
 import subprocess
-import sys
 from functools import partial
+from pathlib import Path
 
 import requests
 
@@ -14,12 +14,30 @@ EPISODES = (1, 1, 1, 1, 1, 1, 1, 1, 16, 16, 32)
 SUBMISSIONS = (3, 2, 2, 1, 2, 1, 1, 2, 0, 0, 0)
 
 
-def install(directory):
+def install(directory, *, installed):
     """使用导入命令返回的实际编号和修订，避免同名误选或复用旧运行。"""
-    subprocess.run(["make", "test_data"], check=True)
     path = directory / "bindings.json"
-    subprocess.run(
-        [
+    if installed:
+        # 临时目录仅宿主操作者能进入。只挂载空的回执文件供非特权容器回填。
+        path.touch(exist_ok=False)
+        path.chmod(0o622)
+        command = [
+            "docker",
+            "compose",
+            "run",
+            "--rm",
+            "--no-deps",
+            "--volume",
+            f"{Path.cwd() / 'test_data'}:/samples:ro",
+            "--volume",
+            f"{path}:/bindings.json:rw",
+            "api",
+            "sh",
+            "-ec",
+            "load-test-data -bindings /tmp/bindings.json\ncat /tmp/bindings.json > /bindings.json",
+        ]
+    else:
+        command = [
             "go",
             "run",
             "./api/cmd/load-test-data",
@@ -29,9 +47,8 @@ def install(directory):
             "test_data",
             "-bindings",
             str(path),
-        ],
-        check=True,
-    )
+        ]
+    subprocess.run(command, check=True)
     items = json.loads(path.read_bytes())
     require(
         len(items) == len(EPISODES) == len({x["workflow_id"] for x in items}),
@@ -45,7 +62,7 @@ def install(directory):
 
 
 def prepare(api, binding, count, limit):
-    """预检所有输入和外发规模，固定受理摘要，避免确认后变更配置或输入。"""
+    """预检所有输入和外发规模，固定受理摘要，避免提交时配置或输入已变化。"""
     request = dict(binding)
     path = "/internal/workflows/" + request.pop("workflow_id")
     view = api.call(path + "/preflight", request)
@@ -114,7 +131,7 @@ def submit(api, prepared, report):
 
 
 def verify_all(api, bindings, captured, report):
-    """先预检、确认，再提交所有独立任务。编号 0 表示共用第九条画布的采集合并。"""
+    """预检后提交所有符合预期的独立任务。编号 0 沿用第九条画布合并采集。"""
     pending = {}
     failed = []
     results = {}
@@ -157,8 +174,6 @@ def verify_all(api, bindings, captured, report):
     print(
         f"公开短片、任务和上游标注将发送至已配置的视频模型和 LAS，最多 {model} 次模型提交、{lake} 次 LAS 提交，可能计费。"
     )
-    if not sys.stdin.isatty() or input("输入 RUN 允许本轮外发 > ").strip() != "RUN":
-        raise Failure("未授权外发，未提交工作流")
 
     def dispatch(number):
         """请求结果未知时不补发，避免触发重复费用。"""

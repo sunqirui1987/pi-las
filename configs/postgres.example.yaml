@@ -1,4 +1,4 @@
-# 用 make pg 时复制为 configs/postgres.yaml。密码与 database_url 中一致。
+# make env 根据 DATABASE_URL 生成 configs/postgres.yaml，供 make pg 使用。
 services:
   postgres:
     environment:

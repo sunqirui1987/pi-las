@@ -40,7 +40,7 @@ func (s *DatasetService) Targets(ctx context.Context) ([]storage.Location, error
 	return s.writer.Targets(ctx, actor.WorkspaceID)
 }
 
-// Export 只允许从不可变结果导出。目录由数据集 ID 与实际输入修订决定，不接受任意对象路径。
+// Export 从当前固定修订导出独立目录。目录由数据集 ID 与实际输入修订决定，不接受任意对象路径。
 func (s *DatasetService) Export(ctx context.Context, id, connection string) (receipt ExportReceipt, err error) {
 	return s.export(ctx, id, connection, nil)
 }
@@ -68,17 +68,24 @@ func (s *DatasetService) export(ctx context.Context, id, connection string, pinn
 	if err != nil {
 		return receipt, err
 	}
-	if item.Result == nil || !storage.ValidKey(item.ID) || strings.Contains(item.ID, "/") {
-		return receipt, domain.Problem("INVALID_INPUT", "dataset_id", "请先生成结果数据集")
+	if !storage.ValidKey(item.ID) || strings.Contains(item.ID, "/") {
+		return receipt, domain.Problem("INVALID_INPUT", "dataset_id", "数据集编号无效")
 	}
-	bindings := []InputRevision{FreezeInput(item.ID, *item.Result)}
-	if err := s.VerifyWorkflowInput(ctx, bindings); err != nil {
+	snapshot, err := s.CaptureWorkflowInput(ctx, item.ID, nil)
+	if err != nil {
 		return receipt, err
 	}
-	// 仅显式导出需要生成独立目录，工作流和校对发布不复制原始媒体。
+	bindings := []InputRevision{FreezeInput(item.ID, snapshot)}
+	// 仅显式导出需要生成独立目录，原始登记也按内容修订隔离重试。
 	root := targets[idx]
-	snapshot := *item.Result
-	relative := item.ID + "/" + item.Manifest.Digest + "/"
+	digest := snapshot.ResultRevision
+	if digest == "" {
+		digest, err = labelRevision(snapshot.Samples)
+		if err != nil {
+			return receipt, err
+		}
+	}
+	relative := storage.ExportPrefix + item.ID + "/" + digest + "/"
 	d := delivery.Transfer{
 		Root:      root,
 		Workspace: actor.WorkspaceID,
@@ -143,7 +150,7 @@ func (s *DatasetService) export(ctx context.Context, id, connection string, pinn
 	return d.Receipt, nil
 }
 
-// exportRecording 在各自子目录还原一套完整的原始索引与媒体，仅重写标注列。
+// exportRecording 在各自子目录还原一套完整的原始索引与媒体，同步写入帧语言与示范标注。
 func (s *DatasetService) exportRecording(
 	ctx context.Context,
 	d *delivery.Transfer,
@@ -174,7 +181,12 @@ func (s *DatasetService) exportRecording(
 		for _, object := range record.Objects {
 			allowed[object.Key] = true
 		}
-		labels[record.Episode.Index] = lerobot.Labels{Actions: sample.Episode.ActionSegments, Annotations: sample.Annotations}
+		labels[record.Episode.Index] = lerobot.Labels{
+			FPS:         record.Episode.FPS,
+			Length:      record.Episode.Length,
+			Actions:     sample.Episode.ActionSegments,
+			Annotations: sample.Annotations,
+		}
 		if err := encoder.Encode(sample); err != nil {
 			return err
 		}
@@ -192,13 +204,25 @@ func (s *DatasetService) exportRecording(
 		if err != nil {
 			return err
 		}
+		if strings.HasPrefix(key, "scores/") {
+			if err := lerobot.ValidateScores(ctx, records, body); err != nil {
+				return err
+			}
+		}
 		if strings.HasPrefix(key, "data/") {
 			if err := frames.ValidateShard(ctx, object, body); err != nil {
 				return err
 			}
+			body, err = lerobot.AnnotatedFrames(ctx, body, labels)
+			if err != nil {
+				return err
+			}
 		}
 		if key == "meta/info.json" {
-			info = body
+			info, err = lerobot.AnnotatedInfo(body, labels)
+			if err != nil {
+				return err
+			}
 			continue
 		}
 		if strings.HasPrefix(key, "meta/episodes/") {

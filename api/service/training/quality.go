@@ -27,6 +27,8 @@ type Quality struct {
 
 // observation 只在预检期间持有原始修订和有序来源位图。
 type observation struct {
+	id       string
+	options  []timelineOption
 	mask     uint64
 	revision string
 	facts    dataset.TrainingEvidence
@@ -40,7 +42,7 @@ func (o *observation) combine(e dataset.TrainingEvidence) {
 	o.facts.Action = e.Action
 	o.facts.Annotated = o.facts.Annotated || e.Annotated
 	o.facts.Frames = e.Frames
-	// 预检与下载统一采用第一条非空主轨，禁止把其他版本的覆盖率叠加到该轨道。
+	// 临时记录首个非空来源，冲突由 selectTimelines 在划分前重新计算。
 	if !o.facts.Timeline && e.Timeline {
 		o.facts.Timeline = true
 		o.facts.SubtaskFrames = e.SubtaskFrames

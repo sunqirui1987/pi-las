@@ -18,9 +18,8 @@ IMAGE = "ros:jazzy-ros-core"
 CAMERAS = ("front", "wrist")
 
 
-def sample(index):
+def sample(root):
     """读取单集实录的真实反馈和指令，按相同帧号重编码双机位画面。"""
-    (root,) = Path("test_data/clips").glob(f"so101-d{index}*-clip")
     info = json.loads((root / "meta/info.json").read_bytes())
     features = info["features"]
     names = features["action"]["names"]
@@ -65,8 +64,8 @@ def sample(index):
     )
 
 
-def docker_replay(data, mode, domain=0):
-    """只向容器传入公开录制。序列化阶段禁用网络，实播使用网关声明的域。"""
+def docker_replay(data, mode, domain=0, *, installed=False):
+    """只向容器传入公开录制。开发环境单独启动 Jazzy，部署环境使用实例内的 ROS 域。"""
     command = [
         "docker",
         "run",
@@ -96,6 +95,21 @@ def docker_replay(data, mode, domain=0):
         Path(__file__).with_name("publisher.py").read_text(),
         mode,
     ]
+    if installed:
+        # 直接使用本实例的 Jazzy 和网络命名空间，不在宿主机暴露 DDS。
+        command = [
+            "docker",
+            "compose",
+            "exec",
+            "-T",
+            "-e",
+            f"ROS_DOMAIN_ID={domain}",
+            "api",
+            "/ros_entrypoint.sh",
+            "python3",
+            "/opt/pi-las-demo/scripts/e2e/publisher.py",
+            mode,
+        ]
     result = subprocess.run(
         command,
         input=json.dumps(data, allow_nan=False).encode(),
@@ -126,7 +140,10 @@ def topics(namespace):
 
 def upload(api, token, namespace, data, report):
     """真实设备 begin、分片、finish 和状态回读，分片边界为左闭右开纳秒。"""
-    rows = [json.loads(line) for line in docker_replay(data, "cdr").splitlines()]
+    rows = [
+        json.loads(line)
+        for line in docker_replay(data, "cdr", installed=api.installed).splitlines()
+    ]
     require(len(rows) == len(data["rows"]), "CDR 序列化帧数不一致")
     name = namespace + "-api"
     rid = api.call(CAPTURES, dict(name=name, api_key_id=token["id"]))["id"]
@@ -151,6 +168,7 @@ def upload(api, token, namespace, data, report):
         "begin",
         streams=streams,
         device="so_follower",
+        robot_type="so_follower",
         clock="control_cycle",
         task=data["task"],
     )
@@ -222,6 +240,7 @@ def record(api, namespace, data, report):
             name=name,
             task=data["task"],
             device="so_follower",
+            robot_type="so_follower",
             seconds=75,
             streams=topics(namespace),
         ),
@@ -234,7 +253,7 @@ def record(api, namespace, data, report):
 
     poll(current, "state", {"STARTING", "LAUNCHING"}, "RECEIVING", 40)
     try:
-        docker_replay(data, namespace, domain)
+        docker_replay(data, namespace, domain, installed=api.installed)
     finally:
         if current()["state"] == "RECEIVING":
             api.call(f"{CAPTURES}/{rid}/receiver", {"action": "stop"})

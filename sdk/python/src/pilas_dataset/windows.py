@@ -5,6 +5,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .language import subtask_starts
+
 
 @dataclass(frozen=True)
 class Sample:
@@ -26,14 +28,8 @@ def _boundaries(episode, tasks, use_subtasks):
     """按帧时刻切分总任务与有指令的子任务。描述、空指令和未覆盖区间不额外切段。"""
     ends = set((np.flatnonzero(tasks[1:] != tasks[:-1]) + 1).tolist())
     ends.add(len(tasks))
-    if use_subtasks and episode.segments:
-        times = np.arange(episode.length) / episode.recording.fps
-        for segment in episode.segments:
-            if not segment.get("subtask", "").strip():
-                continue
-            left, right = np.searchsorted(times, [segment["start"], segment["end"]])
-            if left < right:
-                ends.update((int(left), int(right)))
+    if use_subtasks:
+        ends.update(start for start, _ in subtask_starts(episode))
     return sorted(ends - {0})
 
 
@@ -106,8 +102,8 @@ class Windows:
         chunk[:count] = actions[t : t + count]
         task = frames[-1].instruction
         subtask = ""
-        if self.use_subtasks and frames[-1].segment:
-            subtask = frames[-1].segment.get("subtask", "").strip()
+        if self.use_subtasks:
+            subtask = frames[-1].subtask
         instruction = f"{task}\n{subtask}" if subtask else task
         return Sample(
             images,

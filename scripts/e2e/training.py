@@ -2,7 +2,9 @@
 
 import json
 import math
+from collections import Counter
 from importlib.metadata import version
+from itertools import batched, chain
 
 import numpy as np
 import torch
@@ -12,7 +14,8 @@ from lerobot.policies.act.configuration_act import ACTConfig
 from lerobot.policies.act.modeling_act import ACTPolicy
 from pilas_dataset import StreamingPlan, Windows, lingbot_input, pi07_input
 
-from gateway import URL, require
+from gateway import require
+from samples import fingerprint
 
 TRAINING = "/internal/training"
 CAMERAS = ("observation.images.front", "observation.images.wrist")
@@ -52,7 +55,9 @@ def publish(api, token, name, ids, count, report, directory):
         subtask_frames=quality["subtask_frames"],
     )
     api.call(f"{TRAINING}/plans/{pid}/key", dict(api_key_id=token["id"]))
-    plan = StreamingPlan(URL, pid, api_key=token["secret"], cache=directory / "cache")
+    plan = StreamingPlan(
+        api.url, pid, api_key=token["secret"], cache=directory / "cache"
+    )
     require(
         [s["dataset_id"] for s in plan.manifest["sources"]] == ids
         and plan.manifest["revision"] == view["revision"],
@@ -142,8 +147,9 @@ def check_language(episode):
     return active
 
 
-def check_plan(plan, count, *, originals=None, language=False):
+def check_plan(plan, count, *, originals=None, language=False, expected=None):
     """从两个分区逐条加载真实轨迹并解码图像，禁止只读统计就判定成功。"""
+    actual = Counter()
     seen = 0
     active = 0
     frames = 0
@@ -161,6 +167,8 @@ def check_plan(plan, count, *, originals=None, language=False):
                 set(frame.images) == set(CAMERAS) and frame.instruction.strip(),
                 "图像或任务缺失",
             )
+            if expected is not None:
+                actual[fingerprint(episode)] += 1
             if originals is not None:
                 check_capture(episode, originals[seen], seen == 0)
             if language:
@@ -172,6 +180,8 @@ def check_plan(plan, count, *, originals=None, language=False):
         seen == count and frames == plan.manifest["quality"]["frames"],
         "发布前后示范数或帧数不同",
     )
+    if expected is not None:
+        require(actual == Counter(expected), "全量回读有缺失、重复或改写的示范")
     if language:
         require(
             active == plan.manifest["quality"]["subtask_frames"],
@@ -186,30 +196,43 @@ def train_act(root):
     torch.manual_seed(16)
     stats = json.loads((root / "train/meta/stats.json").read_bytes())
 
-    def batch(split):
-        """从同一分区读取两个真实控制窗口，保留尾部掩码。"""
+    def batches(split):
+        """按单条示范切连续动作块，尾块使用官方掩码，覆盖全部帧且不跨示范。"""
         data = LeRobotDataset(
             "local/e2e-" + split,
             root=root / split,
             video_backend="pyav",
             delta_timestamps={"action": [i / 30 for i in range(HORIZON)]},
         )
-        rows = [data[0], data[len(data) // 2]]
-        values = {
-            k: torch.stack([r[k] for r in rows])
-            for k in (*CAMERAS, "observation.state", "action", "action_is_pad")
-        }
-        for key in ("observation.state", "action"):
-            mean = torch.tensor(stats[key]["mean"])
-            std = torch.tensor(stats[key]["std"]).clamp_min(1e-6)
-            values[key] = (values[key] - mean) / std
-        for key in CAMERAS:
-            values[key] = (values[key] - 0.5) / 0.5
-        require(all(r["task"].strip() for r in rows), "官方加载器未读取任务")
-        return values
+        offset = 0
+        indices = []
+        for row in data.meta.episodes:
+            end = int(row["dataset_to_index"])
+            require(int(row["dataset_from_index"]) == offset < end, "导出示范不连续")
+            indices.extend(range(offset, end, HORIZON))
+            offset = end
+        require(offset == len(data) > 0, "导出分区帧数不符")
+        for group in batched(indices, 8):
+            rows = [data[i] for i in group]
+            values = {
+                k: torch.stack([r[k] for r in rows])
+                for k in (*CAMERAS, "observation.state", "action", "action_is_pad")
+            }
+            for key in ("observation.state", "action"):
+                mean = torch.tensor(stats[key]["mean"])
+                std = torch.tensor(stats[key]["std"]).clamp_min(1e-6)
+                values[key] = (values[key] - mean) / std
+            # 仅对模型输入统一双机位尺寸，导出文件保留原始分辨率。
+            for key in CAMERAS:
+                image = torch.nn.functional.interpolate(
+                    values[key], size=(120, 160), mode="bilinear", align_corners=False
+                )
+                values[key] = (image - 0.5) / 0.5
+            require(all(r["task"].strip() for r in rows), "官方加载器未读取任务")
+            yield values
 
-    train = batch("train")
-    valid = batch("validation")
+    batches_train = batches("train")
+    train = next(batches_train)
     features = {
         k: PolicyFeature(type=FeatureType.VISUAL, shape=tuple(train[k].shape[1:]))
         for k in CAMERAS
@@ -233,24 +256,42 @@ def train_act(root):
     model = ACTPolicy(config)
     model.train()
     optimizer = torch.optim.AdamW(model.parameters(), lr=1e-4, weight_decay=0)
-    loss, _ = model(train)
-    require(torch.isfinite(loss), "训练损失无效")
-    loss.backward()
-    params = [p for p in model.parameters() if p.grad is not None]
-    require(params and all(torch.isfinite(p.grad).all() for p in params), "梯度无效")
-    parameter = max(params, key=lambda p: p.grad.abs().max().item())
-    before = parameter.detach().clone()
-    optimizer.step()
-    delta = (parameter.detach() - before).abs().max().item()
-    require(math.isfinite(delta) and delta > 0, "训练后参数没有有效变化")
+    losses = []
+    delta = 0.0
+    train_frames = 0
+    for batch in chain((train,), batches_train):
+        optimizer.zero_grad(set_to_none=True)
+        loss, _ = model(batch)
+        require(torch.isfinite(loss), "训练损失无效")
+        loss.backward()
+        params = [p for p in model.parameters() if p.grad is not None]
+        require(
+            params and all(torch.isfinite(p.grad).all() for p in params), "梯度无效"
+        )
+        parameter = max(params, key=lambda p: p.grad.abs().max().item())
+        before = parameter.detach().clone()
+        optimizer.step()
+        change = (parameter.detach() - before).abs().max().item()
+        require(math.isfinite(change) and change > 0, "训练后参数没有有效变化")
+        delta = max(delta, change)
+        losses.append(loss.item())
+        train_frames += int((~batch["action_is_pad"]).sum())
     model.eval()
+    validation = []
+    valid_frames = 0
     with torch.no_grad():
-        holdout, _ = model(valid)
-    require(torch.isfinite(holdout), "独立验证损失无效")
+        for batch in batches("validation"):
+            holdout, _ = model(batch)
+            require(torch.isfinite(holdout), "独立验证损失无效")
+            validation.append(holdout.item())
+            valid_frames += int((~batch["action_is_pad"]).sum())
+    require(train_frames and valid_frames, "缺少训练或验证动作")
     return dict(
         lerobot=version("lerobot"),
-        steps=1,
-        loss=loss.item(),
-        validation_loss=holdout.item(),
+        steps=len(losses),
+        train_frames=train_frames,
+        validation_frames=valid_frames,
+        loss=sum(losses) / len(losses),
+        validation_loss=sum(validation) / len(validation),
         weight_delta=delta,
     )

@@ -20,3 +20,8 @@ api/testutil/
 !frontend/src/**
 **/.env*
 **/.DS_Store
+!scripts/e2e/*.py
+!scripts/e2e/requirements.txt
+scripts/e2e/test*.py
+!sdk/python/src/pilas_dataset/*.py
+!api/service/dataset/sample_manifest.json

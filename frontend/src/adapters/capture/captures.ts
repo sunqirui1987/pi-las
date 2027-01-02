@@ -109,6 +109,7 @@ export function launchReceiver(
     task: string;
     name: string;
     device: string;
+    robot_type?: string;
     seconds: number;
     streams: Topic[];
   },

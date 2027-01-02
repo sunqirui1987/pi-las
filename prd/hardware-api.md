@@ -57,11 +57,13 @@ ros2:
 
 | 操作   | 请求内容                                                         | 成功结果                                |
 | ------ | ---------------------------------------------------------------- | --------------------------------------- |
-| begin  | task、clock、streams，可提供 device 和 RFC 3339 格式 recorded_at | 201，RECEIVING                          |
+| begin  | task、clock、streams，可提供 robot_type、device 和 RFC 3339 格式 recorded_at | 201，RECEIVING                          |
 | part   | key、从 0 开始的 seq、start_ns、end_ns、samples、sha256、jsonl   | 200，返回片号、字节数和摘要             |
 | status | 仅公共字段                                                       | 200，返回状态与各通道已确认片号半开区间 |
 | finish | duration_ns、逐路 key / parts / samples 及空数组 gaps            | 200，SEALED                             |
 | abort  | reason 固定为 OPERATOR_CANCELLED                                 | 200，ABORTED                            |
+
+`robot_type` 为可选机型，最多 100 字符，写入 `meta/info.json`。同型号设备可使用同一机型，`device` 记录现场设备标识。省略机型时沿用设备标识。封存和转换遵循[七牛目录约定](product-prd.md#七牛云上只保存一份原视频)。
 
 声明 1 至 32 个通道，每路填写唯一 key、kind、encoding、hz 和固定为 true 的 required。所有声明的通道都必须有数据。数值通道用 `jsonl` 和有序 fields（name、unit、dtype，支持 float32 和 float64），消息通道用 `cdr`、topic 和 message_type。同一录制内 topic 不可重复，反馈和指令须使用不同话题，每路数值轴名须唯一。下例为单路测力录制，完整可复制请求和回执见控制台「API 上传 → 查看接口文档与 cURL 示例」。
 
@@ -256,6 +258,8 @@ ROS 2 和设备 API 共用封存流程。一次采集生成一份单 Episode 的
 | HDF5            | 每个根目录一份文件。读取 `/action`、`/observations/qpos`、`/observation.state` 中至少一列，接受等长的一维或二维数值轨迹。暂不支持图像。根属性或同目录的 `pi_las.json` 必须提供 1 至 1000 的整数帧率，两处提供时需一致。 |
 
 原始容器每个录制根生成一个 Episode，分片合计不超过 128 MiB。ROS 录制最多 32 个话题、100 万条消息，各话题至少有两个不同的时间点。按话题内首末时间和样本数估算采样率，再按共同时间范围对齐，优先采用最慢相机的帧率，无相机时采用最高采样率。含动作时沿用上文的指令与观测配对规则。只将明确声明的动作写为 `action`，ROS 数值消息默认作为观测。工作流输出最多 10 万帧的限制按每个转换生成的 Episode 计算。
+
+MCAP、DB3 和 ROS 1 bag 可在 `pi_las.json` 里用 `action_topics` 声明实际控制话题，例如 `{"task":"抓取方块","robot_type":"arm","action_topics":["/arm/command"]}`。话题必须存在、唯一且可解码为控制向量。未声明的反馈不会变成命令。HDF5 使用自身的 `/action`，不接受该选项。缺少真实任务的转换录制可预览，发布前须补齐任务并重新登记。
 
 可在原始容器目录放置不超过 16 KiB 的 `pi_las.json`。下例为 10 Hz 的 HDF5 轨迹补充帧率、任务和设备类型。ROS 时钟取自录制消息。
 

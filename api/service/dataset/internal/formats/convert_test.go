@@ -24,6 +24,18 @@ func TestRecordingChannels(t *testing.T) {
 	if err != nil || len(channels) != 1 || channels[0].Key != "arm_force" || channels[0].Hz != 10 {
 		t.Fatalf("乱序分片应按录制时钟合并 %v", err)
 	}
+	if channels[0].Action {
+		t.Fatal("未声明的观测不得推断为控制命令")
+	}
+	streams.actions = map[string]bool{"/arm/unknown": true}
+	if _, err := streams.channels(t.Context(), Report{}); err == nil {
+		t.Fatal("指定了不存在的控制话题")
+	}
+	streams.actions = map[string]bool{"/arm/force": true}
+	control, err := streams.channels(t.Context(), Report{})
+	if err != nil || len(control) != 1 || !control[0].Action {
+		t.Fatal("显式控制话题未按动作读取", err)
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	if _, err := streams.channels(ctx, Report{}); !errors.Is(err, context.Canceled) {

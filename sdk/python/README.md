@@ -58,7 +58,7 @@ elif plan.manifest["template"] == "lingbot":
 | -------------------------------------- | ---------------------------------------------------------------------------------- |
 | `plan.episodes("validation")`          | 仅取完整验证示范，训练集与验证集互斥                                               |
 | `episode.frame(t, cameras=["front"])`  | 零基帧号。空机位列表跳过视频，省略读取全部。缺失的动作或状态为 None                |
-| `episode.label.get("supplements", [])` | 查看同一条录制其他版本的标注。动作时间线按选择顺序取首个非空版本                   |
+| `episode.label.get("supplements", [])` | 查看同一条录制其他版本的标注。主轨冲突由发布人明确选择，清空不会恢复旧指令                   |
 | `episode.trajectory()`                 | 返回只读的状态、动作、任务编号。动作时间线不能替代控制动作                         |
 | `plan.windows(history=1, stride=1)`    | 观察历史包含当前帧，默认动作步数取清单值，从当前帧开始且不跨任务或示范             |
 | `images`、`state`、`actions`           | 单机位形状为历史长度 × 高 × 宽 × RGB，状态为历史长度 × 轴数，动作为预测步数 × 轴数 |
@@ -67,7 +67,7 @@ elif plan.manifest["template"] == "lingbot":
 
 ## 使用子任务和算子结果
 
-对同一个发布编号，默认使用总任务。打开子任务后，`sample.task` 和 `sample.subtask` 分别是原指令和当前步骤，`sample.instruction` 是传给分词器的组合文本。没有步骤时只用总任务。局部区间按秒计，包含起点、排除终点。普通动作说明不会自动变成指令。
+对同一个发布编号，默认使用总任务。打开子任务后，`sample.task` 和 `sample.subtask` 分别是原指令和当前步骤，`sample.instruction` 是传给分词器的组合文本。没有步骤时只用总任务。动作观察区间包含起点、排除终点。子任务持续到下一条指令或示范结束。普通动作说明不会自动变成指令。
 
 ```python
 options = dict(group=1, horizon=16, use_subtasks=True, tail="pad")
@@ -93,7 +93,7 @@ for episode in plan.episodes("train", group=1):
 
 ## 从发布版本导出 LeRobot V3
 
-下文为当前 SDK 行为。任务索引、语言列、深度和统计与官方 0.7.1 写法存在差异，可对照 [LeRobotDataset v3.0 数据格式](../../prd/lerobot.md)。
+七牛 `output/train/` 只保存发布清单，按修订读取共享视频。以下命令在训练机生成独立目录，格式可对照 [LeRobotDataset v3.0 数据格式](../../prd/lerobot.md)。
 
 ```bash
 python -m pilas_dataset --url "$PILAS_BASE_URL" --plan "$PILAS_PLAN" --export-lerobot pilas-data
@@ -101,9 +101,9 @@ python -m pilas_dataset --url "$PILAS_BASE_URL" --plan "$PILAS_PLAN" --export-le
 
 也可以调用 `plan.export_lerobot("pilas-data")`。选择新目录，预留视频重编码和数值统计所需的磁盘。SDK 只写发布清单入选的示范，读回首尾帧通过后才移动到目标目录。[目录和分组规则](../../docs/training.md#按发布版本导出)
 
-- 每个目录保留原始机位和轴序，重建逐帧任务索引和视频时间。状态、动作的 `mean`、`std`、`min`、`max`、`q01`、`q99` 仅使用该组训练帧。训练器的专用统计按各自配置生成。
+- 每个目录保留原始机位和轴序，重建逐帧任务索引和视频时间。状态、动作的 `mean`、`std`、`min`、`max`、`q01`、`q99` 按目录内实际帧计算。训练和验证的归一化均使用训练目录的统计。
 - 多组发布用 `plan.windows(group=1)` 或 `plan.episodes("validation", group=1)` 读取指定组。逐条读取可省略组号。组号见版本详情。
-- 新采集的含动作录制可从 `frame.source_times_ns` 核对各通道相对时间。没有原始时间列时返回 `None`。标准导出不写入原始时间列。工作流标注、动作段和去重时的补充标注保存在示范索引，使用 `episode.annotations`、`episode.segments` 和 `episode.label["supplements"]` 读取。存在有效子任务时额外写入逐帧 `language_persistent`，总任务和真实控制目标不变。
+- 新采集的含动作录制可从 `frame.source_times_ns` 核对各通道相对时间。没有原始时间列时返回 `None`。导出保留原始时间列。工作流标注、动作段和去重时的补充标注保存在示范索引，使用 `episode.annotations`、`episode.segments` 和 `episode.label["supplements"]` 读取。同一示范每帧保留完整的 `language_persistent` 列表，`frame.subtask` 返回当前指令，`frame.language_events` 返回当前帧事件。评分按选集重排。深度相机按特征声明解码为单通道毫米或米，普通相机返回 RGB。
 
 ## 3. 获取与版本对应的示例
 

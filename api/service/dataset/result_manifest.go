@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
@@ -76,7 +77,7 @@ func (s *DatasetService) ResultTarget(ctx context.Context) (storage.Location, er
 
 // manifestKey 用工作台和内容摘要隔离不可变清单。重试同一份结果时只核验原对象。
 func manifestKey(workspace, digest string) string {
-	return "datasets/" + cloudfile.Digest([]byte(workspace)) + "/" + digest + "/manifest.json"
+	return storage.WorkflowPrefix + cloudfile.Digest([]byte(workspace)) + "/" + digest + "/manifest.json"
 }
 
 // PrepareResult 在事务外写入云端，写入或回读失败不生成数据库引用。
@@ -153,7 +154,9 @@ func (s *DatasetService) samplesForLabels(ctx context.Context, workspace, id, la
 		}
 	}
 	file := item.Manifest
-	if file.ObjectKey != manifestKey(workspace, file.Digest) || item.Result == nil {
+	// 登记的不可变对象键随历史修订保留，不能根据当前目录规则重建或试探其他键。
+	suffix := "/" + cloudfile.Digest([]byte(workspace)) + "/" + file.Digest + "/manifest.json"
+	if !strings.HasSuffix(file.ObjectKey, suffix) || item.Result == nil {
 		return Dataset{}, storage.NoReadRoute()
 	}
 	data, err := cloudfile.Read(ctx, s.writer, workspace, file)

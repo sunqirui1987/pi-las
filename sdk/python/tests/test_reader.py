@@ -132,21 +132,21 @@ def test_subtask_windows(tmp_path):
         assert len(plain) == 5 and plain[0].instruction == "抓住"
         assert plain[0].subtask == ""
         short = ds.windows(horizon=2, use_subtasks=True)
-        assert len(short) == 1 and short.dropped == 7
-        assert short[0].actions[:, 0].tolist() == [14, 15]
+        assert len(short) == 3 and short.dropped == 5
+        assert short[0].actions[:, 0].tolist() == [12, 13]
         padded = ds.windows(horizon=2, use_subtasks=True, tail="pad")
         assert len(padded) == 8
         assert [sample.instruction for sample in padded][:4] == [
             "抓住",
             "抓住\n移到杯子上方",
             "松开\n移到杯子上方",
-            "松开",
+            "松开\n移到杯子上方",
         ]
         assert padded[5].valid.tolist() == [True, False]
-        assert padded[6].actions[:, 0].tolist() == [16, 0]
-        assert padded[7].instruction == padded[7].task == "抓住"
+        assert padded[6].actions[:, 0].tolist() == [16, 17]
+        assert padded[7].instruction == "抓住\n靠近"
         assert len(ds.windows(horizon=3, use_subtasks=True)) == 0
-        assert len(ds.windows(history=2, horizon=1, use_subtasks=True)) == 1
+        assert len(ds.windows(history=2, horizon=1, use_subtasks=True)) == 3
         second.segments = []
         assert len(ds.windows(episodes=[1], horizon=2, use_subtasks=True)) == 3
 
@@ -310,7 +310,10 @@ def test_release_groups(tmp_path, monkeypatch):
     for group in (1, 2):
         folder = root / f"group-{group:03d}"
         stats = (folder / "train/meta/stats.json").read_bytes()
-        assert stats == (folder / "validation/meta/stats.json").read_bytes()
+        validation_stats = json.loads(
+            (folder / "validation/meta/stats.json").read_bytes()
+        )
+        assert validation_stats["action"]["mean"] == [15.5]
         assert json.loads(stats)["action"]["q99"] == pytest.approx([12.97])
         with Dataset.open_lerobot(folder / "train") as training:
             assert len(training) == 1
@@ -324,7 +327,9 @@ def test_release_groups(tmp_path, monkeypatch):
             rows = pq.read_table(folder / "train/data/chunk-000/file-000.parquet")[
                 "language_persistent"
             ].to_pylist()
-            assert rows[0] == rows[3] == []
+            assert all(row == rows[0] for row in rows)
+            assert rows[0][0]["timestamp"] == pytest.approx(0.1)
+            assert episode.frame(3).subtask == "夹住杯子"
             assert rows[1][0]["content"] == "夹住杯子"
             assert episode.frame(3).segment is None
         with Dataset.open_lerobot(folder / "validation") as validation:
@@ -341,3 +346,37 @@ def test_release_groups(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="训练示范"):
         plan.export_lerobot(tmp_path / "incomplete")
     assert not (tmp_path / "incomplete").exists()
+
+
+def test_official_language(tmp_path):
+    """仅含官方字段的帧表能解析命名任务索引、持续指令和单帧事件。"""
+    recording(tmp_path)
+    path = tmp_path / "meta/info.json"
+    info = json.loads(path.read_text())
+    for key in ("language_persistent", "language_events"):
+        info["features"][key] = {"dtype": "language", "shape": [1], "names": None}
+    write_json(path, info)
+    path = tmp_path / "meta/tasks.parquet"
+    pq.write_table(pa.table({"task_index": [0, 1], "task": ["抓住", "松开"]}), path)
+    path = tmp_path / "meta/episodes/chunk-000/file-000.parquet"
+    pq.write_table(pq.read_table(path).drop(["pi_las/action_segments"]), path)
+    path = tmp_path / "data/chunk-000/file-000.parquet"
+    steps = [
+        dict(role="assistant", style="subtask", content="接近", timestamp=0.0),
+        dict(role="assistant", style="subtask", content="抓取", timestamp=0.2),
+    ]
+    question = dict(role="user", style="vqa", content="抓稳了吗？")
+    table = pq.read_table(path)
+    table = table.append_column("language_persistent", pa.array([steps] * 4 + [[]] * 4))
+    table = table.append_column("language_events", pa.array([[], [], [question]] + [[]] * 5))
+    pq.write_table(table, path)
+    with Dataset.open_lerobot(tmp_path) as ds:
+        first, second = ds.episodes
+        assert first.frame(1).subtask == "接近"
+        assert first.frame(2).subtask == "抓取"
+        assert first.frame(2).language_events == (question,)
+        assert first.frame(3).language_events == ()
+        assert first.frame(3).instruction == "松开"
+        assert second.frame(0).subtask == ""
+        first.segments = []
+        assert first.frame(3).subtask == ""

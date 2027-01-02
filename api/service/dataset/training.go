@@ -16,18 +16,20 @@ import (
 
 // TrainingProfile 只返回训练所需的原始特征声明，不推断控制单位。
 type TrainingProfile struct {
-	StateUnits   []string `json:"state_units,omitempty"`
-	ActionUnits  []string `json:"action_units,omitempty"`
-	CameraShapes [][]int  `json:"camera_shapes"`
-	Robot        string   `json:"robot"`
-	FPS          float64  `json:"fps"`
-	Cameras      []string `json:"cameras"`
-	State        []string `json:"state"`
-	Action       []string `json:"action"`
+	DepthUnits   map[string]string `json:"depth_units,omitempty"`
+	StateUnits   []string          `json:"state_units,omitempty"`
+	ActionUnits  []string          `json:"action_units,omitempty"`
+	CameraShapes [][]int           `json:"camera_shapes"`
+	Robot        string            `json:"robot"`
+	FPS          float64           `json:"fps"`
+	Cameras      []string          `json:"cameras"`
+	State        []string          `json:"state"`
+	Action       []string          `json:"action"`
 }
 
 // TrainingInput 内部保留绑定用于事务复核，仅把摘要、帧数和特征交给接入计划。
 type TrainingInput struct {
+	MissingTask  bool
 	ExportIssues []string
 	Layouts      []string
 	Labels       string
@@ -131,6 +133,12 @@ func (s *DatasetService) trainingIndex(ctx context.Context, actor auth.Identity,
 		}
 		profile.StateUnits, profile.ActionUnits = first.TrainingUnits()
 		for _, cam := range first.Episode.Cameras {
+			if cam.DepthUnit != "" {
+				if profile.DepthUnits == nil {
+					profile.DepthUnits = make(map[string]string)
+				}
+				profile.DepthUnits[cam.Key] = cam.DepthUnit
+			}
 			profile.Cameras = append(profile.Cameras, cam.Key)
 			profile.CameraShapes = append(profile.CameraShapes, first.CameraShape(cam.Key))
 		}
@@ -140,7 +148,14 @@ func (s *DatasetService) trainingIndex(ctx context.Context, actor auth.Identity,
 			}
 		}
 		// 只对每个物理来源计算一次布局，结果集中的每条示范继承自己的来源。
-		layout, err := json.Marshal(profile)
+		columns, err := first.ExportColumns()
+		if err != nil {
+			return TrainingInput{}, err
+		}
+		layout, err := json.Marshal(struct {
+			TrainingProfile
+			Columns json.RawMessage `json:"columns,omitempty"`
+		}{TrainingProfile: profile, Columns: columns})
 		if err != nil {
 			return TrainingInput{}, err
 		}
@@ -148,6 +163,9 @@ func (s *DatasetService) trainingIndex(ctx context.Context, actor auth.Identity,
 		for _, sample := range samples {
 			layouts[sample.ID] = signature
 			facts[sample.ID] = trainingEvidence(sample, profile)
+			if slices.Contains(sample.Episode.Tasks, "未提供任务") {
+				input.MissingTask = true
+			}
 		}
 		if i == 0 {
 			input.Profile = profile
@@ -180,7 +198,7 @@ func (s *DatasetService) trainingIndex(ctx context.Context, actor auth.Identity,
 
 // Matches 拒绝将机型、时钟、视角或有序控制轴不同的轨迹直接组批。
 func (p TrainingProfile) Matches(other TrainingProfile) bool {
-	return p.Robot == other.Robot && p.FPS == other.FPS &&
+	return maps.Equal(p.DepthUnits, other.DepthUnits) && p.Robot == other.Robot && p.FPS == other.FPS &&
 		slices.Equal(p.Cameras, other.Cameras) &&
 		slices.EqualFunc(p.CameraShapes, other.CameraShapes, slices.Equal[[]int]) &&
 		slices.Equal(p.StateUnits, other.StateUnits) && slices.Equal(p.ActionUnits, other.ActionUnits) &&

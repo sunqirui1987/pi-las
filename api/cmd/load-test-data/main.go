@@ -37,7 +37,7 @@ func main() {
 	bindings := flag.String("bindings", "", "仅供验收使用的新建输入清单路径")
 	flag.Parse()
 	if flag.NArg() != 0 || !term.IsTerminal(int(os.Stdin.Fd())) {
-		fmt.Fprintln(os.Stderr, "请在交互终端执行 pi-las test_data")
+		fmt.Fprintln(os.Stderr, "请在交互终端执行 pi-las demo")
 		os.Exit(2)
 	}
 	logger := logging.New(os.Stderr).With("process", "load-test-data", "import_id", domain.ID("imp_"))

@@ -167,6 +167,7 @@ func correctSamples(samples []PreviewSample, changes []Correction) error {
 			if action && sample.PrimaryAction == change.ID {
 				sample.PrimaryAction = ""
 				sample.Episode.ActionSegments = nil
+				sample.TimelineCleared = true
 			}
 		} else {
 			text := strings.TrimSpace(*change.Text)
@@ -181,6 +182,7 @@ func correctSamples(samples []PreviewSample, changes []Correction) error {
 				}
 				if sample.PrimaryAction == change.ID {
 					sample.Episode.ActionSegments = projected.Episode.ActionSegments
+					sample.TimelineCleared = projected.TimelineCleared
 				}
 			}
 			item.Text = text

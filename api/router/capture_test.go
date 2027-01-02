@@ -397,7 +397,7 @@ func verifyConvertedRecording(t *testing.T, routes http.Handler, fixture *delive
 	}
 	requireStatus(t, call(routes, "PUT", root+"/export", consoleToken, consoleOrigin, "", `{"connection_id":"delivery"}`), 200)
 	for _, file := range []string{"meta/info.json", "meta/tasks.parquet", "meta/episodes/chunk-000/file-000.parquet", framePath, "_SUCCESS.json"} {
-		if len(fixture.files[id+"/"+page.ResultRevision+"/"+file]) == 0 {
+		if len(fixture.files["output/workflow/exports/"+id+"/"+page.ResultRevision+"/"+file]) == 0 {
 			t.Fatalf("缺少输出文件 %s", file)
 		}
 	}
@@ -406,7 +406,7 @@ func verifyConvertedRecording(t *testing.T, routes http.Handler, fixture *delive
 	location.Prefix += "reload-" + ext + "/"
 	exported := map[string][]byte{}
 	for key, body := range fixture.files {
-		relative, ok := strings.CutPrefix(key, id+"/"+page.ResultRevision+"/")
+		relative, ok := strings.CutPrefix(key, "output/workflow/exports/"+id+"/"+page.ResultRevision+"/")
 		if !ok {
 			continue
 		}

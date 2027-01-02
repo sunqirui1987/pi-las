@@ -11,6 +11,7 @@ import (
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
+	"github.com/sunqirui1987/pi-las/api/service/internal/lerobot"
 )
 
 // Topic 是单个 ROS 2 订阅，标称频率用于封存时对齐帧。
@@ -24,11 +25,12 @@ type Topic struct {
 
 // Launch 只包含接收参数，操作人和实际录制时间由服务端确定。
 type Launch struct {
-	Task    string  `json:"task"`
-	Name    string  `json:"name"`
-	Device  string  `json:"device"`
-	Seconds int     `json:"seconds"`
-	Streams []Topic `json:"streams"`
+	RobotType string  `json:"robot_type,omitempty"`
+	Task      string  `json:"task"`
+	Name      string  `json:"name"`
+	Device    string  `json:"device"`
+	Seconds   int     `json:"seconds"`
+	Streams   []Topic `json:"streams"`
 }
 
 // plan 使用设备协议的声明作为启动参数，避免维护两份通道定义。
@@ -49,7 +51,7 @@ type ReceiverOptions struct {
 func (s *Service) ReceiverOptions() ReceiverOptions {
 	return ReceiverOptions{
 		DomainID:    s.domainID,
-		ActionTypes: actionTypes,
+		ActionTypes: lerobot.ControlMessages(),
 		Types: []string{
 			"sensor_msgs/msg/JointState",
 			"sensor_msgs/msg/Image",
@@ -88,10 +90,11 @@ func (s *Service) LaunchROS(ctx context.Context, request Launch) (Summary, error
 		return Summary{}, invalid("streams", "订阅 1 至 8 个话题，时长为 1 至 3600 秒")
 	}
 	begin := Begin{
-		Header: Header{Op: "begin", CaptureID: id},
-		Device: strings.TrimSpace(request.Device),
-		Task:   strings.TrimSpace(request.Task),
-		Clock:  "receiver_monotonic",
+		Header:    Header{Op: "begin", CaptureID: id},
+		Device:    strings.TrimSpace(request.Device),
+		RobotType: strings.TrimSpace(request.RobotType),
+		Task:      strings.TrimSpace(request.Task),
+		Clock:     "receiver_monotonic",
 	}
 	for _, topic := range request.Streams {
 		stream := Stream{

@@ -19,6 +19,10 @@ export const operations = {
         "device / recorded_at",
         "设备名与现场开始时间（RFC 3339），留空时不推断录制时间。",
       ],
+      [
+        "robot_type",
+        "可选的机器人型号。同型号设备使用相同值，设备编号由 device 单独记录。",
+      ],
       ["task / clock", "任务描述和时间基准。所有通道对齐到同一个开始时刻。"],
       [
         "streams",
@@ -27,6 +31,7 @@ export const operations = {
     ],
     body: {
       task: "夹爪测力",
+      robot_type: "gripper",
       device: "gripper-01",
       clock: "collector_monotonic",
       streams: [

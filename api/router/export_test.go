@@ -128,7 +128,7 @@ func TestExportRecovery(t *testing.T) {
 		response := call(routes, http.MethodPut, consoleDatasets+"/"+id+"/export", consoleToken, consoleOrigin, "", `{"connection_id":"delivery"}`)
 		return workflowResponse[dataset.ExportReceipt](t, response, status)
 	}
-	export(input, http.StatusBadRequest)
+
 	var version entity.DatasetVersion
 	if err := db.WithContext(t.Context()).Where("workspace_id = ? AND dataset_id = ?", domain.WorkspaceID, result.ResultID).Take(&version).Error; err != nil {
 		t.Fatal(err)
@@ -140,12 +140,16 @@ func TestExportRecovery(t *testing.T) {
 	if len(bucket.files) != 1 || len(bucket.files[file.ObjectKey]) == 0 {
 		t.Fatal("工作流应只写入结果清单，不能把复制原始轨迹和视频作为发布前提")
 	}
+	rawReceipt := export(input, http.StatusOK)
+	if rawReceipt.Files == 0 || rawReceipt.Prefix == bucket.root.Prefix+"output/workflow/exports/"+result.ResultID+"/"+file.Digest+"/" {
+		t.Fatal("原始登记未独立导出")
+	}
 	originalManifest := bucket.files[file.ObjectKey]
 	bucket.files[file.ObjectKey] = make([]byte, len(originalManifest))
 	export(result.ResultID, http.StatusConflict)
 	bucket.files[file.ObjectKey] = originalManifest
 	before := len(bucket.files)
-	prefix := result.ResultID + "/" + file.Digest + "/"
+	prefix := "output/workflow/exports/" + result.ResultID + "/" + file.Digest + "/"
 	// 对象清单保持不变，模拟交付时读到了等长但已损坏的正文。
 	key := "raw/episodes/" + framePath
 	original := bucket.bodies[key]

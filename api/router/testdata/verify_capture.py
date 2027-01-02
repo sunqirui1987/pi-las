@@ -17,7 +17,7 @@ def verify_frames(episode, *, local=False):
     for t in range(episode.length):
         frame = episode.frame(t)
         assert frame.instruction == "闭合夹爪"
-        assert frame.timestamp == t / 10
+        assert frame.timestamp == float(np.float32(t / 10))
         i = int(frame.state[0])
         assert 0 <= i < 10
         if previous is not None:
@@ -64,8 +64,8 @@ def verify():
             assert episode.timeline_source == "set-03"
             assert len(episode.segments) == 2
             assert plan.window_counts(use_subtasks=True) == {
-                "available": episode.length - 4,
-                "dropped": 4,
+                "available": episode.length - 3,
+                "dropped": 3,
             }
             steps = list(plan.windows(use_subtasks=True, tail="pad"))
             assert len(steps) == episode.length
@@ -75,9 +75,9 @@ def verify():
                 "靠近方块",
                 "夹住方块",
                 "夹住方块",
-                "",
+                "夹住方块",
             ]
-            for i in (0, 2, 4):
+            for i in (0, 2, episode.length - 1):
                 assert steps[i].valid.tolist() == [True, False]
             assert pi07_input(steps[1])["prompt"] == "闭合夹爪\n靠近方块"
             if steps[1].state.shape[-1] == 6:
@@ -104,7 +104,7 @@ def verify():
         assert item.length == len(expected)
         assert item.label["supplements"] == episode.label["supplements"]
         assert item.annotations == episode.annotations
-        verify_frames(item, local=True)
+        assert verify_frames(item) == expected
         assert item.timeline_source == "set-03"
         batch = local.windows(horizon=2, cameras=[], use_subtasks=True, tail="pad")
         assert len(batch) == len(steps)

@@ -40,14 +40,13 @@ def verify_originals(data, sources, split, originals):
 def verify(root, official, originals):
     """训练统计逐轴与实际训练样本比对，验证目录不得混入其他示范。"""
     receipt = json.loads((root / "release.json").read_bytes())
-    stats = json.loads((root / "train/meta/stats.json").read_bytes())
     for split in ("train", "validation"):
         count = sum(len(s[split]) for s in receipt["sources"])
         folder = root / split
         if not count:
             assert not folder.exists()
             continue
-        assert stats == json.loads((folder / "meta/stats.json").read_bytes())
+        stats = json.loads((folder / "meta/stats.json").read_bytes())
         if official:
             from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
@@ -57,13 +56,13 @@ def verify(root, official, originals):
                 from lerobot.datasets.language_render import active_at
 
                 assert "language_persistent" in data.meta.features
-                assert data[0]["language_persistent"] == []
+                assert len(data[0]["language_persistent"]) == 2
                 assert data[1]["task"] == "闭合夹爪"
                 assert data[1]["language_persistent"][0]["content"] == "靠近方块"
-                assert data[3]["language_persistent"][0]["content"] == "夹住方块"
-                assert data[5]["language_persistent"] == []
+                assert data[3]["language_persistent"][1]["content"] == "夹住方块"
+                assert data[5]["language_persistent"] == data[0]["language_persistent"]
                 for i, expected in enumerate(
-                    [None, "靠近方块", "靠近方块", "夹住方块", "夹住方块", None]
+                    [None, "靠近方块", "靠近方块", "夹住方块", "夹住方块", "夹住方块"]
                 ):
                     frame = data[i]
                     active = active_at(
@@ -88,15 +87,12 @@ def verify(root, official, originals):
             assert len(data) == count
             if originals:
                 verify_originals(data, receipt["sources"], split, originals)
-            if split == "train":
-                for key, pos in (("observation.state", 0), ("action", 1)):
-                    values = np.concatenate(
-                        [e.trajectory()[pos] for e in data.episodes]
-                    )
-                    assert stats[key]["count"] == [len(values)]
-                    for name, q in (("q01", 0.01), ("q99", 0.99)):
-                        want = np.quantile(values.astype(np.float64), q, axis=0)
-                        np.testing.assert_allclose(stats[key][name], want)
+            for key, pos in (("observation.state", 0), ("action", 1)):
+                values = np.concatenate([e.trajectory()[pos] for e in data.episodes])
+                assert stats[key]["count"] == [len(values)]
+                for name, q in (("q01", 0.01), ("q99", 0.99)):
+                    want = np.quantile(values.astype(np.float64), q, axis=0)
+                    np.testing.assert_allclose(stats[key][name], want)
 
 
 if __name__ == "__main__":

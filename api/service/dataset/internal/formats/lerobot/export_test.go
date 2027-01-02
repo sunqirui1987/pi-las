@@ -70,3 +70,25 @@ func TestAnnotatedIndex(t *testing.T) {
 		}
 	}
 }
+
+// TestExportColumns 设备与分辨率相同的 SO-101 录制仍可能包含不同的接触标注。
+func TestExportColumns(t *testing.T) {
+	record := Record{features: map[string]feature{
+		"action":                   {Type: "float32", Shape: []int{6}},
+		"observation.images.front": {Type: "video", Shape: []int{480, 854, 3}},
+	}}
+	plain, err := record.ExportColumns()
+	if err != nil || plain != nil {
+		t.Fatalf("基础特征不应重复分组，错误 %v", err)
+	}
+	record.features["annotation.contact"] = feature{Type: "float32", Shape: []int{1}}
+	contact, err := record.ExportColumns()
+	if err != nil || !bytes.Contains(contact, []byte("annotation.contact")) {
+		t.Fatalf("未保留接触标注，错误 %v", err)
+	}
+	record.features["annotation.contact"] = feature{Type: "float32", Shape: []int{2}}
+	other, err := record.ExportColumns()
+	if err != nil || bytes.Equal(contact, other) {
+		t.Fatalf("标注维度不同却被合并，错误 %v", err)
+	}
+}

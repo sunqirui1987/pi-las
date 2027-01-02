@@ -95,7 +95,7 @@ type videoInfo struct {
 	Format   string `json:"video.pix_fmt"`
 	FPS      int    `json:"video.fps"`
 	Channels int    `json:"video.channels"`
-	Depth    bool   `json:"video.is_depth_map"`
+	Depth    bool   `json:"is_depth_map"`
 	Audio    bool   `json:"has_audio"`
 }
 
@@ -186,6 +186,12 @@ func (e *episode) pairCommands() error {
 		}
 	}
 	if end < start {
+		// 纯观测也不能跨长时间中断复制最近样本。
+		for i, c := range e.channels {
+			if err := c.checkCoverage(i+1, e.start, e.timeAt(e.frames-1)); err != nil {
+				return err
+			}
+		}
 		return nil
 	}
 	e.decisions = make([]int64, e.frames)
@@ -400,4 +406,24 @@ func Build(ctx context.Context, device, task string, channels []*Channel) (map[s
 		Features:  e.features,
 	}, "", "  ")
 	return files, err
+}
+
+// actionTypes 只允许已知数值布局作为控制指令，不能把图像或不透明消息标为动作。
+var actionTypes = []string{
+	"sensor_msgs/msg/JointState",
+	"geometry_msgs/msg/Twist",
+	"geometry_msgs/msg/PoseStamped",
+	"geometry_msgs/msg/WrenchStamped",
+	"std_msgs/msg/Float32",
+	"std_msgs/msg/Float64",
+}
+
+// IsControlMessage 对实时采集与容器转换使用同一份数值命令类型定义。
+func IsControlMessage(kind string) bool {
+	return slices.Contains(actionTypes, kind)
+}
+
+// ControlMessages 返回控制消息类型的副本，避免接收器选项改动协议定义。
+func ControlMessages() []string {
+	return slices.Clone(actionTypes)
 }

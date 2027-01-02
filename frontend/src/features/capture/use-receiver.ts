@@ -48,6 +48,7 @@ export function useReceiver(onStarted: () => void) {
       task: String(data.get("task")).trim(),
       name: String(data.get("name")).trim(),
       device: String(data.get("device")).trim(),
+      robot_type: String(data.get("robot_type") ?? "").trim() || undefined,
       seconds: Number(data.get("seconds")),
       streams,
     };

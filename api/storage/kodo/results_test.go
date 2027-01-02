@@ -92,3 +92,50 @@ func TestResultRecovery(t *testing.T) {
 		t.Fatal("错误用途或重入触发了额外网络请求")
 	}
 }
+
+// TestSharedVideoGrant 设备只可封存摘要吻合的字节，复用不再次上传，不能自行下载或更换工作台。
+func TestSharedVideoGrant(t *testing.T) {
+	root := storage.Location{ConnectionID: "test", Bucket: "samples", Prefix: "workspace/"}
+	grant := &resultGrant{target: Connection{
+		WorkspaceID:   "work",
+		Purpose:       storage.Result,
+		Location:      root,
+		AllowedPrefix: storage.CapturePrefix("rec_first"),
+		S3Endpoint:    "https://s3.cn-south-1.qiniucs.com",
+		AccessKey:     "fixture-ak",
+		SecretKey:     "fixture-sk",
+	}}
+	writer := NewResultWriter(grant)
+	body := []byte("shared video")
+	key := storage.RecordingKey("work", "input/record/first/", "videos/cam/chunk-000/file-000.mp4", body)
+	if !strings.HasPrefix(key, "input/raw/") || key == storage.VideoKey("other", body) {
+		t.Fatal("共享视频未按工作台隔离")
+	}
+	writes := 0
+	writer.client.Transport = s3TestTransport(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path != "/samples/workspace/"+key {
+			t.Fatal("共享视频目标路径不一致")
+		}
+		if req.Method == http.MethodPut {
+			writes++
+			return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+		}
+		if writes == 0 {
+			return &http.Response{StatusCode: http.StatusNotFound, Body: http.NoBody}, nil
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(string(body)))}, nil
+	})
+	for i, recording := range []string{"rec_first", "rec_second"} {
+		grant.target.AllowedPrefix = storage.CapturePrefix(recording)
+		reused, err := writer.WriteResult(t.Context(), "work", root, key, body)
+		if err != nil || reused != (i == 1) || writes != 1 {
+			t.Fatal("相同视频未复用", err)
+		}
+	}
+	if _, err := writer.ReadResult(t.Context(), "work", root, key, int64(len(body))); err == nil {
+		t.Fatal("设备不能读取共享对象")
+	}
+	if _, err := writer.WriteResult(t.Context(), "work", root, key, []byte("wrong")); err == nil {
+		t.Fatal("禁止设备指定与上传内容不符的摘要")
+	}
+}

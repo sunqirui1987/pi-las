@@ -63,9 +63,11 @@ export function EpisodePreview({
   const [reviewing, setReviewing] = useState(false);
 
   const primary = useMemo(() => timelineEntry(sample), [sample]);
-  const recordingSource = result
-    ? "当前数据集沿用了原始录制的时间轴"
-    : "原始录制的时间轴";
+  const recordingSource = sample.timeline_cleared
+    ? "主轨已清空"
+    : result
+      ? "当前数据集沿用了原始录制的时间轴"
+      : "原始录制的时间轴";
   const trackSource = sample.primary_action
     ? "主轨来源 · " + primary.node
     : recordingSource;

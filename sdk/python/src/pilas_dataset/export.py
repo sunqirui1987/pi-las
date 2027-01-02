@@ -12,6 +12,9 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from .dataset import Dataset
+from .depth import depth_info
+from .language import persistent_column
+from .scores import write_scores
 
 
 def video(episode, camera, target):
@@ -30,16 +33,22 @@ def video(episode, camera, target):
         shape = rec.info["features"][camera]["shape"]
         if [stream.codec_context.height, stream.codec_context.width] != shape[:2]:
             raise ValueError("视频尺寸与声明不一致")
-        src.seek(int(start / stream.time_base), stream=stream)
-        out = dst.add_stream("libx264", rate=int(rec.fps))
+        seek = max(0.0, start - (stream.codec_context.has_b_frames + 2) / rec.fps)
+        src.seek(int(seek / stream.time_base), stream=stream)
+        depth = depth_info(rec.info["features"][camera])
+        out = dst.add_stream("libx265" if depth else "libx264", rate=int(rec.fps))
         out.codec_context.width = stream.codec_context.width
         out.codec_context.height = stream.codec_context.height
-        out.codec_context.pix_fmt = (
-            "yuv444p"
-            if (out.codec_context.width % 2 or out.codec_context.height % 2)
-            else "yuv420p"
-        )
-        out.codec_context.options = {"preset": "veryfast", "crf": "18"}
+        if depth:
+            out.codec_context.pix_fmt = "gray12le"
+            out.codec_context.options = {
+                "preset": "fast",
+                "x265-params": "lossless=1:log-level=error:pools=none",
+            }
+        else:
+            odd = out.codec_context.width % 2 or out.codec_context.height % 2
+            out.codec_context.pix_fmt = "yuv444p" if odd else "yuv420p"
+            out.codec_context.options = {"preset": "veryfast", "crf": "0"}
         count = 0
         for frame in src.decode(stream):
             if frame.time < start - 1e-6:
@@ -64,7 +73,11 @@ def features_for(rec):
     """只声明重建后的特征和实际编码参数，禁止把机位名解释成目录。"""
     if not rec.cameras or not 1 <= rec.fps <= 1000 or int(rec.fps) != rec.fps:
         raise ValueError("标准训练目录需要图像和整数帧率")
-    features = {}
+    features = {
+        key: value
+        for key, value in rec.info["features"].items()
+        if value["dtype"] != "video"
+    }
     for key in ("index", "frame_index", "episode_index", "task_index", "timestamp"):
         dtype = "float32" if key == "timestamp" else "int64"
         features[key] = {"dtype": dtype, "shape": [1], "names": None}
@@ -82,6 +95,18 @@ def features_for(rec):
         if not re.fullmatch(r"observation[.]images[.][A-Za-z0-9_.-]+", name):
             raise ValueError("机位名称不符合标准图像字段约定")
         h, w, channels = rec.info["features"][name]["shape"]
+        original = rec.info["features"][name]
+        depth = depth_info(original)
+        if depth:
+            features[name] = {
+                **original,
+                "info": {
+                    **depth,
+                    "video.codec": "hevc",
+                    "video.extra_options": {"x265-params": "lossless=1"},
+                },
+            }
+            continue
         if channels != 3 or min(w, h) < 1:
             raise ValueError("需要有效的 RGB 机位")
         features[name] = {
@@ -96,7 +121,7 @@ def features_for(rec):
                 "video.codec": "h264",
                 "video.pix_fmt": "yuv444p" if w % 2 or h % 2 else "yuv420p",
                 "has_audio": False,
-                "video.is_depth_map": False,
+                "is_depth_map": False,
             },
         }
     return features
@@ -118,64 +143,25 @@ def statistics(file, count, size):
     return result
 
 
-def _subtask_column(episode, timestamps):
-    """按当前帧广播生效指令，空档清空列表，避免把上个步骤或未来步骤带入输入。"""
-    json_type = pa.json_() if hasattr(pa, "json_") else pa.string()
-    row_type = pa.struct(
-        [
-            pa.field("role", pa.string(), nullable=False),
-            pa.field("content", pa.string()),
-            pa.field("style", pa.string()),
-            pa.field("timestamp", pa.float32(), nullable=False),
-            pa.field("camera", pa.string()),
-            pa.field("tool_calls", pa.list_(json_type)),
-        ]
-    )
-    rows = [[]] * episode.length
-    seconds = np.arange(episode.length) / episode.recording.fps
-    for segment in episode.segments:
-        text = segment.get("subtask", "").strip()
-        if not text:
-            continue
-        start, end = np.searchsorted(seconds, [segment["start"], segment["end"]])
-        if start < end:
-            active = [
-                {
-                    "role": "assistant",
-                    "style": "subtask",
-                    "content": text,
-                    "timestamp": timestamps[start],
-                }
-            ]
-            rows[start:end] = [active] * (end - start)
-    # Arrow 无法直接从嵌套字典构建 JSON 扩展类型，按字段生成空的工具调用列。
-    items = [item for row in rows for item in row]
-    values = pa.StructArray.from_arrays(
-        [
-            pa.nulls(len(items), type=field.type)
-            if field.name == "tool_calls"
-            else pa.array([item.get(field.name) for item in items], type=field.type)
-            for field in row_type
-        ],
-        fields=list(row_type),
-    )
-    offsets = np.cumsum([0, *map(len, rows)], dtype=np.int32)
-    return pa.ListArray.from_arrays(offsets, values)
-
-
-def write_split(episodes, root, schema=None, training_stats=None, *, language=False):
-    """每条示范单独分片。重排任务、帧号和视频偏移，验证集沿用训练统计。"""
+def write_split(episodes, root, schema=None, *, language=False):
+    """每条示范单独分片。重排任务、帧号和视频偏移，每个目录独立统计。"""
     import pandas as pd
 
     (root / "meta/episodes/chunk-000").mkdir(parents=True)
     (root / "data").mkdir()
     tasks = {}
+    selections = {}
+    tools = None
     rows = []
     offset = 0
     for i, episode in enumerate(episodes):
         rec = episode.recording
         features = features_for(rec)
-        if language:
+        if i == 0:
+            tools = rec.info.get("tools")
+        elif tools != rec.info.get("tools"):
+            raise ValueError("语言工具声明不一致")
+        if language or "language_persistent" in features:
             features["language_persistent"] = {
                 "dtype": "language",
                 "shape": [1],
@@ -201,24 +187,38 @@ def write_split(episodes, root, schema=None, training_stats=None, *, language=Fa
         part = f"chunk-{chunk:03d}/file-{number:03d}"
         path = root / "data" / (part + ".parquet")
         path.parent.mkdir(exist_ok=True)
+        table = episode.dataset._cache["current"]
+        selections.setdefault(rec, {})[episode.index] = (
+            i,
+            offset,
+            episode.row["dataset_from_index"],
+            n,
+        )
         columns = {
             "index": np.arange(offset, offset + n, dtype=np.int64),
             "frame_index": np.arange(n, dtype=np.int64),
             "episode_index": np.full(n, i, dtype=np.int64),
-            "timestamp": (np.arange(n) / rec.fps).astype("float32"),
+            "timestamp": table["timestamp"].to_numpy().astype("float32"),
             "task_index": np.asarray(indices, dtype=np.int64),
         }
-        if language:
-            columns["language_persistent"] = _subtask_column(
+        for key, field in features.items():
+            if (
+                key in columns
+                or key in ("observation.state", "action", "language_persistent")
+                or field["dtype"] == "video"
+            ):
+                continue
+            columns[key] = table[key]
+        if "language_persistent" in features:
+            columns["language_persistent"] = persistent_column(
                 episode, columns["timestamp"]
             )
         for key, values in (("observation.state", states), ("action", actions)):
             columns[key] = pa.FixedSizeListArray.from_arrays(
                 values.ravel(), values.shape[1]
             )
-            if training_stats is None:
-                with (root / key).open("ab") as file:
-                    values.tofile(file)
+            with (root / key).open("ab") as file:
+                values.tofile(file)
         pq.write_table(pa.table(columns), path)
         row = {
             "episode_index": i,
@@ -239,6 +239,17 @@ def write_split(episodes, root, schema=None, training_stats=None, *, language=Fa
                 episode.label.get("supplements", []), ensure_ascii=False
             ),
         }
+        for key, values in (("observation.state", states), ("action", actions)):
+            for metric, fn in (
+                ("min", np.min),
+                ("max", np.max),
+                ("mean", np.mean),
+                ("std", np.std),
+            ):
+                row[f"stats/{key}/{metric}"] = fn(
+                    values.astype(np.float64), axis=0
+                ).tolist()
+            row[f"stats/{key}/count"] = [n]
         for camera in rec.cameras:
             video(episode, camera, root / "videos" / camera / (part + ".mp4"))
             key = f"videos/{camera}/"
@@ -266,28 +277,28 @@ def write_split(episodes, root, schema=None, training_stats=None, *, language=Fa
         "video_path": "videos/{video_key}/chunk-{chunk_index:03d}/file-{file_index:03d}.mp4",
         "splits": {"train": f"0:{len(rows)}"},
     }
+    if tools is not None:
+        info["tools"] = tools
+    write_scores(root, selections)
     (root / "meta/info.json").write_text(json.dumps(info), encoding="utf-8")
     pq.write_table(
         pa.Table.from_pylist(rows), root / "meta/episodes/chunk-000/file-000.parquet"
     )
-    pd.DataFrame({"task_index": list(tasks.values())}, index=list(tasks)).to_parquet(
-        root / "meta/tasks.parquet", engine="pyarrow"
-    )
-    if training_stats is None:
-        training_stats = {}
-        for key in ("observation.state", "action"):
-            training_stats[key] = statistics(
-                root / key, offset, features[key]["shape"][0]
-            )
-            (root / key).unlink()
+    pd.DataFrame(
+        {"task_index": list(tasks.values())}, index=pd.Index(list(tasks), name="task")
+    ).to_parquet(root / "meta/tasks.parquet", engine="pyarrow")
+    stats = {}
+    for key in ("observation.state", "action"):
+        stats[key] = statistics(root / key, offset, features[key]["shape"][0])
+        (root / key).unlink()
     (root / "meta/stats.json").write_text(
-        json.dumps(training_stats, allow_nan=False), encoding="utf-8"
+        json.dumps(stats, allow_nan=False), encoding="utf-8"
     )
     with Dataset.open_lerobot(root) as verified:
         for episode in verified.episodes:
             episode.frame(0)
             episode.frame(episode.length - 1)
-    return schema, training_stats
+    return schema
 
 
 def export_lerobot(plan, directory):
@@ -317,7 +328,7 @@ def export_lerobot(plan, directory):
         for group in sorted(groups):
             folder = root if len(groups) == 1 else root / f"group-{group:03d}"
             options = {"group": group} if len(groups) > 1 else {}
-            schema, stats = write_split(
+            schema = write_split(
                 plan.episodes("train", **options), folder / "train", language=language
             )
             if group in validation:
@@ -325,7 +336,6 @@ def export_lerobot(plan, directory):
                     plan.episodes("validation", **options),
                     folder / "validation",
                     schema,
-                    stats,
                     language=language,
                 )
         receipt = {k: plan.manifest[k] for k in ("plan_id", "revision")}

@@ -158,3 +158,16 @@ func TestAmbiguousAxes(t *testing.T) {
 		t.Fatal("重复关节名未拒绝")
 	}
 }
+
+// TestObservationGap 拒绝在没有控制通道时把断流的状态插值成连续轨迹。
+func TestObservationGap(t *testing.T) {
+	state := &Channel{Key: "state", Hz: 10}
+	for _, stamp := range []int64{0, 100000000, 1100000000, 1200000000} {
+		if err := state.Add(stamp, Sample{Names: []string{"x"}, Values: []float64{1}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := Build(t.Context(), "arm", "移动", []*Channel{state}); err == nil {
+		t.Fatal("纯观测录制存在一秒中断")
+	}
+}

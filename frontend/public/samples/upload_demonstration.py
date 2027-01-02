@@ -92,6 +92,7 @@ def upload(rows, task, hz):
     send(
         "begin",
         device="so101_follower",
+        robot_type="so101_follower",
         task=task,
         clock="control_cycle",
         streams=declaration(hz),

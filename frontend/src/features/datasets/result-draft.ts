@@ -43,7 +43,7 @@ export function timelineEntry(sample: PreviewSample): WorkflowAnnotation {
   const existing = sample.annotations?.find(
     (entry) => entry.id === (sample.primary_action || "manual/actions"),
   );
-  if (existing) {
+  if (existing && !sample.timeline_cleared) {
     return existing;
   }
   return {

@@ -2,6 +2,7 @@
 
 import getpass
 import re
+import subprocess
 import sys
 import time
 import uuid
@@ -44,26 +45,38 @@ def poll(read, field, pending, success, seconds):
     raise Failure("等待超时，原任务可能仍在运行，请核对报告中的编号，勿重复提交")
 
 
+def instance_url():
+    """从当前实例读取实际端口，只允许 Compose 发布到本机回环的控制台。"""
+    address = subprocess.check_output(
+        ["docker", "compose", "port", "web", "3000"], text=True
+    ).strip()
+    match = re.fullmatch(r"127[.]0[.]0[.]1:([0-9]{1,5})", address)
+    require(match and 0 < int(match[1]) <= 65535, "无法确认实例控制台端口")
+    return "http://" + address
+
+
 class Gateway:
     """控制台 Cookie 和客户 Bearer 使用不同的连接。"""
 
-    def __init__(self):
+    def __init__(self, *, installed=False):
         """禁止从代理配置或本地认证文件自动添加凭证。"""
+        self.installed = installed
+        self.url = instance_url() if installed else URL
         self.console = requests.Session()
         self.device = requests.Session()
         self.console.trust_env = False
         self.device.trust_env = False
-        self.console.headers["Origin"] = URL
+        self.console.headers["Origin"] = self.url
 
     def health(self):
         """本机控制台必须能转发健康检查。"""
         try:
             response = self.console.get(
-                URL + "/healthz", timeout=5, allow_redirects=False
+                self.url + "/healthz", timeout=5, allow_redirects=False
             )
-            require(response.status_code == 204, "网关未就绪，请先启动开发工作台")
+            require(response.status_code == 204, "网关未就绪，请先启动工作台")
         except requests.RequestException as exc:
-            raise Failure("无法连接本机开发工作台，请先运行 make run") from exc
+            raise Failure("无法连接工作台，请先执行 make run 或 pi-las start") from exc
 
     def call(self, path, body=None, *, method=None, secret=None):
         """单次请求，所有写入都分配独立幂等键。"""
@@ -80,7 +93,7 @@ class Gateway:
             require(path.startswith("/internal/"), "控制台请求路径错误")
         response = client.request(
             verb,
-            URL + path,
+            self.url + path,
             json=body,
             headers=headers,
             timeout=(5, 600),
@@ -103,14 +116,12 @@ class Gateway:
         profile = self.call(
             "/internal/auth/login",
             dict(
-                email=input("验收管理员邮箱 > ").strip(),
+                email=input("平台管理员邮箱 > ").strip(),
                 password=getpass.getpass("管理员密码 > "),
             ),
         )
         try:
-            require(
-                profile["role"] == "platform_admin", "需要管理员权限以撤销验收用 Key"
-            )
+            require(profile["role"] == "platform_admin", "需要平台管理员权限")
             yield
         finally:
             primary = sys.exc_info()[1]
@@ -119,7 +130,7 @@ class Gateway:
             except Exception:
                 if primary is None:
                     raise
-                print("退出验收会话失败，请核对登录状态。", file=sys.stderr)
+                print("退出管理员会话失败，请核对登录状态。", file=sys.stderr)
             finally:
                 self.console.close()
                 self.device.close()

@@ -8,7 +8,7 @@ Go 网关、迁移和算子任务通过 `api/logging` 的 `slog` 写标准错误
 | -------------- | ------------------------------------------------------------------------------------------ |
 | `request_id`   | 从 `X-Request-ID` 或错误正文查 `http.request`；进入路由前的故障查 `http.server_diagnostic` |
 | `migration_id` | 关联迁移开始、失败与完成；`migration.step_applied`、`migration.operator_registered` 和 `migration.schema_ready` 在事务提交后记录，`step` 标识本次实际执行的增量步骤      |
-| `import_id`    | 关联 `pi-las test_data` 的成员验证、预检、上传、登记和结算。仅在回执与远端修订一致后记录 `test_data.uploaded`，在已提交或复用时记录 `test_data.dataset_ready`、`test_data.workflow_ready` 和对应资源编号，不记录邮箱、口令、桶路径或签名 |
+| `import_id`    | 关联 `pi-las demo` 的成员验证、预检、上传、登记和结算。仅在回执与远端修订一致后记录 `test_data.uploaded`，在已提交或复用时记录 `test_data.dataset_ready`、`test_data.workflow_ready` 和对应资源编号，不记录邮箱、口令、桶路径或签名 |
 | `task_id`      | 关联受理、重放、查询和后台事件；后台还携带原受理 `request_id` 和 `operator_id`             |
 | `run_id`       | 关联工作流领取、步骤入队和最终结算；步骤事件通过 `task_id` 接到子算子日志                    |
 

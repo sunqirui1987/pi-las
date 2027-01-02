@@ -122,10 +122,10 @@ If you lose the submission response, retry with the same key and body within 24 
 
 [SO-101 recordings](../deploy/README.md#公开测试数据) by lsalomme, cropped and arranged under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
-Run from the repository root with Python 3.10+ and Make. The first download is about 244 MiB.
+Run from the repository root with Python 3.10+, uv and Make. The first download is about 244 MiB.
 
 ```sh
-make test_data
+make testdata
 python -m pip install "./frontend/public/sdk/pilas_dataset-0.5.0-py3-none-any.whl[video]"
 ```
 

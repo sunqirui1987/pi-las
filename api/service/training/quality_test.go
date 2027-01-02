@@ -34,3 +34,23 @@ func TestTrainingTimelineCoverage(t *testing.T) {
 		t.Fatal("重复版本的时间线或质检统计错误")
 	}
 }
+
+// TestChooseClearedTrack 原轨与清空版冲突时必须逐条选择，质量统计跟随决定。
+func TestChooseClearedTrack(t *testing.T) {
+	active := dataset.TrainingEvidence{Timeline: true, SubtaskFrames: 20}
+	item := &observation{id: "sample", options: []timelineOption{
+		{Alias: "set-01", evidence: active},
+		{Alias: "set-02", Cleared: true, evidence: dataset.TrainingEvidence{Cleared: true}},
+	}}
+	for _, choice := range []string{"", "set-01", "set-02", "unknown"} {
+		plan := Plan{}
+		choices := map[string]string{}
+		if choice != "" {
+			choices[item.id] = choice
+		}
+		err := plan.selectTimelines([]*observation{item}, choices)
+		if (err != nil) != (choice == "unknown") || (len(plan.Issues) > 0) != (choice == "") || (item.facts.SubtaskFrames == 20) != (choice == "set-01") {
+			t.Fatal("冲突选择和质量统计不一致", choice)
+		}
+	}
+}

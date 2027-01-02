@@ -17,6 +17,7 @@ import pyarrow.parquet as pq
 from filelock import FileLock
 
 from .dataset import Dataset
+from .language import read_tasks
 from .windows import Windows
 
 LIMIT = 128 << 20
@@ -193,8 +194,14 @@ class RemoteRecording:
         self.fps = self.info["fps"]
         self.cameras = sorted(entry["videos"])
         with client.open_part(alias, entry["tasks"]) as file:
-            pairs = pq.ParquetFile(file).read().to_pylist()
-        self.tasks = {p["task_index"]: p["__index_level_0__"] for p in pairs}
+            self.tasks = read_tasks(
+                pq.ParquetFile(file).read(), self.info["total_tasks"]
+            )
+        self.scores = entry.get("scores", {})
+
+    def open_score(self, name):
+        """评分与轨迹共用已授权的分片缓存。"""
+        return self.client.open_part(self.alias, self.scores[name])
 
     def add(self, entry):
         """还原物理来源内的局部时间和编号，保留工作流覆盖的标注。"""

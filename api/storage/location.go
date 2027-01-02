@@ -70,5 +70,5 @@ func (l Location) Original() Location {
 
 // CapturePrefix 只使用服务端签发的录制编号，隔离不同设备的云端对象。
 func CapturePrefix(recordingID string) string {
-	return "managed/captures/" + recordingID + "/"
+	return RecordPrefix + "captures/" + recordingID + "/"
 }

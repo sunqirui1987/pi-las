@@ -112,7 +112,12 @@ func (s *Service) buildFiles(ctx context.Context, row entity.Capture, parts []en
 		}
 		channels = append(channels, channel)
 	}
-	bodies, err := lerobot.Build(ctx, begin.Device, begin.Task, channels)
+	robot := begin.RobotType
+	// 单独声明型号时按型号分组，未单独声明的设备以现场提供的设备标识隔离。
+	if robot == "" {
+		robot = begin.Device
+	}
+	bodies, err := lerobot.Build(ctx, robot, begin.Task, channels)
 	if err != nil {
 		return nil, err
 	}
@@ -129,23 +134,24 @@ func (s *Service) buildFiles(ctx context.Context, row entity.Capture, parts []en
 	}
 	// 补传改变清单时不得覆盖先前已写的部分文件，同一清单仍复用已核验的对象。
 	prefix := storage.CapturePrefix(row.ID) + revision + "/lerobot/"
-	var files []entity.CaptureFile
 	total := 0
-	for _, path := range slices.Sorted(maps.Keys(bodies)) {
-		body := bodies[path]
+	for _, body := range bodies {
 		total += len(body)
 		if total > 256<<20 {
 			return nil, domain.Problem("DATASET_LIMIT", "streams", "生成的数据集超过 256 MiB")
 		}
-		ref, err := cloudfile.Write(ctx, s.cloud, row.WorkspaceID, root, prefix+path, body)
-		if err != nil {
-			return nil, err
-		}
+	}
+	refs, err := cloudfile.WriteRecording(ctx, s.cloud, row.WorkspaceID, root, storage.Location{}, prefix, bodies)
+	if err != nil {
+		return nil, err
+	}
+	var files []entity.CaptureFile
+	for _, path := range slices.Sorted(maps.Keys(refs)) {
 		files = append(files, entity.CaptureFile{
 			WorkspaceID: row.WorkspaceID,
 			RecordingID: row.ID,
 			Path:        path,
-			CloudFile:   ref,
+			CloudFile:   refs[path],
 		})
 	}
 	return files, nil

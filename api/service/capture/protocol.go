@@ -9,28 +9,19 @@ import (
 	"io"
 	"math"
 	"regexp"
-	"slices"
+
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
+	"github.com/sunqirui1987/pi-las/api/service/internal/lerobot"
 )
 
 const maxParts = 4096
 
 var identifier = regexp.MustCompile("^[a-zA-Z0-9_-]{1,80}$")
-
-// actionTypes 只允许已知数值布局作为控制指令，不能把图像或不透明消息标为动作。
-var actionTypes = []string{
-	"sensor_msgs/msg/JointState",
-	"geometry_msgs/msg/Twist",
-	"geometry_msgs/msg/PoseStamped",
-	"geometry_msgs/msg/WrenchStamped",
-	"std_msgs/msg/Float32",
-	"std_msgs/msg/Float64",
-}
 
 var rosType = regexp.MustCompile("^[a-zA-Z][a-zA-Z0-9_]*/msg/[a-zA-Z][a-zA-Z0-9_]*$")
 var rosTopic = regexp.MustCompile("^(/[a-zA-Z_][a-zA-Z0-9_]*)+$")
@@ -62,6 +53,7 @@ type Stream struct {
 
 // Begin 首次写入后固定任务、时间基准和通道。
 type Begin struct {
+	RobotType  string     `json:"robot_type,omitempty"`
 	Device     string     `json:"device,omitempty"`
 	RecordedAt *time.Time `json:"recorded_at,omitempty"`
 	Header
@@ -114,7 +106,7 @@ func (stream Stream) valid() bool {
 		return false
 	}
 	if stream.Encoding == "cdr" {
-		if stream.Kind == "action" && !slices.Contains(actionTypes, stream.MessageType) {
+		if stream.Kind == "action" && !lerobot.IsControlMessage(stream.MessageType) {
 			return false
 		}
 		return len(stream.Fields) == 0 && len(stream.Topic) <= 255 && rosTopic.MatchString(stream.Topic) && len(stream.MessageType) <= 200 && rosType.MatchString(stream.MessageType)
@@ -134,6 +126,9 @@ func (stream Stream) valid() bool {
 
 // validate 拒绝含糊的任务或重复的通道标识。
 func (b Begin) validate() error {
+	if b.RobotType != "" && !validText(b.RobotType, 100) {
+		return invalid("robot_type", "请检查机器人型号")
+	}
 	if b.Device != "" && !validText(b.Device, 100) {
 		return invalid("device", "请检查采集设备名称")
 	}

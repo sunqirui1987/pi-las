@@ -23,6 +23,8 @@ type Annotation struct {
 
 // Labels 用于写回同一行的动作轨道及全部输出字段。
 type Labels struct {
+	FPS         float64
+	Length      int64
 	Actions     []ActionSegment
 	Annotations []Annotation
 }
@@ -55,7 +57,7 @@ func readAnnotations(columns parquetColumns, row parquet.Row) ([]Annotation, err
 
 // AnnotatedIndex 保留原始列类型及嵌套层级，按新模式重排叶列。只允许替换平台拥有的两列。
 func AnnotatedIndex(ctx context.Context, body []byte, labels map[int64]Labels) ([]byte, error) {
-	file, err := parquet.OpenFile(bytes.NewReader(body), int64(len(body)))
+	file, err := openTable(body)
 	if err != nil {
 		return nil, invalidDataset("无法读取待导出的分片")
 	}
@@ -126,4 +128,26 @@ func AnnotatedIndex(ctx context.Context, body []byte, labels map[int64]Labels) (
 		return nil, invalidDataset("导出分片无效或超过大小限制")
 	}
 	return buf.Bytes(), nil
+}
+
+// AnnotatedInfo 只新增持续语言声明，原始工具、视频和扩展特征原样保留。
+func AnnotatedInfo(body []byte, labels map[int64]Labels) ([]byte, error) {
+	if !HasSubtasks(labels) {
+		return body, nil
+	}
+	var info map[string]json.RawMessage
+	var features map[string]json.RawMessage
+	if json.Unmarshal(body, &info) != nil || json.Unmarshal(info["features"], &features) != nil || features == nil {
+		return nil, invalidDataset("无法更新特征声明")
+	}
+	if _, ok := features[persistentKey]; ok {
+		return body, nil
+	}
+	features[persistentKey] = json.RawMessage(`{"dtype":"language","shape":[1],"names":null}`)
+	encoded, err := json.Marshal(features)
+	if err != nil {
+		return nil, err
+	}
+	info["features"] = encoded
+	return json.Marshal(info)
 }

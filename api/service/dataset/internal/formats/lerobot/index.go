@@ -27,14 +27,16 @@ const (
 )
 
 var episodeFile = regexp.MustCompile("^meta/episodes/chunk-[0-9]{3,9}/file-[0-9]{3,9}[.]parquet$")
+var scoreFile = regexp.MustCompile("^scores/([A-Za-z0-9_.-]+)[.]parquet$")
 var cameraKey = regexp.MustCompile("^[A-Za-z0-9_.-]{1,128}$")
 
 // CameraSegment 描述共享 MP4 内的左闭右开区间，单位为秒；对象引用不对外序列化。
 type CameraSegment struct {
-	Key    string         `json:"camera_key"`
-	From   float64        `json:"from_seconds"`
-	To     float64        `json:"to_seconds"`
-	Object storage.Object `json:"-"`
+	DepthUnit string         `json:"depth_unit,omitempty"`
+	Key       string         `json:"camera_key"`
+	From      float64        `json:"from_seconds"`
+	To        float64        `json:"to_seconds"`
+	Object    storage.Object `json:"-"`
 }
 
 // Episode 是可公开的索引摘要，不含对象地址和轨迹正文。
@@ -50,6 +52,11 @@ type Episode struct {
 
 // feature 只读取解析向量维度和视频键所需字段。
 type feature struct {
+	Info struct {
+		Depth  bool   `json:"is_depth_map"`
+		Unit   string `json:"depth_unit"`
+		Format string `json:"video.pix_fmt"`
+	} `json:"info"`
 	Units []string        `json:"pi_las_units"`
 	Names json.RawMessage `json:"names"`
 	Type  string          `json:"dtype"`
@@ -80,6 +87,7 @@ type Record struct {
 	Annotations []Annotation
 	Episode     Episode
 	Objects     []storage.Object
+	Scores      []storage.Object
 	frameStart  int64
 }
 
@@ -98,16 +106,27 @@ type ObjectReader interface {
 func Scan(ctx context.Context, reader ObjectReader, workspaceID string, location storage.Location, objects []storage.Object) ([]Record, error) {
 	byKey := make(map[string]storage.Object, len(objects))
 	var indexes []storage.Object
+	var scores []storage.Object
 	for _, object := range objects {
 		relative, ok := strings.CutPrefix(object.Key, location.Prefix)
 		if !ok {
 			return nil, invalidDataset("目录列举包含越界对象")
+		}
+		if _, duplicate := byKey[object.Key]; duplicate {
+			return nil, invalidDataset("录制包含重复文件")
+		}
+		if strings.HasPrefix(relative, "scores/") && !strings.HasSuffix(relative, "/") {
+			if !scoreFile.MatchString(relative) || object.Size <= 0 || object.Size > MaxVideoBytes || len(scores) >= 64 {
+				return nil, invalidDataset("评分名称、数量或大小无效")
+			}
+			scores = append(scores, object)
 		}
 		byKey[object.Key] = object
 		if episodeFile.MatchString(relative) {
 			indexes = append(indexes, object)
 		}
 	}
+	slices.SortFunc(scores, func(a, b storage.Object) int { return strings.Compare(a.Key, b.Key) })
 	infoObject := byKey[location.Prefix+"meta/info.json"]
 	taskObject := byKey[location.Prefix+"meta/tasks.parquet"]
 	if infoObject.Size <= 0 || taskObject.Size <= 0 {
@@ -139,6 +158,8 @@ func Scan(ctx context.Context, reader ObjectReader, workspaceID string, location
 			if stats, ok := byKey[location.Prefix+"meta/stats.json"]; ok {
 				member.Objects = append(member.Objects, stats)
 			}
+			member.Scores = scores
+			member.Objects = append(member.Objects, scores...)
 			members = append(members, member)
 			return nil
 		})
@@ -155,7 +176,18 @@ func Scan(ctx context.Context, reader ObjectReader, workspaceID string, location
 	if len(members) > 0 && len(info.Robot) <= 120 && !strings.ContainsAny(info.Robot, "\r\n\x00") {
 		members[0].Robot = strings.TrimSpace(info.Robot)
 	}
-	return members, validateFrameRanges(members, *info.Frames)
+	if err := validateFrameRanges(members, *info.Frames); err != nil {
+		return nil, err
+	}
+	if lang, ok := info.Features[persistentKey]; ok {
+		if lang.Type != "language" {
+			return nil, invalidDataset("持续语言列声明无效")
+		}
+		if err := readLanguage(ctx, reader, workspaceID, location, members); err != nil {
+			return nil, err
+		}
+	}
+	return members, nil
 }
 
 // parseInfo 只允许 SDK 生成的相对路径模板，避免不可信模板参与路径拼接。
@@ -177,6 +209,9 @@ func parseInfo(body []byte) (datasetInfo, []string, error) {
 		}
 		if !ValidCameraKey(key) {
 			return info, nil, invalidDataset("相机键不是合法路径段")
+		}
+		if feature.Info.Depth && (len(feature.Shape) != 3 || feature.Shape[2] != 1 || feature.Info.Unit != "mm" && feature.Info.Unit != "m" || feature.Info.Format != "gray12le") {
+			return info, nil, invalidDataset("深度视频须提供单通道 gray12le 和物理单位")
 		}
 		cameras = append(cameras, key)
 	}
@@ -220,12 +255,28 @@ func validateTasks(ctx context.Context, reader ObjectReader, workspaceID string,
 		return err
 	}
 	seen := make(map[int64]bool, count)
+	texts := make(map[string]bool, count)
 	err = visitParquet(ctx, body, count, func(columns parquetColumns, row parquet.Row) error {
 		index := columns.integer(row, "task_index")
-		text := columns.values(row, "__index_level_0__")
+		// pandas 的命名与匿名文本索引只能出现一个。
+		_, named := columns["task"]
+		_, anonymous := columns["__index_level_0__"]
+		if named == anonymous {
+			return invalidDataset("任务文本索引缺失或存在歧义")
+		}
+		name := "task"
+		if anonymous {
+			name = "__index_level_0__"
+		}
+		text := columns.values(row, name)
 		if index < 0 || index >= count || seen[index] || len(text) != 1 || text[0].Kind() != parquet.ByteArray || strings.TrimSpace(string(text[0].ByteArray())) == "" {
 			return invalidDataset("任务索引或任务文本无效")
 		}
+		instruction := string(text[0].ByteArray())
+		if texts[instruction] {
+			return invalidDataset("同一任务文本不能对应多个任务编号")
+		}
+		texts[instruction] = true
 		seen[index] = true
 		return nil
 	})
@@ -271,7 +322,11 @@ func episodeFromRow(columns parquetColumns, row parquet.Row, info datasetInfo, c
 			return Record{}, invalidDataset("Episode 引用的相机视频缺失或时间范围无效")
 		}
 		objects = append(objects, video)
-		episode.Cameras = append(episode.Cameras, CameraSegment{Key: key, From: from, To: to, Object: video})
+		cam := CameraSegment{Key: key, From: from, To: to, Object: video}
+		if feature := info.Features[key]; feature.Info.Depth {
+			cam.DepthUnit = feature.Info.Unit
+		}
+		episode.Cameras = append(episode.Cameras, cam)
 	}
 	annotations, err := readAnnotations(columns, row)
 	if err != nil {

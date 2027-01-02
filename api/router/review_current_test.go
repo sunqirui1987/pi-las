@@ -54,6 +54,19 @@ func TestReviewCurrentDataset(t *testing.T) {
 		return testDatasetJSON(t, dataset.Review{Base: &base, Changes: []dataset.Correction{change}})
 	}
 	original := publish("original")
+	repeated := publish("repeated")
+	if repeated == original || len(bucket.files) != 1 {
+		t.Fatal("同一选集应独立授权且只保存一份云清单")
+	}
+	for key, data := range bucket.files {
+		if !strings.HasPrefix(key, "output/train/") || !strings.HasSuffix(key, "/manifest.json") {
+			t.Fatal("重复发布写出了训练清单之外的对象")
+		}
+		bucket.files[key] = make([]byte, len(data))
+		read(repeated, 409)
+		bucket.files[key] = data
+	}
+	read(original, 200)
 	first := body(raw.ResultRevision, "碰到盒子")
 	for range 2 {
 		response := call(routes, "POST", endpoint, consoleToken, consoleOrigin, "initial", first)
@@ -83,6 +96,9 @@ func TestReviewCurrentDataset(t *testing.T) {
 	}
 	checked := false
 	for key, data := range bucket.files {
+		if !strings.HasPrefix(key, "output/workflow/") && !strings.HasPrefix(key, "output/train/") || !strings.HasSuffix(key, "/manifest.json") {
+			t.Fatal("校对或发布产生了额外的录制副本")
+		}
 		if strings.HasSuffix(key, "/"+current.ResultRevision+"/manifest.json") {
 			checked = true
 			bucket.files[key] = make([]byte, len(data))

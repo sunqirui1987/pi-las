@@ -109,6 +109,7 @@ export type WorkflowAnnotation = {
 /** 列表与视频共用样本修订，防止换绑后播放旧索引指向的录像。 */
 export type PreviewSample = {
   primary_action?: string;
+  timeline_cleared?: boolean;
   origin?: { dataset_id: string; source_key: string; episode: number };
   sample_id: string;
   input_revision: string;

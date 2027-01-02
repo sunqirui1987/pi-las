@@ -26,7 +26,7 @@ import (
 // main 只接受管理容器挂载的配置和标准输入，禁止从命令行参数传入账号凭证。
 func main() {
 	if len(os.Args) != 1 {
-		fmt.Fprintln(os.Stderr, "请从部署终端执行 pi-las admin")
+		fmt.Fprintln(os.Stderr, "请从部署终端执行 pi-las passwd")
 		os.Exit(2)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

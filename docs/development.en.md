@@ -13,22 +13,14 @@ export GOPROXY='https://goproxy.cn|https://mirrors.aliyun.com/goproxy'
 export GOSUMDB='sum.golang.org https://goproxy.cn/sumdb/sum.golang.org'
 ```
 
-For the first setup, run the following command from the repository root. It copies only missing configuration files and preserves existing credentials.
+Install uv and fill out `.env` at the repository root using [the example](../.env.example). If the file is absent, the first invocation creates a private template and stops for the database and administrator passwords.
 
 ```sh
-make config
-```
-
-Set the same password in `POSTGRES_PASSWORD` in `postgres.yaml` and in `database_url` in `config.yaml`. Fill in `admin.email`, `admin.name`, and `admin.password` in `config.yaml` to create the first administrator during first deployment. Keep local configuration and state out of version control.
-
-```sh
-make pg
-make migrate
-make ui-install
+make env
 make run
 ```
 
-On subsequent starts, ensure PostgreSQL is running and use `make run` or `make ui`. After the first sign-in you can remove the entire `admin` section from the local configuration.
+`make env` writes private YAML files, retains ROS and queue settings, starts the development database if the local port refuses connections, runs migrations and installs missing Next.js dependencies. It creates the first administrator only on initial setup and verifies the supplied administrator before synchronizing platform settings. It never changes existing passwords. Restart the gateway after changing startup settings.
 
 Open the [development console](http://127.0.0.1:3000/login) or [localhost](http://localhost:3000/login) on the same port. Sign in again when switching hosts. `make run` checks required tables and operator IDs without writing to the database. Extra tables do not block startup.
 
@@ -36,21 +28,19 @@ Run `make migrate` on the existing database to apply [declared upgrades](../api/
 
 Operators, workflows, and subtasks share a PostgreSQL queue. The development configuration starts eight workers per gateway by default. Set `task_queue.concurrency` to a value from 1 to 64 and restart the gateway to change it.
 
-### Sample data and deployment commands
+### Platform settings and recordings
 
-Run `make test_data` at the repository root to download and verify the public samples in `test_data/` using Python 3. This command only downloads files.
+Use `make run` for the development gateway and `pi-las start` for an [installed instance](../deploy/README.md#命令行管理). Use `make env` or `pi-las env` to import [the supported fields](development.md#从-env-同步平台配置) from the local `.env`. The local command works before the gateway starts. Both commands verify the administrator without replacing a browser session. Installed instances keep their own database and network settings. Existing connections with matching settings are skipped. Each save is independent. Correct failures and run the command again. The gateway never loads credentials from the shell environment.
 
-After starting the local gateway and configuring recording storage, run `make load-test-data` and sign in at the prompt. It uses `configs/config.yaml`, uploads missing recordings, registers 8 datasets, installs 11 embedded workflows and lists their inputs. Repeated imports reuse matching records. Run the same gateway version as the importer. Confirm external model and LAS calls separately in the console. See the [input and connection requirements](../deploy/README.md#公开测试数据).
-
-On a Linux AMD64 server, `bash install.sh` installs the published Docker images and CLI. Use `pi-las info` to check the deployment directory and login URL, then `pi-las test_data` to upload recordings to that instance’s configured bucket. You can [update the CLI](../deploy/README.md#命令行管理) on an existing instance. The CLI does not control processes started by `make run`.
+With Python 3 and uv, run `make testdata` or `pi-las testdata` to download and verify all SO-101 recordings, decode both cameras, and build `data/testdata/index.json`. The four clips overlap the 32 full episodes. This step does not upload any data. Run `make demo` or `pi-las demo` to verify those same files and execute the full pipeline.
 
 ### Live pipeline verification
 
-Start the development gateway with `make run` on port 3000. Configure Qiniu recording storage, one active result root, the video model, LAS and the Docker ROS 2 runtime. Enable Docker host networking and have the `ros:jazzy-ros-core` image available locally. Run `make verify-e2e` in another interactive terminal. The default uses uv and Python 3.12. To use an existing environment with the [required packages](../scripts/e2e/requirements.txt), set `E2E_PYTHON=/path/to/python`.
+Start the development gateway with `make run` on port 3000. Configure Qiniu recording storage, one active result root, the video model, LAS and the Docker ROS 2 runtime. Enable Docker host networking and have the `ros:jazzy-ros-core` image available locally. Run `make demo` in another interactive terminal. The default uses uv and Python 3.12. To use an existing environment with the [required packages](../scripts/e2e/requirements.txt), set `E2E_PYTHON=/path/to/python`.
 
-Enter `E2E` to permit workspace writes. Authenticate with the sample importer, then sign in as an administrator. The console login replaces that account’s browser session. Signing in again during the run invalidates the verification session. The command imports eight datasets and replays two real recordings over the device API and ROS 2 DDS without moving hardware. After preflight, enter `RUN` to authorize the 11 sample workflows and an additional merge of both recordings. This may incur charges for up to ten video model submissions and four LAS jobs. Cancelling at this point leaves imported data and recordings in place. The gateway receives all eligible sample runs before polling starts. The capture merge (number 0) waits for workflow 9, which shares its definition. One failure leaves the other jobs running but blocks publication.
+Authenticate with the sample importer, then sign in as an administrator. The console login replaces that account’s browser session. Signing in again during the run invalidates the verification session. The command imports eight datasets and replays two real recordings over the device API and ROS 2 DDS without moving hardware. It reports the expected submission counts after preflight and submits eligible sample workflows before polling. The run may incur charges for up to ten video model submissions and four LAS jobs. The capture merge (number 0) waits for workflow 9, which shares its definition. One failure leaves the other jobs running but blocks publication.
 
-The SDK reads three new releases covering capture, subtasks and all 32 full episodes. The command checks language inputs for π0.7 and LingBot, then validates one CPU optimizer step and held-out loss with randomly initialized LeRobot ACT on each of the capture and subtask exports. ACT does not use the language input. This check does not evaluate VLA fine-tuning.
+The SDK reads three new releases covering capture, subtasks and all 32 full episodes. The command checks language inputs for π0.7 and LingBot, then trains a randomly initialized LeRobot ACT on CPU for one pass over each compatible group in all three exports. It checks parameter updates, independent validation loss, and complete action coverage, including the 11,938 frames in the full recordings. ACT does not use the language input. This check does not evaluate VLA fine-tuning.
 
 Only a complete pass returns zero. Check `data/e2e/<run>/report.jsonl` before restarting. A new run creates new records and may incur new charges. The command attempts to revoke its temporary key and remove temporary exports on exit. If interrupted, check for a leftover key named after the run directory with the suffix `-capture` or `-training`. Retained releases need another key for later access. Use `make test-e2e` for offline tests of the verifier. Neither target runs in regular CI checks.
 

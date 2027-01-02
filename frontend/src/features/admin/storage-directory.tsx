@@ -50,7 +50,7 @@ export function StorageDirectory() {
     <div className="admin-workspace">
       <PageHeading
         title="存储管理"
-        description="录制来源用于读取原件。设备采集和自动转换需要启用一个可读写的七牛结果目录。"
+        description="录制来源只读。请启用一个可读写的七牛结果根，系统在根下创建 input/raw/、input/record/、output/workflow/ 和 output/train/，工作流与训练共用原视频。"
         action={<Link href="/datasets">前往数据集</Link>}
       />
       <ResourceFeedback {...settings} />

@@ -71,3 +71,15 @@ test("只有动作时说明如何补充子任务，含指令时展示该段的�
   assert.match(withTask, /1 段 · 1 段有子任务/);
   assert.match(withTask, /子任务指令 · 移到瓶口上方/);
 });
+
+/** 持续语言只在下一条指令生效时切换，观察片段的终点不会清空它。 */
+test("跨过动作空档仍沿用上一条子任务", () => {
+  const segments = [
+    { ...actions[0], subtask: "拿起瓶子" },
+    { ...actions[2], subtask: "放下瓶子" },
+  ];
+  const gap = timeline(4, segments);
+  assert.match(gap, /此处无片段/);
+  assert.match(gap, /子任务指令 · 拿起瓶子/);
+  assert.match(timeline(5, segments), /子任务指令 · 放下瓶子/);
+});
