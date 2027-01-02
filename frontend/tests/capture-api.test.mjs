@@ -455,34 +455,34 @@ test("设备 API 生成 LeRobot，详情展示状态、动作和统一帧时钟"
     name: /帧数据/,
     expanded: false,
   });
-  assert.deepEqual(reads, []);
-  fireEvent.click(frames);
   await screen.findByText("force.sensor");
-  screen.getByText("2");
+  screen.getByText("2.0");
   screen.getByText("4 帧");
   assert.equal(screen.queryByLabelText("搜索本页样本"), null);
   assert.equal(screen.queryByText("此 Episode 暂无动作标注。"), null);
   screen.getByText("夹爪 01");
   assert.equal(screen.queryByText("30.7 秒"), null);
   screen.getByRole("button", { name: "下载 LeRobot" });
-  fireEvent.click(screen.getByRole("button", { name: "下一帧" }));
-  await screen.findByText("3");
-  fireEvent.click(screen.getByText("force.pressure"));
+  assert.equal(document.querySelectorAll(".trajectory-row").length, 3);
   screen.getByRole("img", { name: "force.pressure 变化曲线" });
-  await click("action");
-  screen.getByText("12");
+  screen.getByRole("img", { name: "grip.target 变化曲线" });
+  assert.equal(document.querySelector(".frame-details"), null);
+  fireEvent.click(screen.getByRole("button", { name: "下一帧" }));
+  await screen.findByText("3.0");
+  screen.getByText("12.0");
+  fireEvent.click(frames);
   assert.deepEqual(reads, [0]);
   fireEvent.change(screen.getByLabelText("录制时间位置"), {
     target: { value: "1.5" },
   });
-  await screen.findByText("14");
+  await screen.findByText("14.0");
   screen.getByText("第 4 帧 / 共 4 帧");
   screen.getByText("1.500 s");
   assert.deepEqual(reads, [0, 2]);
   await click("播放");
   await screen.findByRole("button", { name: "播放" });
   fireEvent.click(screen.getByRole("button", { name: "上一帧" }));
-  await screen.findByText("13");
+  await screen.findByText("13.0");
   await click("存储与读取");
   screen.getByText("30.7 秒");
   screen.getByText("网关托管 · LeRobot");

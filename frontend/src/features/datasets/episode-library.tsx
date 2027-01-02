@@ -1,11 +1,19 @@
 /** 样本库只筛选已读取的本页，选中样本由外层持有。 */
-import { ChevronLeft, ChevronRight, ListVideo } from "lucide-react";
+import { useMemo } from "react";
+import {
+  Activity,
+  Camera,
+  ChevronLeft,
+  ChevronRight,
+  ListVideo,
+} from "lucide-react";
 import type { DatasetPreview } from "../../adapters/datasets/datasets";
 import { SearchField } from "../../components/collection-panel";
-import { clock } from "./episode-time";
+import { useEpisodeThumbnails } from "./use-episode-thumbnails";
 
 /** 样本库只发出选择、搜索和翻页意图。 */
 type EpisodeLibraryProps = {
+  id: string;
   preview: DatasetPreview;
   selectedID: string;
   query: string;
@@ -17,8 +25,9 @@ type EpisodeLibraryProps = {
   onPage: (page: number) => void;
 };
 
-/** 显示录制时长、机位数和步骤数，搜索时保留正在查看的样本。 */
+/** 显示缩略图、录制时长和帧数，搜索时保留正在查看的样本。 */
 export function EpisodeLibrary({
+  id,
   preview,
   selectedID,
   query,
@@ -27,12 +36,22 @@ export function EpisodeLibrary({
   onPage,
 }: EpisodeLibraryProps) {
   const keyword = query.trim().toLowerCase();
-  const samples = preview.samples.filter(({ episode, sample_id }) =>
-    [
-      "Episode " + episode.episode_index,
-      sample_id,
-      ...(episode.tasks ?? []),
-    ].some((value) => value.toLowerCase().includes(keyword)),
+  const samples = useMemo(
+    () =>
+      preview.samples.filter(({ episode, sample_id }) =>
+        [
+          "Episode " + episode.episode_index,
+          sample_id,
+          ...(episode.tasks ?? []),
+        ].some((value) => value.toLowerCase().includes(keyword)),
+      ),
+    [preview.samples, keyword],
+  );
+  const list = useEpisodeThumbnails(id, samples);
+  const commonTask = preview.samples.every(
+    ({ episode }) =>
+      episode.tasks?.join("；") ===
+      preview.samples[0].episode.tasks?.join("；"),
   );
   const pageCount = Math.max(1, Math.ceil(preview.total / preview.page_size));
   return (
@@ -55,29 +74,43 @@ export function EpisodeLibrary({
         )}
       </div>
       {samples.length ? (
-        <ul>
-          {samples.map((sample) => {
+        <ul ref={list} data-common-task={commonTask}>
+          {samples.map((sample, index) => {
             const { episode, annotations } = sample;
+            const task = episode.tasks?.join("；");
             return (
-              <li key={sample.sample_id}>
+              <li
+                key={JSON.stringify([
+                  id,
+                  sample.sample_id,
+                  sample.input_revision,
+                ])}
+              >
                 <button
                   type="button"
                   className="episode-select"
+                  title={task}
                   aria-current={
                     sample.sample_id === selectedID ? "true" : undefined
                   }
                   onClick={() => onSelect(sample.sample_id)}
                 >
-                  <strong>Episode {episode.episode_index}</strong>
-                  {!!episode.tasks?.length && (
-                    <span className="dataset-sample-task">
-                      {episode.tasks.join("；")}
-                    </span>
-                  )}
-                  <span>
-                    {clock(episode.length / episode.fps)} ·{" "}
-                    {episode.cameras.length} 机位
+                  <span className="episode-thumbnail" aria-hidden>
+                    {episode.cameras.length ? (
+                      <>
+                        <Camera size={17} />
+                        <canvas width={160} height={96} data-index={index} />
+                      </>
+                    ) : (
+                      <Activity size={17} />
+                    )}
                   </span>
+                  <strong>Episode {episode.episode_index}</strong>
+                  <span className="episode-duration">
+                    {(episode.length / episode.fps).toFixed(1)} 秒 ·{" "}
+                    {episode.length} 帧
+                  </span>
+                  {task && <span className="dataset-sample-task">{task}</span>}
                 </button>
                 {!!annotations?.length && (
                   <button

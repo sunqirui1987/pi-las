@@ -318,6 +318,7 @@ export function DatasetBrowser({
         >
           {!singleCapture && (
             <EpisodeLibrary
+              id={id}
               preview={preview}
               selectedID={sample.sample_id}
               query={query}

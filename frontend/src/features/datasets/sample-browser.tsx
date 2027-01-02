@@ -29,6 +29,7 @@ export function SampleBrowser({ id }: { id: string }) {
       {data && sample && (
         <div className="dataset-browser-layout">
           <EpisodeLibrary
+            id={id}
             preview={data}
             selectedID={sample.sample_id}
             query={query}

@@ -1424,3 +1424,127 @@ test("按原始帧读取任务、接触、事件与评分，观察结束后指�
   assert.doesNotMatch(fields.textContent, /帧事件|评分|annotation.contact/);
   assert.match(fields.textContent, /生效子任务靠近盒盖/);
 });
+
+test("关节按轴名对齐状态与动作，共用范围和帧游标，异单位与扩展字段独立显示", async (t) => {
+  const episode = {
+    ...sample.episode,
+    cameras: [],
+    length: 3,
+    fps: 2,
+    trajectory_window: 3,
+  };
+  mount(
+    t,
+    h(DatasetDetail, { id: "record" }),
+    {
+      ...resultRoutes,
+      [preview]: {
+        page: 1,
+        page_size: 20,
+        total: 1,
+        samples: [{ ...sample, episode }],
+      },
+      [preview + "/trajectory"]: {
+        start: 0,
+        timestamps: [0, 0.5, 1],
+        features: [
+          {
+            key: "observation.state",
+            names: ["pan", "lift", "wrist"],
+            units: ["deg", "deg", "deg"],
+            values: [
+              [0, 5.23456, 10],
+              [2, 2, 2],
+              [4, 5, 6],
+            ],
+          },
+          {
+            key: "action",
+            names: ["lift", "pan", "wrist"],
+            units: ["deg", "deg", "rad"],
+            values: [
+              [2, 2, 2],
+              [10, 15, 20],
+              [0, 0, 0],
+            ],
+          },
+          {
+            key: "observation.cdr.force",
+            names: ["size"],
+            values: [[3, 1, 2]],
+          },
+        ],
+      },
+    },
+    "/datasets/record",
+  );
+  await screen.findByText("pan");
+  const rows = document.querySelectorAll(".trajectory-row");
+  assert.equal(rows.length, 5);
+  const pan = rows[0];
+  assert.equal(pan.querySelector("small").textContent.trim(), "0.0 – 20.0 deg");
+  const [state, action] = pan.querySelectorAll("polyline");
+  assert.equal(state.getAttribute("stroke-dasharray"), null);
+  assert.ok(action.getAttribute("stroke-dasharray"));
+  assert.match(state.getAttribute("points"), /600.00,50.00$/);
+  assert.match(action.getAttribute("points"), /^0.00,50.00/);
+  assert.doesNotMatch(rows[1].innerHTML, /NaN|Infinity/);
+  assert.equal(rows[2].querySelectorAll("polyline").length, 1);
+  screen.getByText("observation.cdr.force · size");
+  await click("下一帧");
+  assert.equal(pan.querySelector(".trajectory-values").textContent, "5.215.0");
+  assert.match(pan.querySelector(".trajectory-values span").title, /5\.23456/);
+  for (const cursor of document.querySelectorAll(".trajectory-plot span")) {
+    assert.equal(cursor.style.left, "50%");
+  }
+  assert.equal(element(".episode-duration").textContent, "1.5 秒 · 3 帧");
+  assert.equal(document.querySelector(".episode-thumbnail canvas"), null);
+});
+
+test("单帧示范中重名轴保持独立，超过 16 行可以翻组", async (t) => {
+  const episode = {
+    ...sample.episode,
+    cameras: [],
+    length: 1,
+    trajectory_window: 1,
+  };
+  const names = [
+    "joint",
+    "joint",
+    ...Array.from({ length: 14 }, (_, i) => "sensor." + i),
+  ];
+  mount(
+    t,
+    h(DatasetDetail, { id: "record" }),
+    {
+      ...resultRoutes,
+      [preview]: {
+        page: 1,
+        page_size: 20,
+        total: 1,
+        samples: [{ ...sample, episode }],
+      },
+      [preview + "/trajectory"]: {
+        start: 0,
+        timestamps: [0],
+        features: [
+          { key: "observation.state", names, values: names.map((_, i) => [i]) },
+          { key: "action", names: ["joint"], values: [[42]] },
+        ],
+      },
+    },
+    "/datasets/record",
+  );
+  await screen.findByText("1–16 / 17");
+  assert.equal(document.querySelectorAll(".trajectory-row").length, 16);
+  assert.equal(element(".trajectory-plot span").style.left, "50%");
+  assert.equal(
+    element(".trajectory-plot polyline").getAttribute("points"),
+    "0.00,50.00 600.00,50.00",
+  );
+  await click("下一组");
+  screen.getByText("42.0");
+  assert.equal(element(".trajectory-plot polyline").dataset.feature, "action");
+  await click("上一组");
+  screen.getByText("sensor.13");
+});

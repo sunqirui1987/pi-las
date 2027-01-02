@@ -159,7 +159,7 @@
 .dataset-no-samples {
   display: grid;
   gap: 0.5rem;
-  padding: 0 0.2rem 0.6rem;
+  padding: 0 0.7rem 0.75rem 0;
 }
 
 .dataset-library-heading .search-field input {
@@ -173,9 +173,8 @@
   list-style: none;
   max-height: 10rem;
   overflow: auto;
-  padding: 0.2rem;
+  padding: 0;
   margin: 0;
-  gap: 0.2rem;
 }
 
 .dataset-episodes li {
@@ -183,12 +182,11 @@
   min-width: 0;
 }
 .dataset-episodes li:has(.episode-steps) strong {
-  padding-inline-end: 4.35rem;
-  min-height: 1.45rem;
+  padding-inline-end: 3.85rem;
 }
 .dataset-episodes .episode-steps {
   position: absolute;
-  top: 0.39rem;
+  top: 0.48rem;
   right: 0.48rem;
   display: inline-flex;
   align-items: center;
@@ -196,8 +194,8 @@
   font-size: 0.77rem;
   font-weight: 500;
   color: var(--accent);
-  min-height: 1.7rem;
-  padding: 0.16rem 0.46rem;
+  min-height: 1.45rem;
+  padding: 0.08rem 0.35rem;
   background: var(--ground);
   border: 1px solid var(--border-strong);
 }
@@ -207,24 +205,61 @@
 }
 .dataset-episodes .episode-select {
   display: grid;
-  gap: 0.2rem;
+  grid-template-columns: clamp(3.5rem, 28%, 4.75rem) minmax(0, 1fr);
+  gap: 0.12rem 0.65rem;
+  align-items: center;
+  padding: 0.65rem 0.55rem;
   width: 100%;
-  border-color: transparent;
+  border: 0;
+  border-radius: 0;
   background: transparent;
   text-align: left;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
 }
 
+.dataset-episodes li:nth-child(odd) {
+  background: color-mix(in srgb, var(--surface-raised) 48%, transparent);
+}
+.dataset-episodes .episode-select:focus-visible {
+  outline-offset: -2px;
+}
+.episode-select strong {
+  font-size: 0.91rem;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
 .dataset-episodes li span {
   color: var(--muted);
   font-size: 0.77rem;
 }
-
-.dataset-episodes .dataset-sample-task {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 1;
+.episode-thumbnail {
+  grid-row: 1 / span 2;
+  display: grid;
+  place-items: center;
+  position: relative;
+  aspect-ratio: 5 / 3;
+  border-radius: 0.3rem;
   overflow: hidden;
-  overflow-wrap: anywhere;
+  background: var(--soft);
+}
+.episode-thumbnail canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.dataset-episodes .dataset-sample-task {
+  grid-column: 1 / -1;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.dataset-episodes [data-common-task="true"] .dataset-sample-task {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
 }
 
 .dataset-episodes .episode-select:hover {
@@ -811,17 +846,16 @@
 
 @container (min-width: 38rem) {
   .dataset-browser-layout {
-    grid-template-columns: clamp(13rem, 22%, 16rem) minmax(0, 1fr);
+    grid-template-columns: clamp(15.5rem, 25%, 20rem) minmax(0, 1fr);
   }
 
   .dataset-episodes {
-    padding-right: 1rem;
     border-right: 1px solid var(--border);
     position: sticky;
     top: 1rem;
   }
   .dataset-episodes ul {
-    max-height: clamp(12rem, 55vh, 36rem);
+    max-height: clamp(14rem, calc(100dvh - 15rem), 48rem);
   }
 
   .dataset-video-grid[data-multi="true"] {
