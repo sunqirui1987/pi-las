@@ -85,6 +85,7 @@ docker compose run --rm admin
 ### 首次部署与再次启动
 
 - **首次部署**会从[网关模板](docker/config.example.yaml)生成卷内的 `/config/config.yaml`，并写入实例专用的数据库连接和控制台原点。独立的初始化容器负责建表和登记算子。
+- **语言标注开关**保存在 `gateway-config` 卷内的 `/config/config.toml`。将 `[annotation]` 下的 `generate_plan_memory` 改为 `false` 并重启 API 即可停用新的计划和记忆生成。默认值为 `true`，初始化程序只补缺失文件。升级和恢复时保留此文件。
 - **预配管理员**时，先将 [initial/config.example.yaml](docker/initial/config.example.yaml) 复制为 `deploy/docker/initial/config.yaml`（脚本部署用实例内的 `initial/config.yaml`），填好 `admin.email`、`admin.name` 和 `admin.password`。只保留这个段，确保初始化容器的 UID 10001 可以读取，限制其他用户访问。首次执行 `docker compose up -d` 后即可登录，跳过交互命令。该文件只挂载到初始化容器，首次登录后可移除。若凭证不完整，修正后重新执行启动命令。
 - **再次启动或重新部署**只执行 `docker compose up -d`。保留原项目名和卷。已有工作台跳过初始化，不再读取初始管理员资料。切换域名后使用原账号重新登录。
 - **初始化中断**可在原卷上重新启动。已完成初始化的工作台缺失配置、数据库、凭证卷或密钥时会停止，请从同一份备份恢复。
@@ -142,6 +143,8 @@ location / {
 
 暂停新任务，确认在途任务已结算、数据库在线后，执行 `pi-las upgrade`。多实例部署请在目标实例目录执行 `./bin/pi-las upgrade`。旧实例如缺少该命令，可先[刷新管理命令](#命令行管理)，也可在实例目录执行 `bash /path/to/install.sh --upgrade`。
 
+遇到 GitHub API 限流，命令会显示服务器时区的配额恢复时间。请等到该时间后再重试，原服务保持在线。
+
 升级自动创建备份。仅需备份时，在实例目录使用已核对的安装脚本执行 `bash /path/to/install.sh --backup`。
 
 **升级到工作台通用 API Key 时**，迁移移除录制和训练版本的旧 Key 关联，保留录制进度和发布清单。当前工作台任一有效 Key 均可访问这些资源。已有客户 JWT 在到期或撤销前仍可用。新 Key 默认 90 天，创建时可设置有效期。训练机使用短 Key 前请升级到 [Python SDK 0.6.1](../sdk/python/README.md)。反向代理需保留 `Authorization` 请求头。
@@ -193,6 +196,8 @@ docker compose -p pilas-restored up -d --wait
 | 工作流中止                  | 按请求、运行、任务编号关联日志。`MODEL_RESULT_UNKNOWN` 需要核实原请求，不自动重发。 |
 
 ## 镜像发布
+
+GitHub 托管运行器从 Docker Hub 拉取固定摘要的基础镜像，容器验收前单独拉取 PostgreSQL，失败时最多重试两次。源码部署与安装版仍默认从 DaoCloud 拉取相同摘要。
 
 [Docker 工作流](../.github/workflows/docker.yml) 将通过验收的 Linux AMD64 镜像发布到 `ghcr.io/<owner>/<repo>-api` 和 `ghcr.io/<owner>/<repo>-web`。推送到 `main` 后使用 `sha-<完整提交号>`，推送 `v1.2.3` 或 `v1.2.3-rc.1` 一类标签时使用同名版本。发布使用内置 `GITHUB_TOKEN`，已有同名包时需给当前仓库授予写包权限。工作流不连接部署主机。
 

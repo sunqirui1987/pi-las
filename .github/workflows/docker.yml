@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: docker.m.daocloud.io/library/postgres:16@sha256:f1c3376c26f2609ab9f29f71f824103fe2fcd8ee0346485cb6122a4f93df6f94
+        image: docker.io/library/postgres:16@sha256:f1c3376c26f2609ab9f29f71f824103fe2fcd8ee0346485cb6122a4f93df6f94
         env:
           POSTGRES_USER: pilas
           POSTGRES_DB: pilas
@@ -83,11 +83,7 @@ jobs:
 
       - name: 构建并验证本地镜像
         if: github.event_name != 'push'
-        run: |
-          docker compose build --pull api web
-          export COMPOSE_PROJECT_NAME="pilas-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          trap 'docker compose down --volumes' EXIT
-          docker compose up -d --no-build --wait --wait-timeout 180 web
+        run: bash deploy/build/check-images.sh
 
   # 独立任务只上传本次验收的报告，不执行仓库中的测试和构建脚本。
   codecov:
@@ -126,11 +122,7 @@ jobs:
         with:
           persist-credentials: false
       - name: 构建并验证待发布镜像
-        run: |
-          docker compose build --pull api web
-          export COMPOSE_PROJECT_NAME="pilas-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          trap 'docker compose down --volumes' EXIT
-          docker compose up -d --no-build --wait --wait-timeout 180 web
+        run: bash deploy/build/check-images.sh
       - name: 发布通过验收的镜像到 GHCR
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

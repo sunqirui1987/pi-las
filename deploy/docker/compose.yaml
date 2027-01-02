@@ -1,6 +1,6 @@
 # 单机部署。仅控制台对宿主回环地址开放端口。
 name: pi-las
-x-postgres: &postgres docker.m.daocloud.io/library/postgres:16@sha256:f1c3376c26f2609ab9f29f71f824103fe2fcd8ee0346485cb6122a4f93df6f94
+x-postgres: &postgres ${PILAS_BASE_REGISTRY:-docker.m.daocloud.io}/library/postgres:16@sha256:f1c3376c26f2609ab9f29f71f824103fe2fcd8ee0346485cb6122a4f93df6f94
 x-backend: &backend
   image: ${PILAS_REGISTRY:-pi-las}-api:${PILAS_TAG:-local}
   user: "10001:10001"

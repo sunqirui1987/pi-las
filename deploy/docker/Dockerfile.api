@@ -1,5 +1,6 @@
 # 网关和显式迁移命令使用同一次编译的算子清单。
-FROM docker.m.daocloud.io/library/golang:1.25-bookworm@sha256:3b4a11519ad929d1e1d261a12cff056f0c85b735253d7d861346b9c6f8b36437 AS tools
+ARG PILAS_BASE_REGISTRY=docker.m.daocloud.io
+FROM ${PILAS_BASE_REGISTRY}/library/golang:1.25-bookworm@sha256:3b4a11519ad929d1e1d261a12cff056f0c85b735253d7d861346b9c6f8b36437 AS tools
 
 # 编码器与源码并行构建，运行镜像只复制已校验的可执行文件。
 FROM tools AS media
@@ -20,7 +21,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/ ./api/cmd/server ./api/cmd/migrate ./api/cmd/recover-admin ./api/cmd/cleandata ./api/cmd/load-test-data ./api/cmd/configure
 
 # 继承 Jazzy 的环境加载入口，让非特权网关直接派生 ROS 2 接收器。
-FROM docker.m.daocloud.io/library/ros:jazzy-ros-core@sha256:885b17f20c86b1217a9d4f4caee65069828fa0141d8d64e1bb3b85fa8af61765
+FROM ${PILAS_BASE_REGISTRY}/library/ros:jazzy-ros-core@sha256:885b17f20c86b1217a9d4f4caee65069828fa0141d8d64e1bb3b85fa8af61765
 ENV HOME=/tmp PYTHONDONTWRITEBYTECODE=1 FASTDDS_BUILTIN_TRANSPORTS=UDPv4
 COPY --from=media --chmod=755 /src/.pilas/tools/bin/ffmpeg /usr/local/bin/ffmpeg
 WORKDIR /app

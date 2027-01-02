@@ -123,7 +123,28 @@ install_pilas() (
 # clean_environment 保证命令只操作当前实例的项目和端口。
 clean_environment() {
     unset COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_ENV_FILES COMPOSE_DISABLE_ENV_FILE COMPOSE_PROFILES
-    unset PILAS_REGISTRY PILAS_TAG PILAS_PORT PILAS_ORIGIN PILAS_VERSION
+    unset PILAS_BASE_REGISTRY PILAS_REGISTRY PILAS_TAG PILAS_PORT PILAS_ORIGIN PILAS_VERSION
+}
+
+# github_json 只提取配额耗尽时的恢复时间，不打印响应头或正文。
+github_json() {
+    local response reset when
+    if response=$(wget -q -S -T 20 -t 3 -O- "$1" 2>&1); then
+        printf '%s\n' "$response"
+        return
+    fi
+    reset=$(awk '
+        tolower($1) == "x-ratelimit-remaining:" { remaining = $2 }
+        tolower($1) == "x-ratelimit-reset:" { reset = $2 }
+        END { if (remaining == "0" && reset ~ /^[0-9]+$/) print reset }
+    ' <<< "$response")
+    if [[ -n $reset ]]; then
+        when=$(date -d "@$reset" '+%Y-%m-%d %H:%M:%S %Z' 2>/dev/null || date -r "$reset" '+%Y-%m-%d %H:%M:%S %Z' 2>/dev/null || echo "$reset")
+        printf 'GitHub API 请求额度已用完，请在服务器时间 %s 后重试。\n' "$when" >&2
+    else
+        echo '无法访问 GitHub API，请检查网络连接和服务状态。' >&2
+    fi
+    return 1
 }
 
 # latest_release 只接受主分支推送触发且完整成功的 Docker 发布记录。
@@ -131,7 +152,8 @@ latest_release() {
     local response url pattern
     url="https://api.github.com/repos/$repository/actions/workflows/docker.yml/runs?branch=main&event=push&status=success&per_page=1"
     pattern='"head_sha"[[:space:]]*:[[:space:]]*"([0-9a-f]{40})"'
-    if ! response=$(wget -q -T 20 -t 3 -O- "$url") || [[ ! $response =~ $pattern ]]; then
+    response=$(github_json "$url") || return 1
+    if [[ ! $response =~ $pattern ]]; then
         echo '无法确定最新发布版本，请检查 GitHub API 访问、限流和 Docker 发布状态。' >&2
         return 1
     fi
@@ -222,7 +244,8 @@ compare_release() {
     local url response pattern
     url="https://api.github.com/repos/$repository/compare/${current#sha-}...${1#sha-}?per_page=1"
     pattern='"status"[[:space:]]*:[[:space:]]*"(ahead|behind|identical|diverged)"'
-    if ! response=$(wget -q -T 20 -t 3 -O- "$url") || [[ ! $response =~ $pattern ]]; then
+    response=$(github_json "$url") || return 1
+    if [[ ! $response =~ $pattern ]]; then
         echo '无法核对版本先后，未修改实例。' >&2
         return 1
     fi
@@ -566,7 +589,7 @@ write_command() {
     {
         printf '#!/usr/bin/env bash\n# PI-LAS 实例管理命令，由安装脚本生成。\nset -euo pipefail\n'
         printf 'readonly repository=%q\n' "$repository"
-        declare -f clean_environment latest_release main_revision check_instance instance_info \
+        declare -f clean_environment github_json latest_release main_revision check_instance instance_info \
             check_docker compare_release download_release copy_release prepare_backup \
             verify_gateway_keys backup_instance restore_release switch_release upgrade_instance \
             lock_instance confirm_action recover_admin platform_command \

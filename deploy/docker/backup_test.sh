@@ -112,6 +112,10 @@ ln -s "$work/pi-las/bin/pi-las" fake/pi-las
 cat > fake/wget <<'EOF'
 #!/usr/bin/env bash
 set -eu
+if [[ ${RATE_LIMIT:-} == yes ]]; then
+    printf '  HTTP/1.1 403 Forbidden\n  X-RateLimit-Remaining: 0\n  X-RateLimit-Reset: 1798899803\n' >&2
+    exit 8
+fi
 case ${!#} in
     */actions/workflows/docker.yml/runs*) echo "{\"head_sha\":\"$REVISION\"}" ;;
     */commits/main) echo "$REVISION" ;;
@@ -146,6 +150,11 @@ if pi-las upgrade --force >/dev/null 2>&1 || RELATION=diverged pi-las upgrade; t
     echo '不应接受多余参数或分叉版本。' >&2
     exit 1
 fi
+if TZ=UTC RATE_LIMIT=yes pi-las upgrade > limited.log 2>&1; then
+    echo '请求限流时应中止升级。' >&2
+    exit 1
+fi
+grep -q '额度已用完.*2027-01-02 14:23:23' limited.log
 RELATION=behind pi-las upgrade
 if PULL_STATUS=1 pi-las upgrade; then
     echo '镜像拉取失败应中止升级。' >&2
