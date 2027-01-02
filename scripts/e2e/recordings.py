@@ -144,7 +144,7 @@ def sealed(api, captures, namespace, kind, report):
     return dataset
 
 
-def prepare_captures(api, bindings, clips, report):
+def prepare_captures(api, token, bindings, clips, report):
     """按七牛原始登记编号隔离回放，复用真实录制和同修订的零算子追加结果。"""
     identity = json.dumps([bindings[0]["dataset_id"], bindings[2]["dataset_id"]])
     namespace = "testdata_" + hashlib.sha256(identity.encode()).hexdigest()[:12]
@@ -163,8 +163,7 @@ def prepare_captures(api, bindings, clips, report):
         require(device and ros, "已有 testdata 不是本次两路录制，未覆盖")
     if not device:
         report("设备 API 分片上传")
-        with api.capture_token(namespace + "-capture") as token:
-            device = upload(api, token, namespace, clips[0], report)
+        device = upload(api, token, namespace, clips[0], report)
     if not ros:
         report("ROS 2 DDS 实录回放")
         ros = record(api, namespace, clips[1], report)

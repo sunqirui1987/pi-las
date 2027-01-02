@@ -65,10 +65,13 @@ class Client:
         if (
             not isinstance(token, str)
             or len(token) > 2048
-            or not re.fullmatch(r"[a-zA-Z0-9_-]+(?:[.][a-zA-Z0-9_-]+){2}", token)
+            or not re.fullmatch(
+                r"sk-pilas-[A-Za-z0-9_-]{32}|[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+){2}",
+                token,
+            )
         ):
             raise ValueError(
-                "请通过工作台 /api-keys 获取 JWT 格式的 API Key 并设置 PILAS_API_KEY"
+                "请通过工作台 /api-keys 获取有效的 API Key 并设置 PILAS_API_KEY"
             )
         if type(cache_bytes) is not int or cache_bytes < LIMIT:
             raise ValueError("缓存至少需要 128 MiB")

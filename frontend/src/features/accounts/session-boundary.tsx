@@ -9,7 +9,11 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { currentAccount, type Account } from "../../adapters/accounts/accounts";
+import {
+  currentAccount,
+  watchLogin,
+  type Account,
+} from "../../adapters/accounts/accounts";
 import { ApiError } from "../../adapters/shared/http";
 import { Brand } from "../../components/brand";
 import { Feedback } from "../../components/feedback";
@@ -60,6 +64,23 @@ function ProtectedWorkspace({
   const [account, setAccount] = useState<Account | null>(null);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
+
+  useEffect(
+    () =>
+      watchLogin(
+        () => {
+          setAccount(null);
+          const next = window.location.pathname + window.location.search;
+          router.replace("/login?next=" + encodeURIComponent(next));
+        },
+        () => {
+          setAccount(null);
+          setError("");
+          setAttempt((value) => value + 1);
+        },
+      ),
+    [router],
+  );
 
   useEffect(() => {
     const controller = new AbortController();

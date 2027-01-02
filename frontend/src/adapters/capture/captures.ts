@@ -5,7 +5,6 @@ const root = "/internal/captures";
 
 /** 个人采集记录不含可用于上报的凭证。 */
 export type Recording = {
-  api_key_id?: string;
   id: string;
   name: string;
   device?: string;
@@ -38,20 +37,9 @@ export function listRecordings(signal: AbortSignal) {
   return request<Recording[]>(root, { signal });
 }
 
-/** 创建录制，只传递关联 Key 的公开编号。 */
-export function createRecording(name: string, keyID: string, key: string) {
-  return request<Recording>(
-    root,
-    jsonWrite("POST", key, { name, api_key_id: keyID }),
-  );
-}
-
-/** 只变更本人有效 API 录制的 Key 关联，不重置上传进度。 */
-export function bindRecordingKey(id: string, key: string, keyID: string) {
-  return request<boolean>(
-    root + "/" + encodeURIComponent(id) + "/key",
-    jsonWrite("POST", key, { api_key_id: keyID }),
-  );
+/** 创建录制，只需名称。 */
+export function createRecording(name: string, key: string) {
+  return request<Recording>(root, jsonWrite("POST", key, { name }));
 }
 
 /** 对同一封存原件最多登记一次。 */

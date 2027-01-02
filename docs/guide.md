@@ -58,7 +58,7 @@
 
 ### 发布训练
 
-进入「发布训练」，选择校对后的数据集，设置接入方式、动作窗口和验证比例。核对[去重结果与质量报告](training.md)后发布。在「调用数据集」关联工作台 API Key，分享代码前选择「改用环境变量」。按页面示例用 [Python SDK](../sdk/python/README.md) 读取固定版本。
+进入「发布训练」，选择校对后的数据集，设置接入方式、动作窗口和验证比例。核对[去重结果与质量报告](training.md)后发布。将当前工作台任一有效 API Key 设为训练机环境变量 `PILAS_API_KEY`。按页面示例用 [Python SDK](../sdk/python/README.md) 读取固定版本。
 
 ## 标注示例
 
@@ -101,7 +101,7 @@ jq -r '.result.segment_results[] | select(.verdict != "PASS") |
 
 ### 数据与外部服务
 
-PI-LAS 的控制台、Go 网关、执行队列和 PostgreSQL 可自托管。成员共用数据集和工作流，在「任务中心」查看本人回执。成员可创建服务令牌，管理员负责撤销令牌和管理连接。运行前请确认所选服务可以接收对应的视频或链接。
+PI-LAS 的控制台、Go 网关、执行队列和 PostgreSQL 可自托管。成员共用数据集和工作流，在「任务中心」查看本人回执。成员可查看和复制工作台的完整 API Key。平台管理员负责创建和撤销 Key、管理连接。运行前请确认所选服务可以接收对应的视频或链接。
 
 - **物品、动作和 SOP** 使用支持视频输入的 [OpenAI 兼容 Chat Completions 服务](operators.md#三个视频标注算子)。
 - **[具身标注质检](operators.md#annotation-quality)** 的五个模板都要指定 `model_name`。可使用预填的默认模型，也可在「模型 ID」中修改。
@@ -109,7 +109,7 @@ PI-LAS 的控制台、Go 网关、执行队列和 PostgreSQL 可自托管。成�
 
 ## API 接入
 
-先用[可直接运行的 Submit / Poll 示例](../prd/developer.md#quickstart)提交一段 10 秒的黑屏视频。在「通用 → API Keys」生成程序 API Key（JWT，90 天有效）。创建人和平台管理员可在有效期内回到该页查看和复制完整 Key。客户端使用 `Authorization: Bearer <令牌>`。云服务密钥仅由网关注入。
+先用[可直接运行的 Submit / Poll 示例](../prd/developer.md#quickstart)提交一段 10 秒的黑屏视频。请平台管理员在「通用 → API Keys」生成程序 API Key（默认 90 天，可自定义天数）。工作台成员均可在有效期内回到该页查看和复制完整 Key。客户端使用 `Authorization: Bearer <令牌>`。云服务密钥仅由网关注入。
 
 | 请求                        | 传入                                                   | 如何处理响应                                                        |
 | --------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------- |
@@ -128,7 +128,7 @@ PI-LAS 的控制台、Go 网关、执行队列和 PostgreSQL 可自托管。成�
 
 ```sh
 make testdata
-python -m pip install "./frontend/public/sdk/pilas_dataset-0.6.0-py3-none-any.whl[video]"
+python -m pip install "./frontend/public/sdk/pilas_dataset-0.6.1-py3-none-any.whl[video]"
 ```
 
 ```python

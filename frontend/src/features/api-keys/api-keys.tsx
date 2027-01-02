@@ -1,4 +1,4 @@
-/** 展示共享工作台的客户令牌，撤销操作仅对平台管理员开放。 */
+/** 展示共享工作台的客户令牌，仅平台管理员能生成和删除。 */
 "use client";
 
 import { CodeBlock } from "../../components/code-block";
@@ -23,7 +23,7 @@ import { field, useTask } from "../shared/use-task";
 
 /** 完整值只在当前管理页渲染，复制失败时保留手动选择。 */
 function KeyValue({ token }: { token: DisplayToken }) {
-  const [hidden, setHidden] = useState(false);
+  const [hidden, setHidden] = useState(true);
   const [copied, setCopied] = useState("");
   /** 操作系统剪贴板由用户明确触发，不把明文写入浏览器存储。 */
   async function copy() {
@@ -40,7 +40,9 @@ function KeyValue({ token }: { token: DisplayToken }) {
   if (token.secret) {
     return (
       <div className="key-value">
-        <code>{hidden ? "••••••••••••" : token.secret}</code>
+        <code>
+          {hidden ? "••••••••" + token.secret.slice(-4) : token.secret}
+        </code>
         <button type="button" onClick={() => setHidden(!hidden)}>
           {hidden ? (
             <Eye size={14} aria-hidden />
@@ -61,26 +63,24 @@ function KeyValue({ token }: { token: DisplayToken }) {
     );
   }
   return (
-    <span className="muted">
-      {token.state === "unavailable"
-        ? "无法解密，请检查网关密钥备份"
-        : "仅创建人和管理员可见"}
-    </span>
+    <span className="muted">无法解密，请联系平台管理员检查网关密钥备份</span>
   );
 }
 
-/** 成员可生成 API Key，只有管理员可撤销工作台的凭证。 */
+/** 所有成员可查看并复制完整 Key，管理操作仅对平台管理员开放。 */
 export function ApiKeys() {
-  const canRevoke = useAccount().role === "platform_admin";
+  const canManage = useAccount().role === "platform_admin";
   const tokens = useResource(displayTokens);
   const task = useTask();
   const [issuing, setIssuing] = useState(false);
+  const [duration, setDuration] = useState("90");
   const [secret, setSecret] = useState("");
   const [revoking, setRevoking] = useState<{ id: string; name: string }>();
 
   /** 打开独立的创建表单，不会更改或删除正在使用的 Key。 */
   function openIssue() {
     task.clearError();
+    setDuration("90");
     setIssuing(true);
   }
 
@@ -95,7 +95,8 @@ export function ApiKeys() {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     void task.run(async () => {
-      const result = await issueToken(field(data, "name"));
+      const days = duration === "custom" ? field(data, "days") : duration;
+      const result = await issueToken(field(data, "name"), Number(days));
       setSecret(result.secret);
       tokens.retry();
     });
@@ -105,25 +106,27 @@ export function ApiKeys() {
     <>
       <PageHeading
         title="API Keys"
-        description="每个 API Key 都是独立的程序访问 JWT，有效期 90 天，可调用设备上传、算子和训练取数等全部客户 API。"
+        description="任一有效 Key 均可调用当前工作台的全部客户 API，包括设备上传、算子和训练取数。"
         action={
-          <button
-            className="primary"
-            type="button"
-            aria-haspopup="dialog"
-            onClick={openIssue}
-          >
-            <KeyRound size={16} aria-hidden />
-            生成 API Key
-          </button>
+          canManage && (
+            <button
+              className="primary"
+              type="button"
+              aria-haspopup="dialog"
+              onClick={openIssue}
+            >
+              <KeyRound size={16} aria-hidden />
+              生成 API Key
+            </button>
+          )
         }
       />
       <section aria-label="API Key 列表">
         <CollectionPanel title="调用凭证" icon={KeyRound}>
           <div className="api-key-list">
             <p>
-              创建人和平台管理员可查看并复制完整 Key。调用时使用环境变量{" "}
-              <code>PILAS_API_KEY</code>。
+              工作台成员可查看并复制完整 Key。仅平台管理员可创建和删除 Key。
+              调用时使用环境变量 <code>PILAS_API_KEY</code>。
             </p>
             <ResourceFeedback {...tokens} />
             {tokens.value?.length === 0 && (
@@ -138,7 +141,7 @@ export function ApiKeys() {
                       <th>API Key</th>
                       <th>创建时间</th>
                       <th>到期时间</th>
-                      {canRevoke && <th>操作</th>}
+                      {canManage && <th>操作</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -155,7 +158,7 @@ export function ApiKeys() {
                         </td>
                         <td>{recordingTime(token.created_at)}</td>
                         <td>{recordingTime(token.expires_at)}</td>
-                        {canRevoke && (
+                        {canManage && (
                           <td>
                             <button
                               className="key-delete"
@@ -178,7 +181,7 @@ export function ApiKeys() {
           </div>
         </CollectionPanel>
       </section>
-      {issuing && (
+      {canManage && issuing && (
         <Modal
           title={secret ? "API Key 已生成" : "生成 API Key"}
           busy={task.busy}
@@ -209,6 +212,32 @@ export function ApiKeys() {
                 API Key 名称
                 <input name="name" required maxLength={80} data-initial-focus />
               </label>
+              <label>
+                有效期
+                <select
+                  value={duration}
+                  onChange={(event) => setDuration(event.target.value)}
+                >
+                  {[7, 30, 90, 180, 365].map((days) => (
+                    <option key={days} value={days}>
+                      {days} 天
+                    </option>
+                  ))}
+                  <option value="custom">自定义天数</option>
+                </select>
+              </label>
+              {duration === "custom" && (
+                <label>
+                  有效天数（1–3650）
+                  <input
+                    type="number"
+                    name="days"
+                    min={1}
+                    max={3650}
+                    required
+                  />
+                </label>
+              )}
               {task.error && <Feedback kind="error">{task.error}</Feedback>}
               <div className="modal-actions">
                 <button type="button" disabled={task.busy} onClick={closeIssue}>
@@ -222,7 +251,7 @@ export function ApiKeys() {
           )}
         </Modal>
       )}
-      {canRevoke && revoking && (
+      {canManage && revoking && (
         <ConfirmDialog
           title="删除 API Key？"
           description={
@@ -230,7 +259,7 @@ export function ApiKeys() {
             revoking.name +
             "」（ID · " +
             revoking.id.slice(-8) +
-            "）后，这把 Key 将立即失效。依赖它的采集、算子调用和训练取数会中断。此操作无法撤销。"
+            "）后，这把 Key 将立即失效。使用它的程序将无法继续调用。其他 Key 不受影响。此操作无法撤销。"
           }
           label="确认删除"
           onClose={() => setRevoking(undefined)}

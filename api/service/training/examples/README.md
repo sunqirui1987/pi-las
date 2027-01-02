@@ -1,6 +1,6 @@
 # 在训练机上使用已发布的数据
 
-设置 PILAS_BASE_URL，并通过训练机的密钥管理注入 PILAS_API_KEY。在工作台为当前版本关联同一个 API Key。在当前目录运行 `python check_data.py` 试读两组示范。保留 plan.json 核对版本。
+设置 PILAS_BASE_URL，并通过训练机的密钥管理注入 PILAS_API_KEY。当前工作台任一有效 API Key 均可读取此版本。在当前目录运行 `python check_data.py` 试读两组示范。保留 plan.json 核对版本。
 
 - 通用 Python 可用 `connect().episodes("train")` 逐条读取，缺少真实动作时只读帧。有状态、动作和一致机位时可另装 torch，运行 `python pytorch.py` 完成一次小型线性层更新。将 Demonstrations 交给自己的 DataLoader 时，按实际进程传入 rank 和 world_size。
 - π0.7 选择 `python pi07.py`。将 `map(pi07_input, connect().windows())` 交给训练器的预处理层。输入是 PI-LAS 中间字段，需自行对接具体训练器的图像键名、指令分词、状态及动作归一化和有效步掩码。未包含官方训练器或模型权重。

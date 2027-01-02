@@ -13,7 +13,7 @@ import (
 func TestCaptureValidation(t *testing.T) {
 	routes := assembleTestRoutes(t, newMemberTestDatabase(t), newManagedBucket(newEpisodeStorage(t)))
 	token := publicToken
-	form := `{"name":"测力","api_key_id":"client"}`
+	form := `{"name":"测力"}`
 	for _, bad := range []string{
 		`{"name":"测力","token":"invalid"}`,
 		strings.Replace(form, "测力", " ", 1),

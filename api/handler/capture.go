@@ -29,38 +29,19 @@ func NewCaptureHandler(service *capture.Service, datasets *dataset.DatasetServic
 	return &CaptureHandler{service: service, datasets: datasets, receipts: receipts}
 }
 
-// Create 接收成员选择的工作台 API Key 编号。
+// Create 按名称创建工作台上传录制。
 func (h *CaptureHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var form struct {
-		Name  string `json:"name"`
-		KeyID string `json:"api_key_id"`
+		Name string `json:"name"`
 	}
 	if err := ReadForm(w, r, &form); err != nil {
 		Error(w, err)
 		return
 	}
 	name := strings.TrimSpace(form.Name)
-	writeOnce(w, r, h.receipts, "capture.create", "", http.StatusCreated, []string{name, form.KeyID}, func(ctx context.Context) (capture.Summary, error) {
-		return h.service.Create(ctx, name, form.KeyID)
+	writeOnce(w, r, h.receipts, "capture.create", "", http.StatusCreated, name, func(ctx context.Context) (capture.Summary, error) {
+		return h.service.Create(ctx, name)
 	})
-}
-
-// Bind 在回执事务内换绑正在接收的录制，记录编号而不记录凭证。
-func (h *CaptureHandler) Bind(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	var request struct {
-		KeyID string `json:"api_key_id"`
-	}
-	if err := ReadFormLimit(w, r, &request, 256); err != nil {
-		Error(w, err)
-		return
-	}
-	commit := func(ctx context.Context) (bool, error) {
-		return true, h.service.Bind(ctx, id, request.KeyID)
-	}
-	if writeOncePrepared(w, r, h.receipts, "capture.key", id, 200, request, nil, commit) != nil {
-		logging.FromContext(r.Context()).InfoContext(r.Context(), "capture.key_receipt", "recording_id", id)
-	}
 }
 
 // List 只列出当前登录成员的私人接收记录。

@@ -30,7 +30,7 @@ func TestClearData(t *testing.T) {
 		&entity.KodoConnection{ID: "kodo", WorkspaceID: ws, Credentials: []byte("test")},
 		&entity.ModelConnection{WorkspaceID: ws, Credentials: []byte("test")},
 		&entity.LASConnection{WorkspaceID: ws, Credentials: []byte("test")},
-		&entity.Capture{WorkspaceID: ws, ID: recording, Owner: "admin", State: "SEALED", APIKeyID: &key},
+		&entity.Capture{WorkspaceID: ws, ID: recording, Owner: "admin", State: "SEALED"},
 		&entity.CaptureFile{WorkspaceID: ws, RecordingID: recording, Path: "video", CloudFile: file},
 		&entity.CapturePart{WorkspaceID: ws, RecordingID: recording, EndNS: 1, Samples: 1, CloudFile: file},
 		&entity.WorkNode{WorkspaceID: ws, ID: "node", Draft: []byte("{}")},
@@ -46,7 +46,7 @@ func TestClearData(t *testing.T) {
 		&entity.WorkflowRun{WorkspaceID: ws, WorkflowID: "flow", ReleaseVersion: 1, ID: "run", Mode: "all", Snapshot: []byte("{}"), Status: "COMPLETED", EndedAt: &expiry},
 		&entity.OperatorTask{WorkspaceID: ws, ID: "task", Status: "RUNNING", Input: []byte("{}")},
 		&entity.DepthPreview{WorkspaceID: ws, TaskID: "task", File: file},
-		&entity.TrainingPlan{WorkspaceID: ws, ID: "plan", APIKeyID: &key, Manifest: []byte("{}")},
+		&entity.TrainingPlan{WorkspaceID: ws, ID: "plan", Manifest: []byte("{}")},
 	}
 	for _, op := range []string{"dataset.import", "workflow.run", "operator.submit.console", "training.plan", "capture.register", "task_center.hide"} {
 		remove = append(remove, &entity.Receipt{WorkspaceID: ws, Operation: op, Key: "request"})

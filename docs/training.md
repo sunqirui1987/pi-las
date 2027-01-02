@@ -2,7 +2,7 @@
 
 发布时在七牛 `output/train/` 固定清单，沿用原视频、轨迹和标注修订。重复发布相同内容只增加授权记录。需要离线文件时由 SDK 在训练机生成独立目录，格式示例见 [LeRobotDataset v3.0 数据格式](../prd/lerobot.md)。
 
-在「发布训练」选择就绪数据集，直接预检。训练器示例按需展开，通用发布无需填写字段映射。发布后自动进入调用页，已发布的版本从「发布记录 → 调用数据集」进入同一页面。接入指南按模型筛选可用版本，另提供本地读取示例。从「通用 → API Keys」创建程序 API Key（JWT，90 天有效），在调用页关联并通过 `PILAS_API_KEY` 注入训练机。训练机用[Python SDK](../sdk/python/README.md)拉取固定版本中实际需要的分片。使用已有本地 LeRobot V3 目录时可直接读取。
+在「发布训练」选择就绪数据集，直接预检。训练器示例按需展开，通用发布无需填写字段映射。发布后自动进入调用页，已发布的版本从「发布记录 → 调用数据集」进入同一页面。接入指南按模型筛选可用版本，另提供本地读取示例。从「通用 → API Keys」复制任一有效的工作台 Key，通过 `PILAS_API_KEY` 注入训练机。训练机用[Python SDK](../sdk/python/README.md)拉取固定版本中实际需要的分片。使用已有本地 LeRobot V3 目录时可直接读取。
 
 ## 重复的录制如何处理
 
@@ -17,7 +17,7 @@
 
 ## 按发布版本导出
 
-在调用页展开「导出 LeRobot V3」，使用已安装的 SDK 和该发布关联的 Key 执行。
+在调用页展开「导出 LeRobot V3」，使用已安装的 SDK 和任一有效工作台 Key 执行。
 
 ```bash
 python -m pilas_dataset --url "$PILAS_BASE_URL" --plan "$PILAS_PLAN" --export-lerobot pilas-data
@@ -72,7 +72,7 @@ python -m pilas_dataset --url "$PILAS_BASE_URL" --plan "$PILAS_PLAN" --export-le
 
 [开发者接入](../prd/developer.md) · [Python SDK](../sdk/python/README.md)
 
-在「发布训练 → 调用数据集」关联工作台 Key。以下请求共用 `PILAS_BASE_URL`、`PILAS_API_KEY` 和发布编号 `PILAS_PLAN`，按顺序在同一终端运行。所有 GET 请求都不带正文。成功响应的 `Content-Type` 为 `application/octet-stream`，根据资源类型解码。错误响应见[错误处理](../prd/developer.md#errors)。
+在「发布训练 → 调用数据集」复制发布编号。以下请求共用 `PILAS_BASE_URL`、`PILAS_API_KEY` 和发布编号 `PILAS_PLAN`，按顺序在同一终端运行。所有 GET 请求都不带正文。成功响应的 `Content-Type` 为 `application/octet-stream`，根据资源类型解码。错误响应见[错误处理](../prd/developer.md#errors)。
 
 <a id="manifest"></a>
 
@@ -106,7 +106,7 @@ curl --fail -sS -H "Authorization: Bearer $PILAS_API_KEY" \
 }
 ```
 
-如果同一示范在多个来源中有不同主轨，`timeline_conflicts` 给出样本编号及各来源的示范位置、动作段数和清空状态，`timeline_choices` 用样本编号映射到发布人确认的来源别名。授权按发布编号隔离，复用清单不会共享 Key。
+如果同一示范在多个来源中有不同主轨，`timeline_conflicts` 给出样本编号及各来源的示范位置、动作段数和清空状态，`timeline_choices` 用样本编号映射到发布人确认的来源别名。同一工作台的有效 Key 可读取各发布版本。删除某个发布编号不影响其他版本。
 
 <a id="shards"></a>
 

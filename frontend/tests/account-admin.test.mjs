@@ -14,7 +14,8 @@ import {
 } from "./console.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { saveLogin, send } from "../src/adapters/shared/http.ts";
+import { send } from "../src/adapters/shared/http.ts";
+import { saveLogin, loginToken } from "../src/adapters/shared/browser-login.ts";
 import Home from "../src/app/page.tsx";
 import Login from "../src/app/login/page.tsx";
 import { ConsoleShell } from "../src/app/_components/console-shell.tsx";
@@ -40,7 +41,7 @@ test("首页按动作切换示意图并解析本人会话", async (t) => {
 /** 登录出错保留输入，修正后只恢复允许的业务地址。 */
 test("登录失败保留邮箱，成功后恢复数据集路径", async (t) => {
   let failed = true;
-  const { calls, navigation } = mount(
+  const { browserCalls, calls, navigation } = mount(
     t,
     h(Login.default),
     {
@@ -69,10 +70,9 @@ test("登录失败保留邮箱，成功后恢复数据集路径", async (t) => {
   failed = false;
   await click("登录");
   await until(() => navigation[0] === "/datasets");
-  assert.equal(
-    window.sessionStorage.getItem("pilas.login.jwt"),
-    "header.payload.signature",
-  );
+  assert.equal(loginToken(), "header.payload.signature");
+  assert.deepEqual(browserCalls, ["save"]);
+  assert.equal(window.sessionStorage.getItem("pilas.login.jwt"), null);
   assert.equal(calls.at(-1).options.headers.has("Authorization"), false);
 });
 
@@ -81,7 +81,7 @@ test("旧请求的 401 不清除新登录，退出只清除当次 JWT", async (t
   const pending = new Promise((resolve) => {
     finish = resolve;
   });
-  const { calls } = mount(
+  const { browserCalls, calls } = mount(
     t,
     h("span"),
     {
@@ -90,7 +90,7 @@ test("旧请求的 401 不清除新登录，退出只清除当次 JWT", async (t
     },
     "/login",
   );
-  saveLogin("first.payload.signature");
+  await saveLogin("first.payload.signature");
   const late = send("/internal/datasets");
   const options = calls.at(-1).options;
   assert.equal(
@@ -99,7 +99,7 @@ test("旧请求的 401 不清除新登录，退出只清除当次 JWT", async (t
   );
   assert.equal(options.credentials, "omit");
   assert.equal(options.redirect, "error");
-  saveLogin("next.payload.signature");
+  await saveLogin("next.payload.signature");
   finish(failure(401, "登录已过期"));
   await assert.rejects(late, { status: 401 });
   await assert.rejects(send("https://other.invalid/internal/datasets"));
@@ -108,7 +108,8 @@ test("旧请求的 401 不清除新登录，退出只清除当次 JWT", async (t
     calls.at(-1).options.headers.get("Authorization"),
     "Bearer next.payload.signature",
   );
-  assert.equal(window.sessionStorage.getItem("pilas.login.jwt"), null);
+  assert.equal(loginToken(), null);
+  assert.deepEqual(browserCalls, ["save", "save", "clear"]);
 });
 
 /** 成员从侧栏修改密码，失败可重试，成功后仅返回登录页。 */
@@ -219,6 +220,7 @@ test("管理员筛选用户、直接添加和停用账号", async (t) => {
     },
     "/admin",
   );
+  await screen.findByRole("button", { name: "重试" });
   handlers["GET /internal/auth/me"] = admin;
   await click("重试");
   await screen.findByText(member.email);
@@ -266,52 +268,56 @@ test("管理员筛选用户、直接添加和停用账号", async (t) => {
   await until(() => navigation[0] === "/login");
 });
 
-/** 工作台成员可以创建令牌，创建后列表刷新且不提供撤销操作。 */
-test("成员在工作台生成 API Key 并持续查看自己的完整密钥", async (t) => {
-  const tokens = [];
-  const { navigation } = mount(
+/** 管理员创建的工作台 Key 可由同一工作台的成员查看和复制。 */
+test("成员可显示和复制管理员创建的 API Key，不能生成或删除", async (t) => {
+  const writeText = t.mock.fn();
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+  });
+  t.after(() => {
+    Reflect.deleteProperty(navigator, "clipboard");
+  });
+  const { navigation, calls } = mount(
     t,
     h(Keys.default),
     {
       "GET /internal/auth/me": member,
-      "POST /internal/tokens/display": () => tokens,
-      "POST /internal/tokens": ({ body }) => {
-        tokens.push({
-          id: "token",
-          name: body.name,
+      "POST /internal/tokens/display": [
+        {
+          id: "shared",
+          name: "管理员密钥",
           state: "visible",
-          secret: "member-once",
-        });
-        return { ...tokens[0], secret: "member-once" };
-      },
+          secret: "shared-secret",
+        },
+        { id: "damaged", name: "损坏密钥", state: "unavailable" },
+      ],
     },
     "/api-keys",
   );
-  await screen.findByText("暂无 API Key");
+  await screen.findByText("管理员密钥");
+  screen.getByText(/无法解密/);
+  assert.equal(screen.queryByRole("button", { name: "生成 API Key" }), null);
+  assert.ok(!calls.some((c) => c.key === "POST /internal/tokens"));
   const link = screen.getByRole("link", { name: "API Keys" });
   assert.equal(link.closest("nav").getAttribute("aria-label"), "通用");
   assert.equal(link.getAttribute("href"), "/api-keys");
   assert.equal(link.getAttribute("aria-current"), "page");
   assert.equal(screen.queryByRole("link", { name: "平台管理" }), null);
-  await click("生成 API Key");
-  fill("[name=name]", "采集程序");
-  fireEvent.submit(element("dialog form"));
-  await screen.findByText("API Key 已生成");
-  await click("完成");
-  await screen.findByText("采集程序");
-  assert.ok(await screen.findByText("member-once"));
-  assert.ok(screen.getByRole("button", { name: "复制 采集程序 的 API Key" }));
-  await click("隐藏");
-  assert.equal(screen.queryByText("member-once"), null);
+  assert.equal(screen.queryByText("shared-secret"), null);
   await click("显示");
-  assert.ok(screen.getByText("member-once"));
+  assert.ok(screen.getByText("shared-secret"));
+  await click("隐藏");
+  assert.equal(screen.queryByText("shared-secret"), null);
+  await click("复制 管理员密钥 的 API Key");
+  assert.equal(writeText.mock.calls[0].arguments[0], "shared-secret");
   assert.equal(screen.queryByRole("button", { name: "删除" }), null);
   assert.equal(screen.queryByRole("columnheader", { name: "操作" }), null);
   assert.deepEqual(navigation, []);
 });
 
-/** 管理员也使用工作台入口创建令牌，撤销需要二次确认。 */
-test("管理员可以查看程序 JWT 到期时间，删除前二次确认", async (t) => {
+/** 管理员使用工作台入口创建令牌，撤销需要二次确认。 */
+test("管理员可以查看 API Key 到期时间，删除前二次确认", async (t) => {
   const { calls } = mount(
     t,
     h(Keys.default),
@@ -332,11 +338,18 @@ test("管理员可以查看程序 JWT 到期时间，删除前二次确认", asy
   );
   await screen.findByText("标注管线");
   screen.getByText("到期时间");
-  screen.getByText("test-original");
+  screen.getByText("••••••••inal");
   await click("生成 API Key");
   fill("[name=name]", "质检");
+  assert.equal(element("dialog select").value, "90");
+  fireEvent.change(element("dialog select"), { target: { value: "custom" } });
+  fill("[name=days]", "12");
   fireEvent.submit(element("dialog form"));
   await screen.findByText("API Key 已生成");
+  assert.deepEqual(calls.find((c) => c.key === "POST /internal/tokens").body, {
+    name: "质检",
+    expires_in_days: 12,
+  });
   await click("关闭弹窗");
   assert.doesNotMatch(document.body.textContent, /temporary-value/);
   await click("删除");
@@ -468,4 +481,42 @@ test("存储配置分开维护录制和交付目录", async (t) => {
   await click("停用");
   await click("确认修改");
   await until(() => calls.some((c) => c.body?.disabled));
+});
+
+/** 已进入工作台后，凭证失效不能继续显示之前加载的业务数据。 */
+test("其他标签页更新登录后重新验权，业务 401 立即收起原有页面", async (t) => {
+  const { calls, navigation, browserCalls } = mount(
+    t,
+    h("div", null, "已登录的工作台内容"),
+    {
+      "GET /internal/datasets": () => failure(401, "请登录后继续"),
+    },
+    "/workflows",
+  );
+  await screen.findByText("已登录的工作台内容");
+  await saveLogin("browser.payload.signature");
+  const marker = window.localStorage.getItem("pilas.login.changed");
+  assert.ok(marker && !marker.includes("signature"));
+  window.localStorage.setItem("pilas.login.changed", "from-other-tab");
+  fireEvent(
+    window,
+    new window.StorageEvent("storage", {
+      key: "pilas.login.changed",
+      newValue: "from-other-tab",
+    }),
+  );
+  await until(
+    () => calls.filter((c) => c.key === "GET /internal/auth/me").length === 2,
+  );
+  await screen.findByText("已登录的工作台内容");
+  assert.equal(
+    calls.at(-1).options.headers.get("Authorization"),
+    "Bearer browser.payload.signature",
+  );
+  assert.equal(calls.at(-1).options.credentials, "omit");
+  await assert.rejects(send("/internal/datasets"), { status: 401 });
+  await until(() => navigation[0] === "/login?next=%2Fworkflows");
+  await until(() => !screen.queryByText("已登录的工作台内容"));
+  assert.equal(loginToken(), null);
+  assert.deepEqual(browserCalls, ["restore", "save", "restore", "clear"]);
 });

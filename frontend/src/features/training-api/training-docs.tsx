@@ -1,5 +1,4 @@
 /** 发布成功和历史详情复用相同的训练机授权和按需读取示例。 */
-import { KeyDialog } from "../api-keys/key-dialog";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -22,7 +21,6 @@ import {
   localExample,
 } from "./training-examples";
 import {
-  bindKey,
   sdkURL,
   sdkVersion,
   type Plan,
@@ -32,7 +30,7 @@ import { CodeBlock } from "../../components/code-block";
 import { Feedback } from "../../components/feedback";
 import { Modal } from "../../components/modal";
 import { recordingTime } from "../../components/recording-time";
-import { useRelease, useReleaseKey, useTrainingHistory } from "./use-training";
+import { useRelease, useTrainingHistory } from "./use-training";
 
 /** 安装只需执行一次。仅在打开说明时读取浏览器原点，预渲染不依赖 window。 */
 function InstallSDK() {
@@ -64,7 +62,7 @@ function InstallSDK() {
             />
             <p className="muted">
               确认版本为 {sdkVersion}。升级后请退出并重新打开 Python，或重启
-              Notebook 内核。旧版不支持 api_key 参数。
+              Notebook 内核。请使用此版本以支持短 API Key。
             </p>
             <p className="muted">
               远程训练请把 PILAS_BASE_URL 换成训练机可访问的工作台 HTTPS
@@ -98,23 +96,10 @@ function FieldMap({ template }: { template: Template }) {
 }
 
 /** 直接从清单获取真实模型和划分，版本详情与接入代码互斥显示。 */
-function ModelReader({
-  plan,
-  id,
-  refresh,
-}: {
-  plan: Plan;
-  id: string;
-  /** 更新当前发布及关联信息。 */
-  refresh: () => void;
-}) {
-  const [issuing, setIssuing] = useState(false);
+function ModelReader({ plan, id }: { plan: Plan; id: string }) {
   const [panel, setPanel] = useState("sample");
   const [useSubtasks, setUseSubtasks] = useState(false);
   const hasSubtasks = plan.quality.subtask_frames > 0;
-  const key = useReleaseKey(plan.api_key_id);
-  const [useEnvironment, setUseEnvironment] = useState(false);
-  const secret = useEnvironment ? undefined : key.secret;
   const model = models[plan.template];
   const counts = splitCounts(plan);
   const { state, action, total } = plan.quality;
@@ -143,41 +128,16 @@ function ModelReader({
         </div>
         <div className="release-actions">
           <InstallSDK />
-          <button className="primary" onClick={() => setIssuing(true)}>
-            <KeyRound size={16} />
-            {plan.api_key_id ? "更换 API Key" : "关联 API Key"}
-          </button>
         </div>
       </header>
-      {issuing && (
-        <KeyDialog
-          bind={bindKey}
-          id={id}
-          current={plan.api_key_id}
-          close={() => setIssuing(false)}
-          refresh={refresh}
-        />
-      )}
       <p className="release-key">
         <KeyRound size={15} aria-hidden />
         <span>
-          {plan.api_key_id
-            ? "已关联 " +
-              (key.name || "API Key") +
-              " · " +
-              plan.api_key_id.slice(-8)
-            : "尚未关联 API Key，训练机暂时无法读取此版本。"}
+          将当前工作台任一有效 API Key 设为训练机环境变量{" "}
+          <code>PILAS_API_KEY</code>，即可读取此版本。
         </span>
-        {key.secret && (
-          <button
-            type="button"
-            onClick={() => setUseEnvironment(!useEnvironment)}
-          >
-            {useEnvironment ? "显示真实 Key" : "改用环境变量"}
-          </button>
-        )}
         <a href="/api-keys" target="_blank" rel="noopener noreferrer">
-          管理 API Keys ↗
+          查看 API Keys ↗
         </a>
       </p>
       <div className="release-tabs" role="group" aria-label="数据集接入内容">
@@ -208,32 +168,6 @@ function ModelReader({
           <>
             <h3>{batch ? label + " · 训练批次" : model.title}</h3>
             {batch && <p className="muted">{model.training}</p>}
-            {key.loading && (
-              <Feedback kind="loading">正在读取关联的 API Key…</Feedback>
-            )}
-            {key.error && (
-              <Feedback
-                kind="error"
-                action={<button onClick={key.retry}>重试</button>}
-              >
-                {key.error}
-              </Feedback>
-            )}
-            {secret && (
-              <p className="muted">
-                已填入关联的真实 Key。安装 SDK
-                后可直接运行。分享或提交代码前请改用环境变量。
-              </p>
-            )}
-            {!secret && plan.api_key_id && !key.loading && (
-              <p className="muted">
-                {key.state === "private" &&
-                  "仅 Key 创建人或管理员可查看完整值。"}
-                {key.state === "unavailable" &&
-                  "无法显示原值，请到 API Keys 检查或更换关联。"}
-                请在训练机设置环境变量 PILAS_API_KEY，再运行示例。
-              </p>
-            )}
             {local && !batch && (
               <p className="muted">
                 远程训练时，将 PILAS_BASE_URL 设为工作台的 HTTPS 地址。
@@ -271,24 +205,17 @@ function ModelReader({
                     </p>
                   </div>
                 )}
-                {!key.loading && (
-                  <CodeBlock
-                    key={
-                      panel +
-                      (secret ? "-inline" : "-env") +
-                      String(useSubtasks)
-                    }
-                    language={label + "  /  Python"}
-                    label={batch ? "复制训练批次代码" : "复制数据集调用代码"}
-                    code={remoteExample(
-                      plan,
-                      window.location.origin,
-                      batch,
-                      secret,
-                      useSubtasks && hasSubtasks,
-                    )}
-                  />
-                )}
+                <CodeBlock
+                  key={panel + String(useSubtasks)}
+                  language={label + "  /  Python"}
+                  label={batch ? "复制训练批次代码" : "复制数据集调用代码"}
+                  code={remoteExample(
+                    plan,
+                    window.location.origin,
+                    batch,
+                    useSubtasks && hasSubtasks,
+                  )}
+                />
               </>
             )}
             {batch && <FieldMap template={plan.template} />}
@@ -404,7 +331,7 @@ export function ReleasePage({ id }: { id: string }) {
         (plan.version === 2 &&
         plan.plan_id === id &&
         Object.hasOwn(models, plan.template) ? (
-          <ModelReader key={id} plan={plan} id={id} refresh={resource.retry} />
+          <ModelReader key={id} plan={plan} id={id} />
         ) : (
           <section className="card training-panel">
             <h2>{plan.name || "历史发布"}</h2>
@@ -472,7 +399,7 @@ export function TrainingDocs({
           <a href="/api-keys" target="_blank" rel="noopener noreferrer">
             API Keys
           </a>{" "}
-          创建工作台 Key，在对应版本的调用页关联后，即可通过 Python SDK
+          获取工作台 API Key，设置 PILAS_API_KEY 后即可通过 Python SDK
           按需读取。
         </p>
         {history.loading && (

@@ -3,11 +3,31 @@ package auth
 
 import (
 	"context"
-	"errors"
+	"crypto/rand"
+	"encoding/base64"
 	"strings"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
 )
+
+const clientKeyPrefix = "sk-pilas-"
+
+// NewClientKey 生成 24 字节随机值，凭证本身不携带身份或权限。
+func NewClientKey() string {
+	var secret [24]byte
+	rand.Read(secret[:])
+	return clientKeyPrefix + base64.RawURLEncoding.EncodeToString(secret[:])
+}
+
+// IsClientKey 只检查短 Key 格式，身份与有效期由仓储核验。
+func IsClientKey(raw string) bool {
+	value, ok := strings.CutPrefix(raw, clientKeyPrefix)
+	if !ok || len(value) != 32 {
+		return false
+	}
+	decoded, err := base64.RawURLEncoding.DecodeString(value)
+	return err == nil && len(decoded) == 24
+}
 
 // ClientTokenLookup 按摘要读取当前可用的客户授权。
 type ClientTokenLookup interface {
@@ -28,6 +48,10 @@ func NewClientAuthenticator(lookup ClientTokenLookup, root [32]byte) *ClientAuth
 
 // Authenticate 只从客户令牌解析工作台身份，不从请求读取角色或范围。
 func (a *ClientAuthenticator) Authenticate(ctx context.Context, token string) (Identity, error) {
+	if IsClientKey(token) {
+		return a.lookup.ClientIdentity(ctx, TokenDigest(token))
+	}
+	// 已发放的客户 JWT 在原有效期内仍需同时通过签名与数据库校验。
 	subject := a.signer.Subject(token)
 	if subject == "" {
 		return Identity{}, InvalidClientToken()
@@ -47,22 +71,8 @@ func InvalidClientToken() error {
 	return domain.Problem("UNAUTHENTICATED", "", "请提供有效的访问凭证")
 }
 
-// KeyResolver 在成员关联资源时复用工作台的有效 Key 查询。
+// KeyResolver 在排队或提交后续操作前复核调用方凭证。
 type KeyResolver interface {
 	// ResolveToken 只按工作台和公开编号查询，写事务内与撤销互斥。
 	ResolveToken(context.Context, string, string) (Identity, error)
-}
-
-// CheckKey 在控制台写事务内检查 Key 所属工作台，不解析或接收明文。
-func CheckKey(ctx context.Context, keys KeyResolver, actor Identity, id string) error {
-	invalid := domain.Problem("INVALID_INPUT", "api_key_id", "请选择当前工作台有效的 API Key")
-	if id == "" || len(id) > 128 || strings.TrimSpace(id) != id {
-		return invalid
-	}
-	_, err := keys.ResolveToken(ctx, id, actor.WorkspaceID)
-	var problem *domain.Error
-	if errors.As(err, &problem) && problem.Code == "UNAUTHENTICATED" {
-		return invalid
-	}
-	return err
 }

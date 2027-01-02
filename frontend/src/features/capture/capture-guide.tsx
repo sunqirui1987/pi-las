@@ -115,8 +115,8 @@ function UploadGuide() {
                   <a href="/api-keys" target="_blank" rel="noopener noreferrer">
                     API Keys
                   </a>{" "}
-                  创建 Key。新建录制时选择这把 Key，设备端设置 PILAS_API_KEY
-                  和录制编号 PILAS_RECORDING_ID。
+                  复制任一有效 Key。设备端设置 PILAS_API_KEY 和录制编号
+                  PILAS_RECORDING_ID。
                 </p>
               </li>
               <li>
@@ -215,7 +215,7 @@ function DeviceProtocol() {
           {format === "cURL" && (
             <p className="capture-tip">
               设置 PILAS_BASE_URL、PILAS_RECORDING_ID 和
-              PILAS_API_KEY。请使用与录制关联的工作台 Key。
+              PILAS_API_KEY。请使用当前工作台任一有效 Key。
             </p>
           )}
         </div>

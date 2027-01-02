@@ -179,37 +179,18 @@ class Gateway:
                 self.console.close()
                 self.device.close()
 
-    @contextmanager
-    def capture_token(self, name):
-        """优先按名称复用采集 Key，其次选可读取的工作台 Key，只清理本轮新建项。"""
-        keys = self.call("/internal/tokens")
-        for item in sorted(keys, key=lambda k: k["name"] not in (name, "testdata")):
+    def default_token(self):
+        """两个演示入口共享一把持久的 testdata Key，不读取其他名称的密钥。"""
+        name = "testdata"
+        for item in self.call("/internal/tokens"):
+            if item["name"] != name:
+                continue
             key_id = item["id"]
             rows = self.call(f"/internal/tokens/{key_id}/display", {})
             if not rows:
                 continue
-            require(len(rows) == 1 and rows[0]["id"] == key_id, "采集 Key 编号不匹配")
+            require(len(rows) == 1 and rows[0]["id"] == key_id, "默认 Key 编号不匹配")
             key = rows[0]
             if key["state"] == "visible" and key.get("secret"):
-                yield key
-                return
-        with self.token(name) as key:
-            yield key
-
-    @contextmanager
-    def token(self, name):
-        """只撤销本轮新建的临时 Key，撤销失败须提示人工处理。"""
-        owner = self._admin
-        item = self.call("/internal/tokens", {"name": name})
-        try:
-            yield item
-        finally:
-            primary = sys.exc_info()[1]
-            try:
-                require(self._admin == owner, "无法确认本轮管理员身份")
-                self.call("/internal/admin/tokens/" + item["id"], method="DELETE")
-            except Exception as exc:
-                notice = f"未能撤销本轮 Key，请在平台管理中撤销 {name}"
-                if primary is None:
-                    raise Failure(notice) from exc
-                print(notice, file=sys.stderr)
+                return key
+        return self.call("/internal/tokens", {"name": name})

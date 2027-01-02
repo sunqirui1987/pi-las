@@ -1,6 +1,4 @@
 /** 成员创建采集授权、监看实际回执、下载和登记原件。 */
-import { KeyDialog } from "../api-keys/key-dialog";
-import { KeyPicker } from "../api-keys/key-picker";
 import { useState } from "react";
 import { ReceiverDialog } from "./receiver-dialog";
 import { DownloadButton } from "../shared/download-button";
@@ -10,11 +8,7 @@ import {
   recordingDuration,
 } from "../../components/recording-time";
 import { Terminal, Download, Radio, KeyRound, RefreshCw } from "lucide-react";
-import {
-  bindRecordingKey,
-  recordingURL,
-  type Recording,
-} from "../../adapters/capture/captures";
+import { recordingURL, type Recording } from "../../adapters/capture/captures";
 import { CodeBlock } from "../../components/code-block";
 import { ConfirmDialog } from "../../components/confirm-dialog";
 import { Modal } from "../../components/modal";
@@ -109,8 +103,6 @@ export function Recordings({
     controlling,
     intent,
     name,
-    keyID,
-    selectKey,
     recordingID,
     error,
     busy,
@@ -119,7 +111,6 @@ export function Recordings({
     submit,
     remove,
   } = useRecordings();
-  const [binding, setBinding] = useState<Recording>();
   const [launching, setLaunching] = useState(false);
   const [filters, setFilters] = useState({ ros: "全部", api: "全部" });
   const mode = ros ? "ros" : "api";
@@ -144,7 +135,7 @@ export function Recordings({
   if (creating) {
     title = "新建上传录制";
     description =
-      "用所选 API Key 上传，录制窗口为 24 小时。每条上限 4096 片、256 MiB。";
+      "使用工作台任一有效 API Key 上传，录制窗口为 24 小时。每条上限 4096 片、256 MiB。";
     confirm = "创建录制";
   }
   return (
@@ -204,7 +195,7 @@ export function Recordings({
           <ol className="upload-steps">
             <li>
               <strong>创建录制</strong>
-              <p>选择已有的工作台 API Key，24 小时内上传。</p>
+              <p>用工作台任一有效 API Key 在 24 小时内上传。</p>
             </li>
             <li>
               <strong>在设备端上传</strong>
@@ -298,19 +289,6 @@ export function Recordings({
             )}
           </div>
         )}
-        {binding && (
-          <KeyDialog
-            upload
-            id={binding.id}
-            current={binding.api_key_id}
-            bind={bindRecordingKey}
-            close={() => setBinding(undefined)}
-            refresh={() => {
-              setBinding(undefined);
-              list.refresh();
-            }}
-          />
-        )}
         {visible?.map((row) => (
           <div className="capture-recording" key={row.id}>
             <div>
@@ -328,7 +306,6 @@ export function Recordings({
               {!ros && (
                 <p className="muted">
                   录制编号 <code>{row.id}</code>
-                  {row.api_key_id && " · Key " + row.api_key_id.slice(-8)}
                 </p>
               )}
               {ros && row.topics?.length ? (
@@ -365,11 +342,6 @@ export function Recordings({
               {stateLabel(row)}
             </span>
             <div className="capture-row">
-              {!row.managed && ["WAITING", "RECEIVING"].includes(row.state) && (
-                <button onClick={() => setBinding(row)}>
-                  {row.api_key_id ? "更换 API Key" : "关联 API Key"}
-                </button>
-              )}
               {row.managed && row.state === "RECEIVING" && (
                 <button
                   type="button"
@@ -440,7 +412,7 @@ export function Recordings({
             {recordingID ? (
               <>
                 <p>
-                  将下方录制编号设为 PILAS_RECORDING_ID，将关联的 API Key
+                  将下方录制编号设为 PILAS_RECORDING_ID，将任一有效 API Key
                   通过密钥管理工具注入 PILAS_API_KEY。
                 </p>
                 <CodeBlock
@@ -474,13 +446,6 @@ export function Recordings({
                     placeholder="例如：装配台 03 · 抓取测试"
                   />
                 </label>
-                {creating && (
-                  <KeyPicker
-                    value={keyID}
-                    onChange={selectKey}
-                    disabled={busy}
-                  />
-                )}
                 {error && <Feedback kind="error">{error}</Feedback>}
                 <div className="modal-actions">
                   <button type="button" disabled={busy} onClick={() => open()}>
@@ -489,7 +454,7 @@ export function Recordings({
                   <button
                     className="primary"
                     type="submit"
-                    disabled={busy || !name.trim() || (creating && !keyID)}
+                    disabled={busy || !name.trim()}
                   >
                     {confirm}
                   </button>

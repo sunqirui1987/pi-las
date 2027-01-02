@@ -45,7 +45,7 @@ func TestResultAuthorization(t *testing.T) {
 		t.Fatal("未认证请求获得结果授权")
 	}
 	token := publicToken
-	form := `{"name":"测力","api_key_id":"client"}`
+	form := `{"name":"测力"}`
 	created := call(routes, "POST", capturesPath, consoleToken, consoleOrigin, "create", form)
 	item := workflowResponse[capture.Summary](t, created, 201)
 	device := auth.WithIdentity(t.Context(), auth.Identity{

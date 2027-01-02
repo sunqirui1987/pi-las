@@ -1,4 +1,4 @@
-"""使用工作台 API Key检查首条示范，按需读取分片。"""
+"""使用工作台 API Key 检查首条示范，按需读取分片。"""
 
 import json
 import os

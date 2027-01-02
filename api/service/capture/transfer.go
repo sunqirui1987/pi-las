@@ -44,7 +44,7 @@ func conflict() error {
 	return domain.Problem("CONFLICT", "capture_id", "操作编号、录制状态或已确认内容不允许本次写入")
 }
 
-// load 只允许绑定的设备使用原操作编号。
+// load 核对本次调用凭证、录制窗口和现场操作编号。
 func (s *Service) load(ctx context.Context, h Header) (entity.Capture, error) {
 	actor, err := auth.RequireDevice(ctx)
 	if err != nil {

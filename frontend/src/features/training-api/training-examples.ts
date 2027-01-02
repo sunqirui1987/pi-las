@@ -1,4 +1,4 @@
-/** 训练机代码仅引用已安装 SDK 的公开方法，仅在已授权的调用页按字符串字面量写入关联 Key。 */
+/** 训练机代码仅引用已安装 SDK 的公开方法，从环境变量读取工作台 Key。 */
 import type { Plan, Template } from "../../adapters/training-api/training";
 
 export const templates = {
@@ -102,7 +102,6 @@ export function remoteExample(
   plan: Plan,
   origin: string,
   batch: boolean,
-  secret?: string,
   useSubtasks = false,
 ) {
   const model = models[plan.template];
@@ -115,9 +114,7 @@ export function remoteExample(
     "from pilas_dataset import " + names.filter(Boolean).join(", "),
     "",
     'url = os.getenv("PILAS_BASE_URL") or ' + JSON.stringify(origin),
-    secret
-      ? "api_key = " + JSON.stringify(secret)
-      : 'api_key = os.environ["PILAS_API_KEY"]',
+    'api_key = os.environ["PILAS_API_KEY"]',
     "plan = StreamingPlan(url, " +
       JSON.stringify(plan.plan_id) +
       ", api_key=api_key)",

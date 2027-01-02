@@ -57,7 +57,7 @@ flowchart LR
 | `input/record/captures/<录制编号>/<修订>/lerobot/` | 封存的元数据、帧表、文件映射 |
 | `input/record/converted/<录制修订>/` | MCAP、DB3、bag、HDF5 转换结果，原容器保留在来源 |
 | `output/workflow/<工作台摘要>/<内容摘要>/manifest.json` | 工作流和人工编辑共用的不可变标注与示范清单 |
-| `output/train/<工作台摘要>/<内容摘要>/manifest.json` | 发布参数和固定来源。发布编号、创建时间、Key 关联独立管理，相同内容可再次授权 |
+| `output/train/<工作台摘要>/<内容摘要>/manifest.json` | 发布参数和固定来源。发布编号和创建时间独立管理，相同内容可再次发布 |
 | `output/workflow/exports/<数据集编号>/<修订>/` | 显式要求完整交付时写入独立文件，最后写 `_SUCCESS.json` |
 
 [录制文件映射](../../api/service/internal/cloudfile/recording.go)在全部文件核验后写入 `objects.json`。其键是官方相对路径，值为托管根内的 `key`、`bytes` 和 `sha256`。例如 `videos/observation.images.front/chunk-000/file-000.mp4` 可指向共享区的一份视频。数据库按录制和逻辑路径登记引用，所有消费者均先核验当前授权。设备只能访问其录制，封存流程额外允许按所写字节核对共享键，设备无权按摘要读取共享视频。

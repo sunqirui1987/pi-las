@@ -9,12 +9,17 @@ import pytest
 from pilas_dataset.remote import LIMIT, Client, StreamingPlan
 
 PLAN = "train_" + "a" * 32
-TOKEN = "header.payload.signature"
+TOKEN = "sk-pilas-" + "a" * 32
+
+
+def test_existing_jwt(tmp_path):
+    """已签发的程序 JWT 仍可用于取数。"""
+    Client("https://example.invalid", PLAN, "header.payload.signature", tmp_path, LIMIT)
 
 
 def test_reject_legacy_key(tmp_path):
     """旧凭证无法用于新版远程取数。"""
-    with pytest.raises(ValueError, match="JWT"):
+    with pytest.raises(ValueError, match="API Key"):
         Client(
             "https://example.invalid", PLAN, "pi_client_" + "b" * 64, tmp_path, LIMIT
         )

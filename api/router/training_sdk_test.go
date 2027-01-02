@@ -72,8 +72,6 @@ func TestTrainingSDK(t *testing.T) {
 		input.Revision = workflowResponse[training.Plan](t, preview, 200).Revision
 		response := call(routes, "POST", "/internal/training/plans", consoleToken, consoleOrigin, template, testDatasetJSON(t, input))
 		plan := workflowResponse[training.Plan](t, response, 201)
-		grant := call(routes, "POST", "/internal/training/plans/"+plan.ID+"/key", consoleToken, consoleOrigin, "issue-"+template, `{"api_key_id":"client"}`)
-		requireStatus(t, grant, 200)
 		run("-m", "pilas_dataset", "--url", server.URL, "--plan", plan.ID, "--examples", template)
 		dir = filepath.Join(dir, template)
 		run("check_data.py")

@@ -1,4 +1,4 @@
-# PI-LAS Dataset SDK 0.6.0
+# PI-LAS Dataset SDK 0.6.1
 
 Python 3.10 及以上。直接访问工作台或本地 LeRobot V3 目录，无需第三方数据平台。训练由自己的机器运行。首次使用建议从工作台「发布训练 → 发布记录 → 调用数据集」复制包含真实发布编号的 Python 代码。「调用示例」可试读首条数据，「接入训练器」提供对应模型的 DataLoader 和字段映射。
 
@@ -9,11 +9,11 @@ Python 3.10 及以上。直接访问工作台或本地 LeRobot V3 目录，无�
 ```bash
 export PILAS_BASE_URL="http://127.0.0.1:3000"
 export PILAS_PLAN="train_替换成你的发布编号"
-python -m pip install "pilas-dataset[video] @ ${PILAS_BASE_URL}/sdk/pilas_dataset-0.6.0-py3-none-any.whl"
+python -m pip install "pilas-dataset[video] @ ${PILAS_BASE_URL}/sdk/pilas_dataset-0.6.1-py3-none-any.whl"
 python -m pilas_dataset --url "$PILAS_BASE_URL" --plan "$PILAS_PLAN" --cache-gib 4
 ```
 
-在工作台「通用 → API Keys」创建程序 API Key（JWT，90 天有效）。创建人和平台管理员可在有效期内查看和复制完整值。升级时请替换旧 Key 并重新关联。在发布版本的调用页关联同一 Key。有权查看时，页面示例默认填入完整值，分享或提交代码前请点击「改用环境变量」。训练机设置 PILAS_API_KEY，或在命令行试读时按提示输入。换绑、解除关联、删除发布或管理员撤销 Key 后，后续请求无法通过原授权。已缓存数据不会被远程删除。
+平台管理员可在工作台「通用 → API Keys」创建 Key 并设置有效期。工作台成员均可查看和复制完整 Key。将工作台任一有效 Key 注入训练机的 `PILAS_API_KEY`，或在命令行试读时按提示输入。发布版本无需绑定 Key。SDK 0.6.1 支持新的短 Key 和有效期内的客户 JWT。Key 到期或被撤销后，可改用另一把有效 Key。删除发布后不能继续取数，已缓存数据不会被远程删除。
 
 ## 2. 在自己的训练代码中读取
 
@@ -135,7 +135,7 @@ with Dataset.open_lerobot("recording") as data:
 
 按采集批次分目录，建议顺序消费相邻帧。每个进程只打开分配到的来源。命中来源时加载其索引，数据分片按需读取。缓存默认 4 GiB，至少 128 MiB，同目录进程用文件锁协调，按最近访问淘汰。单个响应最多 128 MiB，网络临时失败最多尝试三次，同一次读取中使用 Range 和 If-Range 续传。重启后复用已校验完成的缓存。网关和本地缓存都存在并发限制，批量训练前应以真实视频和设备测量吞吐。
 
-401 检查程序 API Key 是否到期、已撤销或误用了工作台登录令牌。404 检查发布编号及其关联的 Key。403 检查账号和读取授权。409 表示源版本发生变化，回到工作台重新预检。SDK 校验失败时请检查代理有无截断响应或改写摘要。没有完整窗口时可减小动作步数或按掩码补齐。详见[发布与去重规则](../../docs/training.md)。
+401 检查程序 API Key 是否到期、已撤销或误用了工作台登录令牌。404 检查工作台、发布编号和资源路径。403 检查账号和读取授权。409 表示源版本发生变化，回到工作台重新预检。SDK 校验失败时请检查代理有无截断响应或改写摘要。没有完整窗口时可减小动作步数或按掩码补齐。详见[发布与去重规则](../../docs/training.md)。
 
 ## 维护
 

@@ -22,10 +22,8 @@ import (
 
 // Repository 在回执事务内写入计划，读取按工作台和本人隔离。
 type Repository interface {
-	// Published 只返回当前 Key 已关联的发布及其创建者。
+	// Published 按工作台返回发布及其创建者。
 	Published(context.Context, auth.Identity, string) (Plan, string, error)
-	// Bind 更新本人发布的 Key 关联，不改动清单。
-	Bind(context.Context, auth.Identity, string, string) error
 	// Delete 删除本人发布和其训练授权。
 	Delete(context.Context, auth.Identity, string) error
 	// Create 同步提交固定清单。
@@ -113,7 +111,6 @@ type Plan struct {
 	Conflicts       []TimelineConflict `json:"timeline_conflicts,omitempty"`
 	// File 仅用于服务端核对七牛发布清单，不进入回执、清单或下载包。
 	File              entity.CloudFile `json:"-"`
-	APIKeyID          string           `json:"api_key_id,omitempty"`
 	ValidationPercent int              `json:"validation_percent"`
 	Name              string           `json:"name"`
 	Quality           Quality          `json:"quality"`

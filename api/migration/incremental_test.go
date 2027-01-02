@@ -363,9 +363,6 @@ func TestTrainingAccessUpgrade(t *testing.T) {
 	if err := db.Create(&row).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Migrator().DropColumn(&entity.TrainingPlan{}, "APIKeyID"); err != nil {
-		t.Fatal(err)
-	}
 	for _, field := range []string{"AccessDigest", "ExpiresAt"} {
 		if err := db.Migrator().AddColumn(&previousTraining{}, field); err != nil {
 			t.Fatal(err)
@@ -378,7 +375,7 @@ func TestTrainingAccessUpgrade(t *testing.T) {
 	if err := db.Where("workspace_id = ? AND id = ?", row.WorkspaceID, row.ID).Take(&got).Error; err != nil {
 		t.Fatal(err)
 	}
-	if got.Subject != row.Subject || got.APIKeyID != nil || !bytes.Contains(got.Manifest, []byte("version")) || db.Migrator().HasColumn(&previousTraining{}, "AccessDigest") || db.Migrator().HasColumn(&previousTraining{}, "ExpiresAt") {
+	if got.Subject != row.Subject || !bytes.Contains(got.Manifest, []byte("version")) || db.Migrator().HasColumn(&previousTraining{}, "AccessDigest") || db.Migrator().HasColumn(&previousTraining{}, "ExpiresAt") {
 		t.Fatal("旧发布被改写或自动授权")
 	}
 }
@@ -394,7 +391,7 @@ func (previousCapture) TableName() string {
 	return "pilas_captures"
 }
 
-// TestCaptureKeyUpgrade 验证迁移移除旧摘要和索引，已有录制不会自动开放给任意 Key。
+// TestCaptureKeyUpgrade 验证迁移移除旧摘要和索引，保留已有录制和发起人。
 func TestCaptureKeyUpgrade(t *testing.T) {
 	ctx := t.Context()
 	db := testdb.Open(t).WithContext(ctx)
@@ -402,9 +399,6 @@ func TestCaptureKeyUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := db.Migrator()
-	if err := m.DropColumn(&entity.Capture{}, "APIKeyID"); err != nil {
-		t.Fatal(err)
-	}
 	if err := m.AddColumn(&previousCapture{}, "Digest"); err != nil {
 		t.Fatal(err)
 	}
@@ -440,7 +434,7 @@ func TestCaptureKeyUpgrade(t *testing.T) {
 	if err := db.Where("workspace_id = ? AND id = ?", domain.WorkspaceID, "rec_kept").Take(&kept).Error; err != nil {
 		t.Fatal(err)
 	}
-	if kept.APIKeyID != nil || kept.Owner != user.ID || m.HasColumn(&previousCapture{}, "Digest") || m.HasIndex(&previousCapture{}, "pilas_capture_token") {
+	if kept.Owner != user.ID || m.HasColumn(&previousCapture{}, "Digest") || m.HasIndex(&previousCapture{}, "pilas_capture_token") {
 		t.Fatal("原录制授权未正确迁移")
 	}
 }
@@ -516,5 +510,39 @@ func TestJWTUpgrade(t *testing.T) {
 		AND EXISTS(SELECT 1 FROM pilas_users WHERE id='user1' AND password_hash='hash')
 		AND EXISTS(SELECT 1 FROM pilas_client_tokens WHERE id='old' AND expires_at IS NULL)`).Scan(&ok).Error; err != nil || !ok {
 		t.Fatal("升级未保留用户或未停用旧凭证", err)
+	}
+}
+
+// TestWorkspaceKeyUpgrade 旧绑定不影响录制进度和发布清单，迁移可重复执行。
+func TestWorkspaceKeyUpgrade(t *testing.T) {
+	ctx := t.Context()
+	db := testdb.Open(t).WithContext(ctx)
+	if err := migration.Apply(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []any{
+		&entity.User{ID: "owner", Email: "owner@example.test", Role: "user", PasswordHash: []byte("test")},
+		&entity.Capture{WorkspaceID: domain.WorkspaceID, ID: "rec", Owner: "owner", State: "RECEIVING", Parts: 4, ExpiresAt: time.Now().Add(time.Hour)},
+		&entity.TrainingPlan{WorkspaceID: domain.WorkspaceID, ID: "plan", Subject: "owner", Manifest: []byte(`{"version":2}`)},
+	} {
+		if err := db.Create(row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, table := range []string{"pilas_captures", "pilas_training_plans"} {
+		if err := db.Exec("ALTER TABLE " + table + " ADD COLUMN api_key_id text DEFAULT 'old'").Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := migration.Apply(ctx, db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var recording entity.Capture
+	var plan entity.TrainingPlan
+	if db.Take(&recording).Error != nil || recording.Parts != 4 || db.Take(&plan).Error != nil || !bytes.Contains(plan.Manifest, []byte("version")) ||
+		db.Migrator().HasColumn(&recording, "api_key_id") || db.Migrator().HasColumn(&plan, "api_key_id") {
+		t.Fatal("迁移未保留业务记录或未移除旧绑定")
 	}
 }

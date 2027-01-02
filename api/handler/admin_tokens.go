@@ -7,7 +7,7 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/admin"
 )
 
-// ClientTokenHandler 向成员展示令牌列表，完整值限创建人和管理员。
+// ClientTokenHandler 向工作台成员展示凭证，仅允许管理员签发和撤销。
 type ClientTokenHandler struct {
 	service *admin.ClientTokenService
 }
@@ -27,12 +27,15 @@ func (h *ClientTokenHandler) List(w http.ResponseWriter, r *http.Request) {
 func (h *ClientTokenHandler) Issue(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Name string `json:"name"`
+		Days int    `json:"expires_in_days"`
 	}
+	input.Days = 90
 	if err := ReadForm(w, r, &input); err != nil {
 		Error(w, err)
 		return
 	}
-	item, err := h.service.Issue(r.Context(), input.Name)
+	w.Header().Set("Cache-Control", "no-store")
+	item, err := h.service.Issue(r.Context(), input.Name, input.Days)
 	respondResult(w, http.StatusCreated, item, err)
 }
 

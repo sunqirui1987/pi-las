@@ -337,8 +337,8 @@ export function OperatorApiGuide({
           <h3>接入准备</h3>
           {item.setup_hint && <p>{item.setup_hint}</p>}
           <p>
-            将网关地址设为实际 API 服务地址，不带末尾斜杠。 在工作台的{" "}
-            <Link href="/api-keys">API Keys</Link> 页面生成通用 API Key。
+            将网关地址设为实际 API 服务地址，不带末尾斜杠。在工作台的{" "}
+            <Link href="/api-keys">API Keys</Link> 页面复制任一有效 Key。
           </p>
           <CodeBlock
             language="Bash · 通用环境变量"

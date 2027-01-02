@@ -3,6 +3,7 @@ package admin
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -24,7 +25,7 @@ func (r *tokenRepository) Insert(_ context.Context, token *entity.ClientToken) e
 }
 
 // Display 复用捕获的密文验证同一工作台成员可见范围。
-func (r *tokenRepository) Display(context.Context, auth.Identity, string) ([]entity.ClientToken, error) {
+func (r *tokenRepository) Display(context.Context, string, string) ([]entity.ClientToken, error) {
 	return []entity.ClientToken{*r.inserted}, nil
 }
 
@@ -51,11 +52,11 @@ func TestIssueCreatesUnifiedClientKey(t *testing.T) {
 		Admin:       true,
 		Kind:        auth.ConsoleSession,
 	})
-	issued, err := service.Issue(ctx, "自动运行")
+	issued, err := service.Issue(ctx, "自动运行", 7)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if service.signer.Subject(issued.Secret) != issued.ID {
+	if !auth.IsClientKey(issued.Secret) || len(issued.Secret) != 41 {
 		t.Fatal("新 Key 未使用统一客户格式")
 	}
 	if repository.inserted == nil || repository.inserted.WorkspaceID != domain.WorkspaceID {
@@ -75,5 +76,27 @@ func TestIssueCreatesUnifiedClientKey(t *testing.T) {
 	}
 	if repository.inserted.Digest != auth.TokenDigest(issued.Secret) {
 		t.Fatal("签发行必须保存凭证摘要")
+	}
+}
+
+// TestMemberCannotManageClientKeys 验证直接调用服务也无法绕过管理员检查。
+func TestMemberCannotManageClientKeys(t *testing.T) {
+	repo := &tokenRepository{}
+	service, err := NewClientTokenService(repo, make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := auth.WithIdentity(t.Context(), auth.Identity{
+		Subject: "member", WorkspaceID: domain.WorkspaceID, Kind: auth.ConsoleSession,
+	})
+	_, issueErr := service.Issue(ctx, "设备", 30)
+	for _, err := range []error{issueErr, service.Revoke(ctx, "existing")} {
+		var problem *domain.Error
+		if !errors.As(err, &problem) || problem.Code != "FORBIDDEN" {
+			t.Fatalf("成员管理 API Key 必须被拒绝，实际 %v", err)
+		}
+	}
+	if repo.inserted != nil {
+		t.Fatal("拒绝签发后仍写入了凭证")
 	}
 }

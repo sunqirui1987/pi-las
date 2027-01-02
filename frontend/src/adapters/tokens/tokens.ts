@@ -1,4 +1,4 @@
-/** 工作台成员可列出和创建令牌，撤销走管理员接口。 */
+/** 工作台成员可查看令牌，只有平台管理员可创建和撤销。 */
 import { jsonBody, request, requestWithoutBody } from "../shared/http";
 
 /** 不包含摘要或者明文的客户令牌资料。 */
@@ -11,14 +11,9 @@ export type Token = {
 
 const tokenPath = "/internal/tokens";
 
-/** 读取平台服务令牌列表。 */
-export function listTokens(signal: AbortSignal) {
-  return request<Token[]>(tokenPath, { signal });
-}
-
-/** 仅供凭证管理和已关联版本的调用示例展示，业务选择器只能读取 Token。 */
+/** 完整值仅供 API Keys 管理页显示。 */
 export type DisplayToken = Token & {
-  state: "visible" | "private" | "unavailable";
+  state: "visible" | "unavailable";
   secret?: string;
 };
 
@@ -30,23 +25,11 @@ export function displayTokens(signal: AbortSignal) {
   });
 }
 
-/** 调用页只取当前关联的一条，撤销、编号不符或响应范围异常时不使用任何密钥。 */
-export async function displayBoundToken(id: string, signal: AbortSignal) {
-  const items = await request<DisplayToken[]>(
-    tokenPath + "/" + encodeURIComponent(id) + "/display",
-    { method: "POST", signal },
-  );
-  if (items.length !== 1 || items[0].id !== id) {
-    throw new Error("关联的 API Key 已失效，请检查关联。");
-  }
-  return items[0];
-}
-
 /** 签发客户令牌。 */
-export function issueToken(name: string) {
+export function issueToken(name: string, days: number) {
   return request<Token & { secret: string }>(
     tokenPath,
-    jsonBody("POST", { name }),
+    jsonBody("POST", { name, expires_in_days: days }),
   );
 }
 

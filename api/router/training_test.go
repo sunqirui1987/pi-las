@@ -12,6 +12,7 @@ import (
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
+	"github.com/sunqirui1987/pi-las/api/service/admin"
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
 	"github.com/sunqirui1987/pi-las/api/service/training"
 	"github.com/sunqirui1987/pi-las/api/service/workflow/graph"
@@ -75,15 +76,6 @@ func TestTrainingPlan(t *testing.T) {
 	target := base + "plans/" + plan.ID
 	stream := "/v1/training/" + plan.ID + "/"
 	token := publicToken
-	grant := func(key string) {
-		t.Helper()
-		body := `{"api_key_id":"client"}`
-		response := call(routes, "POST", target+"/key", consoleToken, consoleOrigin, key, body)
-		requireStatus(t, response, 200)
-		if strings.Contains(response.Body.String(), token) {
-			t.Fatal("回执泄漏了训练授权")
-		}
-	}
 	read := func(name string) *httptest.ResponseRecorder {
 		t.Helper()
 		req := httptest.NewRequest("GET", stream+name, nil)
@@ -92,11 +84,6 @@ func TestTrainingPlan(t *testing.T) {
 		routes.ServeHTTP(rec, req)
 		return rec
 	}
-	requireStatus(t, read("manifest"), 404)
-	requireStatus(t, call(routes, "POST", target+"/key", consoleToken, consoleOrigin, "wrong", `{"api_key_id":"other"}`), 400)
-	grant("issue")
-	grant("issue")
-	requireStatus(t, call(routes, "POST", target+"/key", consoleToken, consoleOrigin, "issue", `{"api_key_id":""}`), 409)
 	routes = assembleTestRoutes(t, db, storage)
 	requireStatus(t, call(routes, "GET", stream+"manifest", consoleToken, "", "", ""), 401)
 	manifest := workflowResponse[training.Plan](t, read("manifest"), 200)
@@ -132,13 +119,14 @@ func TestTrainingPlan(t *testing.T) {
 	if update.Error != nil || update.RowsAffected != 1 {
 		t.Fatal("未能设置测试成员会话")
 	}
-	// 另一名成员只能管理自己的授权和记录。
-	for _, method := range []string{"GET", "DELETE", "POST"} {
-		endpoint := target
-		if method == "POST" {
-			endpoint += "/key"
-		}
-		req := httptest.NewRequest(method, endpoint, strings.NewReader(`{"api_key_id":"client"}`))
+	// 管理员新建的工作台 Key 可直接读取已发布分片，成员仍只能管理自己的发布。
+	promoteFixtureActor(t, db)
+	issued := call(routes, "POST", "/internal/tokens", consoleToken, consoleOrigin, "", `{"name":"训练机"}`)
+	extra := workflowResponse[admin.IssuedToken](t, issued, 201)
+	requireStatus(t, call(routes, "GET", stream+part, extra.Secret, "", "", ""), 200)
+	requireStatus(t, call(routes, "GET", stream+part, otherToken, "", "", ""), 401)
+	for _, method := range []string{"GET", "DELETE"} {
+		req := httptest.NewRequest(method, target, nil)
 		req.Header.Set("Authorization", "Bearer "+beta)
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Origin", consoleOrigin)
@@ -179,25 +167,14 @@ func TestTrainingPlan(t *testing.T) {
 		storage.objects[i].PutTime++
 	}
 	requireStatus(t, read("set-01/index"), 409)
-	extra := fixtureClientJWT("second")
-	row := entity.ClientToken{ExpiresAt: time.Now().Add(time.Hour), ID: "second", WorkspaceID: "workspace", Name: "第二台", Digest: digest(extra)}
-	if err := db.WithContext(t.Context()).Create(&row).Error; err != nil {
-		t.Fatal(err)
-	}
-	requireStatus(t, call(routes, "GET", stream+"manifest", extra, "", "", ""), 404)
-	requireStatus(t, call(routes, "POST", target+"/key", consoleToken, consoleOrigin, "rotate", `{"api_key_id":"second"}`), 200)
-	requireStatus(t, read("manifest"), 404)
-	token = extra
+	token = extra.Secret
 	requireStatus(t, read("manifest"), 200)
-	if err := db.WithContext(t.Context()).Where("workspace_id = ? AND id = ?", row.WorkspaceID, row.ID).Delete(&entity.ClientToken{}).Error; err != nil {
+	if err := db.WithContext(t.Context()).Where("workspace_id = ? AND id = ?", domain.WorkspaceID, extra.ID).Delete(&entity.ClientToken{}).Error; err != nil {
 		t.Fatal(err)
 	}
 	requireStatus(t, read("manifest"), 401)
 	token = publicToken
-	grant("again")
-	requireStatus(t, call(routes, "POST", target+"/key", consoleToken, consoleOrigin, "unlink", `{"api_key_id":""}`), 200)
-	requireStatus(t, read("manifest"), 404)
-	grant("final")
+	requireStatus(t, read("manifest"), 200)
 	for range 2 {
 		requireStatus(t, call(routes, "DELETE", target, consoleToken, consoleOrigin, "remove", ""), 200)
 	}
@@ -258,8 +235,6 @@ func TestTrainingDuplicates(t *testing.T) {
 	published := call(routes, "POST", "/internal/training/plans", consoleToken, consoleOrigin, "merged", testDatasetJSON(t, request))
 	fixed := workflowResponse[training.Plan](t, published, 201)
 	token := publicToken
-	grant := call(routes, "POST", "/internal/training/plans/"+fixed.ID+"/key", consoleToken, consoleOrigin, "grant", `{"api_key_id":"client"}`)
-	requireStatus(t, grant, 200)
 	response := call(routes, "GET", "/v1/training/"+fixed.ID+"/set-01/index", token, "", "", "")
 	index := workflowResponse[dataset.TrainingIndex](t, response, 200)
 	if len(index.Episodes[0].Supplements) != 1 || len(index.Episodes[0].Supplements[0].Sample.Annotations) != 1 {

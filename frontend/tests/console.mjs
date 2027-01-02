@@ -41,13 +41,25 @@ export function failure(status, message, field) {
 /** 挂载一个页面，记录写入及跳转，未声明的请求在测试清理时报告。 */
 export function mount(t, content, routes = {}, path = "/operators") {
   window.sessionStorage.clear();
+  window.localStorage.clear();
   window.history.replaceState(null, "", path);
   const navigation = [];
   const calls = [];
   const unexpected = [];
   const handlers = { "GET /internal/auth/me": admin, ...routes };
+  let saved = null;
+  const browserCalls = [];
   t.mock.method(globalThis, "fetch", async (url, options) => {
     const { pathname, searchParams } = new URL(url, location.href);
+    if (pathname === "/browser-login") {
+      const action = options.headers.get("x-pi-las-login");
+      browserCalls.push(action);
+      const jwt = options.headers.get("authorization")?.slice(7);
+      if (action === "save" || (action === "restore" && jwt && !saved))
+        saved = jwt;
+      if (action === "clear" && jwt === saved) saved = null;
+      return Response.json({ auth_key: saved });
+    }
     const key = (options.method ?? "GET") + " " + pathname;
     const request = {
       key,
@@ -97,7 +109,7 @@ export function mount(t, content, routes = {}, path = "/operators") {
     ),
   );
   const view = render(tree);
-  return { calls, navigation, handlers, ...view };
+  return { browserCalls, calls, navigation, handlers, ...view };
 }
 
 /** 按按钮的无障碍名称触发操作，等待异步数据到达。 */

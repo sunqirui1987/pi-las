@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/logging"
 	"github.com/sunqirui1987/pi-las/api/service/training"
 )
@@ -90,28 +89,6 @@ func (h *TrainingHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 	if writeOncePrepared(w, r, h.receipts, "training.delete", id, 200, nil, nil, commit) != nil {
 		logging.FromContext(r.Context()).InfoContext(r.Context(), "training.delete_receipt", "plan_id", id)
-	}
-}
-
-// Bind 只接收公开编号，禁止缺失字段被解释为解除关联。
-func (h *TrainingHandler) Bind(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("plan_id")
-	var request struct {
-		KeyID *string `json:"api_key_id"`
-	}
-	if err := ReadFormLimit(w, r, &request, 256); err != nil {
-		Error(w, err)
-		return
-	}
-	if request.KeyID == nil {
-		Error(w, domain.Problem("INVALID_INPUT", "api_key_id", "请选择 API Key"))
-		return
-	}
-	commit := func(ctx context.Context) (bool, error) {
-		return true, h.service.Bind(ctx, id, *request.KeyID)
-	}
-	if writeOncePrepared(w, r, h.receipts, "training.key", id, 200, request, nil, commit) != nil {
-		logging.FromContext(r.Context()).InfoContext(r.Context(), "training.key_receipt", "plan_id", id)
 	}
 }
 

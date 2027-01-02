@@ -29,7 +29,7 @@ func (r *CaptureRepository) DeviceIdentity(ctx context.Context, actor auth.Ident
 	db := r.database.Session(ctx)
 	enabled := db.Model(&entity.User{}).Select("id").Where("disabled = ?", false)
 	var row entity.Capture
-	err := db.Select("id", "workspace_id").Where("workspace_id = ? AND id = ? AND plan IS NULL AND api_key_id = ? AND expires_at > ? AND owner IN (?)", actor.WorkspaceID, id, actor.Subject, time.Now(), enabled).Take(&row).Error
+	err := db.Select("id", "workspace_id").Where("workspace_id = ? AND id = ? AND plan IS NULL AND expires_at > ? AND owner IN (?)", actor.WorkspaceID, id, time.Now(), enabled).Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return auth.Identity{}, notFound("recording_id")
 	}
@@ -42,21 +42,6 @@ func (r *CaptureRepository) DeviceIdentity(ctx context.Context, actor auth.Ident
 		WorkspaceID: row.WorkspaceID,
 		DeviceKeyID: actor.Subject,
 	}, nil
-}
-
-// BindCapture 允许本人恢复未过期的 API 上传。换绑不会重置进度或延长时间。
-func (r *CaptureRepository) BindCapture(ctx context.Context, actor auth.Identity, id, keyID string) error {
-	result := r.database.Session(ctx).Model(&entity.Capture{}).
-		Where("workspace_id = ? AND owner = ? AND id = ?", actor.WorkspaceID, actor.Subject, id).
-		Where("plan IS NULL AND state IN ? AND expires_at > ?", []string{"WAITING", "RECEIVING"}, time.Now()).
-		Update("api_key_id", keyID)
-	if result.Error != nil {
-		return databaseError("关联录制 API Key", result.Error)
-	}
-	if result.RowsAffected != 1 {
-		return notFound("recording_id")
-	}
-	return nil
 }
 
 // CreateCapture 锁定发起人以串行检查个人保留限额，避免并发绕过。
@@ -121,7 +106,7 @@ func (r *CaptureRepository) Recording(ctx context.Context, actor auth.Identity, 
 		enabled := db.Model(&entity.User{}).Select("id").Where("disabled = ?", false)
 		query = query.Where("id = ? AND expires_at > ? AND owner IN (?)", actor.Subject, time.Now(), enabled)
 		if actor.DeviceKeyID != "" {
-			query = query.Where("plan IS NULL AND api_key_id = ?", actor.DeviceKeyID)
+			query = query.Where("plan IS NULL")
 		} else {
 			query = query.Where("plan IS NOT NULL")
 		}

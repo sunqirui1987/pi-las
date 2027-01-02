@@ -50,8 +50,8 @@ const (
 )
 
 var (
-	publicToken  = fixtureClientJWT("client")
-	otherToken   = fixtureClientJWT("other")
+	publicToken  = auth.NewClientKey()
+	otherToken   = auth.NewClientKey()
 	consoleToken = fixtureAuthKey("alpha")
 )
 

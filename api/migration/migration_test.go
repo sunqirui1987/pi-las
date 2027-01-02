@@ -330,7 +330,7 @@ func TestReceiverUpgrade(t *testing.T) {
 	if err := db.Where("workspace_id = ? AND id = ?", row.WorkspaceID, row.ID).Take(&saved).Error; err != nil {
 		t.Fatal(err)
 	}
-	if saved.State != "WAITING" || saved.APIKeyID != nil || saved.Device != "" || saved.StartedAt != nil || saved.Plan != nil {
+	if saved.State != "WAITING" || saved.Device != "" || saved.StartedAt != nil || saved.Plan != nil {
 		t.Fatal("授权或未知来源被覆盖")
 	}
 }

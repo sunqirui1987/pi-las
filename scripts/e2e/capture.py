@@ -145,7 +145,7 @@ def upload(api, token, namespace, data, report):
     ]
     require(len(rows) == len(data["rows"]), "CDR 序列化帧数不一致")
     name = namespace + "-api"
-    rid = api.call(CAPTURES, dict(name=name, api_key_id=token["id"]))["id"]
+    rid = api.call(CAPTURES, dict(name=name))["id"]
     report("设备接收", capture=rid)
 
     def send(op, **fields):

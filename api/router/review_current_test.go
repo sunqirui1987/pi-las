@@ -21,7 +21,7 @@ func TestReviewCurrentDataset(t *testing.T) {
 	endpoint := consoleDatasets + "/" + id + "/reviews"
 	raw := resultPreview(t, routes, id)
 	sample := raw.Samples[0]
-	// publish 通过工作台发布并绑定训练机授权，后续不复用预检结果。
+	// publish 通过工作台发布固定版本，后续不复用预检结果。
 	publish := func(key string) string {
 		t.Helper()
 		const base = "/internal/training/"
@@ -30,7 +30,6 @@ func TestReviewCurrentDataset(t *testing.T) {
 		request.Revision = workflowResponse[training.Plan](t, response, 200).Revision
 		response = call(routes, "POST", base+"plans", consoleToken, consoleOrigin, key, testDatasetJSON(t, request))
 		plan := workflowResponse[training.Plan](t, response, 201)
-		requireStatus(t, call(routes, "POST", base+"plans/"+plan.ID+"/key", consoleToken, consoleOrigin, key+"-bind", `{"api_key_id":"client"}`), 200)
 		return plan.ID
 	}
 	// read 走公开训练入口，每次请求都必须重新解析该计划的清单。

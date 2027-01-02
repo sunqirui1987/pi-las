@@ -65,17 +65,14 @@ func (r *TrainingRepository) Plans(ctx context.Context, actor auth.Identity, id 
 		}
 		plans[i] = record.Plan
 		plans[i].File = record.Object
-		if row.APIKeyID != nil {
-			plans[i].APIKeyID = *row.APIKeyID
-		}
 	}
 	return plans, nil
 }
 
-// Published 只按工作台和真实调用方查询，未关联和不存在统一返回未找到。
+// Published 按已认证的工作台和发布编号查询。
 func (r *TrainingRepository) Published(ctx context.Context, actor auth.Identity, id string) (training.Plan, string, error) {
 	var row entity.TrainingPlan
-	err := r.database.Session(ctx).Select("subject", "manifest").Where("workspace_id = ? AND id = ? AND api_key_id = ?", actor.WorkspaceID, id, actor.Subject).Take(&row).Error
+	err := r.database.Session(ctx).Select("subject", "manifest").Where("workspace_id = ? AND id = ?", actor.WorkspaceID, id).Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return training.Plan{}, "", notFound("plan_id")
 	}
@@ -88,24 +85,6 @@ func (r *TrainingRepository) Published(ctx context.Context, actor auth.Identity,
 	}
 	plan.Plan.File = plan.Object
 	return plan.Plan, row.Subject, nil
-}
-
-// Bind 只修改本人发布的 Key 关联。空编号解除关联，不改变版本修订。
-func (r *TrainingRepository) Bind(ctx context.Context, actor auth.Identity, id, keyID string) error {
-	var selected *string
-	if keyID != "" {
-		selected = &keyID
-	}
-	change := r.database.Session(ctx).Model(&entity.TrainingPlan{}).
-		Where("workspace_id = ? AND subject = ? AND id = ?", actor.WorkspaceID, actor.Subject, id).
-		Update("api_key_id", selected)
-	if change.Error != nil {
-		return databaseError("更新训练版本关联", change.Error)
-	}
-	if change.RowsAffected != 1 {
-		return notFound("plan_id")
-	}
-	return nil
 }
 
 // Delete 只删除操作人自己的发布及其授权，不改动来源数据集。

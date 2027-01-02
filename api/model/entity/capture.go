@@ -1,4 +1,4 @@
-// 本文件保存成员创建的单次设备授权与传输检查点，只记录关联的 API Key 编号。
+// 本文件保存成员创建的单次设备授权与传输检查点。
 package entity
 
 import "time"
@@ -14,7 +14,6 @@ type Capture struct {
 	WorkspaceID string     `gorm:"column:workspace_id;type:text;primaryKey;not null;index:pilas_capture_owner,priority:1"`
 	ID          string     `gorm:"column:id;type:text;primaryKey;not null"`
 	Owner       string     `gorm:"column:owner;type:text;not null;index:pilas_capture_owner,priority:2"`
-	APIKeyID    *string    `gorm:"column:api_key_id;type:text"`
 	Name        string     `gorm:"column:name;type:text;not null"`
 	State       string     `gorm:"column:state;type:text;not null;check:pilas_capture_state,state IN ('WAITING','STARTING','LAUNCHING','FAILED','RECEIVING','STOPPING','SEALED','ABORTED')"`
 	CaptureID   string     `gorm:"column:capture_id;type:text;not null"`

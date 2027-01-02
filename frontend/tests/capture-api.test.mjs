@@ -1,4 +1,5 @@
 /** 使用工作台会话和浏览器交互验证采集文档，不启动设备服务。 */
+import { saveLogin } from "../src/adapters/shared/browser-login.ts";
 import {
   h,
   mount,
@@ -172,7 +173,7 @@ test("普通成员可复制五种操作和 ROS 2 示例，全程没有设备请�
   );
 });
 
-/** 创建时只提交工作台 Key 编号，登记后打开共享详情。 */
+/** 创建时只提交名称，登记后打开共享详情。 */
 test("成员新建授权并登记服务端已封存的录制", async (t) => {
   const item = {
     id: "rec_01",
@@ -191,7 +192,6 @@ test("成员新建授权并登记服务端已封存的录制", async (t) => {
         types: ["sensor_msgs/msg/JointState"],
       },
       "GET /internal/captures": [item],
-      "GET /internal/tokens": [{ id: "client", name: "设备" }],
       "POST /internal/captures": { ...item, state: "WAITING" },
       "POST /internal/captures/rec_01/register": { dataset_id: "ds_01" },
     },
@@ -200,12 +200,11 @@ test("成员新建授权并登记服务端已封存的录制", async (t) => {
   await click("API 上传");
   await click("新建上传录制");
   fill("dialog input", "夹持实验");
-  await screen.findByRole("option", { name: /设备 · client/ });
-  fireEvent.change(element("dialog select"), { target: { value: "client" } });
   await click("创建录制");
   await screen.findByText("录制已创建");
   const request = calls.find((call) => call.key === "POST /internal/captures");
-  assert.deepEqual(request.body, { name: "夹持实验", api_key_id: "client" });
+  assert.deepEqual(request.body, { name: "夹持实验" });
+  assert.ok(!calls.some((call) => call.key.includes("/tokens")));
   assert.match(element("dialog pre").textContent, /rec_01/);
   await click("知道了");
   await click("登记数据集");
@@ -232,7 +231,7 @@ test("设备登记详情仅展示封存后的 LeRobot", async (t) => {
     "/datasets/ds_01",
   );
   await screen.findByText("暂时无法预览录制");
-  window.sessionStorage.setItem("pilas.login.jwt", "header.payload.signature");
+  await saveLogin("header.payload.signature");
   await click("下载 LeRobot");
   await screen.findByText("录制暂不可下载");
   assert.equal(

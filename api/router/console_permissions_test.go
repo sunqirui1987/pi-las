@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
@@ -330,7 +331,8 @@ func assertOperators(t *testing.T, body string, present, absent []string) {
 
 // TestMemberTokens 验证成员列表只包含本工作台元数据，创建响应和日志隔离凭证。
 func TestMemberTokens(t *testing.T) {
-	routes := assembleTestRoutes(t, newMemberTestDatabase(t), nil)
+	db := newMemberTestDatabase(t)
+	routes := assembleTestRoutes(t, db, nil)
 	const path = "/internal/tokens"
 	requireStatus(t, accountCall(routes, http.MethodGet, path, "", "", ""), http.StatusUnauthorized)
 	requireStatus(t, call(routes, http.MethodGet, path, publicToken, "", "", ""), http.StatusUnauthorized)
@@ -346,9 +348,14 @@ func TestMemberTokens(t *testing.T) {
 		t.Fatal("成员列表应只返回当前工作台的令牌编号、名称和创建时间")
 	}
 
+	foreign := call(routes, "POST", path+"/other/display", consoleToken, consoleOrigin, "", "")
+	if len(workflowResponse[[]admin.DisplayToken](t, foreign, http.StatusOK)) != 0 {
+		t.Fatal("成员不能按编号查看其他工作台的 Key")
+	}
+	promoteFixtureActor(t, db)
 	var logs bytes.Buffer
 	ctx := logging.WithLogger(t.Context(), logging.New(&logs))
-	request := httptest.NewRequestWithContext(ctx, http.MethodPost, path, strings.NewReader(`{"name":"private-token-name"}`))
+	request := httptest.NewRequestWithContext(ctx, http.MethodPost, path, strings.NewReader(`{"name":"private-token-name","expires_in_days":7}`))
 	request.Header.Set("Origin", consoleOrigin)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Authorization", "Bearer "+consoleToken)
@@ -358,7 +365,13 @@ func TestMemberTokens(t *testing.T) {
 	var issued admin.IssuedToken
 	if err := json.Unmarshal(response.Body.Bytes(), &issued); err != nil || issued.Secret == "" ||
 		issued.Name != "private-token-name" || response.Header().Get("Cache-Control") != "no-store" {
-		t.Fatal("成员创建令牌后应在禁止缓存的响应中收到明文")
+		t.Fatal("管理员创建令牌后应在禁止缓存的响应中收到明文")
+	}
+	if time.Until(issued.ExpiresAt).Round(time.Minute) != 7*24*time.Hour {
+		t.Fatal("未按指定天数签发 Key")
+	}
+	for _, body := range []string{`{"name":"CI","expires_in_days":0}`, `{"name":"CI","expires_in_days":3651}`, `{"name":"CI","expires_in_days":1.5}`} {
+		requireStatus(t, call(routes, "POST", path, consoleToken, consoleOrigin, "", body), 400)
 	}
 	var event map[string]any
 	requestID := response.Header().Get(handler.RequestIDHeader)
@@ -397,6 +410,7 @@ func TestPlatformSettingsBoundary(t *testing.T) {
 		"POST /internal/admin/storage",
 		"PUT /internal/admin/storage/example",
 		"PATCH /internal/admin/storage/example",
+		"POST /internal/tokens",
 		"DELETE /internal/admin/tokens/client",
 	} {
 		t.Run(pattern, func(t *testing.T) {

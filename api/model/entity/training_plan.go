@@ -9,7 +9,6 @@ type TrainingPlan struct {
 	ID          string    `gorm:"column:id;type:text;primaryKey"`
 	Subject     string    `gorm:"column:subject;type:text;not null;index:pilas_training_owner,priority:2"`
 	CreatedAt   time.Time `gorm:"column:created_at;type:timestamptz;not null;index:pilas_training_owner,priority:3"`
-	APIKeyID    *string   `gorm:"column:api_key_id;type:text"`
 	Manifest    []byte    `gorm:"column:manifest;type:jsonb;not null"`
 }
 

@@ -64,7 +64,7 @@ func TestCaptureTrainingSDK(t *testing.T) {
 	}
 	// 两次独立录制共用同样的两路视频，第二次不能增加媒体对象。
 	for _, key := range []string{"create", "repeat"} {
-		item := workflowResponse[capture.Summary](t, call(routes, "POST", capturesPath, consoleToken, consoleOrigin, key, `{"name":"独立录制名","api_key_id":"client"}`), 201)
+		item := workflowResponse[capture.Summary](t, call(routes, "POST", capturesPath, consoleToken, consoleOrigin, key, `{"name":"独立录制名"}`), 201)
 		cmd := exec.CommandContext(t.Context(), "python", "../../frontend/public/samples/upload_demonstration.py", "闭合夹爪", "10")
 		cmd.Env = append(os.Environ(), "PILAS_BASE_URL="+server.URL, "PILAS_API_KEY="+publicToken, "PILAS_RECORDING_ID="+item.ID)
 		cmd.Stdin = strings.NewReader(rows.String())
@@ -222,7 +222,6 @@ func publishCapturePlan(t *testing.T, routes http.Handler, key string, ids ...st
 	input.Revision = preview.Revision
 	const path = "/internal/training/plans"
 	plan := workflowResponse[training.Plan](t, call(routes, "POST", path, consoleToken, consoleOrigin, "plan-"+key, testDatasetJSON(t, input)), 201)
-	requireStatus(t, call(routes, "POST", path+"/"+plan.ID+"/key", consoleToken, consoleOrigin, "issue-"+key, `{"api_key_id":"client"}`), 200)
 	if plan.Quality.Total != 1 || plan.Quality.Removed != len(ids)-1 {
 		t.Fatal("同一录制被重复计入发布版本")
 	}

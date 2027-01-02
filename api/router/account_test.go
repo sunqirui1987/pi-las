@@ -80,6 +80,7 @@ func TestAccountHTTP(t *testing.T) {
 	const tokensPath = "/internal/tokens"
 	const tokenInput = `{"name":"CI"}`
 	requireStatus(t, accountCall(routes, "POST", tokensPath, memberKey, otherOrigin, tokenInput), http.StatusForbidden)
+	requireStatus(t, accountCall(routes, "POST", tokensPath, memberKey, consoleOrigin, tokenInput), http.StatusForbidden)
 	requireStatus(t, accountCall(routes, "POST", tokensPath, "", consoleOrigin, tokenInput), http.StatusUnauthorized)
 	issued := accountCall(routes, "POST", tokensPath, current, consoleOrigin, tokenInput)
 	requireStatus(t, issued, http.StatusCreated)
@@ -97,32 +98,25 @@ func TestAccountHTTP(t *testing.T) {
 	display := tokensPath + "/display"
 	requireStatus(t, accountCall(routes, "POST", display, current, otherOrigin, ""), 403)
 	requireStatus(t, call(routes, "POST", display, token.Secret, consoleOrigin, "", ""), 401)
-	visible := accountCall(routes, "POST", display, current, consoleOrigin, "")
-	requireStatus(t, visible, 200)
-	if visible.Header().Get("Cache-Control") != "no-store" || !strings.Contains(visible.Body.String(), token.Secret) {
-		t.Fatal("管理员无法安全回看 Key")
-	}
-	hidden := accountCall(routes, "POST", display, memberKey, consoleOrigin, "")
-	requireStatus(t, hidden, 200)
-	if strings.Contains(hidden.Body.String(), token.Secret) || !strings.Contains(hidden.Body.String(), `"state":"private"`) {
-		t.Fatal("普通成员可读取其他成员的 Key")
-	}
-	if token.ExpiresAt.Before(time.Now()) {
-		t.Fatal("客户 JWT 缺少到期时间")
+	if !strings.HasPrefix(token.Secret, "sk-pilas-") || len(token.Secret) != 41 || time.Until(token.ExpiresAt).Round(time.Minute) != 90*24*time.Hour {
+		t.Fatal("客户 Key 格式或默认有效期有误")
 	}
 	single := tokensPath + "/" + token.ID + "/display"
 	requireStatus(t, accountCall(routes, "POST", single, current, otherOrigin, ""), 403)
 	requireStatus(t, call(routes, "POST", single, token.Secret, consoleOrigin, "", ""), 401)
-	selected := accountCall(routes, "POST", single, current, consoleOrigin, "")
-	items := workflowResponse[[]admin.DisplayToken](t, selected, 200)
-	if len(items) != 1 || items[0].Secret != token.Secret || selected.Header().Get("Cache-Control") != "no-store" {
-		t.Fatal("单条查询必须只展示目标 Key 并禁止缓存")
+	for _, login := range []string{current, memberKey} {
+		for _, endpoint := range []string{display, single} {
+			response := accountCall(routes, "POST", endpoint, login, consoleOrigin, "")
+			items := workflowResponse[[]admin.DisplayToken](t, response, http.StatusOK)
+			if len(items) != 1 || items[0].ID != token.ID || items[0].State != "visible" || items[0].Secret != token.Secret {
+				t.Fatal("管理员和普通成员应能查看同一工作台的完整 Key")
+			}
+			if response.Header().Get("Cache-Control") != "no-store" || strings.Contains(response.Body.String(), digest(token.Secret)) {
+				t.Fatal("展示接口必须禁用缓存且不得返回摘要")
+			}
+		}
 	}
-	private := accountCall(routes, "POST", single, memberKey, consoleOrigin, "")
-	items = workflowResponse[[]admin.DisplayToken](t, private, 200)
-	if len(items) != 1 || items[0].State != "private" || items[0].Secret != "" {
-		t.Fatal("单条查询不得泄露他人 Key")
-	}
+	requireStatus(t, accountCall(routes, "POST", display, memberKey, otherOrigin, ""), http.StatusForbidden)
 	const missingTask = "task_missing"
 	requireStatus(t, pollOperator(routes, clientOperators, token.Secret, greetingTask, missingTask), http.StatusNotFound)
 	revokePath := "/internal/admin/tokens/" + token.ID
@@ -130,6 +124,7 @@ func TestAccountHTTP(t *testing.T) {
 	requireStatus(t, accountCall(routes, "PATCH", usersPath+"/"+member.ID, current, consoleOrigin, `{"disabled":true}`), http.StatusNoContent)
 	requireStatus(t, accountCall(routes, "GET", currentPath, memberKey, "", ""), http.StatusUnauthorized)
 	requireStatus(t, accountCall(routes, "GET", tokensPath, memberKey, "", ""), http.StatusUnauthorized)
+	requireStatus(t, accountCall(routes, "POST", display, memberKey, consoleOrigin, ""), http.StatusUnauthorized)
 	requireStatus(t, accountCall(routes, "POST", tokensPath, memberKey, consoleOrigin, tokenInput), http.StatusUnauthorized)
 	requireStatus(t, pollOperator(routes, clientOperators, token.Secret, greetingTask, missingTask), http.StatusNotFound)
 	requireStatus(t, accountCall(routes, "DELETE", revokePath, current, consoleOrigin, ""), http.StatusNoContent)

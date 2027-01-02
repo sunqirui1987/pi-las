@@ -91,7 +91,7 @@ func TestCloudStorage(t *testing.T) {
 	}{Storage: source}
 	routes := assembleTestRoutes(t, db, input)
 	token := publicToken
-	form := `{"name":"云端测力验收","api_key_id":"client"}`
+	form := `{"name":"云端测力验收"}`
 	created := call(routes, "POST", capturesPath, consoleToken, consoleOrigin, "create", form)
 	item := workflowResponse[capture.Summary](t, created, 201)
 	for i, body := range []string{beginForce, forcePart(0, 2), forcePart(1, 3), finishForce} {

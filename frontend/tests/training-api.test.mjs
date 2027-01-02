@@ -251,24 +251,15 @@ test("发布记录按版本搜索并删除", async (t) => {
   assert.equal(records.length, 0);
 });
 
-/** 独立接入页按编号读取固定版本，不依赖最近发布列表。关联只发送 Key 编号。 */
+/** 独立接入页按编号读取固定版本，不依赖最近发布列表，示例只读取环境变量。 */
 test("π0.7 版本可复制样本和组批代码，使用工作台 API Key", async (t) => {
   const release = { ...plan, plan_id: "released" };
-  const secret = "header.payload.signature";
   const { calls } = mount(
     t,
     h(TrainingGuide),
     {
       "GET /internal/datasets": { items: [] },
       "GET /internal/training/plans/released": release,
-      "GET /internal/tokens": [{ id: "client", name: "训练机" }],
-      "POST /internal/training/plans/released/key": ({ body }) => {
-        release.api_key_id = body.api_key_id;
-        return true;
-      },
-      "POST /internal/tokens/client/display": [
-        { id: "client", name: "训练机", state: "visible", secret },
-      ],
     },
     "/training-api?release=released",
   );
@@ -297,56 +288,12 @@ test("π0.7 版本可复制样本和组批代码，使用工作台 API Key", asy
   assert.doesNotMatch(element("pre").textContent, /use_subtasks=True/);
   await click("版本详情");
   assert.ok(screen.getByText(/完整性评分/));
-  await click("关联 API Key");
-  await screen.findByRole("option", { name: /训练机 · client/ });
-  assert.equal(element("dialog a").getAttribute("href"), "/api-keys");
-  fireEvent.change(element("dialog select"), { target: { value: "client" } });
-  await click("保存关联");
-  await until(() => calls.some((call) => call.key.endsWith("/key")));
-  assert.deepEqual(calls.find((call) => call.key.endsWith("/key")).body, {
-    api_key_id: "client",
-  });
-  await screen.findByText("训练数据已发布");
-  await screen.findByRole("button", { name: "改用环境变量" });
-  assert.ok(element("pre").textContent.includes('api_key = "' + secret + '"'));
-  assert.doesNotMatch(element("pre").textContent, /PILAS_API_KEY|getpass/);
-  await click("接入训练器");
-  assert.ok(element("pre").textContent.includes(secret));
-  await click("改用环境变量");
-  assert.match(element("pre").textContent, /PILAS_API_KEY/);
-  assert.ok(!document.body.textContent.includes(secret));
-  await click("显示真实 Key");
-  await click("更换 API Key");
-  await click("解除关联");
-  await screen.findByRole("button", { name: "关联 API Key" });
-  assert.ok(!document.body.textContent.includes(secret));
-  assert.equal(
-    calls.filter((entry) => entry.key.endsWith("/display")).length,
-    1,
+  await click("调用示例");
+  assert.match(element("pre").textContent, /os.environ\["PILAS_API_KEY"\]/);
+  assert.equal(screen.queryByRole("button", { name: "关联 API Key" }), null);
+  assert.ok(
+    !calls.some(({ key }) => key.includes("/tokens") || key.endsWith("/key")),
   );
-});
-
-/** 普通成员引用其他成员的 Key 时，示例只能通过环境变量取值。 */
-test("关联的 Key 无权查看时仍可使用环境变量", async (t) => {
-  mount(
-    t,
-    h(TrainingGuide),
-    {
-      "GET /internal/datasets": { items: [] },
-      "GET /internal/training/plans/released": {
-        ...plan,
-        plan_id: "released",
-        api_key_id: "shared",
-      },
-      "POST /internal/tokens/shared/display": [
-        { id: "shared", name: "共享", state: "private" },
-      ],
-    },
-    "/training-api?release=released",
-  );
-  await screen.findByText(/仅 Key 创建人/);
-  assert.match(element("pre").textContent, /PILAS_API_KEY/);
-  assert.equal(screen.queryByRole("button", { name: "显示真实 Key" }), null);
 });
 
 /** 模型指南只列同类型可调用的固定版本，可从多个版本中准确选中一个。 */

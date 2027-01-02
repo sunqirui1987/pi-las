@@ -1,4 +1,4 @@
-"""模拟控制台 AuthKey 到期，核对重试次数、管理员身份和临时授权清理。"""
+"""模拟控制台 AuthKey 到期，核对重试次数、管理员身份和默认 Key 复用。"""
 
 import unittest
 from unittest.mock import Mock, patch
@@ -26,24 +26,24 @@ class SessionTest(unittest.TestCase):
         self.expired = response(401, code="UNAUTHENTICATED")
         self.warn = self.enterContext(patch("builtins.print"))
 
-    def test_register_and_revoke(self):
-        """设备上传后登记或清理遇到失效会话，重发时保持原始参数。"""
+    def test_issue_and_register(self):
+        """签发或登记遇到失效会话，重发时保持原始参数。"""
         self.send.side_effect = [
             self.admin,
-            response(id="temporary"),
+            self.expired,
+            self.admin,
+            response(id="default"),
             self.expired,
             self.admin,
             response(dataset_id="d"),
-            self.expired,
-            self.admin,
-            response(204),
             response(204),
         ]
-        with self.api.login(self.credentials), self.api.token("capture"):
+        with self.api.login(self.credentials):
+            self.api.call("/internal/tokens", {"name": "testdata"})
             result = self.api.call("/internal/captures/r/register", {"name": "sample"})
             self.assertEqual(result["dataset_id"], "d")
         calls = self.send.call_args_list
-        self.assertEqual(len(calls), 9)
+        self.assertEqual(len(calls), 8)
         for call in calls:
             headers = call.kwargs["headers"]
             if call.args[1].endswith("/internal/auth/login"):
@@ -53,13 +53,10 @@ class SessionTest(unittest.TestCase):
                     headers["Authorization"], "Bearer header.claims.signature"
                 )
         self.assertIsNone(self.api._key)
-        for index in (2, 5):
+        for index in (1, 4):
             self.assertEqual(calls[index], calls[index + 2])
             self.assertIn("Idempotency-Key", calls[index].kwargs["headers"])
             self.assertTrue(calls[index + 1].args[1].endswith("/internal/auth/login"))
-        self.assertEqual(
-            calls[5].args, ("DELETE", self.api.url + "/internal/admin/tokens/temporary")
-        )
         self.assertNotIn("fixture", str(self.warn.call_args_list))
         self.assertIsNone(self.api._admin)
 
@@ -79,12 +76,11 @@ class SessionTest(unittest.TestCase):
         self.assertEqual(self.send.call_count, 5)
         self.assertEqual(self.send.call_args_list[1], self.send.call_args_list[3])
 
-    def test_identity_change_blocks_writes_and_cleanup(self):
+    def test_identity_change_blocks_writes(self):
         for user, role in (("b", "platform_admin"), ("a", "user")):
             self.send.reset_mock()
             self.send.side_effect = [
                 self.admin,
-                response(id="temporary"),
                 self.expired,
                 response(id=user, role=role, auth_key="header.other.signature"),
                 response(204),
@@ -93,10 +89,9 @@ class SessionTest(unittest.TestCase):
                 self.subTest(user=user, role=role),
                 self.assertRaisesRegex(Failure, "身份已变化"),
                 self.api.login(self.credentials),
-                self.api.token("capture"),
             ):
                 self.api.call("/internal/captures/r/register", {})
-            self.assertEqual(self.send.call_count, 5)
+            self.assertEqual(self.send.call_count, 4)
             self.assertTrue(
                 self.send.call_args.args[1].endswith("/internal/auth/logout")
             )
@@ -134,57 +129,40 @@ class SessionTest(unittest.TestCase):
         self.assertEqual(self.send.call_count, 4)
 
 
-class CaptureKeyTest(unittest.TestCase):
-    """设备上传优先使用可读 Key，且只撤销当前脚本签发的临时项。"""
+class DefaultKeyTest(unittest.TestCase):
+    """采集与训练复用默认 Key，保留已有用户凭证。"""
 
-    def test_reuse_preferred(self):
+    def test_create_once_and_reuse(self):
         api = Gateway()
+        key = {"id": "default", "name": "testdata", "secret": "fixture"}
+        other = {"id": "other", "name": "user"}
         api.call = Mock(
             side_effect=[
-                [
-                    {"id": "other", "name": "existing"},
-                    {"id": "preferred", "name": "testdata"},
-                ],
-                [{"id": "preferred", "state": "visible", "secret": "fixture"}],
+                [other],
+                key,
+                [other, {"id": "default", "name": "testdata"}],
+                [{**key, "state": "visible"}],
             ]
         )
-        with (
-            self.assertRaisesRegex(Failure, "上传中断"),
-            api.capture_token("batch-capture") as token,
-        ):
-            self.assertEqual(token["id"], "preferred")
-            raise Failure("上传中断")
-        self.assertEqual(api.call.call_count, 2)
-        api.call.assert_called_with("/internal/tokens/preferred/display", {})
-
-    def test_reuse_another_readable_key(self):
-        api = Gateway()
-        api.call = Mock(
-            side_effect=[
-                [{"id": "old", "name": "testdata"}, {"id": "new", "name": "user key"}],
-                [{"id": "old", "state": "missing"}],
-                [{"id": "new", "state": "visible", "secret": "fixture"}],
-            ]
-        )
-        with api.capture_token("batch-capture") as token:
-            self.assertEqual(token["id"], "new")
-        self.assertEqual(api.call.call_count, 3)
-
-    def test_temporary_when_empty(self):
-        api = Gateway()
-        api.call = Mock(
-            side_effect=[[], {"id": "temporary", "secret": "fixture"}, None]
-        )
-        with (
-            self.assertRaisesRegex(Failure, "上传中断"),
-            api.capture_token("batch-capture"),
-        ):
-            raise Failure("上传中断")
+        self.assertEqual(api.default_token()["secret"], "fixture")
+        self.assertEqual(api.default_token()["secret"], "fixture")
         self.assertEqual(
-            api.call.call_args_list[1].args,
-            ("/internal/tokens", {"name": "batch-capture"}),
+            api.call.call_args_list[1].args, ("/internal/tokens", {"name": "testdata"})
         )
-        api.call.assert_called_with("/internal/admin/tokens/temporary", method="DELETE")
+        api.call.assert_called_with("/internal/tokens/default/display", {})
+        self.assertEqual(api.call.call_count, 4)
+
+    def test_unavailable_default(self):
+        api = Gateway()
+        api.call = Mock(
+            side_effect=[
+                [{"id": "old", "name": "testdata"}],
+                [{"id": "old", "state": "unavailable"}],
+                {"id": "new", "secret": "fixture"},
+            ]
+        )
+        self.assertEqual(api.default_token()["id"], "new")
+        api.call.assert_called_with("/internal/tokens", {"name": "testdata"})
 
     def test_lookup_error_stops_before_issue(self):
         api = Gateway()
@@ -194,9 +172,6 @@ class CaptureKeyTest(unittest.TestCase):
                 [{"id": "other", "state": "visible", "secret": "fixture"}],
             ]
         )
-        with (
-            self.assertRaisesRegex(Failure, "编号不匹配"),
-            api.capture_token("batch-capture"),
-        ):
-            self.fail("错误的 Key 被接受")
+        with self.assertRaisesRegex(Failure, "编号不匹配"):
+            api.default_token()
         self.assertEqual(api.call.call_count, 2)

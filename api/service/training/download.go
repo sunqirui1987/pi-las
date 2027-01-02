@@ -28,30 +28,6 @@ var examples embed.FS
 
 var planID = regexp.MustCompile("^train_[a-f0-9]{32}$")
 
-// Bind 在回执事务内校验本人发布及有效工作台 Key。空字符串仅解除本次关联。
-func (s *TrainingService) Bind(ctx context.Context, id, keyID string) error {
-	actor, err := auth.RequireMember(ctx)
-	if err != nil {
-		return err
-	}
-	if !planID.MatchString(id) {
-		return domain.Problem("INVALID_INPUT", "plan_id", "发布编号无效")
-	}
-	plans, err := s.Plans(ctx, id)
-	if err != nil {
-		return err
-	}
-	if plans[0].Version != 2 {
-		return domain.Problem("INVALID_INPUT", "plan_id", "此记录没有固化训练索引，请重新发布")
-	}
-	if keyID != "" {
-		if err := auth.CheckKey(ctx, s.keys, actor, keyID); err != nil {
-			return err
-		}
-	}
-	return s.repository.Bind(ctx, actor, id, keyID)
-}
-
 // Delete 撤销后续分片请求。训练机已经收到的本地文件由成员自行管理。
 func (s *TrainingService) Delete(ctx context.Context, id string) error {
 	actor, err := auth.RequireMember(ctx)
@@ -88,7 +64,7 @@ func (s *TrainingService) Read(ctx context.Context, id, alias, part string, send
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	// 排队后重新校验关联，避免版本已删除或换绑后仍基于缓存放行。
+	// 排队后重新核对凭证与发布，防止撤销或删除后仍基于缓存放行。
 	if _, err = s.keys.ResolveToken(ctx, actor.Subject, actor.WorkspaceID); err != nil {
 		return err
 	}

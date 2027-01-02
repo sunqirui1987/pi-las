@@ -11,7 +11,6 @@ import {
   type Selection,
 } from "../../adapters/training-api/training";
 
-import { displayBoundToken } from "../../adapters/tokens/tokens";
 import { useResource } from "../shared/use-resource";
 
 /** 选择变化立即废弃旧修订。只读预检可取消，确认后写入只允许同一请求重试。 */
@@ -220,24 +219,4 @@ export function useRelease(id: string) {
   return useResource(
     useCallback((signal: AbortSignal) => trainingRelease(id, signal), [id]),
   );
-}
-
-/** 只有发布详情页按当前关联读取展示值。换绑后不复用旧响应或复制内容。 */
-export function useReleaseKey(id?: string) {
-  const resource = useResource(
-    useCallback(
-      (signal: AbortSignal) =>
-        id ? displayBoundToken(id, signal) : Promise.resolve(undefined),
-      [id],
-    ),
-  );
-  const token = resource.value;
-  return {
-    name: token?.name,
-    secret: token?.state === "visible" ? token.secret : undefined,
-    state: token?.state,
-    loading: Boolean(id && resource.loading),
-    error: resource.error,
-    retry: resource.retry,
-  };
 }

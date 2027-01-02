@@ -23,7 +23,7 @@ HORIZON = 16
 
 
 def publish(api, token, name, ids, count, report, directory):
-    """按修订发布后只通过新版本编号和临时授权读取训练数据。"""
+    """按修订发布后只通过新版本编号和工作台 Key 读取训练数据。"""
     request = dict(
         name=name,
         dataset_ids=ids,
@@ -54,7 +54,6 @@ def publish(api, token, name, ids, count, report, directory):
         frames=quality["frames"],
         subtask_frames=quality["subtask_frames"],
     )
-    api.call(f"{TRAINING}/plans/{pid}/key", dict(api_key_id=token["id"]))
     plan = StreamingPlan(
         api.url, pid, api_key=token["secret"], cache=directory / "cache"
     )

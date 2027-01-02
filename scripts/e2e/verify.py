@@ -36,14 +36,20 @@ def execute(api, name, work, report, *, testdata=False):
         frames=11938,
     )
     with api.login(credentials):
-        capture_id = prepare_captures(api, bindings, clips, report)
+        token = api.default_token()
+        report("工作台 API Key 已就绪", key_id=token["id"])
+        capture_id = prepare_captures(api, token, bindings, clips, report)
         if testdata:
             return
         results = verify_all(api, bindings, report)
-        verify_training(api, name, work, report, results, capture_id, clips, expected)
+        verify_training(
+            api, token, name, work, report, results, capture_id, clips, expected
+        )
 
 
-def verify_training(api, name, work, report, results, capture_id, clips, expected):
+def verify_training(
+    api, token, name, work, report, results, capture_id, clips, expected
+):
     """所有画布回读通过后，逐个验证发布、导出和 ACT 训练。"""
     for number in range(4, 10):
         report("云端结果回读", number=number + 1)
@@ -60,42 +66,41 @@ def verify_training(api, name, work, report, results, capture_id, clips, expecte
             not view["issues"] and view["sources"][0]["is_result"],
             "云端结果无法用于训练预检",
         )
-    with api.token(name + "-training") as token:
-        for label, ids, count in (
-            ("采集", [capture_id], 2),
-            ("子任务", results[:4], 4),
-            ("全量", [results[10]], 32),
-        ):
-            report("准备发布" + label)
-            plan = publish(api, token, name + "-" + label, ids, count, report, work)
-            frames, splits = check_plan(
-                plan,
-                count,
-                originals=clips if label == "采集" else None,
-                language=label == "子任务",
-                expected=expected if label == "全量" else None,
-            )
-            report(label + "回读通过", episodes=count, frames=frames)
-            report(label + "导出和训练")
-            root = plan.export_lerobot(work / label)
-            groups = sorted(root.glob("group-*")) or [root]
-            require(
-                all((group / "validation").is_dir() for group in groups),
-                "训练分组缺少独立验证示范",
-            )
-            check_export(groups, splits)
-            report(label + "导出一致性核验通过", episodes=count, frames=frames)
-            covered = 0
-            for number, group in enumerate(groups, 1):
-                metrics = train_act(group)
-                covered += metrics["train_frames"] + metrics["validation_frames"]
-                report(label + " ACT 分组验证", group=number, **metrics)
-            require(covered == frames, "ACT 训练和验证没有覆盖全部动作")
-            report(label + " ACT 验证通过", groups=len(groups), frames=covered)
+    for label, ids, count in (
+        ("采集", [capture_id], 2),
+        ("子任务", results[:4], 4),
+        ("全量", [results[10]], 32),
+    ):
+        report("准备发布" + label)
+        plan = publish(api, token, name + "-" + label, ids, count, report, work)
+        frames, splits = check_plan(
+            plan,
+            count,
+            originals=clips if label == "采集" else None,
+            language=label == "子任务",
+            expected=expected if label == "全量" else None,
+        )
+        report(label + "回读通过", episodes=count, frames=frames)
+        report(label + "导出和训练")
+        root = plan.export_lerobot(work / label)
+        groups = sorted(root.glob("group-*")) or [root]
+        require(
+            all((group / "validation").is_dir() for group in groups),
+            "训练分组缺少独立验证示范",
+        )
+        check_export(groups, splits)
+        report(label + "导出一致性核验通过", episodes=count, frames=frames)
+        covered = 0
+        for number, group in enumerate(groups, 1):
+            metrics = train_act(group)
+            covered += metrics["train_frames"] + metrics["validation_frames"]
+            report(label + " ACT 分组验证", group=number, **metrics)
+        require(covered == frames, "ACT 训练和验证没有覆盖全部动作")
+        report(label + " ACT 验证通过", groups=len(groups), frames=covered)
 
 
 def main():
-    """按运行编号独立写入报告，只有全部完成且临时授权撤销后才记录成功。"""
+    """按运行编号独立写入报告，只有全部完成后才记录成功。"""
     parser = argparse.ArgumentParser(description="PI-LAS 全量实录演示")
     parser.add_argument("--installed", action="store_true")
     parser.add_argument("--testdata", action="store_true")

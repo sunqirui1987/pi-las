@@ -56,7 +56,7 @@ Multi-source exports keep recordings and annotations in separate source director
 
 ### Publish for training
 
-In **Publish training (发布训练)**, select the reviewed datasets and choose the model, action window, and validation split. Check the [deduplication and quality report](training.md) before publishing. Link a workspace API key on the access page. Use environment variable mode for shared code and follow the [SDK example](../sdk/python/README.md) to read the published version.
+In **Publish training (发布训练)**, select the reviewed datasets and choose the model, action window, and validation split. Check the [deduplication and quality report](training.md) before publishing. Set `PILAS_API_KEY` to any valid key from the workspace and follow the [SDK example](../sdk/python/README.md) to read the published version.
 
 ## Example annotations
 
@@ -99,7 +99,7 @@ Each operator runs independently. Follow the links for sample JSON or open Onlin
 
 ### Data and external services
 
-You can self-host the console, Go gateway, task queue, and PostgreSQL. Members share datasets and workflows. Each member sees their own task receipts. Members can create service tokens. Administrators can revoke tokens and manage connections. Confirm the selected provider may receive the relevant video or URL before running a job.
+You can self-host the console, Go gateway, task queue, and PostgreSQL. Members share datasets and workflows. Each member sees their own task receipts. Members can view and copy the full workspace API keys. Only platform administrators can create and revoke keys or manage connections. Confirm the selected provider may receive the relevant video or URL before running a job.
 
 - **Object, action, and SOP labeling** use an [OpenAI-compatible Chat Completions endpoint](operators.md#三个视频标注算子) that supports video input.
 - **[Annotation quality checks](operators.md#annotation-quality)** require `model_name` for all five templates. Use the prefilled model or enter a different ID supported by your connection.
@@ -107,7 +107,7 @@ You can self-host the console, Go gateway, task queue, and PostgreSQL. Members s
 
 ## API
 
-Try the [runnable Submit and Poll example](../prd/developer.md#quickstart) with a ten-second black-screen video. Create a program API key (a JWT valid for 90 days) under **General (通用) → API Keys**. The creator and platform administrators can return to this page to view and copy the full key. Use it in `Authorization: Bearer <token>`. The gateway supplies provider credentials.
+Try the [runnable Submit and Poll example](../prd/developer.md#quickstart) with a ten-second black-screen video. Ask a platform administrator to create a program API key (valid for 90 days by default, with a configurable lifetime) under **General (通用) → API Keys**. All workspace members can return to this page to view and copy the full key. Use it in `Authorization: Bearer <token>`. The gateway supplies provider credentials.
 
 | Request                     | Send                                                           | Response                                                                         |
 | --------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -126,7 +126,7 @@ Run from the repository root with Python 3.10+, uv and Make. The first download 
 
 ```sh
 make testdata
-python -m pip install "./frontend/public/sdk/pilas_dataset-0.6.0-py3-none-any.whl[video]"
+python -m pip install "./frontend/public/sdk/pilas_dataset-0.6.1-py3-none-any.whl[video]"
 ```
 
 ```python

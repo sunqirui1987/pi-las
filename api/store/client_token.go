@@ -100,16 +100,12 @@ func (r *ClientTokenRepository) Revoke(ctx context.Context, workspaceID, id stri
 	return nil
 }
 
-// Display 同一工作台内只读取创建人有权访问的密文；其余记录直接投影为普通元数据。
-func (r *ClientTokenRepository) Display(ctx context.Context, actor auth.Identity, id string) ([]entity.ClientToken, error) {
+// Display 按工作台和可选编号读取有效凭证，供同源展示接口解密。
+func (r *ClientTokenRepository) Display(ctx context.Context, workspaceID, id string) ([]entity.ClientToken, error) {
 	var rows []entity.ClientToken
-	query := r.database.Session(ctx).Where("expires_at > CURRENT_TIMESTAMP AND workspace_id = ?", actor.WorkspaceID)
+	query := r.database.Session(ctx).Where("expires_at > CURRENT_TIMESTAMP AND workspace_id = ?", workspaceID)
 	if id != "" {
 		query = query.Where("id = ?", id)
-	}
-	if !actor.Admin {
-		// 同一查询内按行选择投影，避免逐条查询或将其他成员的密文载入应用内存。
-		query = query.Select("id, workspace_id, name, created_at, expires_at, owner, CASE WHEN owner = ? THEN digest END AS digest, CASE WHEN owner = ? THEN secret_cipher END AS secret_cipher", actor.Subject, actor.Subject)
 	}
 	if err := query.Order("created_at DESC, id DESC").Find(&rows).Error; err != nil {
 		return nil, databaseError("读取工作台凭证展示信息", err)

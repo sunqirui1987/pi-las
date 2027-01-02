@@ -108,21 +108,27 @@ func applyIncremental(tx *gorm.DB, tables map[string]*tableShape) ([]string, err
 		}
 		steps = append(steps, "device_capture")
 	} else if previous := tables[recording.TableName()]; previous != nil && tables[part.TableName()] != nil {
-		// 专用凭证不得转换成工作台权限。保留每条录制和分片，关联初始为空。
+		// 专用凭证不得转换成工作台权限。保留每条录制和分片。
 		if digest, ok := previous.columns["digest"]; ok {
 			if digest != (columnShape{dataType: "text", notNull: true}) || !previous.indexes["pilas_capture_token"] || previous.columns["api_key_id"].dataType != "" {
 				return nil, incompatible("无法识别采集授权结构")
-			}
-			if err := tx.Migrator().AddColumn(recording, "APIKeyID"); err != nil {
-				return nil, migrationError("增加录制 Key 关联", err)
 			}
 			if err := tx.Migrator().DropColumn(recording, "digest"); err != nil {
 				return nil, migrationError("移除单次录制凭证", err)
 			}
 			delete(previous.columns, "digest")
 			delete(previous.indexes, "pilas_capture_token")
-			previous.columns["api_key_id"] = columnShape{dataType: "text"}
-			steps = append(steps, "capture_api_key")
+			steps = append(steps, "remove_capture_digest")
+		}
+		if col, exists := previous.columns["api_key_id"]; exists {
+			if col != (columnShape{dataType: "text"}) {
+				return nil, incompatible("无法识别录制 Key 关联")
+			}
+			if err := tx.Migrator().DropColumn(recording, "api_key_id"); err != nil {
+				return nil, migrationError("移除录制 Key 关联", err)
+			}
+			delete(previous.columns, "api_key_id")
+			steps = append(steps, "remove_capture_key")
 		}
 		if _, exists := previous.columns["plan"]; !exists {
 			if err := upgradeReceiver(tx, previous, tables["pilas_datasets"]); err != nil {
@@ -205,35 +211,31 @@ func applyIncremental(tx *gorm.DB, tables map[string]*tableShape) ([]string, err
 		}
 		steps = append(steps, "dataset_label_revisions")
 	}
-	// 只接受无授权的原始版本和带完整旧凭证的版本，不改写发布清单。
-	if old := tables["pilas_training_plans"]; old != nil && old.columns["api_key_id"].dataType == "" {
-		cols := maps.Clone(old.columns)
-		delete(cols, "access_digest")
-		delete(cols, "expires_at")
-		expected := map[string]columnShape{
-			"workspace_id": {dataType: "text", notNull: true},
-			"id":           {dataType: "text", notNull: true},
-			"subject":      {dataType: "text", notNull: true},
-			"created_at":   {dataType: "timestamp with time zone", notNull: true},
-			"manifest":     {dataType: "jsonb", notNull: true},
-		}
-		if !maps.Equal(cols, expected) {
-			return nil, incompatible("无法识别发布清单结构")
-		}
-		if len(old.columns) != len(expected) {
-			if old.columns["access_digest"] != (columnShape{dataType: "character(64)"}) || old.columns["expires_at"] != (columnShape{dataType: "timestamp with time zone"}) {
+	// 历史版本使用专用凭证或 Key 编号。只移除已知授权字段，保留发布清单。
+	if old := tables["pilas_training_plans"]; old != nil {
+		_, digest := old.columns["access_digest"]
+		_, expiry := old.columns["expires_at"]
+		col, bound := old.columns["api_key_id"]
+		var obsolete []string
+		if digest || expiry {
+			if bound || old.columns["access_digest"] != (columnShape{dataType: "character(64)"}) || old.columns["expires_at"] != (columnShape{dataType: "timestamp with time zone"}) {
 				return nil, incompatible("无法识别发布授权结构")
 			}
-			for _, column := range []string{"access_digest", "expires_at"} {
-				if err := tx.Migrator().DropColumn(&entity.TrainingPlan{}, column); err != nil {
-					return nil, migrationError("移除专用训练凭证", err)
-				}
+			obsolete = []string{"access_digest", "expires_at"}
+		} else if bound {
+			if col != (columnShape{dataType: "text"}) {
+				return nil, incompatible("无法识别发布 Key 关联")
+			}
+			obsolete = []string{"api_key_id"}
+		}
+		for _, column := range obsolete {
+			if err := tx.Migrator().DropColumn(&entity.TrainingPlan{}, column); err != nil {
+				return nil, migrationError("移除发布授权字段", err)
 			}
 		}
-		if err := tx.Migrator().AddColumn(&entity.TrainingPlan{}, "APIKeyID"); err != nil {
-			return nil, migrationError("增加发布 Key 关联", err)
+		if len(obsolete) > 0 {
+			steps = append(steps, "remove_training_key")
 		}
-		steps = append(steps, "training_api_key")
 	}
 	// 两类回执必须同时来自未支持隐藏的版本。部分缺列交由最终结构检查拒绝。
 	task := &entity.OperatorTask{}

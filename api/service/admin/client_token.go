@@ -1,11 +1,10 @@
-// 本文件允许工作台成员查看和创建客户令牌，仅管理员可撤销令牌。
+// 本文件允许工作台成员查看客户令牌，仅平台管理员可签发和撤销。
 package admin
 
 import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
-
 	"errors"
 	"strings"
 	"time"
@@ -19,8 +18,8 @@ import (
 
 // ClientTokens 持久化统一客户 API Key 的认证摘要和展示密文。
 type ClientTokens interface {
-	// Display 在工作台内读取展示信息，绝不返回其他普通成员的密文。
-	Display(context.Context, auth.Identity, string) ([]entity.ClientToken, error)
+	// Display 仅读取指定工作台的有效凭证及展示密文。
+	Display(context.Context, string, string) ([]entity.ClientToken, error)
 	// Insert 保存客户令牌摘要和密文。
 	Insert(context.Context, *entity.ClientToken) error
 	// List 查询当前范围的令牌元数据，不读取摘要。
@@ -33,7 +32,7 @@ type ClientTokens interface {
 type ClientTokenService struct {
 	tokens ClientTokens
 	cipher cipher.AEAD
-	signer *auth.JWT
+	legacy *auth.JWT
 }
 
 // NewClientTokenService 复用 Bearer 认证查询使用的令牌仓储。
@@ -49,7 +48,7 @@ func NewClientTokenService(tokens ClientTokens, key []byte) (*ClientTokenService
 	if err != nil {
 		return nil, err
 	}
-	return &ClientTokenService{tokens: tokens, cipher: box, signer: auth.NewJWT([32]byte(key), auth.ClientAudience)}, nil
+	return &ClientTokenService{tokens: tokens, cipher: box, legacy: auth.NewJWT([32]byte(key), auth.ClientAudience)}, nil
 }
 
 // Token 是工作台成员可列出的令牌元数据。
@@ -88,9 +87,9 @@ func (s *ClientTokenService) List(ctx context.Context) ([]Token, error) {
 	return result, nil
 }
 
-// Issue 按成员会话签发工作台通用客户 API Key，不接受客户端指定权限。
-func (s *ClientTokenService) Issue(ctx context.Context, name string) (IssuedToken, error) {
-	actor, err := auth.RequireMember(ctx)
+// Issue 按平台管理员会话签发工作台通用客户 API Key，不接受客户端指定权限。
+func (s *ClientTokenService) Issue(ctx context.Context, name string, days int) (IssuedToken, error) {
+	actor, err := auth.RequireAdmin(ctx)
 	if err != nil {
 		return IssuedToken{}, err
 	}
@@ -98,13 +97,14 @@ func (s *ClientTokenService) Issue(ctx context.Context, name string) (IssuedToke
 	if name == "" || utf8.RuneCountInString(name) > 80 || strings.ContainsFunc(name, unicode.IsControl) {
 		return IssuedToken{}, domain.Problem("INVALID_INPUT", "name", "名称须为 1 至 80 个字符且不能包含控制字符")
 	}
-	id := domain.ID("tok_")
-	expires := time.Now().UTC().Truncate(time.Second).Add(90 * 24 * time.Hour)
-	secret, err := s.signer.Issue(id, expires)
-	if err != nil {
-		return IssuedToken{}, err
+	if days < 1 || days > 3650 {
+		return IssuedToken{}, domain.Problem("INVALID_INPUT", "expires_in_days", "有效期须为 1 至 3650 天")
 	}
-	row := entity.ClientToken{ID: id, ExpiresAt: expires,
+	expires := time.Now().UTC().Truncate(time.Second).AddDate(0, 0, days)
+	secret := auth.NewClientKey()
+	row := entity.ClientToken{
+		ID:          domain.ID("tok_"),
+		ExpiresAt:   expires,
 		Owner:       actor.Subject,
 		WorkspaceID: actor.WorkspaceID,
 		Name:        name,

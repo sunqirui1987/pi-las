@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 import numpy as np
 
 from capture import record, upload
-from gateway import Failure, Gateway, poll
+from gateway import Failure, poll
 from settings import login_fields
 from training import check_capture, check_language, publish
 from workflows import (
@@ -235,18 +235,6 @@ class AcceptanceTest(unittest.TestCase):
                 with self.assertRaisesRegex(Failure, "缺少子任务"):
                     collect(api, prepared, "r", Mock())
 
-    def test_cleanup_keeps_primary_error(self):
-        """撤销失败不能掩盖原始任务错误，也不能泄露凭证。"""
-        api = Gateway()
-        api.call = Mock(side_effect=[{"id": "test"}, Failure("cleanup")])
-        with (
-            patch("builtins.print") as warn,
-            self.assertRaisesRegex(Failure, "原始错误"),
-            api.token("demo"),
-        ):
-            raise Failure("原始错误")
-        warn.assert_called_once()
-
     def test_unexpected_step_count(self):
         """预检展开的步骤与已登记画布不一致时中止。"""
         api = Mock()
@@ -293,13 +281,35 @@ class AcceptanceTest(unittest.TestCase):
             poll(read, "state", {"RUNNING"}, "SEALED", 0)
         read.assert_called_once()
 
-    def test_temporary_key(self):
-        """发生异常也仅撤销本轮新建凭证。"""
-        api = Gateway()
-        api.call = Mock(return_value={"id": "test"})
-        with self.assertRaises(Failure), api.token("demo"):
-            raise Failure("中断")
-        api.call.assert_called_with("/internal/admin/tokens/test", method="DELETE")
+    def test_default_key_for_both_commands(self):
+        """即使双路采集已封存，也准备默认 Key，训练沿用同一把。"""
+        from contextlib import nullcontext
+        from verify import execute
+
+        for testdata in (True, False):
+            api = Mock(installed=True)
+            api.login.return_value = nullcontext()
+            api.default_token.return_value = {"id": "test", "secret": "private"}
+            report = Mock()
+            with (
+                patch("verify.cloud_inputs", return_value=({}, [], [], [])),
+                patch("verify.prepare_captures", return_value="dataset") as capture,
+                patch("verify.verify_all", return_value=[]) as workflows,
+                patch("verify.verify_training") as training,
+            ):
+                execute(api, "run", Path("."), report, testdata=testdata)
+            api.default_token.assert_called_once()
+            capture.assert_called_once_with(
+                api, api.default_token.return_value, [], [], report
+            )
+            self.assertNotIn("private", str(report.call_args_list))
+            if testdata:
+                workflows.assert_not_called()
+                training.assert_not_called()
+            else:
+                self.assertIs(
+                    training.call_args.args[1], api.default_token.return_value
+                )
 
     def test_upload_checksums(self):
         """跨分片边界核对每路摘要、序号和完结计数。"""
@@ -336,6 +346,7 @@ class AcceptanceTest(unittest.TestCase):
                 Mock(),
             )
         self.assertEqual(result, "d")
+        self.assertEqual(set(api.call.call_args_list[0].args[1]), {"name"})
         bodies = [c.args[1] for c in api.call.call_args_list if c.kwargs.get("secret")]
         self.assertEqual(
             [b["op"] for b in bodies], ["begin"] + ["part"] * 8 + ["finish", "status"]

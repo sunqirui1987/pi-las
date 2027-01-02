@@ -2,7 +2,7 @@
 import { jsonBody, jsonWrite, request } from "../shared/http";
 
 const root = "/internal/training";
-export const sdkVersion = "0.6.0";
+export const sdkVersion = "0.6.1";
 export const wheel = "pilas_dataset-" + sdkVersion + "-py3-none-any.whl";
 export const sdkURL = "/sdk/" + wheel;
 
@@ -50,7 +50,6 @@ export type Overlap = {
 
 /** 预检不分配计划编号，发布后按编号获取固定版本。 */
 export type Plan = {
-  api_key_id?: string;
   version: number;
   validation_percent: number;
   name: string;
@@ -121,14 +120,6 @@ export function deleteRelease(id: string, key: string) {
     method: "DELETE",
     headers: { "Idempotency-Key": key },
   });
-}
-
-/** 绑定现有工作台 Key，空编号只解除该版本的关联。 */
-export function bindKey(id: string, key: string, keyID: string) {
-  return request<boolean>(
-    root + "/plans/" + encodeURIComponent(id) + "/key",
-    jsonWrite("POST", key, { api_key_id: keyID }),
-  );
 }
 
 /** 刷新接入页时单独读取本人发布，不能用最近的其他版本替代。 */

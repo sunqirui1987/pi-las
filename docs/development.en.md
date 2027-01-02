@@ -24,7 +24,7 @@ make run
 
 Open the [development console](http://127.0.0.1:3000/login) or [localhost](http://localhost:3000/login) on the same port. Sign in again when switching hosts. `make run` checks required tables and operator IDs without writing to the database. Extra tables do not block startup.
 
-When upgrading, run `make migrate`, restart the gateway, and sign in again. Each browser tab stores its own 12-hour login JWT. Create a new 90-day program JWT in **API Keys**, replace the old key in `PILAS_API_KEY`, update capture and training bindings, and install [SDK 0.6.0](../sdk/python/README.md).
+When upgrading, run `make migrate`, restart the gateway, and sign in again. Tabs at the same origin share a 12-hour login JWT. Opening or reloading a workflow keeps you signed in. Existing client JWTs remain valid until expiry or revocation. Install [SDK 0.6.1](../sdk/python/README.md) to use short API keys in `PILAS_API_KEY`.
 
 Run `make migrate` on the existing database to apply [declared upgrades](../api/migration/incremental.go) and register new operators. This release preserves data by renaming the retired verification table to `archive_pilas_operator_verifications` in the same schema. Other extra tables are left alone. An archive name conflict or a missing table outside the upgrade plan rolls back the transaction. Review the error and backup before retrying.
 
@@ -38,7 +38,7 @@ With Python 3 and uv, run `make testdata` or `pi-las testdata` to verify the 72 
 
 Run `make cleandata` and type `cleandata` to permanently clear datasets, workflows, operator tasks, training records and their associated indexes and receipts. Press Enter to cancel. The gateway stays online. Accounts, sessions, API keys, platform connections, gateway keys, capture records and Qiniu objects are preserved. Wait for any pending or running jobs to finish first. For an installed instance, see [pi-las cleandata](../deploy/README.md#清理业务数据).
 
-`testdata` reads administrator credentials from `.env` or prompts in the terminal. The importer verifies the administrator. The script signs in separately to register captures. Sealed captures are reused. For a new device upload, the command first looks for a readable API key named after the capture batch or `testdata`, then tries other workspace keys in creation order, oldest first. It creates and revokes a temporary key only if no existing key is readable.
+`testdata` reads administrator credentials from `.env` or prompts in the terminal. The importer verifies the administrator. The script signs in separately to register captures. Sealed captures are reused. Both commands create or reuse a valid API key named `testdata`, even when all recordings are already sealed. Uploads and training reads share this key. It remains available after exit.
 
 Each run of `demo` or `testdata` obtains its own login JWT and revokes only that login when it exits. On a console `401 UNAUTHENTICATED`, it verifies the original administrator again and retries that request once with the same idempotency key. Device authentication failures, timeouts, and network errors do not trigger a retry.
 
@@ -50,7 +50,7 @@ The demo checks the eight cloud datasets and both captures, then submits all ele
 
 The SDK reads three new releases covering capture, subtasks and all 32 full episodes. It compares state, actions, axis order, task text and subtasks across the streamed and exported training and validation splits. The command checks language inputs for π0.7 and LingBot, then trains a randomly initialized LeRobot ACT on CPU for one pass over each compatible group in all three exports. It checks parameter updates, independent validation loss, and complete action coverage, including the 11,938 frames in the full recordings. ACT does not use the language input. This check does not evaluate VLA fine-tuning.
 
-Only a complete pass returns zero. Check `data/e2e/<run>/report.jsonl` before restarting. A new run creates new results. The command attempts to revoke temporary keys and remove temporary exports on exit. After an interruption, check for keys ending in `-capture` or `-training`. Retained releases need another key for later access. Use `make test-e2e` for offline tests of the verifier. Neither target runs in regular CI checks.
+Only a complete pass returns zero. Check `data/e2e/<run>/report.jsonl` before restarting. A new run creates new results. Temporary exports are removed on exit. Any valid workspace key can read the retained releases. Use `make test-e2e` for offline tests of the verifier. Neither target runs in regular CI checks.
 
 ### Adding operators and workflow nodes
 

@@ -35,16 +35,19 @@ func TestClientAuthenticatorAcceptsOnlyClientFormat(t *testing.T) {
 	}
 	expired, _ := authenticator.signer.Issue("client", time.Now().Add(-time.Hour))
 	console, _ := NewJWT([32]byte{1}, ConsoleAudience).Issue("client", time.Now().Add(time.Hour))
-	for _, invalid := range []string{secret + "x", expired, console, "pi_client_0123456789abcdefghijklmnopqrstuvwxyzABCDEFG"} {
+	short := NewClientKey()
+	for _, invalid := range []string{short + "x", short[:len(short)-1], short[:len(short)-1] + "!", secret + "x", expired, console, "pi_client_0123456789abcdefghijklmnopqrstuvwxyzABCDEFG"} {
 		if _, err := authenticator.Authenticate(t.Context(), invalid); err == nil || lookup.called {
-			t.Fatal("无效 JWT 不能查询仓储")
+			t.Fatal("无效格式或签名不能查询仓储")
 		}
 	}
-	identity, err := authenticator.Authenticate(t.Context(), secret)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if identity.Kind != APIKey || lookup.digest != TokenDigest(secret) {
-		t.Fatal("客户令牌没有按摘要解析为客户身份")
+	for _, raw := range []string{short, secret} {
+		identity, err := authenticator.Authenticate(t.Context(), raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if identity.Kind != APIKey || lookup.digest != TokenDigest(raw) {
+			t.Fatal("客户令牌没有按摘要解析为客户身份")
+		}
 	}
 }

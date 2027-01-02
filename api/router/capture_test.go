@@ -48,7 +48,7 @@ func TestCaptureRecovery(t *testing.T) {
 	bucket := newManagedBucket(newEpisodeStorage(t))
 	routes := assembleTestRoutes(t, db, bucket)
 	token := publicToken
-	form := `{"name":"测试采集","api_key_id":"client"}`
+	form := `{"name":"测试采集"}`
 	requireStatus(t, call(routes, "POST", capturesPath, consoleToken, "https://other.test", "create", form), 403)
 	create := call(routes, "POST", capturesPath, consoleToken, consoleOrigin, "create", form)
 	requireStatus(t, create, 201)
@@ -79,11 +79,10 @@ func TestCaptureRecovery(t *testing.T) {
 	if err := db.WithContext(t.Context()).Create(&keyRow).Error; err != nil {
 		t.Fatal(err)
 	}
-	requireStatus(t, call(routes, "POST", devicePath+item.ID, second, "", "", queryForce), 404)
-	requireStatus(t, call(routes, "POST", path+"/key", consoleToken, consoleOrigin, "missing", `{"api_key_id":"other"}`), 400)
-	requireStatus(t, call(routes, "POST", path+"/key", consoleToken, consoleOrigin, "replace", `{"api_key_id":"next"}`), 200)
-	requireStatus(t, send("one", forcePart(1, 3)), 404)
+	requireStatus(t, call(routes, "POST", devicePath+item.ID, second, "", "", queryForce), 200)
+	requireStatus(t, send("one", forcePart(1, 3)), 200)
 	token = second
+	requireStatus(t, send("one", forcePart(1, 3)), 200)
 	requireStatus(t, send("finish", finishForce), 409)
 	routes = assembleTestRoutes(t, db, bucket)
 	status := send("", queryForce)
@@ -105,7 +104,6 @@ func TestCaptureRecovery(t *testing.T) {
 			t.Fatal("封存回执缺少数据集格式")
 		}
 	}
-	requireStatus(t, call(routes, "POST", path+"/key", consoleToken, consoleOrigin, "late", `{"api_key_id":"client"}`), 404)
 	requireStatus(t, send("late", forcePart(2, 7)), 409)
 	raw := call(routes, "GET", path+"/download", consoleToken, "", "", "")
 	requireStatus(t, raw, 200)
@@ -185,8 +183,7 @@ func TestCaptureOwner(t *testing.T) {
 	db := newMemberTestDatabase(t).WithContext(t.Context())
 	routes := assembleTestRoutes(t, db, newEpisodeStorage(t))
 	token := publicToken
-	keyID := "client"
-	row := entity.Capture{ID: "private", Name: "私有录制", WorkspaceID: "workspace", Owner: "beta", APIKeyID: &keyID, State: "WAITING", ExpiresAt: time.Now().Add(time.Hour)}
+	row := entity.Capture{ID: "private", Name: "私有录制", WorkspaceID: "workspace", Owner: "beta", State: "WAITING", ExpiresAt: time.Now().Add(time.Hour)}
 	if err := db.Create(&row).Error; err != nil {
 		t.Fatal("无法准备授权")
 	}
@@ -480,7 +477,7 @@ func TestCaptureVideoWorkflow(t *testing.T) {
 	objects := newManagedBucket(newEpisodeStorage(t))
 	routes, _ := workflowFixture(t, db, objects)
 	token := publicToken
-	form := `{"name":"相机录制","api_key_id":"client"}`
+	form := `{"name":"相机录制"}`
 	item := workflowResponse[capture.Summary](t, call(routes, "POST", capturesPath, consoleToken, consoleOrigin, "create", form), 201)
 	send := func(key, body string, want int) {
 		requireStatus(t, call(routes, "POST", devicePath+item.ID, token, "", key, body), want)
@@ -603,7 +600,7 @@ func TestCaptureFinishAfterSupplement(t *testing.T) {
 	b := &stoppedSealBucket{deliveryBucket: newManagedBucket(newEpisodeStorage(t)), stop: true}
 	routes := assembleTestRoutes(t, db, b)
 	token := publicToken
-	form := `{"name":"测力","api_key_id":"client"}`
+	form := `{"name":"测力"}`
 	created := workflowResponse[capture.Summary](t, call(routes, "POST", capturesPath, consoleToken, consoleOrigin, "create", form), 201)
 	send := func(key, body string) *httptest.ResponseRecorder {
 		return call(routes, "POST", devicePath+created.ID, token, "", key, body)
@@ -636,7 +633,7 @@ func TestCaptureFinishAfterSupplement(t *testing.T) {
 func TestCaptureInterruptedControl(t *testing.T) {
 	db := newMemberTestDatabase(t)
 	routes := assembleTestRoutes(t, db, newManagedBucket(newEpisodeStorage(t)))
-	form := `{"name":"中断录制","api_key_id":"client"}`
+	form := `{"name":"中断录制"}`
 	create := call(routes, "POST", capturesPath, consoleToken, consoleOrigin, "create", form)
 	item := workflowResponse[capture.Summary](t, create, 201)
 	send := func(key, body string) *httptest.ResponseRecorder {

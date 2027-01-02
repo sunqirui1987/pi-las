@@ -567,28 +567,6 @@
   margin-bottom: 1rem;
 }
 
-/* 业务选择器只显示工作台 Key 的公开编号，长名称限制在弹窗内。 */
-.key-picker {
-  display: grid;
-  gap: 0.5rem;
-  min-width: 0;
-}
-.key-picker select {
-  width: 100%;
-  min-width: 0;
-}
-.key-picker > div:last-child {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  font-size: 0.875rem;
-}
-.key-picker > div:last-child button {
-  font-size: 0.8125rem;
-  padding: 0.25rem 0.5rem;
-}
-
 .api-key-list td:first-child small {
   display: block;
   margin-top: 0.25rem;

@@ -1,4 +1,4 @@
-/** 管理列表刷新、API Key 关联与原始数据集登记。录制只传公开编号。 */
+/** 管理录制创建、列表刷新与原始数据集登记。 */
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -22,7 +22,6 @@ export function useRecordings() {
   const [intent, setIntent] = useState<Intent>();
   const [name, setName] = useState("");
   const [recordingID, setRecordingID] = useState("");
-  const [keyID, setKeyID] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const submission = useRef<string | null>(null);
@@ -47,7 +46,6 @@ export function useRecordings() {
     setName(next?.kind === "register" ? next.row.name : "");
     setError("");
     setRecordingID("");
-    setKeyID("");
     submission.current = null;
   }
 
@@ -58,12 +56,6 @@ export function useRecordings() {
     submission.current = null;
   }
 
-  /** 切换工作台 Key 时不重放原有创建请求。 */
-  function selectKey(id: string) {
-    setKeyID(id);
-    setError("");
-    submission.current = null;
-  }
   /** 设备端从环境变量读取 Key，创建后仅提示录制编号。 */
   async function submit() {
     if (!intent || busy || !name.trim() || intent.kind === "delete") {
@@ -75,7 +67,7 @@ export function useRecordings() {
       submission.current ??= crypto.randomUUID();
       const key = submission.current;
       if (intent.kind === "create") {
-        const row = await createRecording(name.trim(), keyID, key);
+        const row = await createRecording(name.trim(), key);
         setRecordingID(row.id);
         refresh();
       } else {
@@ -135,8 +127,6 @@ export function useRecordings() {
     list,
     intent,
     name,
-    keyID,
-    selectKey,
     recordingID,
     error,
     busy,

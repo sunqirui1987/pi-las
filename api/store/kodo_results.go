@@ -26,7 +26,7 @@ func (r *KodoRepository) resultGrants(ctx context.Context, workspace string) *go
 			Where("workspace_id = ? AND id = ? AND owner IN (?)", workspace, device.Subject, enabled).
 			Where("state IN ? AND expires_at > ?", []string{"RECEIVING", "STOPPING"}, time.Now())
 		if device.DeviceKeyID != "" {
-			active = active.Where("plan IS NULL AND api_key_id = ?", device.DeviceKeyID)
+			active = active.Where("plan IS NULL")
 		} else {
 			active = active.Where("plan IS NOT NULL")
 		}
