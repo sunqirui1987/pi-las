@@ -135,12 +135,10 @@ type datasetSummary struct {
 }
 
 // catalogScope 统一待转换提示与目录页的名称、游标及工作台范围。
-func (r *DatasetRepository) catalogScope(ctx context.Context, workspaceID string, query dataset.CatalogScope) *gorm.DB {
+func (r *DatasetRepository) catalogScope(ctx context.Context, workspaceID string, query dataset.CatalogQuery) *gorm.DB {
 	statement := r.datasetDirectory(ctx, workspaceID).Model(&entity.Dataset{})
-	if query.BeforeTime != nil {
-		statement = statement.Where("((created_at, id) < (?, ?) OR created_at IS NULL)", *query.BeforeTime, query.BeforeID)
-	} else if query.BeforeID != "" {
-		statement = statement.Where("created_at IS NULL AND id < ?", query.BeforeID)
+	if query.After != "" {
+		statement = statement.Where("lower(name) > lower(?)", query.After)
 	}
 	if query.Search != "" {
 		statement = statement.Where("(strpos(lower(name), lower(?)) > 0 OR strpos(lower(display_name), lower(?)) > 0)", query.Search, query.Search)
@@ -149,7 +147,7 @@ func (r *DatasetRepository) catalogScope(ctx context.Context, workspaceID string
 }
 
 // HasPendingConversions 从队列索引定位仍被当前目录引用的转换，最多取一条。
-func (r *DatasetRepository) HasPendingConversions(ctx context.Context, workspaceID string, query dataset.CatalogScope) (bool, error) {
+func (r *DatasetRepository) HasPendingConversions(ctx context.Context, workspaceID string, query dataset.CatalogQuery) (bool, error) {
 	table := (entity.ConversionTask{}).TableName()
 	items := r.catalogScope(ctx, workspaceID, query).Select("1").Where("artifact_id = " + table + ".revision")
 	var hit []int
@@ -163,7 +161,7 @@ func (r *DatasetRepository) HasPendingConversions(ctx context.Context, workspace
 }
 
 // Datasets 按名称筛选当前工作台，在同一快照读取登记和结果标记。
-func (r *DatasetRepository) Datasets(ctx context.Context, workspaceID string, query dataset.CatalogScope) ([]dataset.Dataset, error) {
+func (r *DatasetRepository) Datasets(ctx context.Context, workspaceID string, query dataset.CatalogQuery) ([]dataset.Dataset, error) {
 	table := (entity.Dataset{}).TableName()
 	result := r.resultIDs(ctx, workspaceID).Where("dataset_id = " + table + ".id")
 	statement := r.catalogScope(ctx, workspaceID, query).
@@ -180,7 +178,7 @@ func (r *DatasetRepository) Datasets(ctx context.Context, workspaceID string, qu
 		statement = statement.Where("source <> ? AND (artifact_id IS NULL OR artifact_id IN (?))", dataset.SourceUnbound, ready)
 	}
 	var rows []datasetSummary
-	if err := statement.Order("created_at DESC NULLS LAST, id DESC").Limit(dataset.CatalogSize + 1).Find(&rows).Error; err != nil {
+	if err := statement.Order("lower(name) ASC").Limit(dataset.CatalogSize + 1).Find(&rows).Error; err != nil {
 		return nil, databaseError("列出数据集", err)
 	}
 	items := make([]dataset.Dataset, 0, len(rows))
@@ -215,7 +213,6 @@ func datasetFromEntity(row entity.Dataset) dataset.Dataset {
 	}
 	return dataset.Dataset{
 		Provenance:  origin,
-		CreatedAt:   row.CreatedAt,
 		DurationNS:  row.DurationNS,
 		ID:          row.ID,
 		Format:      row.Format,

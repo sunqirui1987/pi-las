@@ -27,8 +27,7 @@
   border-color: var(--border-strong);
 }
 .dataset-views span,
-.dataset-table .dataset-created,
-.dataset-table .dataset-count {
+.dataset-table td:nth-child(3) {
   font-variant-numeric: tabular-nums;
 }
 .dataset-views span {
@@ -52,16 +51,6 @@
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.dataset-table th[aria-sort] svg {
-  vertical-align: -0.15em;
-}
-@media (min-width: 48.01rem) {
-  .dataset-created time {
-    display: block;
-    width: 6.25rem;
-    white-space: normal;
-  }
 }
 .dataset-table :is(th, td):last-child {
   text-align: right;
@@ -123,7 +112,7 @@
   }
   .dataset-table
     tr[data-kind="unbound"]
-    td:is(.dataset-source, .dataset-device, .dataset-time, .dataset-count) {
+    td:is(:nth-child(2), .dataset-device, .dataset-time, .dataset-count) {
     display: none;
   }
   .dataset-table td.dataset-count::after {
@@ -150,14 +139,9 @@
   white-space: normal;
 }
 @media (max-width: 48rem) {
-  .dataset-table .dataset-created,
   .dataset-table .dataset-device,
   .dataset-table .dataset-time {
     width: 100%;
-  }
-  .dataset-table .dataset-created::before {
-    content: "创建时间 · ";
-    color: var(--muted);
   }
   .dataset-table .dataset-device::before {
     content: "采集设备 · ";

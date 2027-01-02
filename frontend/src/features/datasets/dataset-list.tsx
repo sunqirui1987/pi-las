@@ -3,7 +3,6 @@
 /** 工作台共享录制和结果的目录，数据状态来自当前登记类型。 */
 import Link from "next/link";
 import {
-  ArrowDown,
   Database,
   Plus,
   SearchX,
@@ -239,9 +238,6 @@ export function DatasetList() {
               <thead>
                 <tr>
                   <th>名称</th>
-                  <th aria-sort="descending">
-                    创建时间 <ArrowDown size={14} aria-hidden />
-                  </th>
                   <th>来源 / 格式</th>
                   <th>采集设备</th>
                   <th>录制时间</th>
@@ -256,16 +252,7 @@ export function DatasetList() {
                     <td>
                       <DatasetName item={item} />
                     </td>
-                    <td className="dataset-created">
-                      {item.created_at ? (
-                        <time dateTime={item.created_at}>
-                          {recordingTime(item.created_at)}
-                        </time>
-                      ) : (
-                        <span className="muted">未记录</span>
-                      )}
-                    </td>
-                    <td className="dataset-source">
+                    <td>
                       {item.is_result ? "工作流结果" : sourceLabel(item.source)}
                       {item.source !== "UNBOUND" && (
                         <div className="muted">{formatLabel(item.format)}</div>

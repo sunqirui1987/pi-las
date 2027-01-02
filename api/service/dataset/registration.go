@@ -38,7 +38,6 @@ const leRobotFormat = "LEROBOT_V3"
 type Dataset struct {
 	// Provenance 保留原件的设备名称和采集时刻。
 	Provenance
-	CreatedAt       *time.Time       `json:"created_at,omitempty"`
 	Conversion      *Conversion      `json:"conversion,omitempty"`
 	PreviewKind     string           `json:"preview_kind,omitempty"`
 	DurationNS      *int64           `json:"duration_ns,omitempty"`
@@ -70,22 +69,14 @@ const (
 	SourceUnbound Source = "UNBOUND"
 )
 
-// CatalogQuery 通过上页返回的游标继续读取共享登记。
+// CatalogQuery 以工作台内忽略大小写唯一的名称为游标。
 type CatalogQuery struct {
 	Search string
 	After  string
 	Kind   string
 }
 
-// CatalogScope 按创建时间和编号定位下一页。仅有编号时继续读取时间未知的历史登记。
-type CatalogScope struct {
-	Search     string
-	Kind       string
-	BeforeTime *time.Time
-	BeforeID   string
-}
-
-// CatalogPage 仅返回当前页，下一页从最后一个可见登记之后开始。
+// CatalogPage 仅返回当前页，下一页从最后一个可见名称之后开始。
 type CatalogPage struct {
 	Pending bool      `json:"pending,omitempty"`
 	Items   []Dataset `json:"items"`
@@ -109,42 +100,22 @@ func (s *DatasetService) List(ctx context.Context, query CatalogQuery) (CatalogP
 	if len(query.Search) > 1024 || len(query.After) > 1024 || strings.ContainsRune(query.After, 0) || strings.ContainsRune(query.Search, 0) {
 		return CatalogPage{}, domain.Problem("INVALID_INPUT", "query", "搜索条件或游标无效")
 	}
-	scope := CatalogScope{Search: query.Search, Kind: query.Kind}
-	if query.After != "" {
-		stamp, id, ok := strings.Cut(query.After, "~")
-		if !ok || id == "" {
-			return CatalogPage{}, domain.Problem("INVALID_INPUT", "after", "数据集列表游标无效")
-		}
-		scope.BeforeID = id
-		if stamp != "" {
-			at, err := time.Parse(time.RFC3339Nano, stamp)
-			if err != nil {
-				return CatalogPage{}, domain.Problem("INVALID_INPUT", "after", "数据集列表游标无效")
-			}
-			scope.BeforeTime = &at
-		}
-	}
 	var page CatalogPage
 	if query.Kind == "ready" {
 		// 先检查排队项，再查就绪页。若转换在中途完成，当前页或下一次刷新可见。
-		page.Pending, err = s.repository.HasPendingConversions(ctx, identity.WorkspaceID, scope)
+		page.Pending, err = s.repository.HasPendingConversions(ctx, identity.WorkspaceID, query)
 		if err != nil {
 			return CatalogPage{}, err
 		}
 	}
-	items, err := s.repository.Datasets(ctx, identity.WorkspaceID, scope)
+	items, err := s.repository.Datasets(ctx, identity.WorkspaceID, query)
 	if err != nil {
 		return CatalogPage{}, err
 	}
 	page.Items = items
 	if len(items) > CatalogSize {
 		page.Items = items[:CatalogSize]
-		last := page.Items[CatalogSize-1]
-		stamp := ""
-		if last.CreatedAt != nil {
-			stamp = last.CreatedAt.UTC().Format(time.RFC3339Nano)
-		}
-		page.Next = stamp + "~" + last.ID
+		page.Next = items[CatalogSize-1].Name
 	}
 	for i := range page.Items {
 		page.Items[i].describe()
