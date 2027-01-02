@@ -5,6 +5,14 @@
 <h2 align="center">开源具身智能数据管线 · Robotics Data Pipeline</h2>
 
 <p align="center">
+  <a href="https://github.com/sunqirui1987/pi-las/actions/workflows/docker.yml"><img src="https://github.com/sunqirui1987/pi-las/actions/workflows/docker.yml/badge.svg?branch=main" alt="Docker 构建状态"></a>
+  <a href="https://github.com/sunqirui1987/pi-las/releases"><img src="https://img.shields.io/github/v/release/sunqirui1987/pi-las.svg?label=release&amp;logo=github" alt="GitHub Releases"></a>
+  <a href="https://pkg.go.dev/github.com/sunqirui1987/pi-las#section-directories"><img src="https://pkg.go.dev/badge/github.com/sunqirui1987/pi-las.svg" alt="GoDoc"></a>
+  <a href="docs/benchmark.md"><img src="https://img.shields.io/badge/benchmark-LeRobot_V3-yellowgreen" alt="LeRobot V3 基准测试"></a>
+  <a href="https://app.codecov.io/gh/sunqirui1987/pi-las"><img src="https://codecov.io/gh/sunqirui1987/pi-las/branch/main/graph/badge.svg" alt="代码覆盖率"></a>
+</p>
+
+<p align="center">
   接入机器人多机位视频、关节状态和控制指令，在自托管工作台批量标注、逐帧校对。<br>
   将结果导出为 LeRobot V3，或发布固定版本供训练机通过 Python 读取。
 </p>

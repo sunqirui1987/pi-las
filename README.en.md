@@ -5,6 +5,14 @@
 <h2 align="center">Open-source robotics data pipeline</h2>
 
 <p align="center">
+  <a href="https://github.com/sunqirui1987/pi-las/actions/workflows/docker.yml"><img src="https://github.com/sunqirui1987/pi-las/actions/workflows/docker.yml/badge.svg?branch=main" alt="Docker build status"></a>
+  <a href="https://github.com/sunqirui1987/pi-las/releases"><img src="https://img.shields.io/github/v/release/sunqirui1987/pi-las.svg?label=release&amp;logo=github" alt="GitHub Releases"></a>
+  <a href="https://pkg.go.dev/github.com/sunqirui1987/pi-las#section-directories"><img src="https://pkg.go.dev/badge/github.com/sunqirui1987/pi-las.svg" alt="GoDoc"></a>
+  <a href="docs/benchmark.md"><img src="https://img.shields.io/badge/benchmark-LeRobot_V3-yellowgreen" alt="LeRobot V3 benchmark"></a>
+  <a href="https://app.codecov.io/gh/sunqirui1987/pi-las"><img src="https://codecov.io/gh/sunqirui1987/pi-las/branch/main/graph/badge.svg" alt="Code coverage"></a>
+</p>
+
+<p align="center">
   Bring multi-camera video, joint states, and control commands into a self-hosted workspace for batch annotation and frame-by-frame review.<br>
   Export LeRobot V3 files or publish a fixed dataset version for your training machine to read in Python.
 </p>
