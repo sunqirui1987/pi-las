@@ -24,7 +24,7 @@ func Definition() operator.TaskDefinition {
 			Name:        "候选 SOP 时序标注",
 			Category:    "视频理解",
 			Icon:        "video",
-			Description: "在视频中定位给定候选任务实际发生的区间，忽略不匹配的动作。",
+			Description: "定位给定操作步骤的起止时间。人工确认后可用作子任务指令，供分段训练。",
 		},
 		TaskInput: operator.TaskInput{
 			InputType: "object",

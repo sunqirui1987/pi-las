@@ -182,7 +182,7 @@ func TestWorkflowMultiInput(t *testing.T) {
 		Sources map[string]string `json:"sources"`
 		Origins []dataset.Origin  `json:"origins"`
 	}
-	if err := json.Unmarshal(bucket.files[result.ResultID+"/_SUCCESS.json"], &manifest); err != nil {
+	if err := json.Unmarshal(bucket.files[result.ResultID+"/"+preview.ResultRevision+"/_SUCCESS.json"], &manifest); err != nil {
 		t.Fatal(err)
 	}
 	if len(manifest.Sources) != 2 || manifest.Sources[first] == manifest.Sources[extra] || len(manifest.Origins) != 5 || manifest.Origins[2] != *preview.Samples[2].Origin {
@@ -263,7 +263,8 @@ func TestWorkflowMultiRollback(t *testing.T) {
 	repo := store.NewDatasetRepository(database)
 	ctx := t.Context()
 	item := dataset.Dataset{ID: "result", Name: "校对副本", Source: dataset.SourceKodo}
-	snapshot := dataset.ResultSnapshot{
+	snapshot := dataset.ResultIndex{
+		File:    entity.CloudFile{ObjectKey: "datasets/test/manifest.json", Size: 2, Digest: strings.Repeat("0", 64)},
 		Sources: map[string]storage.Location{"one": datasetRoot, "two": datasetRoot},
 	}
 	interrupt := errors.New("模拟发布中断")

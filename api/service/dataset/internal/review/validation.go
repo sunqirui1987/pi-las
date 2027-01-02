@@ -25,6 +25,7 @@ func IsAction(item lerobot.Annotation) bool {
 
 // reviewSpan 校验人工填写的时间窗和候选说明，允许合法的空列表。
 type reviewSpan struct {
+	Subtask     string   `json:"subtask"`
 	Start       *float64 `json:"start"`
 	End         *float64 `json:"end"`
 	Description string   `json:"description"`
@@ -85,7 +86,8 @@ func ValidateCorrection(item lerobot.Annotation, text string, duration float64) 
 		}
 		previous := 0.0
 		for _, span := range after.Segments {
-			if !span.valid(duration) || *span.Start < previous || strings.TrimSpace(span.Description) == "" {
+			hasInstruction := IsAction(item) && strings.TrimSpace(span.Subtask) != ""
+			if !span.valid(duration) || *span.Start < previous || (!hasInstruction && strings.TrimSpace(span.Description) == "") {
 				return invalid
 			}
 			previous = *span.Start
@@ -124,4 +126,62 @@ func ValidateCorrection(item lerobot.Annotation, text string, duration float64) 
 func NeedsInspection(text string) bool {
 	var value reviewValue
 	return strings.TrimSpace(text) == "" || json.Unmarshal([]byte(text), &value) == nil && (value.Objects != nil && len(value.Objects) == 0 || value.Segments != nil && len(value.Segments) == 0)
+}
+
+// TrainingAlert 识别质检结论及数据预检中明确的异常。缺少检查结果不代表已通过。
+func TrainingAlert(item lerobot.Annotation) bool {
+	switch item.OperatorID {
+	case "embodied_annotation_quality_check":
+		verdict := item.Text
+		if item.ValueType == "object" {
+			var result struct {
+				Verdict string `json:"verdict"`
+			}
+			if json.Unmarshal([]byte(item.Text), &result) != nil {
+				return true
+			}
+			verdict = result.Verdict
+		}
+		return verdict == "REJECT" || verdict == "REVIEW"
+	case "las_embodied_precheck":
+		return precheckAlert(item)
+	}
+	return false
+}
+
+// precheckResult 只读取工作流允许保存的检查状态和汇总，不使用模型返回的地址。
+type precheckResult struct {
+	Items []struct {
+		Status string `json:"status"`
+	} `json:"items"`
+	Summary map[string]int `json:"summary"`
+}
+
+// precheckAlert 同时支持节点选取整份报告和仅选检查项的情形。
+func precheckAlert(item lerobot.Annotation) bool {
+	var report struct {
+		Checks []precheckResult `json:"preset_checks"`
+	}
+	var err error
+	if item.ValueType == "array" {
+		err = json.Unmarshal([]byte(item.Text), &report.Checks)
+	} else {
+		err = json.Unmarshal([]byte(item.Text), &report)
+	}
+	if err != nil || len(report.Checks) == 0 {
+		return true
+	}
+	for _, check := range report.Checks {
+		for _, key := range []string{"flagged_count", "review_count", "error_count", "not_evaluated_count"} {
+			if check.Summary[key] > 0 {
+				return true
+			}
+		}
+		for _, result := range check.Items {
+			if result.Status != "passed" {
+				return true
+			}
+		}
+	}
+	return false
 }

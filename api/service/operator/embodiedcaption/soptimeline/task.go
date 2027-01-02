@@ -10,9 +10,14 @@ import (
 // NewTask 装配本场景的标注规则、媒体检查及推理实现。
 func NewTask(model embodiedcaption.VideoInference, resolver modelconnection.VideoResolver) operator.TaskExecutor {
 	return embodiedcaption.NewTask[input](model, resolver, embodiedcaption.Scenario[input]{
-		Instructions:    sopInstructions,
-		Context:         promptContext,
-		Validate:        validateCandidates,
-		ValidateSummary: validateSOP,
+		Instructions: sopInstructions,
+		Context:      promptContext,
+		Validate:     validateCandidates,
+		ValidateSummary: func(raw []byte, data *input, duration *float64) string {
+			if !validateSOP(raw, data, duration) {
+				return "invalid_annotation"
+			}
+			return ""
+		},
 	})
 }

@@ -115,6 +115,7 @@ export function RunHistory({
           }}
         >
           <ResourceFeedback {...detail} />
+          {detail.hidden && <p>这条运行记录已从任务中心移除。</p>}
           {detail.value && (
             <RunDetails key={run} run={detail.value} onNavigate={onNavigate} />
           )}

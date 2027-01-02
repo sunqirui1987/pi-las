@@ -27,7 +27,7 @@ func Definition() operator.TaskDefinition {
 			Name:        "视觉深度估计",
 			Category:    "火山数据湖",
 			Icon:        "depth",
-			Description: "从单目或双目视频估计逐像素深度，可生成相机内参、视差和深度可视化。",
+			Description: "从单目或双目视频估计深度。示范保留帧数和文件清单，深度图需另行下载、校准和对齐。",
 		},
 		TaskInput: operator.TaskInput{
 			InputType: "object",

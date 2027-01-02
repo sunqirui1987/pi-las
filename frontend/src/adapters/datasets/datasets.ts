@@ -30,6 +30,7 @@ export type Dataset = RecordingOrigin & {
   format?: string;
   episodes?: number;
   is_result?: boolean;
+  result_directory?: string;
 };
 
 /** 选中的目录必须带上预检修订。 */
@@ -77,6 +78,7 @@ export type EpisodeCamera = {
 
 /** 动作区间以当前 Episode 开头为零，单位为秒。 */
 export type ActionSegment = {
+  subtask?: string;
   start: number;
   end: number;
   skill: string;
@@ -106,6 +108,7 @@ export type WorkflowAnnotation = {
 
 /** 列表与视频共用样本修订，防止换绑后播放旧索引指向的录像。 */
 export type PreviewSample = {
+  primary_action?: string;
   origin?: { dataset_id: string; source_key: string; episode: number };
   sample_id: string;
   input_revision: string;
@@ -115,6 +118,7 @@ export type PreviewSample = {
 
 /** 一页 Episode 概要，不下发轨迹正文、源地址或凭证。 */
 export type DatasetPreview = {
+  result_revision: string;
   format?: string;
   containers?: { name: string; size: number; detail: string }[];
   topics?: { name: string; type: string; encoding: string; samples: number }[];
@@ -345,6 +349,7 @@ export async function getDatasetVideo(
 
 /** 每项校对只修改原 Episode 下的一个输出，不信任客户端提供的新字段。 */
 export type Correction = {
+  input_revision?: string;
   episode: number;
   id: string;
   text?: string;
@@ -360,16 +365,16 @@ export type Delivery = {
   reused: number;
 };
 
-/** 提交校对副本，使用同一批草稿的幂等键。 */
+/** 按预览修订更新当前数据集，使用同一批草稿的幂等键。 */
 export function saveReview(
   id: string,
-  name: string,
+  revision: string,
   changes: Correction[],
   key: string,
 ) {
   return request<{ dataset_id: string }>(
     endpoint() + "/" + encodeURIComponent(id) + "/reviews",
-    jsonWrite("POST", key, { name, changes }),
+    jsonWrite("POST", key, { result_revision: revision, changes }),
   );
 }
 

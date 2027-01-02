@@ -9,6 +9,9 @@ import { changeKey, actionValue } from "./result-draft";
 /** 校对面板消费外部草稿和播放器意图。 */
 type Props = {
   entry: WorkflowAnnotation;
+  readOnly?: boolean;
+  /** 用户主动选择候选步骤后，打开主轨草稿供逐段核对。 */
+  adoptSOP?: (segments: ReviewWindow[]) => void;
   episode: number;
   duration: number;
   draft?: ReviewDraft;
@@ -31,6 +34,7 @@ type ReviewWindow = {
   end: number;
   description: string;
   skill?: string;
+  subtask?: string;
 };
 
 /** 已声明的候选 SOP 只包含时间和说明，写回时保留额外字段。 */
@@ -57,6 +61,8 @@ function sopValue(
 /** 展开一条标注进行编辑，修改后可以对照或撤销。 */
 export function AnnotationReview({
   entry,
+  readOnly,
+  adoptSOP,
   episode,
   duration,
   draft,
@@ -108,9 +114,9 @@ export function AnnotationReview({
           <small>{entry.node}</small>
         </div>
         {change && (
-          <span className="pill">{change.remove ? "待删除" : "已修改"}</span>
+          <span className="pill">{change.remove ? "待删除" : "未保存"}</span>
         )}
-        {change && (
+        {change && !readOnly && (
           <button
             type="button"
             onClick={() => {
@@ -121,9 +127,9 @@ export function AnnotationReview({
             恢复原值
           </button>
         )}
-        {draft && !change?.remove && (
+        {draft && !readOnly && !change?.remove && (
           <button type="button" onClick={() => setEdit(!edit)}>
-            {edit ? "结束校对" : "校对"}
+            {edit ? "预览草稿" : "校对"}
           </button>
         )}
         {!change?.remove && (
@@ -142,7 +148,7 @@ export function AnnotationReview({
             <summary>查看原文</summary>
             <pre>{format(text)}</pre>
           </details>
-          {draft && (
+          {draft && !readOnly && (
             <button
               className="danger"
               type="button"
@@ -174,6 +180,11 @@ export function AnnotationReview({
       {!change?.remove && !edit && actions && (
         <>
           {!sop && <p>{actions.task_description}</p>}
+          {sop && adoptSOP && actions.segments.length > 0 && (
+            <button type="button" onClick={() => adoptSOP(actions.segments)}>
+              复制到时间轴编辑
+            </button>
+          )}
           {!actions.segments.length && <p className="muted">暂无动作分段。</p>}
           {actions.segments.map((segment, i) => (
             <div key={i} className="annotation-item">
@@ -190,7 +201,8 @@ export function AnnotationReview({
                     </button>
                   )}
               </div>
-              <p>{segment.description}</p>
+              {segment.description && <p>{segment.description}</p>}
+              {!sop && segment.subtask && <p>子任务指令 · {segment.subtask}</p>}
             </div>
           ))}
         </>
@@ -266,6 +278,16 @@ export function AnnotationReview({
                     </label>
                   )}
                 </div>
+                {!sop && (
+                  <label>
+                    子任务指令（可选）
+                    <input
+                      value={segment.subtask ?? ""}
+                      placeholder="例如，夹起蓝色方块"
+                      onChange={(e) => patch(i, { subtask: e.target.value })}
+                    />
+                  </label>
+                )}
                 <label>
                   {sop ? "步骤说明" : "动作说明"}
                   <input
@@ -283,7 +305,7 @@ export function AnnotationReview({
                   {
                     start: actions.segments.at(-1)?.end ?? 0,
                     end: duration,
-                    ...(sop ? {} : { skill: "" }),
+                    ...(sop ? {} : { skill: "Subtask" }),
                     description: "",
                   },
                 ])

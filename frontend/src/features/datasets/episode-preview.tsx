@@ -18,18 +18,23 @@ import type {
 import { EmptyState, Feedback } from "../../components/feedback";
 import { cameraLabel, clock } from "./episode-time";
 import { objectValue } from "./object-annotations";
-import { changeKey, reviewTimeline } from "./result-draft";
+import { changeKey, reviewTimeline, timelineEntry } from "./result-draft";
 import { Modal } from "../../components/modal";
 import { AnnotationReview } from "./annotation-review";
 import type { ReviewDraft } from "./use-result-review";
 import { EpisodeTrajectory } from "./episode-trajectory";
+import { useTimelineEditor } from "./use-timeline-editor";
 import { EpisodeTimeline } from "./episode-timeline";
 import { useDatasetVideo } from "./use-dataset-video";
 import { useEpisodePlayback } from "./use-episode-playback";
 
 /** 预览仅消费已经过授权的样本概要；修订变化交给外层重读。 */
 type EpisodePreviewProps = {
+  /** 同步编辑状态，避免离开时丢失未确认的修改。 */
+  onEditing?: (active: boolean) => void;
+  initialTime?: number;
   draft?: ReviewDraft;
+  result?: boolean;
   id: string;
   sample: PreviewSample;
   /** 重读预览目录、授权和录制修订。 */
@@ -45,11 +50,19 @@ export function EpisodePreview({
   sample,
   onRefresh,
   draft,
+  result,
+  onEditing,
+  initialTime,
 }: EpisodePreviewProps) {
   const { episode, annotations } = sample;
   const { cameras } = episode;
   const [selected, setSelected] = useState(cameras[0]?.camera_key);
   const [reviewing, setReviewing] = useState(false);
+
+  const primary = useMemo(() => timelineEntry(sample), [sample]);
+  const trackSource = sample.primary_action
+    ? "主轨来源 · " + primary.node
+    : "沿用原始录制的时间轴";
   const [multi, setMulti] = useState(false);
   const selectedCameras = cameras.filter(
     (camera) => camera.camera_key === selected,
@@ -65,11 +78,19 @@ export function EpisodePreview({
     duration,
     episode.fps,
     !cameras.length && !!episode.trajectory_window,
+    Math.min(initialTime ?? 0, duration),
   );
   // 播放时复用摘要，不随每次进度更新重新解析物品与动作。
   const track = useMemo(
     () => reviewTimeline(sample, draft?.changes),
     [sample, draft?.changes],
+  );
+  const timeline = useTimelineEditor(
+    sample,
+    track ?? [],
+    draft,
+    playback.time,
+    onEditing,
   );
   const objectCount = useMemo(() => {
     let count = 0;
@@ -96,7 +117,7 @@ export function EpisodePreview({
     setMulti(false);
   }
 
-  return (
+  const content = (
     <article
       className="dataset-episode-view"
       aria-label={"Episode " + episode.episode_index}
@@ -261,14 +282,26 @@ export function EpisodePreview({
         <EmptyState icon={Video} title="该 Episode 没有相机视频" />
       )}
       <EpisodeTimeline
-        segments={track}
-        showEmpty={!episode.trajectory_window}
+        segments={timeline.list}
+        source={trackSource}
+        editor={timeline.editor}
+        changed={timeline.changed}
+        onEdit={
+          timeline.begin
+            ? () => {
+                playback.pause();
+                timeline.begin?.();
+              }
+            : undefined
+        }
+        onPause={playback.pause}
+        onTrial={playback.ready ? playback.trial : undefined}
         duration={duration}
         fps={episode.fps}
         time={playback.time}
         onSeek={playback.seek}
       />
-      {!!annotations?.length && (
+      {!timeline.editor && !!annotations?.length && (
         <section className="dataset-annotations" aria-label="工作流标注">
           <header>
             <h3>
@@ -295,12 +328,60 @@ export function EpisodePreview({
               title={"Episode " + episode.episode_index + " · 标注详情"}
               wide
               className="annotation-dialog"
+              busy={draft?.busy}
+              footer={
+                draft &&
+                !timeline.editor &&
+                Object.keys(draft.changes).length > 0 && (
+                  <>
+                    {draft.error && (
+                      <Feedback kind="error">{draft.error}</Feedback>
+                    )}
+                    <span>更新当前数据集，已发布的训练版本保持不变。</span>
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={draft.busy}
+                      onClick={() =>
+                        void draft.saveAnnotations(
+                          episode.episode_index,
+                          playback.time,
+                        )
+                      }
+                    >
+                      {draft.busy ? "正在保存…" : "保存到云端"}
+                    </button>
+                  </>
+                )
+              }
               onClose={() => setReviewing(false)}
             >
               {annotations.map((entry) => (
                 <AnnotationReview
                   key={entry.id}
-                  draft={draft}
+                  draft={result ? draft : undefined}
+                  readOnly={entry.id === primary.id || !!timeline.editor}
+                  adoptSOP={
+                    draft &&
+                    timeline.begin &&
+                    !timeline.editor &&
+                    entry.kind === "sop" &&
+                    !track?.length &&
+                    !draft.changes[changeKey(episode.episode_index, primary.id)]
+                      ? (segments) => {
+                          timeline.begin?.(
+                            segments.map(({ start, end, description }) => ({
+                              start,
+                              end,
+                              description,
+                              skill: "SOP",
+                              subtask: description,
+                            })),
+                          );
+                          setReviewing(false);
+                        }
+                      : undefined
+                  }
                   entry={entry}
                   episode={episode.episode_index}
                   duration={duration}
@@ -317,6 +398,23 @@ export function EpisodePreview({
         </section>
       )}
     </article>
+  );
+  const editor = timeline.editor;
+  if (!editor) {
+    return content;
+  }
+  return (
+    <Modal
+      title={"编辑动作时间轴 · Episode " + episode.episode_index}
+      className="timeline-dialog"
+      busy={editor.busy}
+      onClose={() => {
+        playback.pause();
+        editor.cancel();
+      }}
+    >
+      {content}
+    </Modal>
   );
 }
 

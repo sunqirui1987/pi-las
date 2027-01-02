@@ -384,26 +384,21 @@ function Publisher({
                 onChange={(event) => state.change({ name: event.target.value })}
               />
             </label>
-            <Templates
-              value={selection.template}
-              choose={(template) => state.change({ template })}
-            />
-            {selection.template === "lingbot" && (
+            <p className="muted">
+              保留每条示范的原始机位、状态和动作。相同结构的数据合在一起，结构不同的自动分组，仍共用一个发布编号。
+            </p>
+            <details className="training-settings">
+              <summary>
+                附带训练器示例（可选） · {templates[selection.template]}
+              </summary>
               <p className="muted">
-                适合前置和腕部相机、六轴绝对位置控制。发布后提供字段映射和可选的目录转换脚本。
+                默认通用读取。只有需要特定示例时才选择对应模板，预检会额外检查示例所需字段，不改写数据。
               </p>
-            )}
-            {selection.template === "pi07" && (
-              <p className="muted">
-                提供可运行的数据准备示例。π0.7
-                的训练器和权重需自行提供，尚未验证官方微调流程。
-              </p>
-            )}
-            {selection.template === "python" && (
-              <p className="muted">
-                不确定选哪种时可先试读。没有控制动作的录制也可以查看图像和指令。
-              </p>
-            )}
+              <Templates
+                value={selection.template}
+                choose={(template) => state.change({ template })}
+              />
+            </details>
             <details className="training-settings">
               <summary>
                 <Settings2 size={16} />
@@ -445,7 +440,7 @@ function Publisher({
                 </label>
               </div>
               <p className="muted">
-                动作步数决定每个样本包含多少步连续动作。去重后，每个来源从末尾留出完整示范用于验证，只有一条时全部用于训练。
+                动作步数决定每个样本包含多少步连续动作。去重后按相同数据结构汇总，再划出完整示范用于验证。组内只有一条时用于训练。
               </p>
             </details>
           </fieldset>

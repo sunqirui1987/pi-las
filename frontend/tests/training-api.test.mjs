@@ -37,7 +37,19 @@ const plan = {
   template: "pi07",
   name: "测试训练数据",
   version: 2,
-  quality: { total: 4, removed: 0, score: 60, confidence: null, assessed: 0 },
+  quality: {
+    total: 4,
+    frames: 160,
+    subtask_frames: 80,
+    review_required: 1,
+    camera: 4,
+    state: 4,
+    action: 4,
+    removed: 0,
+    score: 60,
+    confidence: null,
+    assessed: 0,
+  },
   horizon: 16,
   sources: [source, { ...source, dataset_id: "pen", alias: "set-02" }],
   issues: [],
@@ -73,6 +85,10 @@ test("发布训练跨页选择并按原键重试", async (t) => {
   await click("下一页");
   fireEvent.click(await screen.findByRole("checkbox", { name: "放笔入杯" }));
   await click("下一步");
+  assert.equal(screen.queryByText(/训练字段映射|输出机型/), null);
+  const examples = screen.getByText(/附带训练器示例/);
+  assert.equal(examples.closest("details").open, false);
+  fireEvent.click(examples);
   fireEvent.click(screen.getByRole("radio", { name: /π0.7/ }));
   await click("预检所选数据");
   await screen.findByText("核对训练数据");
@@ -269,6 +285,16 @@ test("π0.7 版本可复制样本和组批代码，使用工作台 API Key", asy
   await click("关闭弹窗");
   await click("接入训练器");
   assert.match(element("pre").textContent, /action_mask/);
+  const toggle = screen.getByLabelText("使用子任务指令");
+  assert.equal(toggle.checked, false);
+  fireEvent.click(toggle);
+  assert.match(element("pre").textContent, /use_subtasks=True/);
+  assert.match(
+    element("pre").textContent,
+    /preview_instruction = batch\["prompt"\]/,
+  );
+  fireEvent.click(toggle);
+  assert.doesNotMatch(element("pre").textContent, /use_subtasks=True/);
   await click("版本详情");
   assert.ok(screen.getByText(/完整性评分/));
   await click("关联 API Key");
@@ -370,9 +396,14 @@ test("版本读取失败可重试，缺动作只能读帧", async (t) => {
           : {
               ...plan,
               plan_id: "frames",
+              quality: { ...plan.quality, action: 0 },
               template: "python",
               sources: [
-                { ...source, profile: { ...source.profile, action: null } },
+                {
+                  ...source,
+                  export_issues: ["缺少控制动作"],
+                  profile: { ...source.profile, action: null },
+                },
               ],
             },
     },
@@ -385,6 +416,8 @@ test("版本读取失败可重试，缺动作只能读帧", async (t) => {
   assert.match(element("pre").textContent, /frame\(0\)/);
   await click("接入训练器");
   await screen.findByText(/这个版本缺少状态或控制动作/);
+  await screen.findByText(/方块入盒 · 缺少控制动作/);
+  assert.equal(screen.queryByText(/导出 LeRobot V3/), null);
   assert.equal(
     screen.queryByRole("button", { name: "复制训练批次代码" }),
     null,

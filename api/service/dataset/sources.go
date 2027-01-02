@@ -24,14 +24,15 @@ type MediaInput struct {
 
 // InputRevision 只冻结本次输入的有序修订，不复制各路完整标注。
 type InputRevision struct {
-	ID        string
-	Location  storage.Location
-	Revisions []string
+	ResultRevision string `json:"result_revision,omitempty"`
+	ID             string
+	Location       storage.Location
+	Revisions      []string
 }
 
 // FreezeInput 固定原目录与对象修订。每个修订都已包含目录和原始 Episode 身份。
 func FreezeInput(id string, snapshot ResultSnapshot) InputRevision {
-	ref := InputRevision{ID: id, Location: snapshot.Location}
+	ref := InputRevision{ID: id, Location: snapshot.Location, ResultRevision: snapshot.ResultRevision}
 	for _, sample := range snapshot.Samples {
 		ref.Revisions = append(ref.Revisions, sample.Revision)
 	}
@@ -40,7 +41,7 @@ func FreezeInput(id string, snapshot ResultSnapshot) InputRevision {
 
 // matches 发布和外发前按相同顺序检查所有来源，防止换绑和追加录制。
 func (ref InputRevision) matches(current ResultSnapshot) bool {
-	return ref.Location == current.Location && slices.Equal(ref.Revisions, FreezeInput(ref.ID, current).Revisions)
+	return ref.ResultRevision == current.ResultRevision && ref.Location == current.Location && slices.Equal(ref.Revisions, FreezeInput(ref.ID, current).Revisions)
 }
 
 // authorizeResult 每次预览和校对统计都重验全部原目录，不使用第一路的授权代替其他路。

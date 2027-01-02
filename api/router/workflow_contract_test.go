@@ -38,7 +38,7 @@ func (m *workflowVideoModel) timelineResponse(clip []byte, prompt string) (*http
 	var summary string
 	switch {
 	case audit:
-		if !strings.Contains(prompt, label) || strings.Contains(prompt, other) || !strings.Contains(prompt, fmt.Sprintf(`"start":%d`, 9+episode)) || !strings.Contains(prompt, fmt.Sprintf(`"end":%d`, 11+episode)) {
+		if !strings.Contains(prompt, "请"+label) || strings.Contains(prompt, other) || !strings.Contains(prompt, fmt.Sprintf(`"start":%d`, 9+episode)) || !strings.Contains(prompt, fmt.Sprintf(`"end":%d`, 11+episode)) {
 			m.t.Fatal("质检没有收到本条合并后的动作时间")
 		}
 		summary = `{"reviews":[{"index":1,"verdict":"PASS","evidence":"动作可见","issues":[]}]}`
@@ -50,7 +50,7 @@ func (m *workflowVideoModel) timelineResponse(clip []byte, prompt string) (*http
 		}
 		segments := "[]"
 		if m.clips%2 == 1 {
-			segments = fmt.Sprintf(`[{"start":%d,"end":%d,"skill":"Pick","description":%q}]`, 1+episode, 3+episode, label)
+			segments = fmt.Sprintf(`[{"start":%d,"end":%d,"skill":"Pick","description":%q,"subtask":%q}]`, 1+episode, 3+episode, label, "请"+label)
 		}
 		summary = fmt.Sprintf(`{"task_description":%q,"segments":%s}`, label, segments)
 	}

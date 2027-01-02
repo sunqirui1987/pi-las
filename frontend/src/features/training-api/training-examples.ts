@@ -10,6 +10,7 @@ export const templates = {
 /** 接入文案对应 SDK 实际返回的字段和随版本提供的示例。 */
 export const models = {
   pi07: {
+    instructionField: "prompt",
     adapter: "pi07_input",
     script: "pi07.py",
     title: "准备 π0.7 训练样本",
@@ -28,6 +29,7 @@ export const models = {
       'print(list(item["images"]), item["state"].shape)\nprint(item["actions"].shape, item["action_mask"].sum())',
   },
   lingbot: {
+    instructionField: "task",
     adapter: "lingbot_input",
     script: "lingbot.py",
     title: "映射灵波 SO-101 双机位数据",
@@ -54,6 +56,7 @@ export const models = {
       'print(item["observation.images.camera_top"].shape)\nprint(item["action.arm.position"].shape, item["action.effector.position"].shape)',
   },
   python: {
+    instructionField: "instruction",
     adapter: "",
     script: "check_data.py",
     title: "用 Python 读取 LeRobot V3",
@@ -100,6 +103,7 @@ export function remoteExample(
   origin: string,
   batch: boolean,
   secret?: string,
+  useSubtasks = false,
 ) {
   const model = models[plan.template];
   const names = ["StreamingPlan", model.adapter];
@@ -128,6 +132,10 @@ export function remoteExample(
       "    def __iter__(self):",
       '        """每轮训练重新打开数据流。"""',
       '        windows = plan.windows(split="train", tail="pad",',
+      ...(useSubtasks ? ["            use_subtasks=True,"] : []),
+      ...(plan.sources.some((source) => source.groups)
+        ? ["            group=1,"]
+        : []),
       '            rank=int(os.getenv("RANK", "0")),',
       '            world_size=int(os.getenv("WORLD_SIZE", "1")))',
       model.adapter
@@ -137,7 +145,15 @@ export function remoteExample(
       "loader = DataLoader(TrainingData(), batch_size=2, num_workers=0" +
         (model.adapter ? "" : ", collate_fn=collate_samples") +
         ")",
-      "batch = next(iter(loader))",
+      "batch = next(iter(loader), None)",
+      "if batch is None:",
+      '    raise ValueError("当前进程没有可用窗口，请核对分组和训练进程数")',
+      ...(useSubtasks
+        ? [
+            "# 在本地调试器查看第一条实际训练指令，避免把样本写入日志",
+            'preview_instruction = batch["' + model.instructionField + '"][0]',
+          ]
+        : []),
       model.adapter
         ? 'print(batch["action_mask"].shape)'
         : 'print(batch["actions"].shape, batch["valid"].shape)',

@@ -21,6 +21,7 @@ const (
 type ActionSegment struct {
 	Start       float64 `json:"start"`
 	End         float64 `json:"end"`
+	Subtask     string  `json:"subtask,omitempty"`
 	Skill       string  `json:"skill"`
 	Description string  `json:"description"`
 }
@@ -29,6 +30,7 @@ type ActionSegment struct {
 type indexedActionSegment struct {
 	Start       *float64 `json:"start"`
 	End         *float64 `json:"end"`
+	Subtask     string   `json:"subtask,omitempty"`
 	Skill       string   `json:"skill"`
 	Description string   `json:"description"`
 }
@@ -72,13 +74,21 @@ func DecodeActionSegments(body []byte, duration float64) ([]ActionSegment, error
 			*entry.Start < previousEnd || *entry.End <= *entry.Start || *entry.End > duration {
 			return nil, invalidDataset("Episode 动作分段时间缺失、重叠或超出录制时长")
 		}
+		if len(entry.Subtask) > maxActionDescriptionBytes || strings.ContainsRune(entry.Subtask, 0) {
+			return nil, invalidDataset("子任务指令含无效字符或超过 1024 字节")
+		}
 		skill := strings.TrimSpace(entry.Skill)
 		description := strings.TrimSpace(entry.Description)
-		if skill == "" || len(skill) > maxActionSkillBytes || description == "" || len(description) > maxActionDescriptionBytes {
+		subtask := strings.TrimSpace(entry.Subtask)
+		if skill == "" || len(skill) > maxActionSkillBytes || (description == "" && subtask == "") || len(description) > maxActionDescriptionBytes {
 			return nil, invalidDataset("Episode 动作分段的动作名称或说明无效")
 		}
 		segments = append(segments, ActionSegment{
-			Start: *entry.Start, End: *entry.End, Skill: skill, Description: description,
+			Start:       *entry.Start,
+			End:         *entry.End,
+			Skill:       skill,
+			Description: description,
+			Subtask:     subtask,
 		})
 		previousEnd = *entry.End
 	}

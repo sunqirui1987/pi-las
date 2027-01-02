@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,12 +35,19 @@ func TestReceiverProcess(t *testing.T) {
 	repo := store.NewCaptureRepository(database)
 	service := capture.NewService(repo, bucket, store.NewClientTokenRepository(database), 37)
 	receiver := capture.NewReceiver(repo, service, database, ros2.NewProcess("docker", 37))
-	const plan = `{"name":"%s","device":"sensor","seconds":30,"streams":[{"topic":"/temperature","message_type":"std_msgs/msg/Float32","hz":1}]}`
+	const plan = `{"name":"%s","task":"%s","device":"sensor","seconds":30,"streams":[{"key":"temperature","topic":"/temperature","message_type":"std_msgs/msg/Float32","hz":1}]}`
 	ids := make(map[string]string)
 	for _, name := range []string{"drain", "empty", "early", "invalid"} {
-		res := call(routes, "POST", capturesPath+"/ros2", consoleToken, consoleOrigin, name, fmt.Sprintf(plan, name))
+		res := call(routes, "POST", capturesPath+"/ros2", consoleToken, consoleOrigin, name, fmt.Sprintf(plan, name, name))
 		ids[name] = workflowResponse[capture.Summary](t, res, 202).ID
 	}
+
+	const gapPlan = `{"name":"gap","task":"gap","device":"sensor","seconds":30,"streams":[
+        {"key":"secret_state","topic":"/state","message_type":"std_msgs/msg/Float32","hz":10},
+        {"key":"secret_target","topic":"/command","message_type":"std_msgs/msg/Float32","action":true,"hz":30}
+    ]}`
+	gap := call(routes, "POST", capturesPath+"/ros2", consoleToken, consoleOrigin, "gap", gapPlan)
+	ids["gap"] = workflowResponse[capture.Summary](t, gap, 202).ID
 
 	// 等待进程退出后才清理临时数据库与 PATH，避免后台线程触碰后续用例。
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
@@ -52,7 +60,12 @@ func TestReceiverProcess(t *testing.T) {
 		cancel()
 		<-done
 	}()
-	failures := map[string]string{"empty": "EMPTY_TOPIC", "early": "INTERRUPTED", "invalid": "REJECTED"}
+	failures := map[string]string{
+		"empty":   "EMPTY_TOPIC",
+		"early":   "INTERRUPTED",
+		"invalid": "REJECTED",
+		"gap":     "INVALID_SAMPLE",
+	}
 	path := capturesPath + "/" + ids["drain"]
 	stopping := false
 	sealed := false
@@ -75,6 +88,16 @@ func TestReceiverProcess(t *testing.T) {
 				}
 				if want, ok := failures[item.Name]; ok && item.Failure != want {
 					t.Fatalf("%s 退出原因 %s，应为 %s", item.Name, item.Failure, want)
+				}
+				if item.Name == "gap" {
+					for _, want := range []string{"第 2 路", "100.000000 毫秒", "66.666667 毫秒"} {
+						if !strings.Contains(item.FailureDetail, want) {
+							t.Fatalf("缺少断流诊断 %s", want)
+						}
+					}
+					if strings.Contains(item.FailureDetail, "secret") {
+						t.Fatal("诊断不应携带现场字段名")
+					}
 				}
 				delete(failures, item.Name)
 			}

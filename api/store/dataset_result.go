@@ -21,14 +21,15 @@ func (r *DatasetRepository) InsertWorkflowResult(
 	ctx context.Context,
 	workspace string,
 	item dataset.Dataset,
-	snapshot dataset.ResultSnapshot,
+	index dataset.ResultIndex,
 ) error {
 	if !r.database.InTransaction(ctx) {
 		return errors.New("结果数据集必须在运行结算事务中登记")
 	}
-	sources := snapshot.Sources
-	snapshot.Sources = nil
-	payload, err := json.Marshal(snapshot)
+	if !storage.ValidKey(index.File.ObjectKey) || index.File.Size <= 0 || len(index.File.Digest) != 64 {
+		return storage.NoReadRoute()
+	}
+	payload, err := json.Marshal(index.File)
 	if err != nil {
 		return err
 	}
@@ -39,7 +40,7 @@ func (r *DatasetRepository) InsertWorkflowResult(
 	if err := r.database.Session(ctx).Create(&row).Error; err != nil {
 		return databaseError("写入固定录制索引", err)
 	}
-	for id, location := range sources {
+	for id, location := range index.Sources {
 		source := entity.DatasetVersionSource{
 			WorkspaceID:  workspace,
 			ResultID:     item.ID,
@@ -57,7 +58,13 @@ func (r *DatasetRepository) InsertWorkflowResult(
 }
 
 // CheckWorkflowBinding 锁定本工作台的输入登记直到提交，阻止并发换绑。
-func (r *DatasetRepository) CheckWorkflowBinding(ctx context.Context, workspace, id string, location storage.Location) error {
+func (r *DatasetRepository) CheckWorkflowBinding(ctx context.Context, workspace string, input dataset.InputRevision) error {
+	return r.lockInput(ctx, workspace, input, "SHARE")
+}
+
+// lockInput 先锁来源再锁登记。编辑直接取得排他锁，避免并发从共享锁升级。
+func (r *DatasetRepository) lockInput(ctx context.Context, workspace string, input dataset.InputRevision, strength string) error {
+	id, location := input.ID, input.Location
 	if !r.database.InTransaction(ctx) {
 		return errors.New("录制绑定校验需要业务事务")
 	}
@@ -75,7 +82,7 @@ func (r *DatasetRepository) CheckWorkflowBinding(ctx context.Context, workspace,
 	for _, root := range locations {
 		if source, ok := root.CaptureDataset(); ok {
 			var recording entity.Dataset
-			err := r.datasetDirectory(ctx, workspace).Clauses(clause.Locking{Strength: "SHARE"}).
+			err := r.datasetDirectory(ctx, workspace).Clauses(clause.Locking{Strength: strength}).
 				Where("id = ? AND source = ? AND format = ?", source, dataset.SourceCapture, entity.DatasetFormat).Take(&recording).Error
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return storage.NoReadRoute()
@@ -93,7 +100,7 @@ func (r *DatasetRepository) CheckWorkflowBinding(ctx context.Context, workspace,
 		}
 	}
 	var row entity.Dataset
-	err := r.datasetDirectory(ctx, workspace).Clauses(clause.Locking{Strength: "SHARE"}).Where("id = ?", id).Take(&row).Error
+	err := r.datasetDirectory(ctx, workspace).Clauses(clause.Locking{Strength: strength}).Where("id = ?", id).Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return notFound("dataset_id")
 	}
@@ -103,7 +110,63 @@ func (r *DatasetRepository) CheckWorkflowBinding(ctx context.Context, workspace,
 	if datasetFromEntity(row).InputLocation() != location {
 		return domain.Problem("INPUT_REVISION_CHANGED", "dataset_id", "输入数据集目录已换绑，请重新发起")
 	}
+	current, err := r.Dataset(ctx, workspace, id)
+	if err != nil {
+		return err
+	}
+	if current.Manifest.Digest != input.ResultRevision {
+		return dataset.ReviewConflict()
+	}
 	return nil
+}
+
+// ReplaceResult 在持有登记排他锁时更新唯一当前引用，并为历史训练保留旧引用。
+func (r *DatasetRepository) ReplaceResult(ctx context.Context, workspace string, input dataset.InputRevision, change dataset.ResultReplacement) error {
+	if err := r.lockInput(ctx, workspace, input, "UPDATE"); err != nil {
+		return err
+	}
+	payload, err := json.Marshal(change.Current)
+	if err != nil {
+		return err
+	}
+	tx := r.database.Session(ctx)
+	var result *gorm.DB
+	if input.ResultRevision == "" {
+		row := entity.DatasetVersion{WorkspaceID: workspace, DatasetID: input.ID, Snapshot: payload}
+		result = tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row)
+	} else {
+		result = tx.Model(&entity.DatasetVersion{}).Where("workspace_id = ? AND dataset_id = ?", workspace, input.ID).Update("snapshot", payload)
+	}
+	if result.Error != nil {
+		return databaseError("切换当前标注清单", result.Error)
+	}
+	if result.RowsAffected != 1 {
+		return dataset.ReviewConflict()
+	}
+	// 恢复到曾经保存的内容后再次编辑，复用同一摘要的历史记录。
+	history := entity.DatasetLabelRevision{
+		WorkspaceID: workspace,
+		DatasetID:   input.ID,
+		Labels:      change.Labels,
+		File:        change.Previous,
+	}
+	if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&history).Error; err != nil {
+		return databaseError("登记历史标注引用", err)
+	}
+	return nil
+}
+
+// LabelRevision 仅在指定登记内按已发布的标注摘要查找，未被替换时由服务核对当前内容。
+func (r *DatasetRepository) LabelRevision(ctx context.Context, workspace, id, labels string) (entity.CloudFile, bool, error) {
+	var row entity.DatasetLabelRevision
+	err := r.database.Session(ctx).Where("workspace_id = ? AND dataset_id = ? AND labels = ?", workspace, id, labels).Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return entity.CloudFile{}, false, nil
+	}
+	if err != nil {
+		return entity.CloudFile{}, false, databaseError("查询历史标注引用", err)
+	}
+	return row.File, true, nil
 }
 
 // resultIDs 查询当前工作台的固定结果登记，供目录标记和换绑检查使用。

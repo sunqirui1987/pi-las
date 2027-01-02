@@ -25,7 +25,7 @@ func Definition() operator.TaskDefinition {
 			Name:        "具身标注质检",
 			Category:    "视频理解",
 			Icon:        "quality",
-			Description: "本地算法检查时间线与标注结构，所选模型对照视频复核动作、对象和切分，逐段给出证据与修改建议。",
+			Description: "检查示范标注与视频是否一致，逐段给出证据和修改建议。训练前按质检结论筛查待复核示范。",
 		},
 		TaskInput: operator.TaskInput{
 			InputType: "object",
@@ -89,7 +89,7 @@ func Definition() operator.TaskDefinition {
 			ModelField:     "model_name",
 			Dependency: operator.Dependency{
 				Connection:     operator.ModelConnection,
-				ConfigRevision: "annotation-quality-model-v2",
+				ConfigRevision: "annotation-quality-model-v3",
 			},
 		},
 	}

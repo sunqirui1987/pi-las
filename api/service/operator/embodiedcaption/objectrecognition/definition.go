@@ -24,7 +24,7 @@ func Definition() operator.TaskDefinition {
 			Name:        "交互物品识别",
 			Category:    "视频理解",
 			Icon:        "video",
-			Description: "对双腕拼接、单路头戴或固定机位视频标注物品分类、稳定实例编号及交互区间。",
+			Description: "识别交互物品、实例和接触区间。按物品筛选示范，或提取指定时间的交互标签。",
 		},
 		TaskInput: operator.TaskInput{
 			InputType: "object",

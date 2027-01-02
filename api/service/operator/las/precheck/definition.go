@@ -27,7 +27,7 @@ func Definition() operator.TaskDefinition {
 			Name:        "具身数据预检",
 			Category:    "火山数据湖",
 			Icon:        "precheck",
-			Description: "采集、标注和训练前，检查视频画质、鱼眼视角、手部活动、花屏和多视角时序，定位异常区间。CSV 格式的 IMU 数据可单独检查或与视频同批检查。",
+			Description: "检查视频画质、多视角时序和 IMU 数据。将检查摘要关联到示范，供训练前筛查。",
 		},
 		TaskInput: operator.TaskInput{
 			InputType: "object",

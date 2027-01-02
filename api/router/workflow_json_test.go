@@ -19,6 +19,7 @@ import (
 	"github.com/sunqirui1987/pi-las/api/service/operator"
 	"github.com/sunqirui1987/pi-las/api/service/operator/modelconnection"
 	"github.com/sunqirui1987/pi-las/api/service/taskqueue"
+	"github.com/sunqirui1987/pi-las/api/service/training"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
 	"github.com/sunqirui1987/pi-las/api/service/workflow/graph"
 	flowrun "github.com/sunqirui1987/pi-las/api/service/workflow/run"
@@ -106,6 +107,18 @@ func TestWorkflowJSON(t *testing.T) {
 			for index, sample := range preview.Samples {
 				assertWorkflowSample(t, sample, index, request, want)
 			}
+			if slices.Contains(want.operators, "embodied_annotation_quality_check") {
+				input := training.Request{
+					Template: "python",
+					Horizon:  2,
+					IDs:      []string{result.ResultID},
+				}
+				check := call(routes, http.MethodPost, "/internal/training/preview", consoleToken, consoleOrigin, "", testDatasetJSON(t, input))
+				report := workflowResponse[training.Plan](t, check, http.StatusOK)
+				if report.Quality.SubtaskFrames == 0 || report.Quality.ReviewRequired != episodes {
+					t.Fatal("动作分段或待复核结论未传到训练预检")
+				}
+			}
 			target := consoleDatasets + "/" + result.ResultID + "/export"
 			exported := call(routes, http.MethodPut, target, consoleToken, consoleOrigin, "", `{"connection_id":"delivery"}`)
 			receipt := workflowResponse[dataset.ExportReceipt](t, exported, http.StatusOK)
@@ -113,7 +126,7 @@ func TestWorkflowJSON(t *testing.T) {
 			if want.twoBatches {
 				expectedFiles = 13
 			}
-			if receipt.Files != expectedFiles || len(bucket.files[result.ResultID+"/_SUCCESS.json"]) == 0 {
+			if receipt.Files != expectedFiles || len(bucket.files[result.ResultID+"/"+preview.ResultRevision+"/_SUCCESS.json"]) == 0 {
 				t.Fatal("交付文件数量有误或缺少完成清单")
 			}
 			t.Logf("%s · %d 条录制 · %d 步 · 交付 %d 个文件", flow.Name, episodes, len(result.Steps), receipt.Files)
@@ -229,14 +242,17 @@ func (m *acceptanceCloud) RoundTrip(r *http.Request) (*http.Response, error) {
 		if strings.Contains(prompt, "物品信息或动作词表：") {
 			m.motionHints++
 		}
-		text = `{"task_description":"自动化动作样例","segments":[{"start":0,"end":1,"skill":"Pick","description":"拿起物品"}]}`
+		text = `{"task_description":"自动化动作样例","segments":[{"start":0,"end":1,"skill":"Pick","description":"拿起物品","subtask":"拿起蓝色方块"}]}`
 	case strings.Contains(prompt, "你负责从视频定位候选"):
 		if strings.Contains(prompt, "自动化动作样例") {
 			m.sopHints++
 		}
 		text = `{"segments":[]}`
 	case strings.Contains(prompt, "你是具身数据质检员"):
-		text = `{"reviews":[{"index":1,"verdict":"PASS","evidence":"可见抓取动作","issues":[]}]}`
+		if !strings.Contains(prompt, "拿起蓝色方块") {
+			return nil, errors.New("质检请求未包含上游子任务指令")
+		}
+		text = `{"reviews":[{"index":1,"verdict":"REVIEW","evidence":"物品被夹爪遮挡","issues":[]}]}`
 	default:
 		return nil, errors.New("未识别模拟请求")
 	}

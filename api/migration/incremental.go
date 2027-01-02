@@ -169,6 +169,14 @@ func applyIncremental(tx *gorm.DB, tables map[string]*tableShape) ([]string, err
 		}
 		steps = append(steps, "training_plans")
 	}
+	// 仅向具备来源索引与训练计划的结构添加历史引用，保留当前登记及所有已发布计划。
+	if tables["pilas_dataset_label_revisions"] == nil && tx.Migrator().HasTable(&entity.DatasetVersion{}) &&
+		tx.Migrator().HasTable(&entity.DatasetVersionSource{}) && tx.Migrator().HasTable(&entity.TrainingPlan{}) {
+		if err := tx.Migrator().CreateTable(&entity.DatasetLabelRevision{}); err != nil {
+			return nil, migrationError("创建历史标注索引", err)
+		}
+		steps = append(steps, "dataset_label_revisions")
+	}
 	// 只接受无授权的原始版本和带完整旧凭证的版本，不改写发布清单。
 	if old := tables["pilas_training_plans"]; old != nil && old.columns["api_key_id"].dataType == "" {
 		cols := maps.Clone(old.columns)

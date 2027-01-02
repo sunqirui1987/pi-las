@@ -22,6 +22,8 @@ type datasetStorage struct {
 	// grants 用于通过管理路由动态创建授权的全目录验收。
 	grants      *store.KodoRepository
 	readRoot    *storage.Location
+	resultOnce  sync.Once
+	results     *deliveryBucket
 	sourceMu    sync.RWMutex
 	listed      atomic.Int32
 	readCalls   atomic.Int32
@@ -30,6 +32,12 @@ type datasetStorage struct {
 	revoked     atomic.Bool
 	objects     []storage.Object
 	bodies      map[string][]byte
+}
+
+// resultStorage 让同一模拟存储在重建路由后仍可核验七牛结果对象。
+func (s *datasetStorage) resultStorage() *deliveryBucket {
+	s.resultOnce.Do(func() { s.results = newManagedBucket(s) })
+	return s.results
 }
 
 // episodeRow 对应 SDK 的 Episode 索引物理列。

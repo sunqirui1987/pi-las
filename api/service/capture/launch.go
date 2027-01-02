@@ -4,7 +4,6 @@ package capture
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -16,6 +15,7 @@ import (
 
 // Topic 是单个 ROS 2 订阅，标称频率用于封存时对齐帧。
 type Topic struct {
+	Key         string  `json:"key"`
 	Action      bool    `json:"action,omitempty"`
 	Topic       string  `json:"topic"`
 	MessageType string  `json:"message_type"`
@@ -24,6 +24,7 @@ type Topic struct {
 
 // Launch 只包含接收参数，操作人和实际录制时间由服务端确定。
 type Launch struct {
+	Task    string  `json:"task"`
 	Name    string  `json:"name"`
 	Device  string  `json:"device"`
 	Seconds int     `json:"seconds"`
@@ -80,19 +81,21 @@ func (s *Service) LaunchROS(ctx context.Context, request Launch) (Summary, error
 	if !validText(request.Name, 80) || !validText(request.Device, 80) {
 		return Summary{}, invalid("device", "请填写采集和设备名称，各不超过 80 字")
 	}
+	if !validText(request.Task, 512) {
+		return Summary{}, invalid("task", "请填写实际任务指令，最多 512 字")
+	}
 	if request.Seconds < 1 || request.Seconds > 3600 || len(request.Streams) < 1 || len(request.Streams) > 8 {
 		return Summary{}, invalid("streams", "订阅 1 至 8 个话题，时长为 1 至 3600 秒")
 	}
 	begin := Begin{
 		Header: Header{Op: "begin", CaptureID: id},
 		Device: strings.TrimSpace(request.Device),
-		Task:   strings.TrimSpace(request.Name),
+		Task:   strings.TrimSpace(request.Task),
 		Clock:  "receiver_monotonic",
 	}
-	seen := make(map[string]bool)
-	for index, topic := range request.Streams {
+	for _, topic := range request.Streams {
 		stream := Stream{
-			Key:         fmt.Sprintf("ros_%d", index),
+			Key:         topic.Key,
 			Kind:        "ros2",
 			Encoding:    "cdr",
 			Hz:          topic.Hz,
@@ -102,12 +105,15 @@ func (s *Service) LaunchROS(ctx context.Context, request Launch) (Summary, error
 		}
 		if topic.Action {
 			stream.Kind = "action"
+			begin.Clock = "dds_source"
 		}
-		if !stream.valid() || seen[stream.Topic] || !slices.Contains(s.ReceiverOptions().Types, stream.MessageType) {
-			return Summary{}, invalid("streams", "请检查话题是否重复、消息类型是否受支持及频率是否有效")
+		if !slices.Contains(s.ReceiverOptions().Types, stream.MessageType) {
+			return Summary{}, invalid("streams", "订阅的消息类型不受支持")
 		}
-		seen[stream.Topic] = true
 		begin.Streams = append(begin.Streams, stream)
+	}
+	if err := begin.validate(); err != nil {
+		return Summary{}, err
 	}
 	data, err := json.Marshal(plan{Begin: begin, Seconds: request.Seconds})
 	if err != nil {
@@ -119,7 +125,7 @@ func (s *Service) LaunchROS(ctx context.Context, request Launch) (Summary, error
 		CaptureID:   id,
 		Owner:       actor.Subject,
 		Device:      begin.Device,
-		Name:        begin.Task,
+		Name:        strings.TrimSpace(request.Name),
 		State:       "STARTING",
 		Plan:        data,
 		ExpiresAt:   time.Now().Add(2 * time.Hour),

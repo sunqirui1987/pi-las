@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/sunqirui1987/pi-las/api/domain"
+	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
 	"github.com/sunqirui1987/pi-las/api/service/workflow/graph"
@@ -26,6 +27,8 @@ type deliveryBucket struct {
 	root      storage.Location
 	files     map[string][]byte
 	interrupt bool
+	// remaining 指定故障前允许成功的新对象数，避免依赖分片遍历顺序。
+	remaining int
 	mu        sync.Mutex
 }
 
@@ -37,6 +40,14 @@ func (b *deliveryBucket) Targets(_ context.Context, workspace string) ([]storage
 	return []storage.Location{b.root}, nil
 }
 
+// CheckResultRoot 在模拟写入与登记间复核当前工作台和根。
+func (b *deliveryBucket) CheckResultRoot(_ context.Context, workspace string, root storage.Location) error {
+	if workspace != domain.WorkspaceID || root != b.root {
+		return storage.NoReadRoute()
+	}
+	return nil
+}
+
 // WriteResult 阻止错误的根目录、不一致的同名内容以及指定的模拟失败。
 func (b *deliveryBucket) WriteResult(_ context.Context, workspace string, root storage.Location, key string, data []byte) (bool, error) {
 	b.mu.Lock()
@@ -44,14 +55,17 @@ func (b *deliveryBucket) WriteResult(_ context.Context, workspace string, root s
 	if workspace != domain.WorkspaceID || root != b.root {
 		return false, domain.Problem("NO_ALLOWED_ROUTE", "location", "目录不符")
 	}
-	if b.interrupt && len(b.files) == 2 {
-		return false, domain.Problem("CONFLICT", "location", "模拟对象冲突")
-	}
 	if old, ok := b.files[key]; ok {
 		if !bytes.Equal(old, data) {
 			return false, domain.Problem("CONFLICT", "location", "文件内容不一致")
 		}
 		return true, nil
+	}
+	if b.interrupt {
+		if b.remaining == 0 {
+			return false, domain.Problem("CONFLICT", "location", "模拟对象冲突")
+		}
+		b.remaining--
 	}
 	b.files[key] = bytes.Clone(data)
 	return false, nil
@@ -87,7 +101,6 @@ func TestExportRecovery(t *testing.T) {
 		datasetStorage: newEpisodeStorage(t),
 		root:           storage.Location{ConnectionID: "delivery", Bucket: "outputs", Prefix: "reviewed/"},
 		files:          make(map[string][]byte),
-		interrupt:      true,
 	}
 	routes, pool := workflowFixture(t, db, bucket)
 	input := workflowRecording(t, db, routes)
@@ -116,7 +129,23 @@ func TestExportRecovery(t *testing.T) {
 		return workflowResponse[dataset.ExportReceipt](t, response, status)
 	}
 	export(input, http.StatusBadRequest)
-	prefix := result.ResultID + "/"
+	var version entity.DatasetVersion
+	if err := db.WithContext(t.Context()).Where("workspace_id = ? AND dataset_id = ?", domain.WorkspaceID, result.ResultID).Take(&version).Error; err != nil {
+		t.Fatal(err)
+	}
+	var file entity.CloudFile
+	if json.Unmarshal(version.Snapshot, &file) != nil || bytes.Contains(version.Snapshot, []byte("samples")) || file.ObjectKey == "" {
+		t.Fatal("数据库只能登记清单引用")
+	}
+	if len(bucket.files) != 1 || len(bucket.files[file.ObjectKey]) == 0 {
+		t.Fatal("工作流应只写入结果清单，不能把复制原始轨迹和视频作为发布前提")
+	}
+	originalManifest := bucket.files[file.ObjectKey]
+	bucket.files[file.ObjectKey] = make([]byte, len(originalManifest))
+	export(result.ResultID, http.StatusConflict)
+	bucket.files[file.ObjectKey] = originalManifest
+	before := len(bucket.files)
+	prefix := result.ResultID + "/" + file.Digest + "/"
 	// 对象清单保持不变，模拟交付时读到了等长但已损坏的正文。
 	key := "raw/episodes/" + framePath
 	original := bucket.bodies[key]
@@ -126,13 +155,15 @@ func TestExportRecovery(t *testing.T) {
 		t.Fatal("轨迹分片损坏时不能发布完成清单")
 	}
 	bucket.bodies[key] = original
+	bucket.remaining = 1
+	bucket.interrupt = true
 	export(result.ResultID, http.StatusConflict)
-	if len(bucket.files) != 2 || bucket.files[prefix+"_SUCCESS.json"] != nil {
+	if len(bucket.files) != before+1 || bucket.files[prefix+"_SUCCESS.json"] != nil {
 		t.Fatal("未完成时不应发布清单")
 	}
 	bucket.interrupt = false
 	receipt := export(result.ResultID, http.StatusOK)
-	if receipt.Reused != 2 || receipt.Files != len(bucket.files) || receipt.Prefix != "reviewed/"+prefix || receipt.Bytes <= 0 {
+	if receipt.Reused != 1 || receipt.Files != len(bucket.files)-before || receipt.Prefix != "reviewed/"+prefix || receipt.Bytes <= 0 {
 		t.Fatalf("回执不符 %+v", receipt)
 	}
 	var manifest struct {

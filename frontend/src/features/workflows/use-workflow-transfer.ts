@@ -31,10 +31,7 @@ function suggestName(name: string, used: Set<string>) {
 }
 
 /** 文件读入、预览、提交共用忙碌状态。提交响应丢失时刷新目录，禁止原地重复写入。 */
-export function useWorkflowTransfer(
-  existing: string[],
-  onCreated: (ids: string[]) => void,
-) {
+export function useWorkflowTransfer(existing: string[], onCreated: () => void) {
   const task = useTask();
   const [selected, setSelected] = useState<string[]>();
   const [exportIDs, setExportIDs] = useState<string[]>();
@@ -138,11 +135,11 @@ export function useWorkflowTransfer(
     }
     void task.run(async () => {
       try {
-        const result = await importWorkflows(
+        await importWorkflows(
           files,
           chosen.map(({ number, name }) => ({ number, name: name.trim() })),
         );
-        onCreated(result.items.map((item) => item.workflow_id));
+        onCreated();
         setRows([]);
         setFiles([]);
         setImporting(false);
@@ -154,7 +151,7 @@ export function useWorkflowTransfer(
           throw error;
         }
         setUncertain(true);
-        onCreated([]);
+        onCreated();
         throw new Error(
           "未能确认创建结果，已刷新目录。请先核对工作流列表，再决定是否重新导入。",
         );

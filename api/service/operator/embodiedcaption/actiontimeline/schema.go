@@ -11,6 +11,7 @@ import (
 // workflowSchema 固定动作时序标注的字段顺序、默认来源和可供下游选择的结果路径。
 func workflowSchema() *operator.WorkflowSchema {
 	inputs := append(embodiedcaption.VideoFields(),
+		operator.Field{Path: "/reasoning_effort", Label: "推理强度", Type: "string", Enum: []string{"minimal", "low", "medium", "high"}},
 		operator.Field{Path: "/query", Label: "附加要求", Type: "string", Max: 16000},
 		operator.Field{
 			Path:     "/prompt_context",
@@ -27,7 +28,7 @@ func workflowSchema() *operator.WorkflowSchema {
 		{Path: "/task_description", Label: "任务描述", Type: "string"},
 		{
 			Path:     "/segments",
-			Label:    "动作分段",
+			Label:    "动作分段（每段含子任务指令）",
 			Type:     "array",
 			Item:     "object",
 			Semantic: "action_segments.v1",

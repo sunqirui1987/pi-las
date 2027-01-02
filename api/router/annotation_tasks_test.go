@@ -178,7 +178,7 @@ func TestIndependentVideoAnnotations(t *testing.T) {
 	}
 	caseTable := []struct{ id, fields, expected, instruction string }{
 		{objectTask, objectInput, `{"objects":[{"category":"盒子","instances":[{"id":"obj_001","name":"纸盒","description":"白色","interactions":[{"start":1,"end":2,"arm":"right_arm","evidence":"夹爪抬起纸盒"}]}]}]}`, "单路固定机位（fixed_camera）"},
-		{actionTask, actionInput, `{"task_description":"移动纸盒","segments":[{"start":1,"end":2,"skill":"Pick","description":"拿起纸盒"}]}`, "动作词表"},
+		{actionTask, actionInput, `{"task_description":"移动纸盒","segments":[{"start":1,"end":2,"skill":"Pick","description":"拿起纸盒","subtask":"夹起纸盒"}]}`, "动作词表"},
 		{sopTask, sopInput, `{"segments":[{"start":2,"end":3,"description":"放下盒子"}]}`, "候选 SOP 清单"},
 	}
 	for i, scenario := range caseTable {
@@ -235,12 +235,32 @@ func TestIndependentVideoAnnotations(t *testing.T) {
 	if !strings.Contains(logs.String(), "validate_video_result") || !strings.Contains(logs.String(), "invalid_annotation") {
 		t.Fatal("标注校验失败应保留安全的故障阶段和原因")
 	}
+	// 客户 API 和在线测试共用动作契约，缺少子任务不能当作成功结果或触发自动重试。
+	prompt = "每个动作段必须"
+	summary = strings.Replace(caseTable[1].expected, `,"subtask":"夹起纸盒"`, "", 1)
+	incomplete := taskReceipt(t, submit(actionTask, clientOperators, "missing-subtask", actionInput, false), http.StatusAccepted, "PENDING")
+	runQueuedStep(t, ctx, tasks)
+	rejectedAction := taskReceipt(t, annotationPoll(routes, clientOperators, publicToken, actionTask, incomplete.Metadata.ID), http.StatusOK, "FAILED")
+	if rejectedAction.Metadata.Code != "OPERATOR_OUTPUT_INVALID" || rejectedAction.Data != nil {
+		t.Fatal("缺失指令的动作段不能进入客户回执")
+	}
+	summary = caseTable[1].expected
+	complete := taskReceipt(t, submit(actionTask, clientOperators, "with-subtask", actionInput, false), http.StatusAccepted, "PENDING")
+	runQueuedStep(t, ctx, tasks)
+	approvedAction := taskReceipt(t, annotationPoll(routes, clientOperators, publicToken, actionTask, complete.Metadata.ID), http.StatusOK, "COMPLETED")
+	var actionData struct {
+		Summary string `json:"final_summary"`
+	}
+	if json.Unmarshal(approvedAction.Data, &actionData) != nil || actionData.Summary != summary {
+		t.Fatal("客户回执丢失子任务指令")
+	}
+	prompt = caseTable[2].instruction
 	status = http.StatusServiceUnavailable
 	uncertain := taskReceipt(t, submit(sopTask, clientOperators, "unknown-result", sopInput, false), http.StatusAccepted, "PENDING")
 	runQueuedStep(t, ctx, tasks)
 	failure = taskReceipt(t, annotationPoll(routes, clientOperators, publicToken, sopTask, uncertain.Metadata.ID), http.StatusOK, "FAILED")
 	requireIdleQueue(t, ctx, tasks)
-	if failure.Metadata.Code != "MODEL_RESULT_UNKNOWN" || calls != 5 {
+	if failure.Metadata.Code != "MODEL_RESULT_UNKNOWN" || calls != 7 {
 		t.Fatal("模型故障结果未知时不能派发第二次")
 	}
 	for _, exchange := range []struct {

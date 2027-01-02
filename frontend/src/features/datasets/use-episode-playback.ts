@@ -38,14 +38,16 @@ export function useEpisodePlayback(
   duration: number,
   fps: number,
   timelineOnly = false,
+  initialTime = 0,
 ) {
   const tracks = useRef(new Map<string, Track>());
   // 续签会改变注册顺序，同长度的机位仍以初始机位为主时钟。
   const primary = useRef<string | undefined>(undefined);
-  const position = useRef(0);
+  const position = useRef(initialTime);
   const speed = useRef(1);
+  const trialEnd = useRef<number | undefined>(undefined);
   const running = useRef(false);
-  const [time, setTime] = useState(0);
+  const [time, setTime] = useState(initialTime);
   const [rate, setRate] = useState(1);
   const [playing, setPlaying] = useState(false);
   const [ready, setReady] = useState(0);
@@ -53,6 +55,7 @@ export function useEpisodePlayback(
 
   /** 暂停所有机位，保留当前位置供切换机位和续签。 */
   const pause = useCallback(() => {
+    trialEnd.current = undefined;
     running.current = false;
     setPlaying(false);
     for (const { video } of tracks.current.values()) {
@@ -73,10 +76,31 @@ export function useEpisodePlayback(
     return master;
   }
 
+  /** 试播到右侧边界时停在区间内最后一帧，防止跳到下一动作。 */
+  const stopTrial = useCallback(
+    (at: number) => {
+      const end = trialEnd.current;
+      if (end === undefined || at < end) {
+        return false;
+      }
+      pause();
+      const target = Math.max(0, (Math.ceil(end * fps - 1e-8) - 1) / fps);
+      position.current = target;
+      setTime(target);
+      for (const track of tracks.current.values()) {
+        positionTrack(track, target, fps);
+      }
+      return true;
+    },
+    [fps, pause],
+  );
   /** 同步相对时钟并检查所有机位的右边界，短机位不得继续播放下一条。 */
   const sync = useCallback(
     (master: Track, alignFollowers: boolean) => {
       const next = relativeTime(master);
+      if (stopTrial(next)) {
+        return;
+      }
       position.current = next;
       setTime(next);
       const finished = master.video.ended || next >= master.length - 1e-6;
@@ -105,7 +129,7 @@ export function useEpisodePlayback(
         pause();
       }
     },
-    [fps, pause],
+    [fps, pause, stopTrial],
   );
 
   // timeupdate 不够频繁，按采样率补充边界检查。纯轨迹录制使用单调时钟。
@@ -133,6 +157,9 @@ export function useEpisodePlayback(
           duration,
           position.current + elapsed * speed.current,
         );
+        if (stopTrial(position.current)) {
+          return;
+        }
         setTime(position.current);
         if (position.current >= duration) {
           pause();
@@ -141,7 +168,7 @@ export function useEpisodePlayback(
       1000 / Math.min(60, Math.max(fps, 20)),
     );
     return () => window.clearInterval(timer);
-  }, [duration, fps, pause, playing, timelineOnly, sync]);
+  }, [duration, fps, pause, playing, timelineOnly, sync, stopTrial]);
 
   /** 视频换源或重新加入后，恢复当前偏移、倍速和播放状态。 */
   const attach = useCallback(
@@ -252,6 +279,14 @@ export function useEpisodePlayback(
     }
   }
 
+  /** 从选段起点开始只播放当前片段。 */
+  function trial(start: number, end: number) {
+    pause();
+    seek(start);
+    trialEnd.current = end;
+    play();
+  }
+
   /** 浏览器报告进度或片尾时校正漂移，暂停时不覆盖用户指定的位置。 */
   function update(video: HTMLVideoElement) {
     const master = leader();
@@ -280,6 +315,7 @@ export function useEpisodePlayback(
     seek,
     step,
     play,
+    trial,
     update,
     changeRate,
   };

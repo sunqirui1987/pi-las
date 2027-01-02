@@ -145,10 +145,13 @@ func (b Begin) validate() error {
 	}
 	seen := make(map[string]bool)
 	for _, stream := range b.Streams {
-		if seen[stream.Key] || !stream.valid() {
-			return invalid("streams", "通道标识重复、频率或编码声明无效")
+		if seen[stream.Key] || seen[stream.Topic] || !stream.valid() {
+			return invalid("streams", "通道标识或话题重复、频率或编码声明无效")
 		}
 		seen[stream.Key] = true
+		if stream.Topic != "" {
+			seen[stream.Topic] = true
+		}
 	}
 	return nil
 }

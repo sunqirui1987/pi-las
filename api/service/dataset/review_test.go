@@ -82,3 +82,40 @@ func TestPrimaryReview(t *testing.T) {
 		t.Fatal("删除主轨时错误地改写其他标注")
 	}
 }
+
+// TestManualSubtask 允许只写指令，拒绝非法区间、无效字符、标识冲突和缺少修订。
+func TestManualSubtask(t *testing.T) {
+	const valid = `{"task_description":"取物","segments":[{"start":0,"end":1,"skill":"Pick","subtask":"抓杯子"}]}`
+	for _, tc := range []struct {
+		text      string
+		revision  string
+		collision bool
+		valid     bool
+	}{
+		{valid, "rev", false, true},
+		{valid, "", false, false},
+		{valid, "rev", true, false},
+		{strings.Replace(valid, "抓杯子", `抓\u0000杯子`, 1), "rev", false, false},
+		{strings.Replace(valid, "抓杯子", strings.Repeat("杯", 342), 1), "rev", false, false},
+		{strings.Replace(valid, `"end":1`, `"end":1.01`, 1), "rev", false, false},
+	} {
+		samples := []PreviewSample{{Revision: "rev"}}
+		sample := &samples[0]
+		sample.Episode.Length = 10
+		sample.Episode.FPS = 10
+		if tc.collision {
+			sample.Annotations = []Annotation{{ID: manualTimeline, Kind: "objects", Text: "{}"}}
+		}
+		err := correctSamples(samples, []Correction{{
+			ID:       manualTimeline,
+			Text:     &tc.text,
+			Revision: tc.revision,
+		}})
+		if (err == nil) != tc.valid {
+			t.Fatal("人工子任务校验结果不符合预期")
+		}
+		if tc.valid && (sample.PrimaryAction != manualTimeline || sample.Episode.ActionSegments[0].Subtask != "抓杯子") {
+			t.Fatal("人工指令未写入主轨")
+		}
+	}
+}

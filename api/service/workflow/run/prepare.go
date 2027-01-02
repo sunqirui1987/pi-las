@@ -83,6 +83,13 @@ func (s *Service) Prepare(ctx context.Context, id string, input Request) (Prepar
 	if err != nil {
 		return Prepared{}, err
 	}
+	// 全量运行在任何模型外发前固定发布根，恢复时也须与原计划一致。
+	if input.Mode == graph.ModeAll {
+		data.Output.ResultRoot, err = s.datasets.ResultTarget(ctx)
+		if err != nil {
+			return Prepared{}, err
+		}
+	}
 	prepared := Prepared{
 		counts:   data.Counts,
 		parents:  data.Parents,

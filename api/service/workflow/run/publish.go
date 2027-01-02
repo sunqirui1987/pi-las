@@ -68,6 +68,10 @@ func (s *Service) publish(
 			return s.fail(ctx, row, nil, err)
 		}
 	}
+	prepared, err := s.datasets.PrepareResult(ctx, snapshot.ResultRoot, snapshot.ResultSnapshot)
+	if err != nil {
+		return s.stopIfRejected(ctx, row, nil, err)
+	}
 	resultID := domain.ID("dataset_")
 	err = s.repo.Advance(ctx, row, func(tx context.Context, current *entity.WorkflowRun) error {
 		if _, err := s.accounts.ResolveWorkspace(tx, row.Subject, row.WorkspaceID); err != nil {
@@ -76,7 +80,7 @@ func (s *Service) publish(
 		if err := s.datasets.CheckWorkflowBinding(tx, snapshot.Bindings); err != nil {
 			return err
 		}
-		if err := s.datasets.PublishWorkflowResult(tx, resultID, release.Name+" · 运行结果", snapshot.ResultSnapshot); err != nil {
+		if err := s.datasets.PublishWorkflowResult(tx, resultID, release.Name+" · 运行结果", prepared); err != nil {
 			return err
 		}
 		now := time.Now().UTC()

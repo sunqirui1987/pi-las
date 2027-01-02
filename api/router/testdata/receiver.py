@@ -22,6 +22,28 @@ def main():
         raise SystemExit(3)
     if plan["task"] == "early":
         return
+    if plan["task"] == "gap":
+        # 总数和摘要均正确，只有第二路在两条指令之间超过两个采样周期。
+        totals = []
+        for stream in plan["streams"]:
+            data = "".join(
+                json.dumps(dict(t_ns=str(t), cdr_base64="AAEAAAAAIEE=")) + "\n"
+                for t in (0, 100000000)
+            )
+            emit(
+                plan,
+                op="part",
+                key=stream["key"],
+                seq=0,
+                start_ns="0",
+                end_ns="100000001",
+                samples=2,
+                sha256=hashlib.sha256(data.encode()).hexdigest(),
+                jsonl=data,
+            )
+            totals.append(dict(key=stream["key"], parts=1, samples=2))
+        emit(plan, op="finish", duration_ns="100000002", streams=totals, gaps=[])
+        return
     if plan["task"] == "invalid":
         emit(plan, op="finish", streams=[], gaps=[])
         return
@@ -32,7 +54,7 @@ def main():
     emit(
         plan,
         op="part",
-        key="ros_0",
+        key=plan["streams"][0]["key"],
         seq=0,
         start_ns="0",
         end_ns="1",
@@ -44,7 +66,7 @@ def main():
         plan,
         op="finish",
         duration_ns="1000000000",
-        streams=[{"key": "ros_0", "parts": 1, "samples": 1}],
+        streams=[{"key": plan["streams"][0]["key"], "parts": 1, "samples": 1}],
         gaps=[],
     )
 

@@ -12,6 +12,7 @@ import {
 } from "./console.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
+import { TaskCenter } from "../src/features/task-center/task-center.tsx";
 import List from "../src/app/workflows/page.tsx";
 import { WorkflowPageContent } from "../src/features/workflows/workflow-editor.tsx";
 
@@ -479,7 +480,7 @@ test("工作流导入按预览序号创建独立副本", async (t) => {
   };
   await click("创建 1 条工作流");
   await screen.findByText("新标注");
-  assert.equal(element(".workflow-caption strong").textContent, "新标注");
+  assert.equal(element(".workflow-caption strong").textContent, flow.name);
 });
 
 /** 批量选择跨搜索保留，取消确认不下载，确认只保存服务端返回的原文。 */
@@ -607,4 +608,50 @@ test("工作流等待录制转换就绪后自动刷新", async (t) => {
   await screen.findByRole("option", { name: "示教" }, { timeout: 6000 });
   assert.equal(screen.queryByText(/有录制正在转换/), null);
   assert.equal(reads, 2);
+});
+
+/** 同一会话清空和撤销后，已打开的历史及卡片均应重新读取，无需用户手动刷新。 */
+test("清空任务中心联动工作流历史和最近状态，撤销可恢复", async (t) => {
+  const batch = { batch: "hide_" + "c".repeat(32), count: 1 };
+  const task = {
+    id: runID,
+    kind: "workflow",
+    resource_id: id,
+    name: flow.name,
+    status: "COMPLETED",
+    submitted_at: run.started_at,
+  };
+  let hidden = false;
+  mount(
+    t,
+    h("div", null, h(List.default), h(TaskCenter)),
+    {
+      ...routes,
+      ["GET " + flows]: () =>
+        hidden ? { items: [flow] } : routes["GET " + flows],
+      ["GET " + runs]: () => ({ items: hidden ? [] : [run] }),
+      "GET /internal/tasks": () => ({
+        items: hidden ? [] : [task],
+        counts: { active: 0, completed: hidden ? 0 : 1, failed: 0 },
+      }),
+      "POST /internal/tasks/hide": () => {
+        hidden = true;
+        return batch;
+      },
+      "POST /internal/tasks/restore": () => {
+        hidden = false;
+        return batch;
+      },
+    },
+    "/workflows?history=" + id,
+  );
+  await screen.findByRole("group", { name: "我的运行" });
+  await click("任务中心");
+  await click("清空已结束");
+  await click("确认清空");
+  await screen.findByText("还没有运行记录");
+  await screen.findByLabelText("清桌标注 的运行结果，未运行");
+  await click("撤销");
+  await screen.findByRole("group", { name: "我的运行" });
+  await screen.findByLabelText("清桌标注 的运行结果，成功");
 });

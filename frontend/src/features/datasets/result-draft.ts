@@ -3,6 +3,7 @@ import type {
   ActionSegment,
   Correction,
   PreviewSample,
+  WorkflowAnnotation,
 } from "../../adapters/datasets/datasets";
 
 /** 所有标注以 Episode 和步骤的复合键独立修改。 */
@@ -30,37 +31,57 @@ export function actionValue(
   }
 }
 
-/** 与发布时保持一致，采用最后一个未删除动作输出。输入尚不完整时避免向播放器传入无效时间。 */
+/** 仅为缺少主轨的示范提供人工建轨草稿，不把动作描述当作指令。 */
+export function timelineEntry(sample: PreviewSample): WorkflowAnnotation {
+  const existing = sample.annotations?.find(
+    (entry) => entry.id === (sample.primary_action || "manual/actions"),
+  );
+  if (existing) {
+    return existing;
+  }
+  return {
+    id: "manual/actions",
+    node: "人工标注",
+    field: "actions",
+    kind: "actions",
+    text: JSON.stringify({
+      task_description: sample.episode.tasks?.join("、") || "人工标注",
+      segments: sample.episode.action_segments ?? [],
+    }),
+  };
+}
+
+/** 按主轨身份预览草稿。无效时间不得送入播放器。 */
 export function reviewTimeline(
   sample: PreviewSample,
   changes?: Record<string, Correction>,
 ) {
   const original = sample.episode.action_segments;
-  if (!changes) return original;
-  let matched = false;
-  let track = original;
-  for (const entry of sample.annotations ?? []) {
-    if (entry.kind ? entry.kind !== "actions" : !actionValue(entry.text))
-      continue;
-    if (!matched) track = [];
-    matched = true;
-    const change = changes[changeKey(sample.episode.episode_index, entry.id)];
-    if (change?.remove) continue;
-    const result = actionValue(change?.text ?? entry.text);
-    const duration = sample.episode.length / sample.episode.fps;
-    if (
-      !result ||
-      !result.segments.every(
-        (s) =>
-          Number.isFinite(s.start) &&
-          Number.isFinite(s.end) &&
-          s.start >= 0 &&
-          s.end > s.start &&
-          s.end <= duration,
-      )
-    )
-      return original;
-    track = result.segments;
+  const primary = timelineEntry(sample);
+  const change = changes?.[changeKey(sample.episode.episode_index, primary.id)];
+  if (!change) {
+    return original;
   }
-  return track;
+  if (change.remove) {
+    return [];
+  }
+  const result = actionValue(change.text ?? primary.text);
+  const duration = sample.episode.length / sample.episode.fps;
+  if (!result) {
+    return original;
+  }
+  let end = 0;
+  for (const segment of result.segments) {
+    if (
+      !Number.isFinite(segment.start) ||
+      !Number.isFinite(segment.end) ||
+      segment.start < end ||
+      segment.end <= segment.start ||
+      segment.end > duration
+    ) {
+      return original;
+    }
+    end = segment.end;
+  }
+  return result.segments;
 }

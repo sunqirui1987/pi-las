@@ -12,7 +12,10 @@ import {
 import { useResource } from "../shared/use-resource";
 import { useWorkflowTransfer } from "./use-workflow-transfer";
 import { useTask } from "../shared/use-task";
-import { useTaskRefresh } from "../shared/use-task-refresh";
+import {
+  useTaskRefresh,
+  useTaskVisibilityRefresh,
+} from "../shared/use-task-refresh";
 
 /** 创建成功后回到列表并显示新工作流，失败时保留弹窗和名称。 */
 export function useWorkflowList() {
@@ -20,7 +23,6 @@ export function useWorkflowList() {
   const task = useTask();
   const { historyID, runID } = workflowHistorySelection(useSearchParams());
   const [query, setQuery] = useState("");
-  const [createdIDs, setCreatedIDs] = useState<string[]>([]);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [deleting, setDeleting] = useState<WorkflowListItem>();
@@ -34,21 +36,17 @@ export function useWorkflowList() {
     value?.items.map((item) => item.name) ?? [],
     revealCreated,
   );
-  const order = new Map(createdIDs.map((id, index) => [id, index]));
-  // 目录编号不代表创建顺序，本次新建的卡片紧邻新建入口。
-  const items = value?.items
-    .filter((item) => item.name.toLowerCase().includes(search))
-    .sort(
-      (a, b) =>
-        (order.get(a.workflow_id) ?? createdIDs.length) -
-        (order.get(b.workflow_id) ?? createdIDs.length),
-    );
+  // 保留服务端按本人最近运行时间排列的顺序，刷新和搜索使用同一规则。
+  const items = value?.items.filter((item) =>
+    item.name.toLowerCase().includes(search),
+  );
 
   useEffect(() => {
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
   }, [refresh]);
 
+  useTaskVisibilityRefresh(refresh);
   useTaskRefresh(hasActiveRun && !error ? value : undefined, refresh);
 
   /** 只替换弹窗地址，关闭时保留卡片、搜索词与当前滚动位置。 */
@@ -71,9 +69,8 @@ export function useWorkflowList() {
     }
   }
 
-  /** 新建项集中排到目录前方，清除可能遮挡它们的旧筛选。 */
-  function revealCreated(ids: string[]) {
-    setCreatedIDs(ids);
+  /** 清除可能遮挡新建项的旧筛选并刷新目录。 */
+  function revealCreated() {
     setQuery("");
     refresh();
   }
@@ -85,8 +82,8 @@ export function useWorkflowList() {
       return;
     }
     void task.run(async () => {
-      const created = await createFlow(trimmedName);
-      revealCreated([created.workflow_id]);
+      await createFlow(trimmedName);
+      revealCreated();
       setCreating(false);
     });
   }

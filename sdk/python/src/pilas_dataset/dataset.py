@@ -20,6 +20,7 @@ class Frame:
     state: np.ndarray | None
     action: np.ndarray | None
     segment: dict | None
+    source_times_ns: dict[str, int] | None = None
 
 
 def _image(recording, row, camera, seconds):
@@ -34,7 +35,7 @@ def _image(recording, row, camera, seconds):
         raise ValueError("视频时间越界")
     with recording.open_shard(row, camera) as file, av.open(file) as container:
         video = container.streams.video[0]
-        video.thread_count = 1
+        video.codec_context.thread_count = 1
         container.seek(int(target / video.time_base), stream=video)
         tolerance = 0.5 / recording.fps
         for frame in container.decode(video):
@@ -76,10 +77,24 @@ class Episode:
         self.row = recording.rows[index]
         self.length = self.row["length"]
         self.label = recording.labels.get(index, {})
+        self.review_required = bool(self.row.get("pi_las/review_required"))
+        self.timeline_source = self.row.get("pi_las/timeline_source") or None
+        if "pi_las/supplements" in self.row:
+            supplements = json.loads(self.row["pi_las/supplements"] or "[]")
+            if not isinstance(supplements, list):
+                raise ValueError("示范补充标注格式无效")
+            self.label = dict(self.label, supplements=supplements)
         self.annotations = json.loads(self.row.get("pi_las/annotations") or "[]")
         self.segments = json.loads(self.row.get("pi_las/action_segments") or "[]")
         previous = 0
         for segment in self.segments:
+            subtask = segment.get("subtask", "")
+            if (
+                not isinstance(subtask, str)
+                or len(subtask.encode()) > 1024
+                or "\x00" in subtask
+            ):
+                raise ValueError("子任务指令无效")
             if (
                 not previous
                 <= segment["start"]
@@ -88,6 +103,49 @@ class Episode:
             ):
                 raise ValueError("动作段超界或交叠")
             previous = segment["end"]
+
+    def operator_outputs(self, operator_id, *, include_supplements=False):
+        """按算子编号读取本条示范的工作流结果，合并版本的其他标注需显式加入。"""
+        if not isinstance(operator_id, str) or not operator_id.strip():
+            raise ValueError("请指定算子编号")
+        annotations = list(self.annotations)
+        if include_supplements:
+            for extra in self.label.get("supplements", []):
+                annotations.extend(extra["sample"].get("annotations", []))
+        results = []
+        for entry in annotations:
+            if entry.get("operator_id") != operator_id:
+                continue
+            text = entry["text"]
+            if entry.get("value_type") in ("object", "array") or entry.get("kind") in (
+                "actions",
+                "sop",
+                "objects",
+            ):
+                results.append(json.loads(text))
+            else:
+                results.append(text)
+        return results
+
+    def interactions(self, t, *, include_supplements=False):
+        """只取当前帧已标注的交互物品，返回实例编号、类别和交互区间供筛选或辅助监督。"""
+        if not 0 <= t < self.length:
+            raise IndexError("帧号超出当前示范")
+        seconds = t / self.recording.fps
+        for result in self.operator_outputs(
+            "embodied_object_recognition", include_supplements=include_supplements
+        ):
+            categories = result if isinstance(result, list) else result["objects"]
+            for category in categories:
+                for instance in category["instances"]:
+                    for span in instance["interactions"]:
+                        if span["start"] <= seconds < span["end"]:
+                            yield {
+                                "category": category["category"],
+                                "id": instance["id"],
+                                "name": instance["name"],
+                                "interaction": span,
+                            }
 
     def trajectory(self):
         """核对局部帧号、全局帧号、指令索引和时间，返回当前示范的数值列。"""
@@ -115,6 +173,11 @@ class Episode:
             None if states is None else states[t],
             None if actions is None else actions[t],
             segment,
+            {
+                name: int(values[t])
+                for name, values in self.dataset._cache["times"].items()
+            }
+            or None,
         )
 
 
@@ -182,6 +245,7 @@ class Dataset:
             return cache["values"]
         path = rec.shard(episode.row)
         features = rec.info["features"]
+        time_columns = [key for key in features if key.startswith("pi_las.time_ns.")]
         if path != cache.get("path"):
             columns = [
                 "index",
@@ -190,6 +254,7 @@ class Dataset:
                 "timestamp",
                 "task_index",
             ]
+            columns.extend(time_columns)
             columns.extend(k for k in ("observation.state", "action") if k in features)
             with rec.open_shard(episode.row) as file:
                 cache["table"] = pq.ParquetFile(file).read(columns=columns)
@@ -213,6 +278,11 @@ class Dataset:
         tasks = table["task_index"].to_numpy()
         if not set(tasks).issubset(rec.tasks):
             raise ValueError("轨迹引用未知任务")
+        cache["times"] = {
+            name.removeprefix("pi_las.time_ns."): table[name].to_numpy()
+            for name in time_columns
+        }
+
         values = (
             _vector(table, "observation.state", features),
             _vector(table, "action", features),

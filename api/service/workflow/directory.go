@@ -4,6 +4,7 @@ package workflow
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"time"
 
 	"github.com/sunqirui1987/pi-las/api/auth"
@@ -73,5 +74,9 @@ func (s *Service) List(ctx context.Context) ([]DirectoryItem, error) {
 	for i := range items {
 		items[i].LatestRun = latest[items[i].ID]
 	}
+	// 按卡片上当前成员可见的最近运行时间倒排，未运行的工作流排在最后，同一时刻保持编号顺序。
+	slices.SortStableFunc(items, func(a, b DirectoryItem) int {
+		return b.LastRunAt.Compare(a.LastRunAt)
+	})
 	return items, nil
 }

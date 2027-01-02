@@ -4,6 +4,7 @@ package lerobot
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
 	"slices"
 	"sort"
@@ -25,6 +26,7 @@ type Sample struct {
 
 // Channel 沿用声明顺序，只有显式的动作通道写入 action。
 type Channel struct {
+	Units   []string
 	Key     string
 	Hz      float64
 	Action  bool
@@ -44,7 +46,15 @@ func (c *Channel) Add(stamp int64, s Sample) error {
 			return errSample
 		}
 	}
-	if len(c.samples) > 0 {
+	if len(c.samples) == 0 {
+		seen := make(map[string]bool, len(s.Names))
+		for _, name := range s.Names {
+			if name == "" || seen[name] {
+				return domain.Problem("INVALID_SAMPLE", "streams", "同一路消息的轴名必须非空且唯一")
+			}
+			seen[name] = true
+		}
+	} else {
 		first := c.samples[0]
 		if !slices.Equal(first.Names, s.Names) || (s.image == nil) != (first.image == nil) || (s.encoded == "") != (first.encoded == "") || stamp <= c.samples[len(c.samples)-1].stamp {
 			return errSample
@@ -70,6 +80,7 @@ func (c *Channel) nearest(t int64) Sample {
 
 // feature 与 LeRobot 的 info.json 中的列声明对应。
 type feature struct {
+	Units []string   `json:"pi_las_units,omitempty"`
 	Dtype string     `json:"dtype"`
 	Shape []int      `json:"shape"`
 	Names []string   `json:"names"`
@@ -93,6 +104,7 @@ type episode struct {
 	fps, frames int
 	start       int64
 	channels    []*Channel
+	decisions   []int64
 	stats       map[string][]moment
 	features    map[string]feature
 }
@@ -100,6 +112,113 @@ type episode struct {
 // timeAt 返回第 i 帧在采集器时钟上的纳秒数。
 func (e *episode) timeAt(i int) int64 {
 	return e.start + int64(i)*1000000000/int64(e.fps)
+}
+
+// sampleAt 有控制指令时，反馈与画面最多取到本帧最早的实际指令时刻。
+func (e *episode) sampleAt(c *Channel, frame int) Sample {
+	if len(e.decisions) == 0 || c.Action {
+		return c.nearest(e.timeAt(frame))
+	}
+	t := e.decisions[frame]
+	i := sort.Search(len(c.samples), func(i int) bool { return c.samples[i].stamp > t })
+	return c.samples[i-1]
+}
+
+// limitNS 将本路两个标称周期向上取整到纳秒，校验和诊断使用同一阈值。
+func (c *Channel) limitNS() float64 {
+	return math.Ceil(2e9 / c.Hz)
+}
+
+// stale 判断实际间隔是否超限，边界上的样本仍可用。
+func (c *Channel) stale(delta int64) bool {
+	return float64(delta) > c.limitNS()
+}
+
+// gap 只报告通道序号与相对时间，不将现场名称或消息正文写入日志。
+func (c *Channel) gap(number int, from, to int64) error {
+	detail := fmt.Sprintf("第 %d 路在录制第 %.3f 至 %.3f 秒缺少连续采样，间隔 %.6f 毫秒，超过 %g Hz 允许的两个周期（%.6f 毫秒）。请检查实际频率、发布负载和时钟。",
+		number,
+		float64(from)/1e9,
+		float64(to)/1e9,
+		float64(to-from)/1e6,
+		c.Hz,
+		c.limitNS()/1e6,
+	)
+	return domain.Problem("INVALID_SAMPLE", "streams", detail)
+}
+
+// checkCoverage 在取交集和重采样前检查整个指令区间，忽略预热和停机后的间隔。
+func (c *Channel) checkCoverage(number int, start, end int64) error {
+	if c.stale(c.samples[0].stamp - start) {
+		return c.gap(number, start, c.samples[0].stamp)
+	}
+	last := c.samples[len(c.samples)-1].stamp
+	if c.stale(end - last) {
+		return c.gap(number, last, end)
+	}
+	prev := start
+	for i := range c.samples {
+		stamp := c.samples[i].stamp
+		if stamp <= start {
+			continue
+		}
+		if stamp > end {
+			break
+		}
+		if c.stale(stamp - prev) {
+			return c.gap(number, prev, stamp)
+		}
+		prev = stamp
+	}
+	if c.stale(end - prev) {
+		return c.gap(number, prev, end)
+	}
+	return nil
+}
+
+// pairCommands 先定位各路指令，再按同一决策时刻回查观测，避免未来信息泄漏。
+func (e *episode) pairCommands() error {
+	start, end := int64(math.MaxInt64), int64(-1)
+	for _, c := range e.channels {
+		if c.Action {
+			start = min(start, c.samples[0].stamp)
+			end = max(end, c.samples[len(c.samples)-1].stamp)
+		}
+	}
+	if end < start {
+		return nil
+	}
+	e.decisions = make([]int64, e.frames)
+	for i, c := range e.channels {
+		if err := c.checkCoverage(i+1, start, end); err != nil {
+			return err
+		}
+		e.features["pi_las.time_ns."+c.Key] = feature{Dtype: "int64", Shape: []int{1}}
+	}
+	for frame := range e.frames {
+		decision := int64(math.MaxInt64)
+		for _, c := range e.channels {
+			if c.Action {
+				decision = min(decision, c.nearest(e.timeAt(frame)).stamp)
+			}
+		}
+		e.decisions[frame] = decision
+		for i, c := range e.channels {
+			if !c.Action && c.samples[0].stamp > decision {
+				return domain.Problem("INVALID_SAMPLE", "streams", "指令前缺少观测，请先启动相机和状态采集，再发送控制指令")
+			}
+			// 超过两个标称周期没有新数据时，不能用旧值掩盖采集中断。
+			target := decision
+			if c.Action {
+				target = e.timeAt(frame)
+			}
+			stamp := e.sampleAt(c, frame).stamp
+			if c.stale(max(stamp, target) - min(stamp, target)) {
+				return c.gap(i+1, min(stamp, target), max(stamp, target))
+			}
+		}
+	}
+	return nil
 }
 
 // column 将同一语义的向量拼接，图像和自定义消息按通道分列。
@@ -132,6 +251,18 @@ func align(channels []*Channel) (*episode, error) {
 		if first.image != nil && (cameraHz == 0 || c.Hz < cameraHz) {
 			cameraHz = c.Hz
 		}
+	}
+	// 略去没有完整观测的开头，让首帧对准第一组可用指令。
+	firstObservation := e.start
+	for _, c := range channels {
+		if !c.Action {
+			continue
+		}
+		i := sort.Search(len(c.samples), func(i int) bool { return c.samples[i].stamp >= firstObservation })
+		if i == len(c.samples) {
+			return nil, errSample
+		}
+		e.start = max(e.start, c.samples[i].stamp)
 	}
 	if cameraHz > 0 {
 		hz = cameraHz
@@ -175,6 +306,18 @@ func align(channels []*Channel) (*episode, error) {
 		default:
 			f := e.features[key]
 			f.Dtype = "float32"
+			if len(c.Units) > 0 && len(c.Units) != len(first.Names) {
+				return nil, errSample
+			}
+			// 混合数值与 CDR 通道时，未声明单位的轴保留空位。
+			if len(c.Units) > 0 {
+				if len(f.Units) == 0 {
+					f.Units = make([]string, len(f.Names))
+				}
+				f.Units = append(f.Units, c.Units...)
+			} else if len(f.Units) > 0 {
+				f.Units = append(f.Units, make([]string, len(first.Names))...)
+			}
 			for _, name := range first.Names {
 				f.Names = append(f.Names, c.Key+"."+name)
 			}
@@ -188,6 +331,9 @@ func align(channels []*Channel) (*episode, error) {
 	}
 	if pixelBytes > 4<<30 || values > 16000000 {
 		return nil, errLimit
+	}
+	if err := e.pairCommands(); err != nil {
+		return nil, err
 	}
 	return e, nil
 }

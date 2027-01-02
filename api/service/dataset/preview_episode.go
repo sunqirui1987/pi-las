@@ -20,7 +20,7 @@ type resolvedEpisode struct {
 
 // resolveEpisode 校验当前工作台、已发布的样本范围和传入修订，不接收客户端提供的目录。
 func (s *DatasetService) resolveEpisode(ctx context.Context, workspaceID, id string, episode int, revision string) (resolvedEpisode, error) {
-	item, err := s.repository.Dataset(ctx, workspaceID, id)
+	item, err := s.datasetWithSamples(ctx, workspaceID, id)
 	if err != nil {
 		return resolvedEpisode{}, err
 	}

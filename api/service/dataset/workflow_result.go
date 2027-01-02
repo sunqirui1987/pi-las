@@ -15,17 +15,19 @@ import (
 
 // ResultSnapshot 固定 Episode 修订和已有标注；媒体仍使用原授权路径。
 type ResultSnapshot struct {
-	Sources  map[string]storage.Location `json:"sources,omitempty"`
-	Location storage.Location            `json:"location"`
-	Samples  []PreviewSample             `json:"samples"`
+	ResultRevision string                      `json:"result_revision,omitempty"`
+	Sources        map[string]storage.Location `json:"sources,omitempty"`
+	Location       storage.Location            `json:"location"`
+	Samples        []PreviewSample             `json:"samples"`
 }
 
 // WorkflowInput 保存本次运行私有的权限绑定与取片映射，发布时只交付共享部分。
 type WorkflowInput struct {
 	// ResultSnapshot 含有可发布的固定样本与媒体来源。
 	ResultSnapshot
-	Bindings []InputRevision      `json:"bindings,omitempty"`
-	Media    map[int64]MediaInput `json:"media,omitempty"`
+	ResultRoot storage.Location     `json:"result_root,omitzero"`
+	Bindings   []InputRevision      `json:"bindings,omitempty"`
+	Media      map[int64]MediaInput `json:"media,omitempty"`
 }
 
 // Annotation 是步骤写回的可浏览文本。
@@ -58,7 +60,7 @@ func (s *DatasetService) CaptureWorkflowInput(ctx context.Context, id string, pi
 	if err != nil {
 		return ResultSnapshot{}, err
 	}
-	item, err := s.repository.Dataset(ctx, identity.WorkspaceID, id)
+	item, err := s.datasetWithSamples(ctx, identity.WorkspaceID, id)
 	if err != nil {
 		return ResultSnapshot{}, err
 	}
@@ -152,30 +154,28 @@ func (s *DatasetService) CheckWorkflowBinding(ctx context.Context, bindings []In
 		return previewRevisionChanged()
 	}
 	for _, input := range bindings {
-		if err := s.repository.CheckWorkflowBinding(ctx, identity.WorkspaceID, input.ID, input.Location); err != nil {
+		if err := s.repository.CheckWorkflowBinding(ctx, identity.WorkspaceID, input); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// PublishWorkflowResult 在运行结算事务中登记共享索引与标注。
-func (s *DatasetService) PublishWorkflowResult(ctx context.Context, id, name string, snapshot ResultSnapshot) error {
-	identity, err := auth.RequireMember(ctx)
-	if err != nil {
+// PublishWorkflowResult 在结算事务内复核成员和结果根，只有清单引用与来源进入工作台。
+func (s *DatasetService) PublishWorkflowResult(ctx context.Context, id, name string, prepared PreparedResult) error {
+	if err := s.checkPreparedResult(ctx, prepared); err != nil {
 		return err
 	}
-	count := len(snapshot.Samples)
 	item := Dataset{
 		ID:          id,
 		Name:        id,
 		DisplayName: name,
 		Source:      SourceKodo,
 		Format:      leRobotFormat,
-		Location:    snapshot.Location,
-		Episodes:    &count,
+		Location:    prepared.location,
+		Episodes:    &prepared.count,
 	}
-	return s.repository.InsertWorkflowResult(ctx, identity.WorkspaceID, item, snapshot)
+	return s.repository.InsertWorkflowResult(ctx, prepared.workspace, item, prepared.index)
 }
 
 // sameSnapshots 比较有序 Episode 身份及修订，继承的标注不影响录制身份。

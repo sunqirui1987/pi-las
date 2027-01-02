@@ -24,7 +24,7 @@ func Definition() operator.TaskDefinition {
 			Name:        "动作时序标注",
 			Category:    "视频理解",
 			Icon:        "video",
-			Description: "分析操作视频，生成任务描述、动作区间和 skill 标签。",
+			Description: "按动作切分示范，生成可校对的子任务指令。训练时按帧读取当前步骤，保留实测控制目标。",
 		},
 		TaskInput: operator.TaskInput{
 			InputType: "object",
@@ -36,7 +36,7 @@ func Definition() operator.TaskDefinition {
 			}),
 		},
 		TaskOutput: operator.TaskOutput{
-			OutputHint:      "动作标注的 JSON 字符串：task_description 和 segments[]（start、end、skill、description）。",
+			OutputHint:      "解析 final_summary 后读取 task_description 和 segments。算子从视频自动生成每段的 start、end、skill、description 和子任务指令 subtask，无需在请求里填写子任务。没有可辨认动作时 segments 为空数组。",
 			JSONResultField: "final_summary",
 		},
 		ExamplePair: operator.ExamplePair{
@@ -48,7 +48,7 @@ func Definition() operator.TaskDefinition {
 		TaskExecution: operator.TaskExecution{
 			Dependency: operator.Dependency{
 				Connection:     operator.ModelConnection,
-				ConfigRevision: embodiedcaption.PolicyRevision + "-all-views",
+				ConfigRevision: embodiedcaption.PolicyRevision + "-all-views-required-subtask",
 			},
 			ModelField:   "model_name",
 			EpisodeVideo: true,

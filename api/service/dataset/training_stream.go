@@ -14,14 +14,16 @@ import (
 
 // TrainingEpisode 保留原始局部编号和分片全局帧偏移，输出顺序由外层数组确定。
 type TrainingEpisode struct {
-	Supplements []TrainingLabel   `json:"supplements,omitempty"`
-	Source      string            `json:"source"`
-	Offset      int64             `json:"offset"`
-	Info        string            `json:"info"`
-	Tasks       string            `json:"tasks"`
-	Data        string            `json:"data"`
-	Videos      map[string]string `json:"videos"`
-	Sample      PreviewSample     `json:"sample"`
+	ReviewRequired bool              `json:"review_required"`
+	TimelineSource string            `json:"timeline_source,omitempty"`
+	Supplements    []TrainingLabel   `json:"supplements,omitempty"`
+	Source         string            `json:"source"`
+	Offset         int64             `json:"offset"`
+	Info           string            `json:"info"`
+	Tasks          string            `json:"tasks"`
+	Data           string            `json:"data"`
+	Videos         map[string]string `json:"videos"`
+	Sample         PreviewSample     `json:"sample"`
 }
 
 // TrainingLabel 独立保存其他结果的标注与动作段，不覆盖原始轨迹或拼接冲突时间线。
@@ -78,7 +80,7 @@ func (s *DatasetService) TrainingIndex(ctx context.Context, id, revision, labels
 	if err != nil {
 		return nil, err
 	}
-	input, err := s.trainingIndex(ctx, actor, id, idx)
+	input, err := s.trainingIndex(ctx, actor, id, idx, labels)
 	if err != nil {
 		return nil, err
 	}
@@ -104,6 +106,9 @@ func (s *DatasetService) TrainingShard(ctx context.Context, id string, idx *Trai
 		return nil, err
 	}
 	if item.Result != nil {
+		if err := s.writer.CheckResultRoot(ctx, actor.WorkspaceID, resultRoot(item.Manifest)); err != nil {
+			return nil, err
+		}
 		if item.Result.Location != idx.location || !maps.Equal(item.Result.Sources, idx.sources) {
 			return nil, previewRevisionChanged()
 		}

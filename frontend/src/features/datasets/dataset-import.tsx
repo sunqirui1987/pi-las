@@ -29,10 +29,13 @@ export function DatasetImportDialog({
   onClose,
   binding,
   onBound,
+  onBatch,
 }: {
   /** 取消登记并丢弃草稿。 */
   onClose: () => void;
   binding?: Dataset;
+  /** 进入批量导入，同一目录下的多份录制分别登记。 */
+  onBatch?: () => void;
   /** 首次绑定后通知原页面刷新。 */
   onBound?: () => void;
 }) {
@@ -95,6 +98,16 @@ export function DatasetImportDialog({
       className="dataset-import-dialog"
       footer={
         <>
+          {onBatch && (
+            <button
+              type="button"
+              className="batch-import-entry"
+              disabled={action.busy}
+              onClick={onBatch}
+            >
+              批量导入
+            </button>
+          )}
           <button type="button" disabled={action.busy} onClick={onClose}>
             取消
           </button>

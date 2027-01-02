@@ -94,7 +94,7 @@ export function DatasetDetail({ id }: { id: string }) {
   const { value: item, loading, error, retry, refresh } = useResource(load);
   const conversion = useConversion(item, refresh);
   if (item?.preview_kind === "episodes") {
-    return <DatasetBrowser key={id} id={id} item={item} />;
+    return <DatasetBrowser key={id} id={id} item={item} onRefresh={refresh} />;
   }
   return (
     <>

@@ -120,24 +120,15 @@ export function DatasetList() {
         title="数据集"
         description="管理设备采集、云端原始录制和工作流结果。"
         action={
-          <div className="dataset-actions">
-            <button
-              type="button"
-              aria-haspopup="dialog"
-              onClick={() => setBatching(true)}
-            >
-              分区作业
-            </button>
-            <button
-              ref={addButton}
-              type="button"
-              className="primary icon-button"
-              aria-haspopup="dialog"
-              onClick={() => setAdding(true)}
-            >
-              <Plus size={16} aria-hidden /> 新建数据集
-            </button>
-          </div>
+          <button
+            ref={addButton}
+            type="button"
+            className="primary icon-button"
+            aria-haspopup="dialog"
+            onClick={() => setAdding(true)}
+          >
+            <Plus size={16} aria-hidden /> 新建数据集
+          </button>
         }
       />
       {batching && (
@@ -148,7 +139,15 @@ export function DatasetList() {
           }}
         />
       )}
-      {adding && <DatasetImportDialog onClose={() => setAdding(false)} />}
+      {adding && (
+        <DatasetImportDialog
+          onClose={() => setAdding(false)}
+          onBatch={() => {
+            setAdding(false);
+            setBatching(true);
+          }}
+        />
+      )}
       {binding && (
         <DatasetImportDialog
           binding={binding}
@@ -300,7 +299,7 @@ export function DatasetList() {
                           onClick={() => setAction({ kind: "edit", item })}
                         >
                           <Pencil size={14} aria-hidden />
-                          编辑
+                          设置
                         </button>
                         <button
                           type="button"

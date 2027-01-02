@@ -1,6 +1,6 @@
 /** 装配录制目录与当前样本，分页和筛选不会改变数据集登记。 */
 import Link from "next/link";
-import { Download, Film, CloudUpload, Info, Save } from "lucide-react";
+import { Download, Film, ArrowRight, Info, Save } from "lucide-react";
 import { useState } from "react";
 import { PageHeading } from "../../components/page-heading";
 import { Modal } from "../../components/modal";
@@ -23,24 +23,36 @@ import "./result-review.css";
 
 /** 托管录制不暴露内部对象路径，云端目录仅使用登记返回的位置。 */
 function storageLabel(item: Dataset) {
+  if (item.result_directory) {
+    return item.result_directory;
+  }
   if (item.source === "CAPTURE") {
     return "网关托管 · LeRobot";
   }
   if (item.location) {
     return item.location.bucket + " / " + item.location.prefix;
   }
-  return item.is_result ? "多来源结果 · 分来源导出" : "尚未绑定存储目录";
+  return item.is_result ? "多来源结果 · LeRobot" : "尚未绑定存储目录";
 }
 
 /** 在存储信息下展示样本库和录制回放，独立反馈录制索引错误。 */
-export function DatasetBrowser({ id, item }: { id: string; item: Dataset }) {
+export function DatasetBrowser({
+  id,
+  item,
+  onRefresh,
+}: {
+  id: string;
+  item: Dataset;
+  /** 更新存储位置及结果登记状态。 */
+  onRefresh: () => void;
+}) {
   const result = !!item.is_result;
   const capture = item.source === "CAPTURE" && !result;
   const [dialog, setDialog] = useState<"storage" | "save" | "export">();
-  const review = useResultReview(id, result);
-  const quality = review.quality.value;
+  const [editing, setEditing] = useState(false);
   const {
     preview,
+    reload,
     loading,
     error,
     retry,
@@ -51,7 +63,36 @@ export function DatasetBrowser({ id, item }: { id: string; item: Dataset }) {
     changePage,
     jump,
     setJump,
+    initialTime,
   } = useSampleBrowser(id);
+  const review = useResultReview(
+    id,
+    result,
+    preview?.result_revision,
+    (episode, time) => {
+      setEditing(false);
+      setDialog(undefined);
+      reload(episode, time);
+      onRefresh();
+    },
+    editing,
+    dialog === "export",
+  );
+  /** 未完成的片段独立于已确认草稿，切换前仅询问本次修改。 */
+  function leaveEpisode() {
+    if (review.draft.busy) {
+      return false;
+    }
+    if (
+      editing &&
+      !window.confirm("当前时间轴还没有保存到七牛云，放弃本次编辑并切换示范？")
+    ) {
+      return false;
+    }
+    setEditing(false);
+    return true;
+  }
+  const quality = review.quality.value;
   const singleCapture = capture && preview?.total === 1;
 
   return (
@@ -66,66 +107,64 @@ export function DatasetBrowser({ id, item }: { id: string; item: Dataset }) {
           back={{ href: "/datasets", label: "返回数据集" }}
           action={
             <>
-              {review.count === 0 && (
-                <Link
-                  className="icon-button"
-                  href={"/training-api?dataset=" + encodeURIComponent(id)}
-                >
-                  发布训练
-                </Link>
-              )}
-              {capture && (
+              {capture && !editing && (
                 <a
                   href={datasetDownloadURL(id)}
                   download
-                  className="primary icon-button recording-download"
+                  className="icon-button recording-download"
                 >
                   <Download size={16} aria-hidden />
                   下载 LeRobot
                 </a>
               )}
-              {result &&
-                (review.count > 0 ? (
-                  <button
-                    className="primary"
-                    type="button"
-                    onClick={() => setDialog("save")}
-                  >
-                    <Save size={16} />
-                    保存修改 · {review.count}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="primary"
-                    onClick={() => setDialog("export")}
-                  >
-                    <CloudUpload size={16} />
-                    导出到七牛云
-                  </button>
-                ))}
+              {!editing && review.count === 0 && (
+                <Link
+                  className="primary icon-button"
+                  href={"/training-api?dataset=" + encodeURIComponent(id)}
+                >
+                  发布训练 <ArrowRight size={16} aria-hidden />
+                </Link>
+              )}
+              {!editing && review.count > 0 && (
+                <button
+                  className="primary"
+                  type="button"
+                  onClick={() => setDialog("save")}
+                >
+                  <Save size={16} aria-hidden />
+                  保存到当前数据集
+                </button>
+              )}
             </>
           }
         />
         <div className="dataset-summary">
+          {review.confirmed && !editing && (
+            <span role="status">已保存到七牛云</span>
+          )}
+          {review.count > 0 && (
+            <span className="draft-indicator">
+              草稿 · {review.count} 项未保存
+            </span>
+          )}
           <span className="dataset-ready">{statusLabel(item)}</span>
-          <span>{result ? "工作流结果" : sourceLabel(item.source)}</span>
+          <span>{result ? "云端结果" : sourceLabel(item.source)}</span>
           <span>{formatLabel(item.format)}</span>
           {item.device && <span>{item.device}</span>}
           {item.recorded_at && <span>{recordingTime(item.recorded_at)}</span>}
           {quality && (
             <>
               <span className="dataset-coverage">
-                标注覆盖 {quality.annotated} / {quality.total}
+                附加标注 {quality.annotated} / {quality.total}
               </span>
               <span>{quality.actions} 段动作</span>
               {quality.inspect.length > 0 ? (
                 <select
-                  aria-label="定位空输出"
+                  aria-label="定位待复核示范"
                   value={jump ?? ""}
                   disabled={!preview}
                   onChange={(event) => {
-                    if (!preview || !event.target.value) {
+                    if (!preview || !event.target.value || !leaveEpisode()) {
                       return;
                     }
                     const index = Number(event.target.value);
@@ -133,7 +172,7 @@ export function DatasetBrowser({ id, item }: { id: string; item: Dataset }) {
                     setJump(index);
                   }}
                 >
-                  <option value="">空输出 · {quality.inspect.length} 条</option>
+                  <option value="">待复核 · {quality.inspect.length} 条</option>
                   {quality.inspect.map((index) => (
                     <option key={index} value={index}>
                       Episode {index}
@@ -141,7 +180,7 @@ export function DatasetBrowser({ id, item }: { id: string; item: Dataset }) {
                   ))}
                 </select>
               ) : (
-                <span>空输出 0</span>
+                <span>待复核 0</span>
               )}
             </>
           )}
@@ -169,7 +208,7 @@ export function DatasetBrowser({ id, item }: { id: string; item: Dataset }) {
               </>
             )}
             <dt>来源</dt>
-            <dd>{result ? "工作流结果" : sourceLabel(item.source)}</dd>
+            <dd>{result ? "云端结果" : sourceLabel(item.source)}</dd>
             <dt>格式</dt>
             <dd>
               {item.conversion &&
@@ -189,43 +228,23 @@ export function DatasetBrowser({ id, item }: { id: string; item: Dataset }) {
             <dt>存储目录</dt>
             <dd>{storageLabel(item)}</dd>
           </dl>
-        </Modal>
-      )}
-      {dialog === "save" && review.count > 0 && (
-        <Modal
-          title="保存为新数据集"
-          description={"待保存 " + review.count + " 项修改，原数据集保持不变。"}
-          busy={review.draft.busy}
-          onClose={() => setDialog(undefined)}
-          footer={
-            <button
-              className="primary"
-              type="button"
-              disabled={review.draft.busy || !review.name.trim()}
-              onClick={() => void review.save()}
-            >
-              {review.draft.busy ? "正在保存…" : "保存为新数据集"}
+          {result && (
+            <p className="muted">
+              七牛云保存完整标注和每条示范的录制修订。视频与轨迹沿用原文件。需要独立的
+              LeRobot 目录时可另行导出。
+            </p>
+          )}
+          {result && !editing && !review.count && (
+            <button type="button" onClick={() => setDialog("export")}>
+              导出 LeRobot 文件
             </button>
-          }
-        >
-          <label>
-            校对版本名称
-            <input
-              data-initial-focus
-              aria-label="校对版本名称"
-              maxLength={120}
-              value={review.name}
-              disabled={review.draft.busy}
-              onChange={(event) => review.setName(event.target.value)}
-            />
-          </label>
-          {review.error && <Feedback kind="error">{review.error}</Feedback>}
+          )}
         </Modal>
       )}
       {dialog === "export" && (
         <Modal
-          title="导出到七牛云"
-          description="选择目标目录，导出当前已保存的版本。"
+          title="导出 LeRobot 文件"
+          description="将视频、轨迹和标注写入独立目录。多来源数据按原录制分目录存放。"
           busy={review.draft.busy}
           onClose={() => setDialog(undefined)}
           footer={
@@ -285,6 +304,28 @@ export function DatasetBrowser({ id, item }: { id: string; item: Dataset }) {
           )}
         </Modal>
       )}
+      {dialog === "save" && review.count > 0 && (
+        <Modal
+          title="保存到当前数据集"
+          description={
+            "待保存 " + review.count + " 项修改，已发布的训练版本保持不变。"
+          }
+          busy={review.draft.busy}
+          onClose={() => setDialog(undefined)}
+          footer={
+            <button
+              className="primary"
+              type="button"
+              disabled={review.draft.busy || !preview}
+              onClick={() => void review.save()}
+            >
+              {review.draft.busy ? "正在保存…" : "确认保存"}
+            </button>
+          }
+        >
+          {review.error && <Feedback kind="error">{review.error}</Feedback>}
+        </Modal>
+      )}
       {loading && <Feedback kind="loading">正在读取样本库…</Feedback>}
       {error && (
         <Feedback
@@ -313,16 +354,31 @@ export function DatasetBrowser({ id, item }: { id: string; item: Dataset }) {
               selectedID={sample.sample_id}
               query={query}
               onQuery={setQuery}
-              onSelect={select}
-              onPage={changePage}
+              onSelect={(next) => {
+                if (next !== sample.sample_id && leaveEpisode()) {
+                  select(next);
+                }
+              }}
+              onPage={(page) => {
+                if (leaveEpisode()) {
+                  changePage(page);
+                }
+              }}
             />
           )}
           <EpisodePreview
-            draft={result ? review.draft : undefined}
+            initialTime={initialTime}
+            onEditing={setEditing}
+            draft={review.draft}
+            result={result}
             key={JSON.stringify([sample.sample_id, sample.input_revision])}
             id={id}
             sample={sample}
-            onRefresh={retry}
+            onRefresh={() => {
+              if (leaveEpisode()) {
+                retry();
+              }
+            }}
           />
         </div>
       )}

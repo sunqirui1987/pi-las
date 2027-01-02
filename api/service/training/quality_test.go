@@ -22,3 +22,15 @@ func TestTrainingQuality(t *testing.T) {
 		t.Fatal("无评测数据不能产生置信度")
 	}
 }
+
+// TestTrainingTimelineCoverage 不叠加不同版本的子任务帧数，保留任一版本的复核提示。
+func TestTrainingTimelineCoverage(t *testing.T) {
+	item := &observation{mask: 7}
+	item.combine(dataset.TrainingEvidence{Frames: 30})
+	item.combine(dataset.TrainingEvidence{Frames: 30, Timeline: true, SubtaskFrames: 12})
+	item.combine(dataset.TrainingEvidence{Frames: 30, Timeline: true, SubtaskFrames: 21, ReviewRequired: true})
+	q := score([]*observation{item})
+	if q.Frames != 30 || q.SubtaskFrames != 12 || q.ReviewRequired != 1 {
+		t.Fatal("重复版本的时间线或质检统计错误")
+	}
+}

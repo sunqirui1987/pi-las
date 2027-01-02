@@ -148,6 +148,7 @@ export type RunLayout = {
 };
 /** 运行只公开安全状态与经过适配的已提交结果。 */
 export type Run = {
+  hidden_from_history?: boolean;
   inputs?: Record<string, string>;
   run_id: string;
   mode: RunMode;

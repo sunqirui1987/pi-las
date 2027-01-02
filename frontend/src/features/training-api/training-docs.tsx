@@ -12,7 +12,7 @@ import {
   Database,
 } from "lucide-react";
 import { PageHeading } from "../../components/page-heading";
-import { Profile, QualityReport } from "./training-report";
+import { ExportIssues, Profile, QualityReport } from "./training-report";
 import {
   models,
   templates,
@@ -110,14 +110,15 @@ function ModelReader({
 }) {
   const [issuing, setIssuing] = useState(false);
   const [panel, setPanel] = useState("sample");
+  const [useSubtasks, setUseSubtasks] = useState(false);
+  const hasSubtasks = plan.quality.subtask_frames > 0;
   const key = useReleaseKey(plan.api_key_id);
   const [useEnvironment, setUseEnvironment] = useState(false);
   const secret = useEnvironment ? undefined : key.secret;
   const model = models[plan.template];
   const counts = splitCounts(plan);
-  const canBatch = plan.sources.every(
-    (s) => s.profile.state?.length && s.profile.action?.length,
-  );
+  const { state, action, total } = plan.quality;
+  const canBatch = total > 0 && state === total && action === total;
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(
     window.location.hostname,
   );
@@ -246,13 +247,37 @@ function ModelReader({
               <>
                 {batch && (
                   <p className="muted">
+                    {plan.sources.some((source) => source.groups) &&
+                      "这份发布包含多组数据，示例读取第 1 组。可按版本详情修改 group 参数。"}
                     需安装 PyTorch。将 loader
                     传给训练循环，用掩码排除填充步。示例只读取第一批。
                   </p>
                 )}
+                {batch && canBatch && hasSubtasks && (
+                  <div className="training-settings">
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={useSubtasks}
+                        onChange={(event) =>
+                          setUseSubtasks(event.target.checked)
+                        }
+                      />
+                      使用子任务指令
+                    </label>
+                    <p className="muted">
+                      {plan.quality.subtask_frames.toLocaleString()}{" "}
+                      帧有子任务。开启后将当前步骤追加到总任务，空档只用总任务。动作窗口在步骤结束处补齐，训练时须使用有效步掩码。
+                    </p>
+                  </div>
+                )}
                 {!key.loading && (
                   <CodeBlock
-                    key={panel + (secret ? "-inline" : "-env")}
+                    key={
+                      panel +
+                      (secret ? "-inline" : "-env") +
+                      String(useSubtasks)
+                    }
                     language={label + "  /  Python"}
                     label={batch ? "复制训练批次代码" : "复制数据集调用代码"}
                     code={remoteExample(
@@ -260,6 +285,7 @@ function ModelReader({
                       window.location.origin,
                       batch,
                       secret,
+                      useSubtasks && hasSubtasks,
                     )}
                   />
                 )}
@@ -275,6 +301,30 @@ function ModelReader({
                 查看训练批次示例 <ArrowRight size={15} />
               </button>
             )}
+            <ExportIssues plan={plan} />
+            {canBatch &&
+              plan.quality.camera === total &&
+              !plan.sources.some((source) => source.export_issues?.length) && (
+                <details className="training-settings">
+                  <summary>导出 LeRobot V3 · π0.5 和其他 VLA</summary>
+                  <p className="muted">
+                    设置 PILAS_API_KEY 后在训练机执行。按本次发布划分生成 train
+                    和可选的 validation
+                    目录。不同结构按组分别导出和统计，统计只来自训练集。请预留本地空间。
+                  </p>
+                  <CodeBlock
+                    language="Shell"
+                    label="复制 LeRobot 导出命令"
+                    code={
+                      'python3 -m pilas_dataset --url "${PILAS_BASE_URL:-' +
+                      window.location.origin +
+                      '}" --plan ' +
+                      id +
+                      " --export-lerobot pilas-data"
+                    }
+                  />
+                </details>
+              )}
             {batch && (
               <details className="training-settings">
                 <summary>获取{label}示例脚本</summary>
@@ -299,8 +349,7 @@ function ModelReader({
                 {plan.template === "lingbot" && (
                   <p className="muted">
                     如需完整本地目录，请预留磁盘并安装 pandas 和支持 libx264 的
-                    PyAV，再运行 python3 lingbot.py
-                    --convert。仅适用于每条示范单指令的录制。
+                    PyAV，再运行 python3 lingbot.py --convert。
                   </p>
                 )}
                 {plan.template === "python" && canBatch && (

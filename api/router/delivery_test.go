@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
+	"github.com/sunqirui1987/pi-las/api/service/training"
 	"github.com/sunqirui1987/pi-las/api/service/workflow"
 	"github.com/sunqirui1987/pi-las/api/service/workflow/graph"
 	flowrun "github.com/sunqirui1987/pi-las/api/service/workflow/run"
@@ -53,7 +54,7 @@ func TestReviewDelivery(t *testing.T) {
 		}](t, response, code).ID
 	}
 	save(http.StatusBadRequest)
-	text = `{"task_description":"人工复核","segments":[{"start":0,"end":2,"skill":"Pick","description":"抓取"}]}`
+	text = `{"task_description":"人工复核","segments":[{"start":0,"end":2,"skill":"Pick","description":"抓取","subtask":"拿起红瓶"}]}`
 	saved := save(http.StatusCreated)
 	if saved == "" || saved == result.ResultID || save(http.StatusCreated) != saved {
 		t.Fatal("校对副本幂等性错误")
@@ -61,6 +62,9 @@ func TestReviewDelivery(t *testing.T) {
 	after := read(saved)
 	if len(after.Samples[0].Episode.ActionSegments) != 1 || after.Samples[0].Episode.ActionSegments[0].End != 2 || len(after.Samples[1].Annotations) != 0 || len(after.Samples[1].Episode.ActionSegments) != 0 {
 		t.Fatal("校对未同步时间轴")
+	}
+	if after.Samples[0].Episode.ActionSegments[0].Subtask != "拿起红瓶" {
+		t.Fatal("子任务未同步到校对后的时间线")
 	}
 	if read(result.ResultID).Samples[0].Episode.ActionSegments[0].End != 1 {
 		t.Fatal("原始回执被修改")
@@ -74,5 +78,78 @@ func TestReviewDelivery(t *testing.T) {
 	}
 	if got := call(routes, http.MethodPut, base+"/export", consoleToken, "https://other.invalid", "", `{"connection_id":"input"}`); got.Code != http.StatusForbidden {
 		t.Fatal("跨原点导出未拒绝")
+	}
+}
+
+// TestCloudReviewReload 验证云端失败不能登记假成功，重试和重建网关均从同一个不可变对象恢复主轨。
+func TestCloudReviewReload(t *testing.T) {
+	db := newMemberTestDatabase(t)
+	bucket := newManagedBucket(newEpisodeStorage(t))
+	routes, _ := workflowFixture(t, db, bucket)
+	id := workflowRecording(t, db, routes)
+	sample := resultPreview(t, routes, id).Samples[0]
+	text := `{"task_description":"整理","segments":[{"start":0,"end":0.01,"skill":"接触","description":"触碰","subtask":"碰到盒子"}]}`
+	change := dataset.Correction{
+		Episode:  sample.Episode.Index,
+		Revision: sample.Revision,
+		ID:       "manual/actions",
+		Text:     &text,
+	}
+	// save 以同一份请求重试，成功后应始终返回最初的登记。
+	save := func(status int) string {
+		t.Helper()
+		body := testDatasetJSON(t, dataset.Review{Name: "云端校对", Changes: []dataset.Correction{change}})
+		response := call(routes, http.MethodPost, consoleDatasets+"/"+id+"/reviews", consoleToken, consoleOrigin, "cloud-edit", body)
+		return workflowResponse[dataset.Dataset](t, response, status).ID
+	}
+	bucket.interrupt = true
+	save(http.StatusConflict)
+	if len(bucket.files) != 0 {
+		t.Fatal("写入失败产生了结果对象")
+	}
+	bucket.interrupt = false
+	saved := save(http.StatusCreated)
+	routes, _ = workflowFixture(t, db, bucket)
+	if saved == "" || saved == id || saved != save(http.StatusCreated) || len(bucket.files) != 1 {
+		t.Fatal("重试没有复用已登记的云端版本")
+	}
+	after := resultPreview(t, routes, saved).Samples[0]
+	if after.PrimaryAction != change.ID || len(after.Episode.ActionSegments) != 1 || after.Episode.ActionSegments[0].Subtask != "碰到盒子" || after.Revision != sample.Revision {
+		t.Fatal("刷新后没有恢复原修订上的子任务")
+	}
+	// preflight 必须使用与播放器相同的云端主轨，不能在新对象损坏时悄悄退回总任务。
+	preflight := func(status int) training.Plan {
+		t.Helper()
+		req := training.Request{IDs: []string{saved}, Template: "python", Horizon: 1}
+		response := call(routes, http.MethodPost, "/internal/training/preview", consoleToken, consoleOrigin, "", testDatasetJSON(t, req))
+		return workflowResponse[training.Plan](t, response, status)
+	}
+	if preflight(http.StatusOK).Quality.SubtaskFrames != 1 {
+		t.Fatal("校对版首帧未带入训练预检")
+	}
+	for key, original := range bucket.files {
+		bucket.files[key] = make([]byte, len(original))
+		requireStatus(t, call(routes, http.MethodGet, consoleDatasets+"/"+saved+"/preview", consoleToken, "", "", ""), http.StatusConflict)
+		preflight(http.StatusConflict)
+		bucket.files[key] = original
+	}
+	oldRoot := bucket.root
+	bucket.root.Prefix = "different/"
+	requireStatus(t, call(routes, http.MethodGet, consoleDatasets+"/"+saved+"/preview", consoleToken, "", "", ""), http.StatusForbidden)
+	preflight(http.StatusForbidden)
+	bucket.root = oldRoot
+	// 在校对版上继续编辑，不应把已发布的旧版本或上游录制一起修改。
+	text = `{"task_description":"整理","segments":[{"start":0,"end":0.01,"skill":"接触","description":"触碰","subtask":"轻触盒子"}]}`
+	next := dataset.Review{Name: "继续校对", Changes: []dataset.Correction{change}}
+	response := call(routes, http.MethodPost, consoleDatasets+"/"+saved+"/reviews", consoleToken, consoleOrigin, "next-edit", testDatasetJSON(t, next))
+	again := workflowResponse[dataset.Dataset](t, response, http.StatusCreated)
+	if again.ID == saved || len(bucket.files) != 2 || resultPreview(t, routes, again.ID).Samples[0].Episode.ActionSegments[0].Subtask != "轻触盒子" {
+		t.Fatal("连续校对没有写入新的主轨")
+	}
+	if resultPreview(t, routes, saved).Samples[0].Episode.ActionSegments[0].Subtask != "碰到盒子" {
+		t.Fatal("旧版子任务被覆盖")
+	}
+	if resultPreview(t, routes, id).Samples[0].PrimaryAction != sample.PrimaryAction {
+		t.Fatal("原始录制被覆盖")
 	}
 }

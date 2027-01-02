@@ -102,6 +102,7 @@ func TestDatasetBatchRecovery(t *testing.T) {
 	if err := repo.Commit(t.Context(), stale, nil); err == nil {
 		t.Fatal("旧租约覆盖新进度")
 	}
+	bucket.remaining = 1
 	bucket.interrupt = true
 	advance()
 	failed := read()
@@ -236,6 +237,7 @@ func TestDatasetBatchConversion(t *testing.T) {
 	database := store.NewDatabase(db)
 	datasets := dataset.NewDatasetService(store.NewDatasetRepository(database), bucket, bucket, nil)
 	conversions := dataset.NewConversionWorker(datasets, account.NewAccountService(store.NewAccountRepository(database)))
+	bucket.remaining = 1
 	bucket.interrupt = true
 	if ok, err := conversions.ConvertNext(t.Context()); err != nil || !ok {
 		t.Fatal("未领取任务", err)

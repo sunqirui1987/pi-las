@@ -14,7 +14,7 @@ function action(end) {
   });
 }
 
-test("同字段跨 Episode 的草稿互相隔离，删除后恢复上一步轨道", () => {
+test("同字段跨 Episode 的草稿互相隔离，删除主轨后不提升旁路标注", () => {
   const sample = {
     episode: {
       episode_index: 3,
@@ -22,6 +22,7 @@ test("同字段跨 Episode 的草稿互相隔离，删除后恢复上一步轨�
       fps: 10,
       action_segments: JSON.parse(action(2)).segments,
     },
+    primary_action: "second",
     annotations: [
       { id: "first", text: action(1) },
       { id: "second", text: action(2), kind: "actions" },
@@ -34,7 +35,7 @@ test("同字段跨 Episode 的草稿互相隔离，删除后恢复上一步轨�
   changes[changeKey(3, "second")] = { text: action(null) };
   assert.equal(reviewTimeline(sample, changes)[0].end, 2);
   changes[changeKey(3, "second")] = { remove: true };
-  assert.equal(reviewTimeline(sample, changes)[0].end, 1);
+  assert.deepEqual(reviewTimeline(sample, changes), []);
   changes[changeKey(3, "first")] = { remove: true };
   assert.deepEqual(reviewTimeline(sample, changes), []);
   assert.equal(sample.episode.action_segments[0].end, 2);

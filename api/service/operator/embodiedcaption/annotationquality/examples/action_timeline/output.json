@@ -20,6 +20,7 @@
         "segment_id": "board-01",
         "start": 0,
         "end": 2.566667,
+        "subtask": "用棉签处理绿色电路板",
         "description": "右手用棉签接触并处理左手持有的绿色电路板。",
         "verdict": "PASS",
         "evidence": "右手持棉签接触绿色电路板。",

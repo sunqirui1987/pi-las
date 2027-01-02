@@ -37,10 +37,22 @@ function failureMessage(reason?: string) {
   switch (reason) {
     case "EMPTY_TOPIC":
       return "至少一个话题没有消息，请检查发布器、域编号、话题类型和 DDS 网络。";
+    case "SOURCE_CLOCK":
+      return "DDS 发布时间无效或倒退，请同步发布设备与网关时钟后重新采集。";
+    case "MESSAGE_GAP":
+      return "DDS 发布序号不连续，请确认每个话题只有一个发布器，检查网络和接收负载后重新录制。";
     case "MESSAGE_SIZE":
       return "单条消息超出分片限制，请选择压缩图像话题。";
+    case "SEAL_TIMEOUT":
+      return "网关处理超时，请检查存储响应和编码负载后重新录制。";
+    case "STORAGE_UNAVAILABLE":
+      return "录制文件写入或回读失败，请检查结果存储和网络。";
+    case "NO_ALLOWED_ROUTE":
+      return "没有可用的录制存储路径，请联系管理员检查结果目录及授权。";
+    case "PARTS_MISSING":
+      return "录制清单与已接收的分片不完整，请检查连接后重新录制。";
     case "REJECTED":
-      return "分片校验失败或录制达到容量上限，请检查数据或缩短时长。";
+      return "网关未能确认录制完整性。请用下方录制编号核对网关日志中的具体原因。";
     case "INTERRUPTED":
       return "订阅进程已中断，请重新录制。";
     default:
@@ -195,7 +207,12 @@ export function Recordings({
             </li>
             <li>
               <strong>在设备端上传</strong>
-              <p>在设备上设置环境变量并运行 Python 示例。</p>
+              <p>
+                设置环境变量并运行 Python 示例。
+                <a href="/samples/upload_demonstration.py" download>
+                  下载双机位示教示例
+                </a>
+              </p>
             </li>
             <li>
               <strong>登记数据集</strong>
@@ -316,16 +333,25 @@ export function Recordings({
               {ros && row.topics?.length ? (
                 <details className="receiver-topics">
                   <summary>订阅话题（{row.topics.length}）</summary>
+                  {row.task && <p>任务指令 · {row.task}</p>}
                   {row.topics.map((topic) => (
                     <p key={topic.topic}>
-                      <code>{topic.topic}</code> · {topic.message_type} ·{" "}
-                      {topic.hz} Hz {topic.action && " · 动作指令"}
+                      {topic.key} · <code>{topic.topic}</code> ·{" "}
+                      {topic.message_type} · {topic.hz} Hz{" "}
+                      {topic.action && " · 动作指令"}
                     </p>
                   ))}
                 </details>
               ) : null}
               {row.state === "FAILED" && (
-                <p className="capture-failure">{failureMessage(row.failure)}</p>
+                <div className="capture-failure">
+                  <p>{row.failure_detail || failureMessage(row.failure)}</p>
+                  {ros && (
+                    <p>
+                      录制编号 <code>{row.id}</code>
+                    </p>
+                  )}
+                </div>
               )}
             </div>
             <div className="record-size">

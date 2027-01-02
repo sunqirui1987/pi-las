@@ -69,21 +69,23 @@ func NewService(repo Repository, cloud cloudfile.Store, keys auth.KeyResolver, d
 
 // Summary 为成员提供可刷新进度，不含凭证、原始样本和授权摘要。
 type Summary struct {
-	APIKeyID   *string    `json:"api_key_id,omitempty"`
-	Format     string     `json:"format,omitempty"`
-	Topics     []Topic    `json:"topics,omitempty"`
-	Device     string     `json:"device,omitempty"`
-	RecordedAt *time.Time `json:"recorded_at,omitempty"`
-	DurationNS *int64     `json:"duration_ns,omitempty"`
-	Managed    bool       `json:"managed"`
-	Failure    string     `json:"failure,omitempty"`
-	DatasetID  string     `json:"dataset_id,omitempty"`
-	ID         string     `json:"id"`
-	Name       string     `json:"name"`
-	State      string     `json:"state"`
-	Parts      int        `json:"parts"`
-	Bytes      int64      `json:"bytes"`
-	ExpiresAt  time.Time  `json:"expires_at"`
+	Task          string     `json:"task,omitempty"`
+	APIKeyID      *string    `json:"api_key_id,omitempty"`
+	Format        string     `json:"format,omitempty"`
+	Topics        []Topic    `json:"topics,omitempty"`
+	Device        string     `json:"device,omitempty"`
+	RecordedAt    *time.Time `json:"recorded_at,omitempty"`
+	DurationNS    *int64     `json:"duration_ns,omitempty"`
+	Managed       bool       `json:"managed"`
+	Failure       string     `json:"failure,omitempty"`
+	FailureDetail string     `json:"failure_detail,omitempty"`
+	DatasetID     string     `json:"dataset_id,omitempty"`
+	ID            string     `json:"id"`
+	Name          string     `json:"name"`
+	State         string     `json:"state"`
+	Parts         int        `json:"parts"`
+	Bytes         int64      `json:"bytes"`
+	ExpiresAt     time.Time  `json:"expires_at"`
 }
 
 // summary 仅将未完成且凭证失效的录制标记为过期。
@@ -96,6 +98,7 @@ func summary(row entity.Capture) Summary {
 	var topics []Topic
 	for _, stream := range request.Streams {
 		topics = append(topics, Topic{
+			Key:         stream.Key,
 			Action:      stream.Kind == "action",
 			Topic:       stream.Topic,
 			MessageType: stream.MessageType,
@@ -105,21 +108,28 @@ func summary(row entity.Capture) Summary {
 	if time.Now().After(row.ExpiresAt) && state != "SEALED" && state != "ABORTED" && state != "FAILED" {
 		state = "EXPIRED"
 	}
+	// 故障码用于分类，只有已审核的样本与容量提示带有安全详情。
+	failure, detail, _ := strings.Cut(row.Failure, "|")
+	if failure != "INVALID_SAMPLE" && failure != "DATASET_LIMIT" {
+		detail = ""
+	}
 	return Summary{
-		APIKeyID:   row.APIKeyID,
-		Format:     outputFormat(row),
-		Topics:     topics,
-		ID:         row.ID,
-		Name:       row.Name,
-		Device:     row.Device,
-		RecordedAt: row.StartedAt,
-		DurationNS: row.DurationNS,
-		Managed:    len(row.Plan) > 0,
-		Failure:    row.Failure,
-		State:      state,
-		Parts:      row.Parts,
-		Bytes:      row.Bytes,
-		ExpiresAt:  row.ExpiresAt,
+		FailureDetail: detail,
+		APIKeyID:      row.APIKeyID,
+		Format:        outputFormat(row),
+		Topics:        topics,
+		Task:          request.Task,
+		ID:            row.ID,
+		Name:          row.Name,
+		Device:        row.Device,
+		RecordedAt:    row.StartedAt,
+		DurationNS:    row.DurationNS,
+		Managed:       len(row.Plan) > 0,
+		Failure:       failure,
+		State:         state,
+		Parts:         row.Parts,
+		Bytes:         row.Bytes,
+		ExpiresAt:     row.ExpiresAt,
 	}
 }
 

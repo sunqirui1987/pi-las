@@ -1,0 +1,4 @@
+# 训练 SDK 直接使用当前仓库源码。
+lerobot[dataset]==0.7.1
+requests>=2.32
+filelock>=3.13

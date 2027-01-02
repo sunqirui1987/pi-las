@@ -105,6 +105,7 @@ func TestConversionLease(t *testing.T) {
 	}
 	worker := dataset.NewConversionWorker(service, account.NewAccountService(store.NewAccountRepository(database)))
 	// 两个文件上传成功后中断，只有云端有暂存对象，数据库不应暴露半套目录。
+	bucket.remaining = 2
 	bucket.interrupt = true
 	if ok, err := worker.ConvertNext(ctx); err != nil || !ok || len(bucket.files) != 2 {
 		t.Fatal("未模拟部分上传")

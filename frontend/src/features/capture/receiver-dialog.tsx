@@ -79,6 +79,16 @@ export function ReceiverDialog({
               />
             </label>
           </div>
+          <label>
+            任务指令
+            <input
+              name="task"
+              required
+              maxLength={512}
+              disabled={busy}
+              placeholder="把蓝色方块放进盒子"
+            />
+          </label>
           <div className="capture-row">
             <strong>订阅话题 · {streams.length} / 8</strong>
             <code>ROS_DOMAIN_ID={options.value.domain_id}</code>
@@ -92,6 +102,18 @@ export function ReceiverDialog({
           </div>
           {streams.map((stream, i) => (
             <div className="receiver-fields receiver-topic" key={i}>
+              <label>
+                通道名 / 机位
+                <input
+                  required
+                  value={stream.key}
+                  maxLength={80}
+                  pattern="[a-zA-Z0-9_\-]+"
+                  disabled={busy}
+                  placeholder="如 wrist"
+                  onChange={(event) => change(i, { key: event.target.value })}
+                />
+              </label>
               <label>
                 话题 {i + 1}
                 <input
@@ -159,7 +181,10 @@ export function ReceiverDialog({
             </div>
           ))}
           <p>
-            发射器须与网关在同一 DDS
+            通道名需唯一并保持固定，例如
+            front、wrist、joints、target。勾选动作时按 DDS
+            发布时间对齐，请同步设备时钟，确认指令对应当时的观测。发射器须与网关在同一
+            DDS
             域且网络互通。请填写实际发布频率。各路收到消息后，封存时按频率对齐并生成
             LeRobot。每条录制上限 256 MiB、4096 片。
           </p>

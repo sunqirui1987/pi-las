@@ -117,6 +117,73 @@ def test_windows(tmp_path):
             samples[4]
 
 
+def test_subtask_windows(tmp_path):
+    """覆盖空档、同名相邻子任务、跨总任务、短段、尾部补齐和零窗口。"""
+    recording(tmp_path)
+    with Dataset.open_lerobot(tmp_path) as ds:
+        first, second = ds.episodes
+        first.segments = [{"start": 0.1, "end": 0.3, "subtask": "移到杯子上方"}]
+        second.segments = [
+            {"start": 0, "end": 0.2, "subtask": "靠近"},
+            {"start": 0.2, "end": 0.3, "subtask": "靠近"},
+            {"start": 0.3, "end": 0.4, "description": "方块掉落"},
+        ]
+        plain = ds.windows(horizon=2)
+        assert len(plain) == 5 and plain[0].instruction == "抓住"
+        assert plain[0].subtask == ""
+        short = ds.windows(horizon=2, use_subtasks=True)
+        assert len(short) == 1 and short.dropped == 7
+        assert short[0].actions[:, 0].tolist() == [14, 15]
+        padded = ds.windows(horizon=2, use_subtasks=True, tail="pad")
+        assert len(padded) == 8
+        assert [sample.instruction for sample in padded][:4] == [
+            "抓住",
+            "抓住\n移到杯子上方",
+            "松开\n移到杯子上方",
+            "松开",
+        ]
+        assert padded[5].valid.tolist() == [True, False]
+        assert padded[6].actions[:, 0].tolist() == [16, 0]
+        assert padded[7].instruction == padded[7].task == "抓住"
+        assert len(ds.windows(horizon=3, use_subtasks=True)) == 0
+        assert len(ds.windows(history=2, horizon=1, use_subtasks=True)) == 1
+        second.segments = []
+        assert len(ds.windows(episodes=[1], horizon=2, use_subtasks=True)) == 3
+
+
+def test_operator_outputs(tmp_path):
+    """物品与质检均可按算子取回，后续版本不静默覆盖主来源。"""
+    recording(tmp_path)
+    with Dataset.open_lerobot(tmp_path) as ds:
+        episode = ds.episode(0)
+        item = {
+            "id": "item",
+            "name": "红杯",
+            "interactions": [{"start": 0.1, "end": 0.2}],
+        }
+        objects = {"objects": [{"category": "杯子", "instances": [item]}]}
+        episode.annotations = [
+            {
+                "operator_id": "embodied_object_recognition",
+                "kind": "objects",
+                "text": json.dumps(objects),
+            }
+        ]
+        assert next(episode.interactions(1))["name"] == "红杯"
+        assert not list(episode.interactions(2))
+        for name in (
+            "las_embodied_precheck",
+            "las_video_depth",
+            "embodied_annotation_quality_check",
+            "embodied_sop_timeline",
+            "embodied_action_timeline",
+        ):
+            entry = {"operator_id": name, "value_type": "object", "text": "{}"}
+            episode.label["supplements"] = [{"sample": {"annotations": [entry]}}]
+            assert not episode.operator_outputs(name)
+            assert episode.operator_outputs(name, include_supplements=True) == [{}]
+
+
 def test_no_action(tmp_path):
     """无真实动作仍可读取，不允许将标注转为控制监督。"""
     recording(tmp_path, action=False)
@@ -159,3 +226,118 @@ def test_sources(tmp_path):
     write_json(tmp_path / "_SUCCESS.json", doc)
     with pytest.raises(ValueError, match="映射"):
         Dataset.open_export(tmp_path)
+
+
+def test_release_groups(tmp_path, monkeypatch):
+    """未知机型与单相机也能导出。共享分片中的验证帧不影响训练统计。"""
+    import av
+    import numpy as np
+    from pilas_dataset import StreamingPlan
+
+    camera = "observation.images.overhead"
+    plan = object.__new__(StreamingPlan)
+    sources = []
+    roots = {}
+    for group in (1, 2):
+        alias = f"set-{group:02d}"
+        sources.append(
+            {
+                "alias": alias,
+                "lengths": [4, 4],
+                "groups": [group, group],
+                "train": [0],
+                "validation": [1],
+                "excluded": [],
+            }
+        )
+        root = tmp_path / alias
+        roots[alias] = root
+        recording(root)
+        info = json.loads((root / "meta/info.json").read_bytes())
+        info["robot_type"] = f"arm-{group}"
+        info["features"][camera] = {"dtype": "video", "shape": [16, 16, 3]}
+        write_json(root / "meta/info.json", info)
+        index = root / "meta/episodes/chunk-000/file-000.parquet"
+        rows = pq.read_table(index).to_pylist()
+        rows[0]["pi_las/action_segments"] = json.dumps(
+            [{"start": 0.1, "end": 0.3, "subtask": "夹住杯子"}]
+        )
+        rows[0]["pi_las/annotations"] = json.dumps([{"id": "pick", "text": "抓住"}])
+        rows[0]["pi_las/review_required"] = True
+        rows[1]["pi_las/review_required"] = False
+        rows[1]["pi_las/annotations"] = "[]"
+        for i, row in enumerate(rows):
+            prefix = f"videos/{camera}/"
+            row[prefix + "chunk_index"] = 0
+            row[prefix + "file_index"] = 0
+            row[prefix + "from_timestamp"] = i * 0.4
+            row[prefix + "to_timestamp"] = (i + 1) * 0.4
+        pq.write_table(pa.Table.from_pylist(rows), index)
+        path = root / "videos" / camera / "chunk-000/file-000.mp4"
+        path.parent.mkdir(parents=True)
+        with av.open(str(path), "w") as dst:
+            stream = dst.add_stream("libx264", rate=10)
+            stream.codec_context.width = 16
+            stream.codec_context.height = 16
+            stream.codec_context.pix_fmt = "yuv420p"
+            for i in range(8):
+                pixels = np.full((16, 16, 3), i * 30, dtype=np.uint8)
+                frame = av.VideoFrame.from_ndarray(pixels, format="rgb24")
+                for packet in stream.encode(frame):
+                    dst.mux(packet)
+            for packet in stream.encode():
+                dst.mux(packet)
+    plan.manifest = {
+        "plan_id": "fixture",
+        "revision": "r1",
+        "sources": sources,
+        "horizon": 2,
+        "quality": {"subtask_frames": 4},
+    }
+
+    def local(source):
+        """以测试分片替代网络传输，保留 SDK 的真实分组和筛选。"""
+        return Dataset.open_lerobot(roots[source["alias"]])
+
+    monkeypatch.setattr(plan, "_dataset", local)
+    with pytest.raises(ValueError, match="分组"):
+        plan.window_counts(use_subtasks=True, horizon=2)
+    assert plan.window_counts(use_subtasks=True, group=1, horizon=2, tail="pad") == {
+        "available": 4,
+        "dropped": 0,
+    }
+    root = plan.export_lerobot(tmp_path / "published")
+    for group in (1, 2):
+        folder = root / f"group-{group:03d}"
+        stats = (folder / "train/meta/stats.json").read_bytes()
+        assert stats == (folder / "validation/meta/stats.json").read_bytes()
+        assert json.loads(stats)["action"]["q99"] == pytest.approx([12.97])
+        with Dataset.open_lerobot(folder / "train") as training:
+            assert len(training) == 1
+            episode = training.episode(0)
+            assert episode.recording.info["robot_type"] == f"arm-{group}"
+            assert episode.frame(0).instruction == "抓住"
+            assert episode.frame(3).instruction == "松开"
+            assert episode.annotations == [{"id": "pick", "text": "抓住"}]
+            assert episode.review_required
+            assert episode.frame(1).segment["subtask"] == "夹住杯子"
+            rows = pq.read_table(folder / "train/data/chunk-000/file-000.parquet")[
+                "language_persistent"
+            ].to_pylist()
+            assert rows[0] == rows[3] == []
+            assert rows[1][0]["content"] == "夹住杯子"
+            assert episode.frame(3).segment is None
+        with Dataset.open_lerobot(folder / "validation") as validation:
+            assert not validation.episode(0).review_required
+            assert validation.episode(0).annotations == []
+            assert validation.episode(0).segments == []
+            assert validation.episode(0).frame(0).action[0] == 14
+            assert validation.episode(0).frame(0).images[camera].mean() > 100
+    with pytest.raises(FileExistsError):
+        plan.export_lerobot(root)
+    with pytest.raises(ValueError, match="指定"):
+        next(plan.windows())
+    sources[1]["groups"] = [2, 3]
+    with pytest.raises(ValueError, match="训练示范"):
+        plan.export_lerobot(tmp_path / "incomplete")
+    assert not (tmp_path / "incomplete").exists()

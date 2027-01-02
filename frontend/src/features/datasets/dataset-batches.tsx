@@ -1,4 +1,4 @@
-/** 分区作业对话框展示受理计划和当前页检查点，单个分区仍进入原数据集详情。 */
+/** 批量导入对话框展示受理计划和当前页检查点，单个录制仍进入原数据集详情。 */
 import Link from "next/link";
 import { useState } from "react";
 import type { BatchRequest } from "../../adapters/datasets/batches";
@@ -59,8 +59,8 @@ function BatchForm({
       }}
     >
       <p className="dataset-import-hint">
-        每个直接子目录应包含一份完整录制。系统会逐个登记、转换为 LeRobot
-        V3，并按需运行工作流。请在处理期间保持源目录不变。
+        每个子目录将创建一份数据集，请确保其中有一份完整录制。系统会逐个登记、转换为
+        LeRobot V3，并按需运行工作流。请在处理期间保持源目录不变。
       </p>
       <fieldset className="dataset-import-fields" disabled={busy}>
         <label className="dataset-import-field">
@@ -100,7 +100,7 @@ function BatchForm({
           />
         </label>
         <label className="dataset-import-field">
-          单输入工作流
+          导入后运行工作流（可选）
           <select
             value={workflow}
             onChange={(e) => {
@@ -117,7 +117,7 @@ function BatchForm({
           </select>
         </label>
         <label className="dataset-import-field">
-          导出目录
+          额外导出 LeRobot 文件
           <select
             disabled={!workflow}
             value={target}
@@ -143,13 +143,13 @@ function BatchForm({
             className="dataset-import-full"
             key={flow.workflow_id + flow.revision}
           >
-            <input type="checkbox" required /> 确认对每个分区执行「{flow.name}
+            <input type="checkbox" required /> 确认对每份录制执行「{flow.name}
             」第 {flow.revision} 版，允许按算子声明向外部服务发送数据。
           </label>
         )}
       </fieldset>
       <button type="submit" className="primary" disabled={busy || !enabled}>
-        启动分区作业
+        开始导入
       </button>
     </form>
   );
@@ -159,24 +159,24 @@ function BatchForm({
 export function DatasetBatches({
   onClose,
 }: {
-  /** 返回数据集列表并刷新已登记分区。 */
+  /** 返回数据集列表并刷新已登记录制。 */
   onClose: () => void;
 }) {
   const state = useDatasetBatches();
   const page = state.page.value;
   const options = state.recent.value ?? [];
   return (
-    <Modal title="分区作业" wide busy={state.busy} onClose={onClose}>
+    <Modal title="批量导入" wide busy={state.busy} onClose={onClose}>
       <label className="dataset-import-field">
-        我的作业
+        导入记录
         <select
           disabled={state.busy}
           value={state.id}
           onChange={(e) => state.select(e.target.value)}
         >
-          <option value="">新建分区作业</option>
+          <option value="">新建批次</option>
           {state.id && !options.some((item) => item.batch_id === state.id) && (
-            <option value={state.id}>{page?.name ?? "读取作业…"}</option>
+            <option value={state.id}>{page?.name ?? "读取批次…"}</option>
           )}
           {options.map((item) => (
             <option key={item.batch_id} value={item.batch_id}>
@@ -224,16 +224,16 @@ export function DatasetBatches({
               checked={state.failedOnly}
               onChange={(e) => state.filterFailures(e.target.checked)}
             />{" "}
-            只看失败分区
+            只看失败录制
           </label>
           {state.failedOnly && !page.items.length && (
-            <p>当前页没有失败分区。</p>
+            <p>当前页没有失败录制。</p>
           )}
           <div className="dataset-batch-table">
             <table>
               <thead>
                 <tr>
-                  <th>分区</th>
+                  <th>录制</th>
                   <th>子目录</th>
                   <th>阶段</th>
                   <th>数据集</th>
@@ -274,7 +274,7 @@ export function DatasetBatches({
                           disabled={state.busy}
                           onClick={() => state.submit(part.position)}
                         >
-                          重试分区 {part.position}
+                          重试录制 {part.position}
                         </button>
                       )}
                     </td>

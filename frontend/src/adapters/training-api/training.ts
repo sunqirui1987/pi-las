@@ -2,7 +2,7 @@
 import { jsonBody, jsonWrite, request } from "../shared/http";
 
 const root = "/internal/training";
-export const sdkVersion = "0.3.0";
+export const sdkVersion = "0.5.0";
 export const wheel = "pilas_dataset-" + sdkVersion + "-py3-none-any.whl";
 export const sdkURL = "/sdk/" + wheel;
 
@@ -27,6 +27,8 @@ export type TrainingSource = {
   revision: string;
   bytes: number;
   lengths: number[];
+  groups?: number[];
+  export_issues?: string[];
   excluded: number[];
   train: number[];
   validation: number[];
@@ -53,6 +55,9 @@ export type Plan = {
   name: string;
   quality: {
     total: number;
+    frames: number;
+    subtask_frames: number;
+    review_required: number;
     removed: number;
     camera: number;
     state: number;

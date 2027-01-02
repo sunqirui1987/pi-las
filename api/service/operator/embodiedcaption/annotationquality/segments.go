@@ -44,6 +44,7 @@ type Segment struct {
 	Start       float64 `json:"start"`
 	End         float64 `json:"end"`
 	Description string  `json:"description"`
+	Subtask     string  `json:"subtask,omitempty"`
 }
 
 // description 按字段优先级读取第一项有效描述。
@@ -225,7 +226,12 @@ func (p *plan) flatten(entries []annotationSegment, depth int, start float64) er
 				return invalid("最多 600 个叶子片段")
 			}
 			p.Segments = append(p.Segments, Segment{
-				Index: len(p.Segments) + 1, ID: s.ID, Start: start, End: *s.End, Description: s.description(),
+				Index:       len(p.Segments) + 1,
+				ID:          s.ID,
+				Start:       start,
+				End:         *s.End,
+				Description: s.description(),
+				Subtask:     strings.TrimSpace(s.Subtask),
 			})
 		}
 		if s.End != nil {

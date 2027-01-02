@@ -158,12 +158,13 @@ func projectResult(template string, data json.RawMessage) (json.RawMessage, erro
 	return json.Marshal(report.Result)
 }
 
-// auditSegments 只选取质检需要的时间与描述，保留动作原结果中的技能标签。
+// auditSegments 只选取质检需要的时间、描述和子任务指令，保留动作原结果中的技能标签。
 func auditSegments(raw json.RawMessage) (json.RawMessage, error) {
 	var segments []struct {
 		Start       *float64 `json:"start"`
 		End         *float64 `json:"end"`
 		Description string   `json:"description"`
+		Subtask     string   `json:"subtask,omitempty"`
 	}
 	if err := json.Unmarshal(raw, &segments); err != nil {
 		return nil, err

@@ -187,3 +187,9 @@
     flex-basis: 100%;
   }
 }
+
+/* 批量操作独立于当前表单的提交。 */
+.batch-import-entry {
+  margin-inline-end: auto;
+  background: transparent;
+}

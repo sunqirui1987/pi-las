@@ -107,11 +107,11 @@ func (r *DatasetRepository) Dataset(ctx context.Context, workspaceID, datasetID 
 	}
 	item := datasetFromEntity(row.Dataset)
 	if len(row.ResultSnapshot) != 0 {
-		var result dataset.ResultSnapshot
-		if err := json.Unmarshal(row.ResultSnapshot, &result); err != nil {
-			return dataset.Dataset{}, err
+		result := dataset.ResultSnapshot{Location: item.InputLocation()}
+		if err := json.Unmarshal(row.ResultSnapshot, &item.Manifest); err != nil || !storage.ValidKey(item.Manifest.ObjectKey) {
+			return dataset.Dataset{}, notFound("dataset_id")
 		}
-		if !item.Location.Valid() {
+		if !result.Location.Valid() {
 			result.Sources, err = r.resultSources(ctx, workspaceID, datasetID)
 			if err != nil {
 				return dataset.Dataset{}, err

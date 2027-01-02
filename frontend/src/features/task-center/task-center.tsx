@@ -303,7 +303,7 @@ function TaskCenterPanel({
                 (query.trim() ? "匹配「" + query.trim() + "」的" : "") +
                 prompt.label +
                 "记录。"}
-            仅影响你的任务列表，原始回执和结果数据集仍会保留。
+            工作流的运行记录和最近状态也会同步更新。仅影响你本人，原始回执和结果数据集保留。
           </p>
           {error && <Feedback kind="error">{error}</Feedback>}
         </Modal>

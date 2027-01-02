@@ -20,8 +20,8 @@ type Scenario[T any] struct {
 	Context func(*T) string
 	// Validate 检查场景独有的输入约束，可省略。
 	Validate func(*T) error
-	// ValidateSummary 检查模型输出是否符合场景契约。
-	ValidateSummary func([]byte, *T, *float64) bool
+	// ValidateSummary 返回可安全记录的失败分类，空串表示通过。
+	ValidateSummary func([]byte, *T, *float64) string
 }
 
 // videoInput 将场景结构中的通用参数交给共享执行流程。
@@ -73,8 +73,11 @@ func (a *annotationTask[T, P]) Submit(ctx context.Context, call operator.TaskCal
 		return operator.Submission{}, invalidOutput("invalid_video_window")
 	}
 	var summary json.RawMessage
-	if !DecodeSummary(result.Summary, &summary) || !a.scenario.ValidateSummary(summary, data, result.VideoDuration) {
+	if !DecodeSummary(result.Summary, &summary) {
 		return operator.Submission{}, invalidOutput("invalid_annotation")
+	}
+	if reason := a.scenario.ValidateSummary(summary, data, result.VideoDuration); reason != "" {
+		return operator.Submission{}, invalidOutput(reason)
 	}
 	result.Summary = string(summary)
 	output, err := json.Marshal(result)

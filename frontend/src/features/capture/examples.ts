@@ -69,7 +69,7 @@ export const operations = {
     },
     status: 200,
     reply: { state: "RECEIVING", key, seq: 0, sha256, bytes: 65 },
-    note: "ROS 2 通道使用 cdr 编码，每行以 cdr_base64 携带完整序列化消息。",
+    note: "ROS 2 通道使用 cdr 编码，话题不可重复。每行以 cdr_base64 携带完整序列化消息。",
   },
   finish: {
     title: "结束采集",

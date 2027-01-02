@@ -138,13 +138,13 @@ func TestWorkflowVideoRun(t *testing.T) {
 	source := workflowResponse[dataset.Preview](t, accountCall(routes, http.MethodGet, sourceURL, other, "", ""), http.StatusOK)
 	for index, sample := range preview.Samples {
 		segments := sample.Episode.ActionSegments
-		if len(segments) != 1 || segments[0].Skill != "Pick" || segments[0].Start != 0 || segments[0].End != 1 {
+		if len(segments) != 1 || segments[0].Skill != "Pick" || segments[0].Subtask != "夹住方块" || segments[0].Start != 0 || segments[0].End != 1 {
 			t.Fatal("动作摘要未写入对应的结果时间轴")
 		}
 		if len(source.Samples[index].Annotations) != 0 || sample.Revision != source.Samples[index].Revision {
 			t.Fatal("发布动作结果不应改变原录制或向输入追加标注")
 		}
-		if len(sample.Annotations) != 1 || sample.Annotations[0].Field != actionTask || !strings.Contains(sample.Annotations[0].Text, fmt.Sprintf("fixture-episode-%d", index)) {
+		if len(sample.Annotations) != 1 || sample.Annotations[0].Field != actionTask || sample.Annotations[0].OperatorID != actionTask || !strings.Contains(sample.Annotations[0].Text, fmt.Sprintf("fixture-episode-%d", index)) {
 			t.Fatal("模型结果未回填到对应的 Episode")
 		}
 	}
@@ -290,7 +290,7 @@ func (m *workflowVideoModel) respond(request *http.Request) (*http.Response, err
 	}
 	assertEpisodeColor(m.t, clip, episode == 0)
 	label := fmt.Sprintf("fixture-episode-%d", episode)
-	summary := fmt.Sprintf(`{"task_description":%q,"segments":[{"start":0,"end":1,"skill":"Pick","description":"fixture"}]}`, label)
+	summary := fmt.Sprintf(`{"task_description":%q,"segments":[{"start":0,"end":1,"skill":"Pick","description":"fixture","subtask":"夹住方块"}]}`, label)
 	var prompt strings.Builder
 	for _, part := range body.Messages[0].Content {
 		prompt.WriteString(part.Text)

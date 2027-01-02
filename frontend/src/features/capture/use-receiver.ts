@@ -9,11 +9,17 @@ import { useResource } from "../shared/use-resource";
 
 const defaultTopics: Topic[] = [
   {
+    key: "joints",
     topic: "/pilas_sim/joint_states",
     message_type: "sensor_msgs/msg/JointState",
     hz: 20,
   },
-  { topic: "/pilas_sim/front", message_type: "sensor_msgs/msg/Image", hz: 20 },
+  {
+    key: "front",
+    topic: "/pilas_sim/front",
+    message_type: "sensor_msgs/msg/Image",
+    hz: 20,
+  },
 ];
 
 /** 只在打开订阅窗口时读取网关能力，不在浏览器启动任何设备。 */
@@ -39,6 +45,7 @@ export function useReceiver(onStarted: () => void) {
       return;
     }
     const plan = {
+      task: String(data.get("task")).trim(),
       name: String(data.get("name")).trim(),
       device: String(data.get("device")).trim(),
       seconds: Number(data.get("seconds")),
@@ -72,7 +79,12 @@ export function useReceiver(onStarted: () => void) {
     add() {
       setStreams([
         ...streams,
-        { topic: "", message_type: "sensor_msgs/msg/JointState", hz: 20 },
+        {
+          key: "",
+          topic: "",
+          message_type: "sensor_msgs/msg/JointState",
+          hz: 20,
+        },
       ]);
     },
     /** 至少保留一个订阅。 */

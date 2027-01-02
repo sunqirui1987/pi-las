@@ -95,6 +95,10 @@ func (e *episode) trajectory(ctx context.Context) ([]byte, error) {
 	var buf bytes.Buffer
 	w := parquet.NewWriter(&buf, schema)
 	var row parquet.Row
+	times := make(map[string]*Channel)
+	for _, c := range e.channels {
+		times["pi_las.time_ns."+c.Key] = c
+	}
 	var encodedBytes int
 	for i := range e.frames {
 		if err := ctx.Err(); err != nil {
@@ -110,6 +114,11 @@ func (e *episode) trajectory(ctx context.Context) ([]byte, error) {
 			case "timestamp":
 				row = append(row, parquet.FloatValue(float32(i)/float32(e.fps)).Level(0, 0, col))
 			default:
+				if channel := times[key]; channel != nil {
+					stamp := e.sampleAt(channel, i).stamp
+					row = append(row, parquet.Int64Value(stamp).Level(0, 0, col))
+					continue
+				}
 				rep := 0
 				definition := 0
 				if e.features[key].Shape[0] > 1 {
@@ -119,7 +128,7 @@ func (e *episode) trajectory(ctx context.Context) ([]byte, error) {
 					if c.column() != key {
 						continue
 					}
-					sample := c.nearest(e.timeAt(i))
+					sample := e.sampleAt(c, i)
 					if sample.encoded != "" {
 						encodedBytes += len(sample.encoded)
 						if encodedBytes > 96<<20 {

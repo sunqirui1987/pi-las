@@ -86,3 +86,75 @@ func TestNoSharedClock(t *testing.T) {
 		t.Fatal("无交集的通道不得生成帧")
 	}
 }
+
+// TestCausalPairing 决策前的观测比未来帧更远时，图像和实测值仍只能取过去。
+func TestCausalPairing(t *testing.T) {
+	state := &Channel{Key: "joints", Hz: 10}
+	camera := &Channel{Key: "wrist", Hz: 10}
+	command := &Channel{Key: "target", Hz: 10, Action: true}
+	for _, ms := range []int64{0, 91, 103, 200} {
+		if err := state.Add(ms*1e6, Sample{Names: []string{"gripper"}, Values: []float64{float64(ms)}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := camera.Add(ms*1e6, Sample{image: &picture{width: 1, height: 1}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, ms := range []int64{0, 100, 200} {
+		if err := command.Add(ms*1e6, Sample{Names: []string{"gripper"}, Values: []float64{0}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e, err := align([]*Channel{camera, command, state})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.sampleAt(camera, 1).stamp != 91e6 || e.sampleAt(state, 1).stamp != 91e6 || e.sampleAt(command, 1).stamp != 100e6 {
+		t.Fatal("决策时刻读取了未来观测")
+	}
+	state.Hz = 1000
+	if _, err := align([]*Channel{state, camera, command}); err == nil {
+		t.Fatal("过期反馈没有被识别")
+	}
+}
+
+// TestCommandCoverage 验证最近邻配对和取交集不会掩盖录制中断，允许相机提前预热。
+func TestCommandCoverage(t *testing.T) {
+	regular := []int64{0, 100, 200, 300, 400}
+	for _, tc := range []struct {
+		name           string
+		state, command []int64
+		valid          bool
+	}{
+		{"指令中断", regular, []int64{0, 100, 400}, false},
+		{"观测中断", []int64{0, 300, 400}, regular, false},
+		{"提前停采", []int64{0, 100}, regular, false},
+		{"过晚启采", []int64{300, 400}, regular, false},
+		{"两个周期边界", []int64{0, 200, 400}, regular, true},
+		{"相机预热", []int64{0, 500, 600, 700}, []int64{500, 600, 700}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			state := &Channel{Key: "state", Hz: 10}
+			command := &Channel{Key: "command", Hz: 10, Action: true}
+			for c, stamps := range map[*Channel][]int64{state: tc.state, command: tc.command} {
+				for _, ms := range stamps {
+					if err := c.Add(ms*1e6, Sample{Names: []string{"axis"}, Values: []float64{float64(ms)}}); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			e, err := align([]*Channel{state, command})
+			if (err == nil) != tc.valid || !tc.valid && e != nil {
+				t.Fatalf("时间覆盖校验结果错误，预期可封存 %v，错误 %v", tc.valid, err)
+			}
+		})
+	}
+}
+
+// TestAmbiguousAxes 禁止把同一通道内的重复轴名写成两列训练目标。
+func TestAmbiguousAxes(t *testing.T) {
+	c := &Channel{Key: "command", Hz: 10, Action: true}
+	if err := c.Add(0, Sample{Names: []string{"position.a", "position.a"}, Values: []float64{1, 2}}); err == nil {
+		t.Fatal("重复关节名未拒绝")
+	}
+}

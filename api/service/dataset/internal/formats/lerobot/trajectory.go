@@ -189,3 +189,13 @@ func (r Record) TrainingAxes() ([]string, []string, error) {
 	}
 	return state, action, nil
 }
+
+// CameraShape 返回机位的原始尺寸，用于隔离分辨率不同的训练目录。
+func (r Record) CameraShape(key string) []int {
+	return slices.Clone(r.features[key].Shape)
+}
+
+// TrainingUnits 只使用数据源明示的量纲，不推断 ROS 关节或夹爪单位。
+func (r Record) TrainingUnits() ([]string, []string) {
+	return slices.Clone(r.features["observation.state"].Units), slices.Clone(r.features["action"].Units)
+}

@@ -50,6 +50,7 @@ type Episode struct {
 
 // feature 只读取解析向量维度和视频键所需字段。
 type feature struct {
+	Units []string        `json:"pi_las_units"`
 	Names json.RawMessage `json:"names"`
 	Type  string          `json:"dtype"`
 	Shape []int           `json:"shape"`

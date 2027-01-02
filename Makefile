@@ -116,9 +116,20 @@ ros-publisher:
 training-sdk:
 	uv build --wheel sdk/python --out-dir sdk/python/dist
 	mkdir -p frontend/public/sdk
-	cp sdk/python/dist/pilas_dataset-0.3.0-py3-none-any.whl frontend/public/sdk/
+	cp sdk/python/dist/pilas_dataset-0.5.0-py3-none-any.whl frontend/public/sdk/
 
 # 使用本机测试库、已下载的 SO-101 公开样例与已安装 wheel 的 Python 环境。
 test-training-sdk: require-test-db
 	python -m pytest -q sdk/python/tests
-	go test -tags sdkcheck -count=1 -v ./api/router -run '^TestTrainingSDK$$'
+	go test -tags sdkcheck -count=1 -v ./api/router -run '^Test(Capture)?TrainingSDK$$'
+
+.PHONY: verify-e2e test-e2e
+# 交互式真实验收与日常离线检查分开，未确认前不导入、不登录、不调用模型。
+E2E_PYTHON ?= uv run --no-project --python 3.12 --with-requirements scripts/e2e/requirements.txt
+verify-e2e:
+	@python3 scripts/e2e/confirm.py
+	PYTHONPATH=sdk/python/src HF_HUB_OFFLINE=1 $(E2E_PYTHON) scripts/e2e/verify.py
+
+# 只验证验收程序本身，不连接网关、云端或设备。
+test-e2e:
+	PYTHONPATH=sdk/python/src HF_HUB_OFFLINE=1 $(E2E_PYTHON) -m unittest discover -s scripts/e2e

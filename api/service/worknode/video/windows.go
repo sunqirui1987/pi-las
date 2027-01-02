@@ -15,6 +15,7 @@ import (
 type timedMark struct {
 	Start       float64 `json:"start"`
 	End         float64 `json:"end"`
+	Subtask     string  `json:"subtask,omitempty"`
 	Skill       string  `json:"skill,omitempty"`
 	Description string  `json:"description,omitempty"`
 	Arm         string  `json:"arm,omitempty"`

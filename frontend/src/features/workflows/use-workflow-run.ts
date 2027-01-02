@@ -15,7 +15,10 @@ import {
 import { ApiError, type ApiProblem } from "../../adapters/shared/http";
 import { useResource } from "../shared/use-resource";
 import { useCatalog } from "../datasets/use-catalog";
-import { useTaskRefresh } from "../shared/use-task-refresh";
+import {
+  useTaskRefresh,
+  useTaskVisibilityRefresh,
+} from "../shared/use-task-refresh";
 
 /** 按需要读取共享输入；待绑定登记不能发起运行。 */
 export function useWorkflowInputs(ids: string[]) {
@@ -64,6 +67,7 @@ export function useRunReceipt(
     [workflowID, runID],
   );
   const detail = useResource(load);
+  useTaskVisibilityRefresh(detail.refresh);
   const run =
     detail.value ?? (accepted?.run_id === runID ? accepted : undefined);
   const status = detail.value?.status;
@@ -72,7 +76,12 @@ export function useRunReceipt(
     !detail.error && active ? detail.value : undefined,
     detail.refresh,
   );
-  return { ...detail, value: run, loading: detail.loading && !run };
+  return {
+    ...detail,
+    hidden: run?.hidden_from_history,
+    value: run?.hidden_from_history ? undefined : run,
+    loading: detail.loading && !run,
+  };
 }
 
 /** 历史弹窗只在打开详情后读取步骤，关闭详情后同步列表摘要。 */
@@ -82,6 +91,7 @@ export function useRunHistory(workflowID: string, runID: string) {
     [workflowID],
   );
   const history = useResource(loadHistory);
+  useTaskVisibilityRefresh(history.refresh);
   const detail = useRunReceipt(workflowID, runID);
   const active = history.value?.items.some(
     (item) => item.status === "PENDING" || item.status === "RUNNING",

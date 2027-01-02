@@ -153,10 +153,11 @@ const (
 	runHistoryColumns  = runProgressColumns + ", version, revision, input_id, target_node_id, code, started_at, ended_at"
 )
 
-// List 返回指定流程和原发起人的最近 50 条回执。
+// List 在分页前排除本人已从任务中心移除的记录，保留原回执供恢复与幂等查询。
 func (r *WorkflowRunRepository) List(ctx context.Context, scope flowrun.Scope) ([]entity.WorkflowRun, error) {
 	var rows []workflowRunReceipt
-	err := r.receiptScope(r.database.Session(ctx), scope, runHistoryColumns).Order("started_at DESC, id DESC").Limit(50).Find(&rows).Error
+	err := r.receiptScope(r.database.Session(ctx), scope, runHistoryColumns).
+		Where("center_batch IS NULL").Order("started_at DESC, id DESC").Limit(50).Find(&rows).Error
 	if err != nil {
 		return nil, databaseError("读取运行历史", err)
 	}
@@ -167,7 +168,7 @@ func (r *WorkflowRunRepository) List(ctx context.Context, scope flowrun.Scope) (
 	return runs, nil
 }
 
-// LatestRuns 只读取本人运行状态和发起时间，不查询运行载荷。
+// LatestRuns 先过滤已隐藏的运行，再选本人每个流程最近一条可见回执。
 func (r *WorkflowRunRepository) LatestRuns(
 	ctx context.Context,
 	workspace, subject string,
@@ -180,7 +181,7 @@ func (r *WorkflowRunRepository) LatestRuns(
 	// PostgreSQL DISTINCT ON 在同一查询中按发起时间和编号选出每个流程的首条记录。
 	err := r.database.Session(ctx).Model(&entity.WorkflowRun{}).
 		Select("DISTINCT ON (workflow_id) workflow_id, status, started_at").
-		Where("workspace_id = ? AND subject = ? AND workflow_id IN ?", workspace, subject, workflows).
+		Where("workspace_id = ? AND subject = ? AND workflow_id IN ? AND center_batch IS NULL", workspace, subject, workflows).
 		Order("workflow_id, started_at DESC, id DESC").Find(&rows).Error
 	if err != nil {
 		return nil, databaseError("读取本人工作流最近运行状态", err)

@@ -13,6 +13,7 @@ import {
   type WorkNodeSummary,
 } from "../../adapters/workflows/workflows";
 import { ResourceFeedback } from "../../components/resource-feedback";
+import { useTaskVisibilityRefresh } from "../shared/use-task-refresh";
 import { useResource } from "../shared/use-resource";
 import { inputNodes, nodeLabel, runInputs } from "./flow-data";
 import { MergeSettings } from "./merge-settings";
@@ -82,6 +83,7 @@ function WorkflowEditor({
     [item.workflow_id, initialRun, viewRun],
   );
   const latest = useResource(loadLatest);
+  useTaskVisibilityRefresh(latest.refresh);
   const runID = viewRun || initialRun || latest.value || "";
   const receipt = useRunReceipt(item.workflow_id, runID, accepted);
   const currentRun = receipt.value;

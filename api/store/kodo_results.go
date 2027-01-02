@@ -12,6 +12,7 @@ import (
 	"github.com/sunqirui1987/pi-las/api/storage"
 	"github.com/sunqirui1987/pi-las/api/storage/kodo"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // resultGrants 按工作台、用途和成员身份限制可用于导出的连接。
@@ -55,7 +56,12 @@ func (r *KodoRepository) ResultLocations(ctx context.Context, workspace string) 
 // ResultConnection 每个对象重新核对完整授权根，拒绝切换目录或通过源连接上传。
 func (r *KodoRepository) ResultConnection(ctx context.Context, workspace string, root storage.Location) (kodo.Connection, error) {
 	var row entity.KodoConnection
-	err := r.resultGrants(ctx, workspace).Where("id = ? AND bucket = ? AND prefix = ?", root.ConnectionID, root.Bucket, root.Prefix).Take(&row).Error
+	query := r.resultGrants(ctx, workspace)
+	// 仅在登记事务内锁定精确授权行，云端对象读写绝不持锁。
+	if r.database.InTransaction(ctx) {
+		query = query.Clauses(clause.Locking{Strength: "SHARE"})
+	}
+	err := query.Where("id = ? AND bucket = ? AND prefix = ?", root.ConnectionID, root.Bucket, root.Prefix).Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return kodo.Connection{}, domain.Problem("NO_ALLOWED_ROUTE", "connection_id", "没有可用的结果存储")
 	}

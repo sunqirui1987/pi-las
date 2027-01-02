@@ -21,7 +21,12 @@ import (
 )
 
 // ResultWriter 描述结果根授权与按内容核验的写入能力。
-type ResultWriter = cloudfile.Store
+type ResultWriter interface {
+	// Store 在事务外按授权根读写文件。
+	cloudfile.Store
+	// CheckResultRoot 只复核结果连接授权，事务内锁定至提交。
+	CheckResultRoot(context.Context, string, storage.Location) error
+}
 
 // ExportReceipt 返回本次交付统计。
 type ExportReceipt = delivery.Receipt
@@ -59,21 +64,27 @@ func (s *DatasetService) export(ctx context.Context, id, connection string, pinn
 	if idx < 0 || pinned != nil && targets[idx] != *pinned {
 		return receipt, domain.Problem("NO_ALLOWED_ROUTE", "connection_id", "请选择已启用的结果存储")
 	}
-	item, err := s.Detail(ctx, id)
+	item, err := s.datasetWithSamples(ctx, actor.WorkspaceID, id)
 	if err != nil {
 		return receipt, err
 	}
 	if item.Result == nil || !storage.ValidKey(item.ID) || strings.Contains(item.ID, "/") {
 		return receipt, domain.Problem("INVALID_INPUT", "dataset_id", "请先生成结果数据集")
 	}
+	bindings := []InputRevision{FreezeInput(item.ID, *item.Result)}
+	if err := s.VerifyWorkflowInput(ctx, bindings); err != nil {
+		return receipt, err
+	}
+	// 仅显式导出需要生成独立目录，工作流和校对发布不复制原始媒体。
 	root := targets[idx]
-	prefix := item.ID + "/"
+	snapshot := *item.Result
+	relative := item.ID + "/" + item.Manifest.Digest + "/"
 	d := delivery.Transfer{
 		Root:      root,
 		Workspace: actor.WorkspaceID,
-		Relative:  prefix,
+		Relative:  relative,
 		Writer:    s.writer,
-		Receipt:   ExportReceipt{Bucket: root.Bucket, Prefix: root.Prefix + prefix},
+		Receipt:   ExportReceipt{Bucket: root.Bucket, Prefix: root.Prefix + relative},
 	}
 	logger := logging.FromContext(ctx).With("dataset_id", item.ID, "connection_id", root.ConnectionID)
 	defer func() {
@@ -81,27 +92,23 @@ func (s *DatasetService) export(ctx context.Context, id, connection string, pinn
 			logger.With("verified_files", d.Receipt.Files).LogAttrs(ctx, slog.LevelWarn, "dataset.export_failed", logging.ErrorAttrs(err)...)
 		}
 	}()
-	bindings := []InputRevision{FreezeInput(item.ID, *item.Result)}
-	locations := item.Result.Sources
+	locations := snapshot.Sources
 	if len(locations) == 0 {
-		locations = map[string]storage.Location{"": item.Result.Location}
+		locations = map[string]storage.Location{"": snapshot.Location}
 	}
 	for _, location := range locations {
 		if root.Bucket == location.Bucket && (strings.HasPrefix(d.Receipt.Prefix, location.Prefix) || strings.HasPrefix(location.Prefix, d.Receipt.Prefix)) {
 			return receipt, domain.Problem("INVALID_INPUT", "connection_id", "结果目录不能与录制目录重叠")
 		}
 	}
-	if err := s.VerifyWorkflowInput(ctx, bindings); err != nil {
-		return receipt, err
-	}
-	logger.InfoContext(ctx, "dataset.export_started", "episodes", len(item.Result.Samples), "sources", len(locations))
+	logger.InfoContext(ctx, "dataset.export_started", "episodes", len(snapshot.Samples), "sources", len(locations))
 	directories := map[string]string{}
-	for index, id := range slices.Sorted(maps.Keys(locations)) {
-		if id != "" {
+	for index, source := range slices.Sorted(maps.Keys(locations)) {
+		if source != "" {
 			d.Subdir = fmt.Sprintf("source-%03d/", index+1)
-			directories[id] = d.Subdir
+			directories[source] = d.Subdir
 		}
-		if err := s.exportRecording(ctx, &d, locations[id], item.Result.sourceSamples(id)); err != nil {
+		if err := s.exportRecording(ctx, &d, locations[source], snapshot.sourceSamples(source)); err != nil {
 			return receipt, err
 		}
 	}
@@ -109,7 +116,7 @@ func (s *DatasetService) export(ctx context.Context, id, connection string, pinn
 	// 完成清单勾连输出序号和只读来源，禁止记录私有存储路径。
 	var origins []Origin
 	if len(directories) > 0 {
-		for _, sample := range item.Result.Samples {
+		for _, sample := range snapshot.Samples {
 			if sample.Origin == nil {
 				return receipt, previewRevisionChanged()
 			}
@@ -125,7 +132,7 @@ func (s *DatasetService) export(ctx context.Context, id, connection string, pinn
 		Files       []delivery.File   `json:"files"`
 		Directories map[string]string `json:"sources,omitempty"`
 		Origins     []Origin          `json:"origins,omitempty"`
-	}{item.ID, len(item.Result.Samples), d.Files, directories, origins})
+	}{item.ID, len(snapshot.Samples), d.Files, directories, origins})
 	if err != nil {
 		return receipt, err
 	}

@@ -206,6 +206,8 @@ class RemoteRecording:
         row = {
             "length": episode["length"],
             "dataset_from_index": entry["offset"],
+            "pi_las/review_required": entry.get("review_required", False),
+            "pi_las/timeline_source": entry.get("timeline_source"),
             "pi_las/annotations": json.dumps(sample.get("annotations", [])),
             "pi_las/action_segments": json.dumps(episode.get("action_segments", [])),
             "data": entry["data"],
@@ -232,7 +234,13 @@ class StreamingPlan:
     """按来源延迟加载，示范按 rank 和 worker 分配，不构建全局逐帧样本列表。"""
 
     def __init__(
-        self, url, plan_id, *, api_key=None, cache="~/.cache/pi-las", cache_bytes=4 << 30
+        self,
+        url,
+        plan_id,
+        *,
+        api_key=None,
+        cache="~/.cache/pi-las",
+        cache_bytes=4 << 30,
     ):
         """只读取发布清单。授权可通过环境变量 PILAS_API_KEY 提供。"""
         self.client = Client(
@@ -273,13 +281,19 @@ class StreamingPlan:
             members.append((key, rec, rec.add(entry)))
         return Dataset(source["dataset_id"], members)
 
-    def episodes(self, split="train", *, rank=0, world_size=1):
+    def episodes(self, split="train", *, rank=0, world_size=1, group=None):
         """每个进程按示范序号取不重叠的子集，跳过没有分配给本进程的来源。"""
         if split not in ("train", "validation") or not 0 <= rank < world_size:
             raise ValueError("划分或分布式进程参数无效")
         offset = 0
         for source in self.manifest["sources"]:
             positions = source[split]
+            if group is not None:
+                layouts = source.get("groups")
+                if layouts is None:
+                    positions = positions if group == 1 else []
+                else:
+                    positions = [i for i in positions if layouts[i] == group]
             selected = positions[(rank - offset) % world_size :: world_size]
             offset += len(positions)
             if selected:
@@ -287,11 +301,33 @@ class StreamingPlan:
                     for position in selected:
                         yield dataset.episode(position)
 
-    def windows(self, split="train", *, rank=0, world_size=1, **options):
+    def windows(self, split="train", *, rank=0, world_size=1, group=None, **options):
         """每次只索引一条轨迹，消耗完当前窗口再读取下一条示范。"""
+        if group is None and any("groups" in s for s in self.manifest["sources"]):
+            raise ValueError("存在多种数据结构，请用 group 指定要组批的分组编号")
         options.setdefault("horizon", self.manifest["horizon"])
-        for episode in self.episodes(split, rank=rank, world_size=world_size):
+        for episode in self.episodes(
+            split, rank=rank, world_size=world_size, group=group
+        ):
             yield from Windows([episode], **options)
+
+    def window_counts(self, split="train", *, group=None, **options):
+        """逐条读取轨迹计算可用和因尾部不足丢弃的窗口数，不下载视频。"""
+        if group is None and any("groups" in s for s in self.manifest["sources"]):
+            raise ValueError("请指定要统计的分组编号")
+        options.setdefault("horizon", self.manifest["horizon"])
+        available = dropped = 0
+        for episode in self.episodes(split, group=group):
+            windows = Windows([episode], **options)
+            available += len(windows)
+            dropped += windows.dropped
+        return {"available": available, "dropped": dropped}
+
+    def export_lerobot(self, directory):
+        """仅导出本次发布选集，在全新目录生成独立训练根和可选验证根。"""
+        from .export import export_lerobot
+
+        return export_lerobot(self, directory)
 
     def examples(self, directory):
         """按明确请求保存受限的参考文件，不执行下载的脚本，不覆盖既有目录。"""

@@ -27,14 +27,15 @@ type PreviewSample struct {
 
 // Preview 是完整索引的一个有界页面，不读取视频和轨迹正文。
 type Preview struct {
-	Containers []formats.ContainerFile `json:"containers,omitempty"`
-	Topics     []rosbag2.Topic         `json:"topics,omitempty"`
-	Format     string                  `json:"format,omitempty"`
-	Samples    []PreviewSample         `json:"samples"`
-	Empty      bool                    `json:"empty"`
-	Page       int                     `json:"page"`
-	Total      int                     `json:"total"`
-	PageSize   int                     `json:"page_size"`
+	ResultRevision string                  `json:"result_revision"`
+	Containers     []formats.ContainerFile `json:"containers,omitempty"`
+	Topics         []rosbag2.Topic         `json:"topics,omitempty"`
+	Format         string                  `json:"format,omitempty"`
+	Samples        []PreviewSample         `json:"samples"`
+	Empty          bool                    `json:"empty"`
+	Page           int                     `json:"page"`
+	Total          int                     `json:"total"`
+	PageSize       int                     `json:"page_size"`
 }
 
 // PreviewDataset 返回指定数据集的原生预览，读取授权在每个请求内重新检查。
@@ -43,7 +44,7 @@ func (s *DatasetService) PreviewDataset(ctx context.Context, id string, page int
 	if err != nil {
 		return Preview{}, err
 	}
-	item, err := s.repository.Dataset(ctx, identity.WorkspaceID, id)
+	item, err := s.datasetWithSamples(ctx, identity.WorkspaceID, id)
 	if err != nil {
 		return Preview{}, err
 	}
@@ -95,6 +96,7 @@ func recordingPage(samples []recordingSample, page int) Preview {
 // resultPage 返回固定索引与标注，不用当前录制覆盖已保存的结果。
 func resultPage(snapshot ResultSnapshot, page int) Preview {
 	result, start, end := previewPage(len(snapshot.Samples), page)
+	result.ResultRevision = snapshot.ResultRevision
 	result.Format = leRobotFormat
 	result.Samples = snapshot.Samples[start:end]
 	return result

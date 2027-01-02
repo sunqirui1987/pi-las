@@ -80,6 +80,8 @@ func (*blockingOperator) Poll(context.Context, operator.PollCall) (operator.Poll
 type blockingRecording struct {
 	// Storage 保留目录登记、对象读取和录制修订校验的原测试行为。
 	dataset.Storage
+	// ResultWriter 让运行完成后通过同一存储核验云端清单。
+	dataset.ResultWriter
 	gate  *queueGate
 	armed atomic.Bool
 }
@@ -150,7 +152,12 @@ func queueOperatorStatus(t *testing.T, routes http.Handler, operatorID, taskID s
 func TestSharedQueueConcurrency(t *testing.T) {
 	db := newMemberTestDatabase(t)
 	gate := &queueGate{entered: make(chan string, 16), release: make(chan struct{})}
-	objects := &blockingRecording{Storage: newEpisodeStorage(t), gate: gate}
+	bucket := newManagedBucket(newEpisodeStorage(t))
+	objects := &blockingRecording{
+		Storage:      bucket,
+		ResultWriter: bucket,
+		gate:         gate,
+	}
 	registration := operator.Registration{
 		Definition: operator.TaskDefinition{
 			TaskSummary: operator.TaskSummary{ID: blockingTask, Name: "本地并发替身", Category: "测试"},

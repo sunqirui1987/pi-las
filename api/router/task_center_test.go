@@ -55,6 +55,29 @@ func TestTaskCenterReceipts(t *testing.T) {
 	if details := workflowResponse[flowrun.View](t, finished, http.StatusOK); len(details.Steps) == 0 {
 		t.Fatal("原工作流回执应可查看步骤")
 	}
+	// checkHistory 验证同一可见性同时控制目录状态和运行历史，直接回执仍可核验。
+	checkHistory := func(hidden bool) {
+		t.Helper()
+		history := workflowResponse[struct{ Items []flowrun.View }](t, call(routes, "GET", flowPath, consoleToken, "", "", ""), 200)
+		status := "COMPLETED"
+		if hidden {
+			status = ""
+		}
+		if hidden && len(history.Items) != 0 || !hidden && (len(history.Items) != 1 || history.Items[0].ID != run.ID) {
+			t.Fatal("运行记录和任务中心可见性不一致")
+		}
+		requireDirectoryRunStatus(t, call(routes, "GET", consoleWorkflows, consoleToken, "", "", ""), flow.ID, status)
+		detail := workflowResponse[flowrun.View](t, call(routes, "GET", flowPath+"/"+run.ID, consoleToken, "", "", ""), 200)
+		if detail.Hidden != hidden || detail.ResultID == "" || len(detail.Steps) == 0 {
+			t.Fatal("清理列表应保留可恢复的步骤和已发布结果")
+		}
+	}
+	checkHistory(false)
+	single := testDatasetJSON(t, taskcenter.HideRequest{ID: run.ID, Count: 1})
+	batch := workflowResponse[taskcenter.Batch](t, call(routes, "POST", path+"/hide", consoleToken, consoleOrigin, "hide-one-run", single), 200)
+	checkHistory(true)
+	requireStatus(t, call(routes, "POST", path+"/restore", consoleToken, consoleOrigin, "restore-one-run", testDatasetJSON(t, batch)), 200)
+	checkHistory(false)
 	// 删除已完成运行的定义后，任务中心仍应从原快照读取名称及回执。
 	requireStatus(t, call(routes, http.MethodDelete, consoleWorkflows+"/"+flow.ID, consoleToken, consoleOrigin, "", ""), http.StatusNoContent)
 	requireStatus(t, call(routes, http.MethodGet, flowPath+"/"+run.ID, consoleToken, "", "", ""), http.StatusOK)
@@ -139,6 +162,10 @@ func TestTaskCenterReceipts(t *testing.T) {
 	requireStatus(t, call(routes, http.MethodGet, flowPath+"/"+run.ID, consoleToken, "", "", ""), http.StatusOK)
 	if items := workflowResponse[taskcenter.Page](t, call(routes, http.MethodGet, search, consoleToken, "", "", ""), http.StatusOK).Items; len(items) != 0 {
 		t.Fatal("隐藏后仍出现在列表")
+	}
+	history := workflowResponse[struct{ Items []flowrun.View }](t, call(routes, "GET", flowPath, consoleToken, "", "", ""), 200)
+	if len(history.Items) != 0 {
+		t.Fatal("批量清空后工作流仍能看到运行记录")
 	}
 	bad := call(observed, http.MethodGet, path+"?cursor=private-log-cursor", consoleToken, "", "", "")
 	requireStatus(t, bad, http.StatusBadRequest)

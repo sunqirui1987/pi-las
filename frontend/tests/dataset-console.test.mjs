@@ -183,7 +183,7 @@ test("搜索、换绑及删除录制登记", async (t) => {
   await screen.findByText(dataset.name);
   fill('[placeholder="按中英文名称搜索"]', "不存在");
   await click("清空条件");
-  await click("编辑");
+  await click("设置");
   await screen.findByDisplayValue("table/");
   handlers[directoryCheck] = { ...checked, format: "LEROBOT_V3" };
   fill(directoryInput, "new");
@@ -214,6 +214,7 @@ test("搜索、换绑及删除录制登记", async (t) => {
 const segments = [{ start: 1, end: 2, skill: "Pick", description: "夹取" }];
 const sample = {
   sample_id: "sample",
+  primary_action: "first",
   input_revision: "rev-7",
   episode: {
     episode_index: 0,
@@ -244,6 +245,7 @@ const preview = "GET " + detail + "/preview";
 const resultRoutes = {
   ["GET " + detail]: { ...dataset, is_result: true },
   [preview]: ({ query }) => ({
+    result_revision: "current",
     page: Number(query.get("page")),
     page_size: 1,
     total: 2,
@@ -483,8 +485,8 @@ test("托管 MP4 仍可播放", async (t) => {
   assert.equal(managed.currentTime, 0.1);
 });
 
-/** 导出只传结果连接，标注变更必须另存并在重试时固定幂等键。 */
-test("定位空输出、导出和校对另存", async (t) => {
+/** 导出只传结果连接，标注变更更新当前清单并在重试时固定幂等键。 */
+test("定位待复核示范、导出和弹窗校对", async (t) => {
   const review = "POST " + detail + "/reviews";
   const deliver = "PUT " + detail + "/export";
   const { calls, handlers, navigation } = mount(
@@ -503,12 +505,12 @@ test("定位空输出、导出和校对另存", async (t) => {
     },
     "/datasets/record",
   );
-  await screen.findByText("标注覆盖 1 / 2");
+  await screen.findByText("附加标注 1 / 2");
   assert.equal(document.querySelector(".dataset-browser pre"), null);
   await click("存储与读取");
   await screen.findByText("数据集 ID");
-  await click("关闭弹窗");
-  await click("导出到七牛云");
+  await click("导出 LeRobot 文件");
+  await screen.findByRole("option", { name: /lab/ });
   assert.equal(
     calls.some((c) => c.key === deliver),
     false,
@@ -521,50 +523,59 @@ test("定位空输出、导出和校对另存", async (t) => {
   await click("关闭弹窗");
   fill('[placeholder="本页编号 / 任务"]', "空白");
   await click("清空搜索");
-  fill('[aria-label="定位空输出"]', "1");
+  fill('[aria-label="定位待复核示范"]', "1");
   await screen.findByText("该 Episode 没有相机视频");
   await click("上一页");
   await click("查看标注");
   assert.equal(document.querySelector("dialog pre"), null);
-  await click("校对");
-  await click("定位第 1 段");
+  assert.equal(screen.queryByRole("button", { name: "校对" }), null);
+  await click("关闭弹窗");
+  await click(/Pick · 夹取/);
   assert.equal(element("input[type=range]").value, "1");
-  assert.equal(document.querySelector("dialog"), null);
-  await click("查看标注");
-  await click("校对");
-  await click("删除此段");
-  await click("添加动作段");
-  await click("恢复原值");
-  await click("更多");
-  await click("移除标注");
-  await click("恢复原值");
-  if (screen.queryByRole("button", { name: "校对" })) {
-    await click("校对");
-  }
-  fill(".review-segments textarea", "取绿色瓶子");
+  assert.equal(screen.queryByLabelText("子任务指令"), null);
+  await click("编辑");
+  assert.ok(screen.getByRole("dialog", { name: "编辑动作时间轴 · Episode 0" }));
+  await click("删除片段");
+  await click("撤销");
+  fireEvent.change(screen.getByLabelText("结束（秒）"), {
+    target: { value: "0" },
+  });
+  assert.ok(screen.getByRole("button", { name: "保存到云端" }).disabled);
+  await click("取消");
+  await click("编辑");
+  assert.equal(screen.getByLabelText("结束（秒）").value, "2");
+  fireEvent.change(screen.getByLabelText("子任务指令"), {
+    target: { value: "拿起绿瓶" },
+  });
   fireEvent.change(screen.getByLabelText("结束（秒）"), {
     target: { value: "3" },
   });
   fireEvent.change(screen.getByLabelText("动作说明"), {
     target: { value: "夹起绿瓶" },
   });
-  await click("关闭弹窗");
-  await click(/保存修改/);
-  fill('[aria-label="校对版本名称"]', "复核版");
+  assert.equal(calls.filter((call) => call.key === review).length, 0);
   const alert = new window.Event("beforeunload", { cancelable: true });
   window.dispatchEvent(alert);
   assert.equal(alert.defaultPrevented, true);
-  await click("保存为新数据集");
+  await click("保存到云端");
   await screen.findByText("保存未确认");
-  handlers[review] = { dataset_id: "reviewed" };
-  await click("保存为新数据集");
-  await until(() => navigation[0] === "/datasets/reviewed");
+  assert.equal(screen.getByLabelText("子任务指令").value, "拿起绿瓶");
+  assert.equal(navigation.length, 0);
+  handlers[review] = { dataset_id: "record" };
+  await click("保存到云端");
+  await screen.findByText("已保存到七牛云");
+  assert.equal(navigation.length, 0);
+  assert.equal(document.querySelector("dialog"), null);
   const writes = calls.filter((c) => c.key === review);
   assert.equal(
     writes[0].options.headers.get("Idempotency-Key"),
     writes[1].options.headers.get("Idempotency-Key"),
   );
-  assert.equal(JSON.parse(writes[1].body.changes[0].text).segments[0].end, 3);
+  assert.equal(writes[1].body.result_revision, "current");
+  assert.equal(writes[1].body.name, undefined);
+  const segment = JSON.parse(writes[1].body.changes[0].text).segments[0];
+  assert.equal(segment.end, 3);
+  assert.equal(segment.subtask, "拿起绿瓶");
 });
 
 /** 分组仅筛选本次名称搜索结果，待绑定项可直接从列表选目录。 */
@@ -634,12 +645,20 @@ test("单机位物品标注在弹窗查看与定位", async (t) => {
     episode: { ...sample.episode, cameras: sample.episode.cameras.slice(0, 1) },
     annotations: [annotation],
   };
-  mount(
+  const review = "POST " + detail + "/reviews";
+  const { calls, navigation } = mount(
     t,
     h(DatasetDetail, { id: "record" }),
     {
       ...resultRoutes,
-      [preview]: { page: 1, page_size: 10, total: 1, samples: [item] },
+      [review]: { dataset_id: "record" },
+      [preview]: {
+        result_revision: "current",
+        page: 1,
+        page_size: 10,
+        total: 1,
+        samples: [item],
+      },
     },
     "/datasets/record",
   );
@@ -653,7 +672,7 @@ test("单机位物品标注在弹窗查看与定位", async (t) => {
   fireEvent.change(screen.getByLabelText("物品名称"), {
     target: { value: "绿色夹子" },
   });
-  await click("结束校对");
+  await click("预览草稿");
   await click(/0:02.00 – 0:04.00/);
   assert.equal(document.querySelector("dialog"), null);
   assert.equal(element("input[type=range]").value, "2");
@@ -661,6 +680,15 @@ test("单机位物品标注在弹窗查看与定位", async (t) => {
   await screen.findByText("绿色夹子");
   await click("恢复原值");
   await screen.findByText("机械夹");
+  await click("校对");
+  fireEvent.change(screen.getByLabelText("物品名称"), {
+    target: { value: "银色夹子" },
+  });
+  await click("保存到云端");
+  await screen.findByText("已保存到七牛云");
+  assert.equal(navigation.length, 0);
+  assert.equal(document.querySelector("dialog"), null);
+  assert.equal(calls.filter((call) => call.key === review).length, 1);
 });
 
 /** 候选 SOP 不引入动作字段，点击时间后返回同一条录制。 */
@@ -683,7 +711,14 @@ test("候选 SOP 以步骤和时间展示", async (t) => {
         page: 1,
         page_size: 10,
         total: 1,
-        samples: [{ ...sample, annotations: [entry] }],
+        samples: [
+          {
+            ...sample,
+            primary_action: undefined,
+            episode: { ...sample.episode, action_segments: [] },
+            annotations: [entry],
+          },
+        ],
       },
     },
     "/datasets/record",
@@ -695,8 +730,12 @@ test("候选 SOP 以步骤和时间展示", async (t) => {
   fireEvent.change(screen.getByLabelText("步骤说明"), {
     target: { value: "移动绿瓶" },
   });
-  await click("结束校对");
+  await click("预览草稿");
   await screen.findByText("移动绿瓶");
+  await click("复制到时间轴编辑");
+  assert.equal(screen.getByLabelText("子任务指令").value, "移动绿瓶");
+  await click("取消");
+  await click("查看标注");
   await click(/0:01.00 – 0:02.00/);
   assert.equal(element("input[type=range]").value, "1");
 });
@@ -820,8 +859,8 @@ test("原始录制失败后可重试转换并切换到 LeRobot", async (t) => {
   await screen.findByText("LeRobot");
 });
 
-/** 分区作业验证父目录、保留重试键，并按回执选定分区恢复。 */
-test("分区作业启动、失败恢复和进度刷新", async (t) => {
+/** 批量导入验证父目录、保留重试键，并按回执选定分区恢复。 */
+test("批量导入启动、失败恢复和进度刷新", async (t) => {
   const batches = "/internal/dataset-batches";
   const post = "POST " + batches;
   const page = {
@@ -856,7 +895,8 @@ test("分区作业启动、失败恢复和进度刷新", async (t) => {
     },
     "/datasets",
   );
-  await click("分区作业");
+  await click("新建数据集");
+  await click("批量导入");
   await screen.findByRole("option", { name: /lab/ });
   fireEvent.change(screen.getByLabelText("批次名称"), {
     target: { value: "训练集" },
@@ -866,15 +906,12 @@ test("分区作业启动、失败恢复和进度刷新", async (t) => {
   });
   const input = screen.getByLabelText(/父目录（相对录制源）/);
   fireEvent.change(input, { target: { value: "../越界" } });
-  assert.equal(
-    screen.getByRole("button", { name: "启动分区作业" }).disabled,
-    true,
-  );
+  assert.equal(screen.getByRole("button", { name: "开始导入" }).disabled, true);
   fireEvent.change(input, { target: { value: "day1" } });
-  await click("启动分区作业");
+  await click("开始导入");
   await screen.findByText("作业受理未确认");
   handlers[post] = page;
-  await click("启动分区作业");
+  await click("开始导入");
   await screen.findByText(/导出 CONFLICT/);
   const attempts = calls.filter((item) => item.key === post);
   assert.deepEqual(attempts[0].body, {
@@ -891,7 +928,7 @@ test("分区作业启动、失败恢复和进度刷新", async (t) => {
     failed: 0,
     items: [{ position: 1, phase: "DONE" }],
   };
-  await click("重试分区 1");
+  await click("重试录制 1");
   await screen.findByText(/完成 1 \/ 1/);
   assert.deepEqual(calls.find((c) => c.key.endsWith("/retry")).body, {
     position: 1,
@@ -928,9 +965,10 @@ test("分区扫描错误与录制失败分开显示", async (t) => {
     },
     "/datasets",
   );
-  await click("分区作业");
+  await click("新建数据集");
+  await click("批量导入");
   await screen.findByRole("option", { name: /设备数据/ });
-  fireEvent.change(screen.getByLabelText("我的作业"), {
+  fireEvent.change(screen.getByLabelText("导入记录"), {
     target: { value: "scan" },
   });
   await screen.findByText(/目录扫描失败/);
@@ -945,4 +983,91 @@ test("分区扫描错误与录制失败分开显示", async (t) => {
   assert.deepEqual(calls.find((c) => c.key.endsWith("/retry")).body, {
     position: 0,
   });
+});
+
+/** 无工作流时直接在原始示范建轨，保存时核对录制修订。 */
+test("原始录制可在原链接保存人工子任务", async (t) => {
+  const review = "POST " + detail + "/reviews";
+  const { calls, navigation } = mount(
+    t,
+    h(DatasetDetail, { id: "record" }),
+    {
+      ["GET " + detail]: dataset,
+      [preview]: {
+        result_revision: "",
+        page: 1,
+        page_size: 10,
+        total: 1,
+        samples: [
+          {
+            ...sample,
+            primary_action: undefined,
+            annotations: [],
+            episode: { ...sample.episode, action_segments: [], cameras: [] },
+          },
+        ],
+      },
+      [review]: { dataset_id: "record" },
+    },
+    "/datasets/record",
+  );
+  assert.equal(screen.queryByText("标注子任务"), null);
+  await click("编辑");
+  await click("从当前帧新建");
+  fireEvent.change(screen.getByLabelText("子任务指令"), {
+    target: { value: "夹住瓶子" },
+  });
+  await click("保存到云端");
+  await screen.findByText("已保存到七牛云");
+  assert.equal(navigation.length, 0);
+  assert.equal(document.querySelector("dialog"), null);
+  const [change] = calls.find((c) => c.key === review).body.changes;
+  assert.equal(change.input_revision, "rev-7");
+  assert.equal(change.id, "manual/actions");
+  assert.equal(JSON.parse(change.text).segments[0].subtask, "夹住瓶子");
+});
+
+/** 刷新只用链接定位，子任务正文必须来自新版本返回的主轨。 */
+test("校对版刷新后恢复第二页示范和子任务", async (t) => {
+  const updated = [{ ...segments[0], subtask: "拿起绿瓶" }];
+  const { calls } = mount(
+    t,
+    h(DatasetDetail, { id: "record" }),
+    {
+      ...resultRoutes,
+      [preview]: ({ query }) => {
+        assert.equal(query.get("page"), "2");
+        return {
+          page: 2,
+          page_size: 20,
+          total: 22,
+          samples: [
+            empty,
+            {
+              ...sample,
+              episode: {
+                ...sample.episode,
+                episode_index: 21,
+                cameras: [],
+                action_segments: updated,
+              },
+              annotations: [
+                {
+                  ...sample.annotations[0],
+                  text: JSON.stringify({
+                    task_description: "取瓶",
+                    segments: updated,
+                  }),
+                },
+              ],
+            },
+          ],
+        };
+      },
+    },
+    "/datasets/record?episode=21&at=1",
+  );
+  await screen.findByText(/子任务指令 · 拿起绿瓶/);
+  assert.equal(element("input[type=range]").value, "1");
+  assert.equal(calls.filter((call) => call.key.startsWith("POST")).length, 0);
 });

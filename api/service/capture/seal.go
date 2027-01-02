@@ -91,6 +91,9 @@ func (s *Service) buildFiles(ctx context.Context, row entity.Capture, parts []en
 	var count int
 	for _, stream := range begin.Streams {
 		channel := &lerobot.Channel{Key: stream.Key, Hz: stream.Hz, Action: stream.Kind == "action"}
+		for _, field := range stream.Fields {
+			channel.Units = append(channel.Units, field.Unit)
+		}
 		for _, part := range parts {
 			if part.Channel != stream.Key {
 				continue

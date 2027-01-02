@@ -61,7 +61,7 @@ type sampleCatalog struct {
 }
 
 // install 复核算子登记、检查录制并导入完整画布。只显示可用输入，不触发计费调用。
-func (c *sampleCatalog) install(ctx context.Context, root storage.Location, out io.Writer) error {
+func (c *sampleCatalog) install(ctx context.Context, root storage.Location, out io.Writer, bindings string) error {
 	actor, err := auth.RequireMember(ctx)
 	if err != nil {
 		return err
@@ -95,6 +95,11 @@ func (c *sampleCatalog) install(ctx context.Context, root storage.Location, out 
 	}
 	if len(details) != len(sampleInputs) {
 		return domain.Problem("INVALID_SAMPLE", "workflows", "内嵌画布与输入清单数量不一致")
+	}
+	if bindings != "" {
+		if err := writeBindings(bindings, details, items); err != nil {
+			return err
+		}
 	}
 	for i, flow := range details {
 		selection := sampleInputs[i]

@@ -125,7 +125,7 @@ func (e *episode) writeFrames(c *Channel, w io.Writer) error {
 	var previous *picture
 	var data []byte
 	for i := range e.frames {
-		current := c.nearest(e.timeAt(i)).image
+		current := e.sampleAt(c, i).image
 		if current != previous {
 			var err error
 			data, err = current.rgb()

@@ -12,6 +12,7 @@ import (
 	"image/png"
 	"math"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/parquet-go/parquet-go"
@@ -139,6 +140,9 @@ func TestObservationLimits(t *testing.T) {
 	} {
 		c := &Channel{Key: "sensor", Hz: 1000}
 		sample := Sample{Names: make([]string, tc.width), Values: make([]float64, tc.width)}
+		for i := range sample.Names {
+			sample.Names[i] = "axis_" + strconv.Itoa(i)
+		}
 		for _, stamp := range []int64{0, tc.seconds * 1e9} {
 			if err := c.Add(stamp, sample); err != nil {
 				t.Fatal(err)

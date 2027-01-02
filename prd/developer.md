@@ -170,6 +170,8 @@ Request 列给出提交时的 `data`。视频标注和质检示例的 `model_nam
 
 [视频标注参数](../docs/operators.md#三个视频标注算子) · [LAS 媒体与检查项](../docs/operators.md#las) · [标注质检模板](../docs/operators.md#annotation-quality)
 
+动作时序的成功回执中，解析 `data.final_summary` 后，每个动作段的 `segments[].subtask` 必须是非空指令，最多 1024 个 UTF-8 字节，不含空字符。缺失、空白或无效指令使整条任务以 `OPERATOR_OUTPUT_INVALID` 失败。没有可辨认动作时允许 `segments: []`。`description` 记录可见结果。片段质检会同时核对这两项。工作流保留允许共享的输出摘要，参见[算子如何参与训练](../docs/training.md#算子如何参与训练)。
+
 ## Python SDK
 
 `pilas_dataset` 提供训练数据读取、分片缓存和动作窗口。设备上传和算子任务直接使用上面的 HTTP 接口。
@@ -177,7 +179,7 @@ Request 列给出提交时的 `data`。视频标注和质检示例的 `model_nam
 在「发布训练 → 调用数据集」关联 Key，将发布编号设置为 `PILAS_PLAN`。训练机使用 Python 3.10+，安装工作台提供的 SDK。
 
 ```sh
-python -m pip install "pilas-dataset[video] @ $PILAS_BASE_URL/sdk/pilas_dataset-0.3.0-py3-none-any.whl"
+python -m pip install "pilas-dataset[video] @ $PILAS_BASE_URL/sdk/pilas_dataset-0.5.0-py3-none-any.whl"
 ```
 
 ```python
@@ -192,7 +194,7 @@ for episode in plan.episodes("train"):
     break
 ```
 
-初始化只读取清单。示例输出版本修订、首条训练示范的帧数和首帧时间。`cameras=[]` 跳过视频，省略该参数会读取全部机位。
+训练机也可用 `plan.export_lerobot("pilas-data")` 在新目录生成该版本的标准训练数据。[划分和导出](../docs/training.md#按发布版本导出)。初始化只读取清单。示例输出版本修订、首条训练示范的帧数和首帧时间。`cameras=[]` 跳过视频，省略该参数会读取全部机位。
 
 [本地双机位试读](../docs/guide.md#本地试读) · [PyTorch 组批与训练器映射](../sdk/python/README.md#2-在自己的训练代码中读取) · [直接用 HTTP 读取分片](../docs/training.md#shards)
 

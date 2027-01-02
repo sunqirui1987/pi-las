@@ -41,6 +41,10 @@ func TestTrainingPlan(t *testing.T) {
 	if len(preview.Sources) != 1 || len(preview.Sources[0].Validation) != 1 || len(preview.Sources[0].Profile.Action) != 1 {
 		t.Fatal("预检特征或划分有误")
 	}
+	// 该夹具未声明机型，机位名为 cam，且图像通道在前，允许通用读取但不能误报为可直接导出。
+	if len(preview.Issues) != 0 || !slices.Equal(preview.Sources[0].ExportIssues, []string{"未声明机型", "机位字段须为 observation.images.<机位名>", "缺少有效的 RGB 机位尺寸"}) {
+		t.Fatal("标准目录诊断与通用读取条件未分开")
+	}
 	unsupported := request
 	unsupported.Template = "lingbot"
 	check := call(routes, "POST", base+"preview", consoleToken, consoleOrigin, "", testDatasetJSON(t, unsupported))
@@ -96,7 +100,10 @@ func TestTrainingPlan(t *testing.T) {
 	requireStatus(t, call(routes, "POST", target+"/key", consoleToken, consoleOrigin, "issue", `{"api_key_id":""}`), 409)
 	routes = assembleTestRoutes(t, db, storage)
 	requireStatus(t, call(routes, "GET", stream+"manifest", consoleToken, "", "", ""), 401)
-	requireStatus(t, read("manifest"), 200)
+	manifest := workflowResponse[training.Plan](t, read("manifest"), 200)
+	if !slices.Equal(manifest.Sources[0].ExportIssues, preview.Sources[0].ExportIssues) {
+		t.Fatal("训练机收到的导出诊断与预检不一致")
+	}
 	requireStatus(t, read("set-02/index"), 404)
 	requireStatus(t, read("set-01/unknown"), 404)
 	index := read("set-01/index")

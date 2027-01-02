@@ -63,6 +63,12 @@ func TestCaptureRecovery(t *testing.T) {
 	for _, bad := range []string{consoleToken, otherToken, "", token + "1"} {
 		requireStatus(t, call(routes, "POST", devicePath+item.ID, bad, consoleOrigin, "bad", beginForce), 401)
 	}
+	// 同一反馈话题不能靠改通道名同时充当动作监督。
+	const duplicateTopic = `{"op":"begin","capture_id":"trial-008","task":"抓取","clock":"dds_source","streams":[
+		{"key":"joints","kind":"state","encoding":"cdr","message_type":"sensor_msgs/msg/JointState","topic":"/joint_states","hz":10,"required":true},
+		{"key":"target","kind":"action","encoding":"cdr","message_type":"sensor_msgs/msg/JointState","topic":"/joint_states","hz":10,"required":true}
+	]}`
+	requireStatus(t, send("duplicate-topic", duplicateTopic), 400)
 	requireStatus(t, send("", beginForce), 400)
 	requireStatus(t, send("begin", beginForce), 201)
 	requireStatus(t, send("begin", strings.Replace(beginForce, "夹爪测力", "异参", 1)), 409)
@@ -391,7 +397,7 @@ func verifyConvertedRecording(t *testing.T, routes http.Handler, fixture *delive
 	}
 	requireStatus(t, call(routes, "PUT", root+"/export", consoleToken, consoleOrigin, "", `{"connection_id":"delivery"}`), 200)
 	for _, file := range []string{"meta/info.json", "meta/tasks.parquet", "meta/episodes/chunk-000/file-000.parquet", framePath, "_SUCCESS.json"} {
-		if len(fixture.files[id+"/"+file]) == 0 {
+		if len(fixture.files[id+"/"+page.ResultRevision+"/"+file]) == 0 {
 			t.Fatalf("缺少输出文件 %s", file)
 		}
 	}
@@ -400,7 +406,7 @@ func verifyConvertedRecording(t *testing.T, routes http.Handler, fixture *delive
 	location.Prefix += "reload-" + ext + "/"
 	exported := map[string][]byte{}
 	for key, body := range fixture.files {
-		relative, ok := strings.CutPrefix(key, id+"/")
+		relative, ok := strings.CutPrefix(key, id+"/"+page.ResultRevision+"/")
 		if !ok {
 			continue
 		}
@@ -621,4 +627,43 @@ func TestCaptureFinishAfterSupplement(t *testing.T) {
 	if err != nil || len(frames) != 3 || frames[2].State != 3 {
 		t.Fatal("下载的轨迹没有包含补传分片", err)
 	}
+}
+
+// TestCaptureInterruptedControl 验证清单和分片计数完全相符时仍拒绝控制中断，不产生可下载的半成品。
+func TestCaptureInterruptedControl(t *testing.T) {
+	db := newMemberTestDatabase(t)
+	routes := assembleTestRoutes(t, db, newManagedBucket(newEpisodeStorage(t)))
+	form := `{"name":"中断录制","api_key_id":"client"}`
+	create := call(routes, "POST", capturesPath, consoleToken, consoleOrigin, "create", form)
+	item := workflowResponse[capture.Summary](t, create, 201)
+	send := func(key, body string) *httptest.ResponseRecorder {
+		return call(routes, "POST", devicePath+item.ID, publicToken, "", key, body)
+	}
+	const begin = `{"op":"begin","capture_id":"trial-008","task":"闭合夹爪","clock":"monotonic","streams":[
+		{"key":"state","kind":"state","encoding":"jsonl","fields":[{"name":"opening","unit":"mm","dtype":"float32"}],"hz":10,"required":true},
+		{"key":"target","kind":"action","encoding":"jsonl","fields":[{"name":"opening","unit":"mm","dtype":"float32"}],"hz":10,"required":true}
+	]}`
+	requireStatus(t, send("begin", begin), 201)
+	for key, stamps := range map[string][]int{"state": {0, 1, 2, 3}, "target": {0, 3}} {
+		var rows strings.Builder
+		for _, i := range stamps {
+			fmt.Fprintf(&rows, `{"t_ns":"%d","values":[%d]}`+"\n", i*100000000, 30-i)
+		}
+		payload := rows.String()
+		part := fmt.Sprintf(`{"op":"part","capture_id":"trial-008","key":%q,"seq":0,"start_ns":"0","end_ns":"400000000","samples":%d,"sha256":"%s","jsonl":%q}`, key, len(stamps), digest(payload), payload)
+		requireStatus(t, send(key, part), 200)
+	}
+	const finish = `{"op":"finish","capture_id":"trial-008","duration_ns":"400000000","streams":[
+		{"key":"state","parts":1,"samples":4},{"key":"target","parts":1,"samples":2}
+	],"gaps":[]}`
+	rejected := send("finish", finish)
+	requireStatus(t, rejected, 422)
+	if !strings.Contains(rejected.Body.String(), "INVALID_SAMPLE") {
+		t.Fatal("未返回采样异常")
+	}
+	status := workflowResponse[capture.Reply](t, send("", queryForce), 200)
+	if status.State != "RECEIVING" {
+		t.Fatal("错误封存中断录制")
+	}
+	requireStatus(t, call(routes, "GET", capturesPath+"/"+item.ID+"/download", consoleToken, "", "", ""), 404)
 }

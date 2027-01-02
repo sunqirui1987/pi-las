@@ -15,7 +15,9 @@ export type Recording = {
   managed: boolean;
   format?: string;
   topics?: Topic[];
+  task?: string;
   failure?: string;
+  failure_detail?: string;
   state:
     | "LAUNCHING"
     | "FAILED"
@@ -83,6 +85,7 @@ export function controlReceiver(id: string, action: "stop", key: string) {
 
 /** 明确声明动作话题，封存时按通道标称频率对齐。 */
 export type Topic = {
+  key: string;
   topic: string;
   message_type: string;
   hz: number;
@@ -102,7 +105,13 @@ export function receiverOptions(signal: AbortSignal) {
 
 /** 只提交订阅计划，实际进程状态以采集列表为准。 */
 export function launchReceiver(
-  plan: { name: string; device: string; seconds: number; streams: Topic[] },
+  plan: {
+    task: string;
+    name: string;
+    device: string;
+    seconds: number;
+    streams: Topic[];
+  },
   key: string,
 ) {
   return request<Recording>(root + "/ros2", jsonWrite("POST", key, plan));

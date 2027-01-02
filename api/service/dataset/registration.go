@@ -10,6 +10,7 @@ import (
 
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
+	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/storage"
 )
 
@@ -37,19 +38,21 @@ const leRobotFormat = "LEROBOT_V3"
 type Dataset struct {
 	// Provenance 保留原件的设备名称和采集时刻。
 	Provenance
-	Conversion  *Conversion      `json:"conversion,omitempty"`
-	PreviewKind string           `json:"preview_kind,omitempty"`
-	DurationNS  *int64           `json:"duration_ns,omitempty"`
-	Format      string           `json:"format,omitempty"`
-	RecordingID *string          `json:"-"`
-	IsResult    bool             `json:"is_result,omitempty"`
-	Result      *ResultSnapshot  `json:"-"`
-	Source      Source           `json:"source"`
-	Episodes    *int             `json:"episodes,omitempty"`
-	ID          string           `json:"dataset_id"`
-	Name        string           `json:"name"`
-	DisplayName string           `json:"display_name,omitempty"`
-	Location    storage.Location `json:"location,omitzero"`
+	Conversion      *Conversion      `json:"conversion,omitempty"`
+	PreviewKind     string           `json:"preview_kind,omitempty"`
+	DurationNS      *int64           `json:"duration_ns,omitempty"`
+	Format          string           `json:"format,omitempty"`
+	RecordingID     *string          `json:"-"`
+	IsResult        bool             `json:"is_result,omitempty"`
+	ResultDirectory string           `json:"result_directory,omitempty"`
+	Manifest        entity.CloudFile `json:"-"`
+	Result          *ResultSnapshot  `json:"-"`
+	Source          Source           `json:"source"`
+	Episodes        *int             `json:"episodes,omitempty"`
+	ID              string           `json:"dataset_id"`
+	Name            string           `json:"name"`
+	DisplayName     string           `json:"display_name,omitempty"`
+	Location        storage.Location `json:"location,omitzero"`
 }
 
 // Source 区分登记当前是否指向录制目录。
@@ -129,6 +132,12 @@ func (s *DatasetService) Detail(ctx context.Context, id string) (Dataset, error)
 	item, err := s.repository.Dataset(ctx, identity.WorkspaceID, id)
 	if err != nil {
 		return Dataset{}, err
+	}
+	if item.IsResult {
+		if err := s.writer.CheckResultRoot(ctx, identity.WorkspaceID, resultRoot(item.Manifest)); err != nil {
+			return Dataset{}, err
+		}
+		item.ResultDirectory = item.Manifest.Bucket + "/" + item.Manifest.Prefix + strings.TrimSuffix(item.Manifest.ObjectKey, "manifest.json")
 	}
 	item.describe()
 	return item, nil

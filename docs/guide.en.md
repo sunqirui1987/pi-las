@@ -42,9 +42,9 @@ Choose recordings that show the task. Connect **Input dataset → Object recogni
 
 ### Review and export
 
-Inspect action segments, gaps, and empty outputs against the original video. Edit boundaries or labels and choose Save as new dataset (保存为新数据集). The recording and previous result remain available. You can use the reviewed version as input to another workflow.
+Configure one enabled Kodo result directory before running a full workflow or saving edits. The action timeline operator generates subtask instructions from the video. To correct a segment, select Edit (编辑), adjust its boundaries or instruction in the dialog, then choose Save to cloud (保存到云端). The dataset keeps its URL. Reloading reads the updated annotations from Kodo. Published training versions retain their original annotations.
 
-The administrator configures a separate Kodo output directory, an official Qiniu regional HTTPS S3 endpoint, and read/write access. Choose Export to Qiniu (导出到七牛云) and open the returned directory.
+The administrator configures a separate Kodo output directory, an official Qiniu regional HTTPS S3 endpoint, and read/write access. For standalone files, choose 存储与读取 → 导出 LeRobot 文件 and open the returned directory.
 
 | File                         | What to read                                                                                                               |
 | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
@@ -126,7 +126,7 @@ Run from the repository root with Python 3.10+ and Make. The first download is a
 
 ```sh
 make test_data
-python -m pip install "./frontend/public/sdk/pilas_dataset-0.3.0-py3-none-any.whl[video]"
+python -m pip install "./frontend/public/sdk/pilas_dataset-0.5.0-py3-none-any.whl[video]"
 ```
 
 ```python

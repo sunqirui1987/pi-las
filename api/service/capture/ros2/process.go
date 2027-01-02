@@ -92,6 +92,10 @@ func (p *Process) Run(ctx context.Context, id string, plan []byte, refresh func(
 			return "EMPTY_TOPIC", waitErr
 		case 4:
 			return "MESSAGE_SIZE", waitErr
+		case 5:
+			return "SOURCE_CLOCK", waitErr
+		case 6:
+			return "MESSAGE_GAP", waitErr
 		}
 	}
 	if waitErr != nil {
@@ -110,6 +114,10 @@ func monitor(ctx context.Context, input io.WriteCloser, refresh func(context.Con
 			return nil
 		case <-ticker.C:
 			stop, err := refresh(ctx)
+			// 读片失败或进程已退出会取消在途续租。收尾引发的取消不能覆盖原始退出原因。
+			if ctx.Err() != nil {
+				return nil
+			}
 			if err != nil {
 				return err
 			}

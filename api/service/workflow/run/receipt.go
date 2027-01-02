@@ -15,6 +15,7 @@ import (
 
 // View 向原发起人公开状态及成功后的共享结果编号。
 type View struct {
+	Hidden        bool              `json:"hidden_from_history,omitempty"`
 	Inputs        map[string]string `json:"inputs,omitempty"`
 	Mode          string            `json:"mode"`
 	TargetNodeID  string            `json:"target_node_id,omitempty"`
@@ -90,6 +91,8 @@ func (s *Service) Get(ctx context.Context, workflow, id string) (View, error) {
 		return View{}, err
 	}
 	view := runView(row, steps, plan.Calls)
+	// 直接查询仍保留本人回执，画布和深链据此收起已移除的结果。
+	view.Hidden = row.CenterBatch != nil
 	layout, err := s.runLayout(ctx, row, plan.ResultSnapshot)
 	if err != nil {
 		return View{}, err

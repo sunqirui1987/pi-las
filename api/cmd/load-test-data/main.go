@@ -34,6 +34,7 @@ import (
 func main() {
 	configPath := flag.String("config", "/config/config.yaml", "工作台 YAML 配置路径")
 	samples := flag.String("samples", "/samples", "公开采集数据根目录")
+	bindings := flag.String("bindings", "", "仅供验收使用的新建输入清单路径")
 	flag.Parse()
 	if flag.NArg() != 0 || !term.IsTerminal(int(os.Stdin.Fd())) {
 		fmt.Fprintln(os.Stderr, "请在交互终端执行 pi-las test_data")
@@ -42,7 +43,7 @@ func main() {
 	logger := logging.New(os.Stderr).With("process", "load-test-data", "import_id", domain.ID("imp_"))
 	ctx := logging.WithLogger(context.Background(), logger)
 	logger.InfoContext(ctx, "test_data.started")
-	if err := run(ctx, *configPath, *samples); err != nil {
+	if err := run(ctx, *configPath, *samples, *bindings); err != nil {
 		logger.LogAttrs(ctx, slog.LevelError, "test_data.failed", logging.ErrorAttrs(err)...)
 		var problem *domain.Error
 		if errors.As(err, &problem) {
@@ -74,7 +75,7 @@ func chooseRoot(roots []storage.Location, input *bufio.Reader, out io.Writer) (s
 }
 
 // run 复用工作台配置、只读密钥和账户权限，凭证校验不签发网页会话。
-func run(ctx context.Context, path, samples string) (err error) {
+func run(ctx context.Context, path, samples, bindings string) (err error) {
 	cfg, err := config.Load(path)
 	if err != nil {
 		return logging.Diagnose(err, logging.Failure{Component: "test_data", Operation: "load_configuration", Reason: "invalid_configuration"})
@@ -147,5 +148,5 @@ func run(ctx context.Context, path, samples string) (err error) {
 		database: database,
 		datasets: dataset.NewDatasetService(store.NewDatasetRepository(database), objects, nil, nil),
 	}
-	return catalog.install(ctx, root, os.Stdout)
+	return catalog.install(ctx, root, os.Stdout, bindings)
 }

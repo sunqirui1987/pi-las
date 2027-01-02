@@ -4,6 +4,7 @@ package dataset
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -15,27 +16,32 @@ import (
 
 // TrainingProfile 只返回训练所需的原始特征声明，不推断控制单位。
 type TrainingProfile struct {
-	Robot   string   `json:"robot"`
-	FPS     float64  `json:"fps"`
-	Cameras []string `json:"cameras"`
-	State   []string `json:"state"`
-	Action  []string `json:"action"`
+	StateUnits   []string `json:"state_units,omitempty"`
+	ActionUnits  []string `json:"action_units,omitempty"`
+	CameraShapes [][]int  `json:"camera_shapes"`
+	Robot        string   `json:"robot"`
+	FPS          float64  `json:"fps"`
+	Cameras      []string `json:"cameras"`
+	State        []string `json:"state"`
+	Action       []string `json:"action"`
 }
 
 // TrainingInput 内部保留绑定用于事务复核，仅把摘要、帧数和特征交给接入计划。
 type TrainingInput struct {
-	Labels      string
-	Evidence    []TrainingEvidence
-	Oversize    bool
-	IsResult    bool
-	DisplayName string
-	Binding     InputRevision
-	Samples     []string
-	Profile     TrainingProfile
-	Mixed       bool
-	Revision    string
-	Lengths     []int64
-	Bytes       int64
+	ExportIssues []string
+	Layouts      []string
+	Labels       string
+	Evidence     []TrainingEvidence
+	Oversize     bool
+	IsResult     bool
+	DisplayName  string
+	Binding      InputRevision
+	Samples      []string
+	Profile      TrainingProfile
+	Mixed        bool
+	Revision     string
+	Lengths      []int64
+	Bytes        int64
 }
 
 // trainingRevision 按交付顺序绑定所有来源。SDK 从逐条标注重建同一摘要。
@@ -49,12 +55,12 @@ func (s *DatasetService) TrainingInput(ctx context.Context, id string) (Training
 	if err != nil {
 		return TrainingInput{}, err
 	}
-	return s.trainingIndex(ctx, actor, id, nil)
+	return s.trainingIndex(ctx, actor, id, nil, "")
 }
 
 // trainingIndex 统一解析原始登记和多来源快照，不在预检时遍历下载媒体或轨迹。
-func (s *DatasetService) trainingIndex(ctx context.Context, actor auth.Identity, id string, index *TrainingIndex) (TrainingInput, error) {
-	item, err := s.repository.Dataset(ctx, actor.WorkspaceID, id)
+func (s *DatasetService) trainingIndex(ctx context.Context, actor auth.Identity, id string, index *TrainingIndex, labels string) (TrainingInput, error) {
+	item, err := s.samplesForLabels(ctx, actor.WorkspaceID, id, labels)
 	if err != nil {
 		return TrainingInput{}, err
 	}
@@ -78,6 +84,7 @@ func (s *DatasetService) trainingIndex(ctx context.Context, actor auth.Identity,
 		index.sources = snapshot.Sources
 	}
 	facts := make(map[string]TrainingEvidence)
+	layouts := make(map[string]string)
 	total := 0
 	for i, key := range slices.Sorted(maps.Keys(sources)) {
 		records, err := s.readRecordingSamples(ctx, actor.WorkspaceID, sources[key], "")
@@ -122,10 +129,24 @@ func (s *DatasetService) trainingIndex(ctx context.Context, actor auth.Identity,
 			Action:  action,
 			Cameras: []string{},
 		}
+		profile.StateUnits, profile.ActionUnits = first.TrainingUnits()
 		for _, cam := range first.Episode.Cameras {
 			profile.Cameras = append(profile.Cameras, cam.Key)
+			profile.CameraShapes = append(profile.CameraShapes, first.CameraShape(cam.Key))
 		}
+		for _, issue := range profile.exportIssues() {
+			if !slices.Contains(input.ExportIssues, issue) {
+				input.ExportIssues = append(input.ExportIssues, issue)
+			}
+		}
+		// 只对每个物理来源计算一次布局，结果集中的每条示范继承自己的来源。
+		layout, err := json.Marshal(profile)
+		if err != nil {
+			return TrainingInput{}, err
+		}
+		signature := fmt.Sprintf("%x", sha256.Sum256(layout))
 		for _, sample := range samples {
+			layouts[sample.ID] = signature
 			facts[sample.ID] = trainingEvidence(sample, profile)
 		}
 		if i == 0 {
@@ -144,11 +165,14 @@ func (s *DatasetService) trainingIndex(ctx context.Context, actor auth.Identity,
 	input.Binding = FreezeInput(id, snapshot)
 	input.Revision = trainingRevision(input.Binding)
 	for _, sample := range snapshot.Samples {
+		input.Layouts = append(input.Layouts, layouts[sample.ID])
 		input.Evidence = append(input.Evidence, facts[sample.ID])
 		input.Lengths = append(input.Lengths, sample.Episode.Length)
 		input.Samples = append(input.Samples, sample.ID)
 		if index != nil {
-			index.Episodes = append(index.Episodes, index.rows[sample.ID])
+			row := index.rows[sample.ID]
+			row.ReviewRequired = facts[sample.ID].ReviewRequired
+			index.Episodes = append(index.Episodes, row)
 		}
 	}
 	return input, nil
@@ -158,6 +182,8 @@ func (s *DatasetService) trainingIndex(ctx context.Context, actor auth.Identity,
 func (p TrainingProfile) Matches(other TrainingProfile) bool {
 	return p.Robot == other.Robot && p.FPS == other.FPS &&
 		slices.Equal(p.Cameras, other.Cameras) &&
+		slices.EqualFunc(p.CameraShapes, other.CameraShapes, slices.Equal[[]int]) &&
+		slices.Equal(p.StateUnits, other.StateUnits) && slices.Equal(p.ActionUnits, other.ActionUnits) &&
 		slices.Equal(p.State, other.State) &&
 		slices.Equal(p.Action, other.Action)
 }

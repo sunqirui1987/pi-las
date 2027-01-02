@@ -40,6 +40,12 @@ func (w *ResultWriter) Targets(ctx context.Context, workspace string) ([]storage
 	return w.grants.ResultLocations(ctx, workspace)
 }
 
+// CheckResultRoot 在预检和登记时仅校验连接、端点与授权，不发出网络请求。
+func (w *ResultWriter) CheckResultRoot(ctx context.Context, workspace string, root storage.Location) error {
+	_, _, err := w.authorize(ctx, workspace, root, "datasets/manifest.json")
+	return err
+}
+
 // WriteResult 每次写入前对比现有内容。连接中断时由下一次导出核实远端，不在错误分支盲目补写。
 func (w *ResultWriter) WriteResult(ctx context.Context, workspace string, root storage.Location, relative string, body []byte) (bool, error) {
 	grant, endpoint, err := w.authorize(ctx, workspace, root, relative)
@@ -103,7 +109,7 @@ func (w *ResultWriter) verify(ctx context.Context, grant Connection, endpoint s3
 
 // writeFailure 只保留可供排查的安全分类，禁止输出签名请求和响应正文。
 func writeFailure(grant Connection, reason string, status int) error {
-	return logging.Diagnose(domain.Problem("STORAGE_UNAVAILABLE", "connection_id", "七牛结果写入或校验失败，可重新导出继续核验"), storageFailure(grant, "write_result", "s3", reason, status))
+	return logging.Diagnose(domain.Problem("STORAGE_UNAVAILABLE", "connection_id", "七牛结果写入或校验失败，请重试以继续核验"), storageFailure(grant, "write_result", "s3", reason, status))
 }
 
 // authorize 每次读写均检查完整根，录制上下文只允许访问本次采集专属前缀。

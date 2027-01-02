@@ -1,4 +1,4 @@
-# PI-LAS Dataset SDK 0.3.0
+# PI-LAS Dataset SDK 0.5.0
 
 Python 3.10 及以上。直接访问工作台或本地 LeRobot V3 目录，无需第三方数据平台。训练由自己的机器运行。首次使用建议从工作台「发布训练 → 发布记录 → 调用数据集」复制包含真实发布编号的 Python 代码。「调用示例」可试读首条数据，「接入训练器」提供对应模型的 DataLoader 和字段映射。
 
@@ -9,7 +9,7 @@ Python 3.10 及以上。直接访问工作台或本地 LeRobot V3 目录，无�
 ```bash
 export PILAS_BASE_URL="http://127.0.0.1:3000"
 export PILAS_PLAN="train_替换成你的发布编号"
-python -m pip install "pilas-dataset[video] @ ${PILAS_BASE_URL}/sdk/pilas_dataset-0.3.0-py3-none-any.whl"
+python -m pip install "pilas-dataset[video] @ ${PILAS_BASE_URL}/sdk/pilas_dataset-0.5.0-py3-none-any.whl"
 python -m pilas_dataset --url "$PILAS_BASE_URL" --plan "$PILAS_PLAN" --cache-gib 4
 ```
 
@@ -65,6 +65,44 @@ elif plan.manifest["template"] == "lingbot":
 | `tail="pad"`、`valid`                  | 尾部补零时使用有效步掩码过滤损失。默认 drop 丢弃短窗口                             |
 | `collate_samples`                      | 可选 PyTorch 批处理函数，要求机位和各张量尺寸一致                                  |
 
+## 使用子任务和算子结果
+
+对同一个发布编号，默认使用总任务。打开子任务后，`sample.task` 和 `sample.subtask` 分别是原指令和当前步骤，`sample.instruction` 是传给分词器的组合文本。没有步骤时只用总任务。局部区间按秒计，包含起点、排除终点。普通动作说明不会自动变成指令。
+
+```python
+options = dict(group=1, horizon=16, use_subtasks=True, tail="pad")
+counts = plan.window_counts(**options)
+if not counts["available"]:
+    raise ValueError("没有可用窗口，请检查分组和动作步数")
+sample = next(plan.windows(**options))
+instruction = sample.instruction
+targets = sample.actions[sample.valid]
+```
+
+用 `valid` 屏蔽补齐步的损失。训练器不支持掩码时用 `tail="drop"`，以 `counts["dropped"]` 查看因尾部不足丢弃的窗口数。本地 `Dataset.windows` 也支持 `use_subtasks`，读取单组目录时省略 `group`。命令行加 `--use-subtasks --group 1 --tail pad` 可只核对窗口数量。
+
+```python
+for episode in plan.episodes("train", group=1):
+    if episode.review_required:
+        continue
+    objects = list(episode.interactions(0, include_supplements=True))
+    reports = episode.operator_outputs("las_embodied_precheck", include_supplements=True)
+```
+
+这里显式跳过待复核示范，默认加载器保留所有入选数据。`episode.timeline_source` 标明生效时间线的来源，`operator_outputs` 默认只查当前来源。查看[六个算子的训练用途和导出边界](../../docs/training.md#算子如何参与训练)。
+
+## 从发布版本导出 LeRobot V3
+
+```bash
+python -m pilas_dataset --url "$PILAS_BASE_URL" --plan "$PILAS_PLAN" --export-lerobot pilas-data
+```
+
+也可以调用 `plan.export_lerobot("pilas-data")`。选择新目录，预留视频重编码和数值统计所需的磁盘。SDK 只写发布清单入选的示范，读回首尾帧通过后才移动到目标目录。[目录和分组规则](../../docs/training.md#按发布版本导出)
+
+- 每个目录保留原始机位和轴序，重建逐帧任务索引和视频时间。状态、动作的 `mean`、`std`、`min`、`max`、`q01`、`q99` 仅使用该组训练帧。训练器的专用统计按各自配置生成。
+- 多组发布用 `plan.windows(group=1)` 或 `plan.episodes("validation", group=1)` 读取指定组。逐条读取可省略组号。组号见版本详情。
+- 新采集的含动作录制可从 `frame.source_times_ns` 核对各通道相对时间。没有原始时间列时返回 `None`。标准导出不写入原始时间列。工作流标注、动作段和去重时的补充标注保存在示范索引，使用 `episode.annotations`、`episode.segments` 和 `episode.label["supplements"]` 读取。存在有效子任务时额外写入逐帧 `language_persistent`，总任务和真实控制目标不变。
+
 ## 3. 获取与版本对应的示例
 
 ```bash
@@ -77,7 +115,7 @@ python check_data.py
 
 - 通用 Python 可另装与训练机匹配的 PyTorch，执行 `python pytorch.py`，使用真实批次做一次线性层更新。示例中的 Demonstrations 按训练进程和 DataLoader 工作进程分配示范。同步训练须自行对齐步数。
 - π0.7 执行 `python pi07.py`，用 `map(pi07_input, plan.windows())` 获取图像、指令、状态、动作和有效步掩码。输出为 PI-LAS 的中间字段。需要自行接入训练器的图像变换、语言分词、动作归一化与损失，未验证官方微调。
-- 灵波执行 `python lingbot.py`，用 `map(lingbot_input, plan.windows())` 读取 SO-101 前置和腕部相机、五轴机械臂和一轴夹爪。请核实绝对位置、单位和[训练器映射](https://github.com/Robbyant/lingbot-vla/blob/main/lingbotvla/data/vla_data/README.md)。如需本地数据目录才运行 `python lingbot.py --convert`。转换用 pandas 和支持 libx264 的 PyAV，要求单条示范内单指令，会重编码全部数据并占用相应磁盘。输出训练根、可选验证根与机器人配置。未运行完整 VLA 训练。
+- 灵波执行 `python lingbot.py`，用 `map(lingbot_input, plan.windows())` 读取 SO-101 前置和腕部相机、五轴机械臂和一轴夹爪。请核实绝对位置、单位和[训练器映射](https://github.com/Robbyant/lingbot-vla/blob/main/lingbotvla/data/vla_data/README.md)。如需本地数据目录才运行 `python lingbot.py --convert`。转换用 pandas 和支持 libx264 的 PyAV，会重编码全部数据并占用相应磁盘。输出训练根、可选验证根与机器人配置。未运行完整 VLA 训练。
 
 ## 本地 LeRobot V3
 
@@ -99,4 +137,4 @@ with Dataset.open_lerobot("recording") as data:
 
 ## 维护
 
-在仓库根运行 `make training-sdk` 构建 wheel。安装 wheel、pytest、torch、pandas 和视频依赖后运行 `make test-training-sdk`。需要本地 PILAS_TEST_DATABASE_URL 和 test_data 的 SO-101 实录，使用独立 PostgreSQL schema、模拟对象存储和真实 HTTP 路由。10 TiB 测试使用模拟清单。
+在仓库根运行 `make training-sdk` 构建 wheel。安装 wheel、pytest、torch、pandas 和视频依赖后运行 `make test-training-sdk`。需要本地 PILAS_TEST_DATABASE_URL 和 test_data 的 SO-101 实录，使用独立 PostgreSQL schema、模拟对象存储和真实 HTTP 路由。10 TiB 测试使用模拟清单。另可设置 `PILAS_TEST_LEROBOT_PYTHON` 指向安装了 lerobot[dataset] 0.7.1 的解释器，离线读取实际导出。已有本地 Jazzy 镜像时，执行 `go test -tags sdkcheck -count=1 ./api/router -run ^TestROSTrainingSDK$` 验证禁网容器中的合成发布与接收。

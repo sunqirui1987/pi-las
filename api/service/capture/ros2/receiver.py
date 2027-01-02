@@ -20,20 +20,44 @@ def emit(capture_id, **event):
 
 
 class Channel:
-    """每路独立编号，按接收单调时钟切片，保留消息头及完整 CDR。"""
+    """每路独立编号，按计划指定的共同时间轴切片，保留消息头及完整 CDR。"""
 
-    def __init__(self, capture_id, key, start):
+    def __init__(self, capture_id, key, start, source_start):
         """记录本路累计样本数与尚未封片的接收区间。"""
         self.capture_id = capture_id
         self.key = key
         self.start = start
+        self.source_start = source_start
+        self.publication_seq = None
         self.rows = []
         self.size = self.seq = self.count = 0
         self.first = self.last = 0
 
-    def receive(self, data):
+    def elapsed_ns(self):
+        """按与本通道时间戳相同的时钟计算经过的纳秒，避免系统校时引入跨时钟误差。"""
+        if self.source_start is not None:
+            return time.time_ns() - self.source_start
+        return time.monotonic_ns() - self.start
+
+    def receive(self, data, info):
         """原始订阅回调不调用 HTTP，单个样本不能超过单片限制。"""
-        t = max(self.last + 1, time.monotonic_ns() - self.start)
+        elapsed = self.elapsed_ns()
+        if self.source_start is None:
+            t = max(self.last + 1, elapsed)
+        else:
+            # 含动作的录制使用同一 DDS 发布时钟，禁止用回调排队时间替代。
+            t = info["source_timestamp"] - self.source_start
+            if t < 0 or t > elapsed or (self.count and t <= self.last):
+                raise SystemExit(5)
+            # 支持发布序号的中间件可识别单帧漏收。首个序号取决于订阅开始时间。
+            seq = info.get("publication_sequence_number")
+            if (
+                seq is not None
+                and self.publication_seq is not None
+                and seq != self.publication_seq + 1
+            ):
+                raise SystemExit(6)
+            self.publication_seq = seq
         row = (
             json.dumps({"t_ns": str(t), "cdr_base64": base64.b64encode(data).decode()})
             + "\n"
@@ -81,7 +105,7 @@ def collect(node, channels, start, seconds):
             break
         rclpy.spin_once(node, timeout_sec=0.1)
         for channel in channels:
-            age = time.monotonic_ns() - start - channel.first
+            age = channel.elapsed_ns() - channel.first
             if channel.rows and age >= 1_000_000_000:
                 channel.flush()
 
@@ -91,8 +115,11 @@ def record(node, plan):
     seconds = plan.pop("seconds")
     capture_id = plan.pop("capture_id")
     channels = []
+    start = time.monotonic_ns()
+    source_start = time.time_ns() if plan["clock"] == "dds_source" else None
+    recorded_at = datetime.now(timezone.utc).isoformat()
     for stream in plan["streams"]:
-        channel = Channel(capture_id, stream["key"], 0)
+        channel = Channel(capture_id, stream["key"], start, source_start)
         channels.append(channel)
         node.create_subscription(
             get_message(stream["message_type"]),
@@ -101,20 +128,23 @@ def record(node, plan):
             qos_profile_sensor_data,
             raw=True,
         )
-    start = time.monotonic_ns()
-    for channel in channels:
-        channel.start = start
-    emit(capture_id, recorded_at=datetime.now(timezone.utc).isoformat(), **plan)
+    emit(capture_id, recorded_at=recorded_at, **plan)
     collect(node, channels, start, seconds)
     for channel in channels:
         channel.flush()
     if not all(channel.count for channel in channels):
         raise SystemExit(3)
+    # 订阅超时只看单调时钟，分片边界与清单时长必须共用同一个时间原点。
+    duration = channels[0].elapsed_ns()
+    if source_start is not None and any(
+        channel.last >= duration for channel in channels
+    ):
+        raise SystemExit(5)
     emit(
         capture_id,
         op="finish",
-        duration_ns=str(time.monotonic_ns() - start),
-        streams=[dict(key=c.key, parts=c.seq, samples=c.count) for c in channels],
+        duration_ns=str(duration),
+        streams=[{"key": c.key, "parts": c.seq, "samples": c.count} for c in channels],
         gaps=[],
     )
 

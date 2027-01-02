@@ -20,11 +20,13 @@ func TestReceiverRecovery(t *testing.T) {
 	db := newMemberTestDatabase(t).WithContext(ctx)
 	routes := assembleTestRoutes(t, db, newEpisodeStorage(t))
 	const path = capturesPath + "/ros2"
-	const body = `{"name":"关节","device":"arm","seconds":60,"streams":[{"topic":"/joint_states","message_type":"sensor_msgs/msg/JointState","hz":20,"action":true}]}`
+	const body = `{"name":"关节","task":"闭合夹爪","device":"arm","seconds":60,"streams":[{"key":"target","topic":"/joint_states","message_type":"sensor_msgs/msg/JointState","hz":20,"action":true}]}`
 	requireStatus(t, call(routes, "GET", path, consoleToken, "", "", ""), 200)
 	requireStatus(t, call(routes, "POST", path, publicToken, consoleOrigin, "launch", body), 401)
 	requireStatus(t, call(routes, "POST", path, consoleToken, "https://other.test", "launch", body), 403)
 	for _, invalid := range []string{
+		strings.Replace(body, "闭合夹爪", " ", 1),
+		strings.Replace(body, "target", "bad key", 1),
 		strings.Replace(body, "JointState", "Image", 1),
 		strings.Replace(body, "sensor_msgs", "private_package", 1),
 		strings.Replace(body, "/joint_states", "/invalid topic", 1),
@@ -40,7 +42,7 @@ func TestReceiverRecovery(t *testing.T) {
 	if json.Unmarshal(launch.Body.Bytes(), &item) != nil || !item.Managed || item.State != "STARTING" {
 		t.Fatal("订阅请求未保存为待启动计划")
 	}
-	if len(item.Topics) != 1 || !item.Topics[0].Action || item.Topics[0].Topic != "/joint_states" || item.Topics[0].MessageType != "sensor_msgs/msg/JointState" {
+	if item.Name != "关节" || item.Task != "闭合夹爪" || len(item.Topics) != 1 || item.Topics[0].Key != "target" || !item.Topics[0].Action || item.Topics[0].Topic != "/joint_states" || item.Topics[0].MessageType != "sensor_msgs/msg/JointState" {
 		t.Fatal("成员无法核对实际订阅的话题和消息类型")
 	}
 	replay := call(routes, "POST", path, consoleToken, consoleOrigin, "launch", body)

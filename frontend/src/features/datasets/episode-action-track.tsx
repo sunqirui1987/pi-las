@@ -1,11 +1,19 @@
 /** 以颜色和名称展示连续动作，使用时间轴相同的相对时间进行定位。 */
 import type { ActionSegment } from "../../adapters/datasets/datasets";
+import { useState, type PointerEvent } from "react";
+import type { TimelineEditor } from "./use-timeline-editor";
 import { clock } from "./episode-time";
 
 /** 动作轨道消费已由索引校验的区间和当前播放位置。 */
 type ActionTrackProps = {
   segments: ActionSegment[];
   duration: number;
+  fps: number;
+  editor?: TimelineEditor;
+  /** 暂停回放以便逐帧定位。 */
+  onPause?: () => void;
+  /** 限定试播范围。 */
+  onTrial?: (start: number, end: number) => void;
   time: number;
   /** 定位到指定的相对秒数。 */
   onSeek: (seconds: number) => void;
@@ -34,12 +42,16 @@ function actionRange(segment: ActionSegment) {
 export function EpisodeActionTrack({
   segments,
   duration,
+  fps,
+  editor,
+  onPause,
+  onTrial,
   time,
   onSeek,
 }: ActionTrackProps) {
-  const current = segments.find(
-    ({ start, end }) => time >= start && time < end,
-  );
+  const current = editor
+    ? segments[editor.index]
+    : segments.find(({ start, end }) => time >= start && time < end);
   const labels = new Map<string, ActionLabel>();
   let custom = 0;
   const entries = segments.map((segment) => {
@@ -59,10 +71,156 @@ export function EpisodeActionTrack({
     return { segment, action, range: actionRange(segment) };
   });
   const active = entries.find(({ segment }) => segment === current);
+  const [drag, setDrag] = useState<{
+    side: "start" | "end" | "new";
+    from: number;
+    to: number;
+  }>();
+  const frame = Math.min(duration, Math.floor(time * fps + 1e-6) / fps);
+  const available =
+    frame < duration &&
+    segments.length < 128 &&
+    !segments.some((s) => s.start <= frame && frame < s.end);
+  /** 按帧定位，拖动时不允许越过当前空档或相邻片段。 */
+  function point(event: PointerEvent<HTMLDivElement>) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return Math.max(
+      0,
+      Math.min(
+        duration,
+        Math.round(
+          ((event.clientX - rect.left) / rect.width) * duration * fps,
+        ) / fps,
+      ),
+    );
+  }
+  /** 空白处短按只定位，拖出有效范围才创建区间。 */
+  function startDrag(event: PointerEvent<HTMLDivElement>) {
+    if (
+      !editor ||
+      event.button !== 0 ||
+      !(event.target instanceof HTMLElement)
+    ) {
+      return;
+    }
+    const side = event.target.dataset.edge;
+    if (
+      side !== "start" &&
+      side !== "end" &&
+      (event.target !== event.currentTarget ||
+        editor.error ||
+        segments.length >= 128)
+    ) {
+      return;
+    }
+    event.preventDefault();
+    onPause?.();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const from = point(event);
+    setDrag({
+      side: side === "start" || side === "end" ? side : "new",
+      from,
+      to: from,
+    });
+  }
+  /** 拖动只显示预选框，释放时合并为一次撤销记录。 */
+  function moveDrag(event: PointerEvent<HTMLDivElement>, done: boolean) {
+    if (!drag || !editor) {
+      return;
+    }
+    let min = 0;
+    let max = duration;
+    if (drag.side === "new") {
+      for (const s of segments) {
+        if (s.end <= drag.from) {
+          min = s.end;
+        }
+        if (s.start >= drag.from) {
+          max = s.start;
+          break;
+        }
+      }
+    } else if (current) {
+      min =
+        drag.side === "start"
+          ? (segments[editor.index - 1]?.end ?? 0)
+          : Math.min(current.end, current.start + 1 / fps);
+      max =
+        drag.side === "end"
+          ? (segments[editor.index + 1]?.start ?? duration)
+          : Math.max(current.start, current.end - 1 / fps);
+    }
+    const to = Math.min(max, Math.max(min, point(event)));
+    onSeek(to);
+    if (!done) {
+      setDrag({ ...drag, to });
+      return;
+    }
+    setDrag(undefined);
+    if (drag.side !== "new") {
+      editor.bound(drag.side, String(to));
+      return;
+    }
+    if (drag.from === to) {
+      editor.select(-1);
+      return;
+    }
+    editor.create(Math.min(drag.from, to), Math.max(drag.from, to));
+  }
+  /** 编辑中锁定选段，校验失败时保留输入。 */
+  function choose(index: number) {
+    if (editor?.error) {
+      return;
+    }
+    editor?.select(index);
+    onSeek(segments[index].start);
+  }
+  let left = drag?.from ?? 0;
+  let right = drag?.to ?? 0;
+  if (current && drag?.side === "start") {
+    left = current.end;
+  }
+  if (current && drag?.side === "end") {
+    left = current.start;
+  }
   return (
     <div className="dataset-action-row">
-      <div className="dataset-action-track" role="group" aria-label="动作分段">
-        {entries.map(({ segment, action, range }) => (
+      <div
+        className="dataset-action-track"
+        data-editing={!!editor}
+        role="group"
+        aria-label="动作分段"
+        onPointerDown={startDrag}
+        onPointerMove={(e) => moveDrag(e, false)}
+        onPointerUp={(e) => moveDrag(e, true)}
+        onPointerCancel={() => setDrag(undefined)}
+      >
+        {!entries.length && (
+          <span className="track-empty">
+            {editor ? "拖动空白区域新建片段" : "暂无动作片段 · 使用总任务"}
+          </span>
+        )}
+        {drag && (
+          <span
+            className="track-range"
+            style={{
+              left: (100 * Math.min(left, right)) / duration + "%",
+              width: (100 * Math.abs(left - right)) / duration + "%",
+            }}
+          />
+        )}
+        {editor &&
+          current &&
+          (["start", "end"] as const).map((side) => (
+            <span
+              aria-hidden
+              key={side}
+              data-edge={side}
+              title={side === "start" ? "拖动开始时间" : "拖动结束时间"}
+              style={{ left: (100 * current[side]) / duration + "%" }}
+            />
+          ))}
+        {entries.map(({ segment, action, range }, index) => (
           <button
             key={segment.start}
             type="button"
@@ -73,7 +231,7 @@ export function EpisodeActionTrack({
             aria-current={active?.segment === segment ? "true" : undefined}
             title={range + " · " + action.label + " · " + segment.description}
             data-action-color={action.color}
-            onClick={() => onSeek(segment.start)}
+            onClick={() => choose(index)}
             style={{
               left: (100 * segment.start) / duration + "%",
               width: (100 * (segment.end - segment.start)) / duration + "%",
@@ -88,62 +246,167 @@ export function EpisodeActionTrack({
           </button>
         ))}
       </div>
-      <ul className="dataset-action-legend" aria-label="动作图例">
-        {Array.from(labels.values(), ({ number, label, color }) => (
-          <li key={number}>
-            <span
-              className="dataset-action-swatch"
-              data-action-color={color}
-              aria-hidden
-            >
-              {number}
-            </span>
-            {label}
-          </li>
-        ))}
-      </ul>
-      <div className="dataset-action-caption">
-        {active ? (
-          <>
-            <div>
-              <strong>{active.action.label}</strong>{" "}
-              <span className="dataset-action-time">{active.range}</span>
-            </div>
-            <p>{active.segment.description}</p>
-          </>
-        ) : (
-          <p className="muted">当前位置没有动作标注。</p>
-        )}
-      </div>
-      <details className="dataset-action-list">
-        <summary>查看全部 {entries.length} 段动作</summary>
-        <ol>
-          {entries.map(({ segment, action, range }) => (
-            <li key={segment.start}>
+      {editor ? (
+        <div className="timeline-fields">
+          <div className="review-row">
+            {active ? (
+              <strong>
+                {active.action.label} · {active.range}
+              </strong>
+            ) : (
+              <span className="muted">选择片段，或在空白处拖出新区间</span>
+            )}
+            {current && onTrial && (
               <button
                 type="button"
-                aria-current={active?.segment === segment ? "true" : undefined}
-                onClick={() => onSeek(segment.start)}
+                onClick={() => onTrial(current.start, current.end)}
               >
-                <span
-                  className="dataset-action-swatch"
-                  data-action-color={action.color}
-                  aria-hidden
-                >
-                  {action.number}
-                </span>
-                <span>
-                  <strong>{action.label}</strong>{" "}
-                  <span className="dataset-action-time">{range}</span>
-                  <span className="dataset-action-description">
-                    {segment.description}
-                  </span>
-                </span>
+                试播片段
               </button>
-            </li>
-          ))}
-        </ol>
-      </details>
+            )}
+            {available && (
+              <button
+                type="button"
+                disabled={!!editor.error}
+                onClick={() => {
+                  onPause?.();
+                  editor.create(frame);
+                }}
+              >
+                从当前帧新建
+              </button>
+            )}
+            {current && (
+              <button type="button" className="danger" onClick={editor.remove}>
+                删除片段
+              </button>
+            )}
+          </div>
+          {current && (
+            <>
+              <label key={editor.index}>
+                子任务指令
+                <input
+                  autoFocus
+                  placeholder="例如，夹住蓝色方块"
+                  value={current.subtask ?? ""}
+                  onChange={(e) =>
+                    editor.patch({ subtask: e.currentTarget.value })
+                  }
+                />
+              </label>
+              <div className="timeline-bounds">
+                {(["start", "end"] as const).map((side) => (
+                  <div key={side}>
+                    <label>
+                      {side === "start" ? "开始（秒）" : "结束（秒）"}
+                      <input
+                        type="number"
+                        step="any"
+                        value={editor[side]}
+                        onChange={(e) =>
+                          editor.bound(side, e.currentTarget.value)
+                        }
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      aria-label={
+                        side === "start" ? "设当前帧为开始" : "设当前帧为结束"
+                      }
+                      onClick={() => editor.bound(side, String(frame))}
+                    >
+                      取当前帧
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <details>
+                <summary>动作名称与说明</summary>
+                <label>
+                  动作名称
+                  <input
+                    value={current.skill}
+                    onChange={(e) =>
+                      editor.patch({ skill: e.currentTarget.value })
+                    }
+                  />
+                </label>
+                <label>
+                  动作说明
+                  <input
+                    value={current.description ?? ""}
+                    onChange={(e) =>
+                      editor.patch({ description: e.currentTarget.value })
+                    }
+                  />
+                </label>
+              </details>
+            </>
+          )}
+          {editor.error && <span role="alert">{editor.error}</span>}
+        </div>
+      ) : (
+        entries.length > 0 && (
+          <div className="dataset-action-caption">
+            {active ? (
+              <>
+                <div>
+                  <strong>{active.action.label}</strong>
+                  <span className="dataset-action-time">{active.range}</span>
+                </div>
+                <p>
+                  {active.segment.subtask?.trim() ? (
+                    <>子任务指令 · {active.segment.subtask}</>
+                  ) : (
+                    "这段只有动作标注，训练时使用总任务。"
+                  )}
+                </p>
+                {active.segment.description && (
+                  <p>{active.segment.description}</p>
+                )}
+              </>
+            ) : (
+              <p className="muted">此处无片段 · 使用总任务</p>
+            )}
+          </div>
+        )
+      )}
+      {entries.length > 0 && (
+        <details className="dataset-action-list">
+          <summary>查看全部 {entries.length} 段动作</summary>
+          <ol>
+            {entries.map(({ segment, action, range }, index) => (
+              <li key={segment.start}>
+                <button
+                  type="button"
+                  aria-current={
+                    active?.segment === segment ? "true" : undefined
+                  }
+                  onClick={() => choose(index)}
+                >
+                  <span
+                    className="dataset-action-swatch"
+                    data-action-color={action.color}
+                    aria-hidden
+                  >
+                    {action.number}
+                  </span>
+                  <span>
+                    <strong>{action.label}</strong>{" "}
+                    <span className="dataset-action-time">{range}</span>
+                    <span className="dataset-action-description">
+                      {segment.subtask?.trim()
+                        ? "子任务 · " + segment.subtask
+                        : segment.description}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
     </div>
   );
 }

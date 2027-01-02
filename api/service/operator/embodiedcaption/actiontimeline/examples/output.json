@@ -5,12 +5,14 @@
       "start": 2,
       "end": 6,
       "skill": "Move",
+      "subtask": "移动浅色圆柱垃圾桶",
       "description": "画面右侧夹爪带动浅色圆柱垃圾桶在桌面移动。"
     },
     {
       "start": 16,
       "end": 18,
       "skill": "Pick",
+      "subtask": "夹起绿色塑料瓶",
       "description": "画面左侧夹爪夹住绿色塑料瓶并将其抬离桌面。"
     }
   ]

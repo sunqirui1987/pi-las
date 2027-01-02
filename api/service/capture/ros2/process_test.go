@@ -29,10 +29,16 @@ case "$mode" in
     size)
         exit 4
         ;;
+    clock)
+        exit 5
+        ;;
+    gap)
+        exit 6
+        ;;
     fail)
         exit 1
         ;;
-    reject)
+    reject|drain)
         echo invalid
         ;;
     wait)
@@ -51,14 +57,24 @@ esac
 		cause  error
 	}{
 		{"size", "MESSAGE_SIZE", nil},
+		{"clock", "SOURCE_CLOCK", nil},
+		{"gap", "MESSAGE_GAP", nil},
 		{"fail", "RUNTIME", nil},
 		{"reject", "REJECTED", invalid},
+		{"drain", "REJECTED", invalid},
 		{"wait", "INTERRUPTED", lost},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 			defer cancel()
-			refresh := func(context.Context) (bool, error) {
+			refreshing := make(chan struct{})
+			refresh := func(ctx context.Context) (bool, error) {
+				// 让分片错误和续租重叠，模拟数据库在子进程退出时返回取消。
+				if tc.mode == "drain" {
+					close(refreshing)
+					<-ctx.Done()
+					return false, ctx.Err()
+				}
 				// 仅阻塞用例模拟续租失败，其他用例即使跨过首个续租周期也应按进程结果结算。
 				if tc.mode == "wait" {
 					return false, lost
@@ -66,6 +82,13 @@ esac
 				return false, nil
 			}
 			accept := func(_ context.Context, data []byte) error {
+				if tc.mode == "drain" {
+					select {
+					case <-refreshing:
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				}
 				if string(data) != "invalid" {
 					t.Fatal("子进程输出与事件不符")
 				}

@@ -18,8 +18,13 @@ import (
 // TestTrainingSDK 只运行服务端内嵌的受控例程，用临时目录隔离生成的训练文件。
 func TestTrainingSDK(t *testing.T) {
 	bodies := make(map[string][]byte)
-	for prefix, folder := range map[string]string{"episodes": "so101-d1v2-cube-pick-place-full", "second": "so101-d3v1-pen-cup-full"} {
-		dir := filepath.Join("../../test_data/episodes", folder)
+	var originals []string
+	for _, src := range []struct{ prefix, folder string }{
+		{"episodes", "so101-d1v2-cube-pick-place-full"},
+		{"second", "so101-d3v1-pen-cup-full"},
+	} {
+		dir := filepath.Join("../../test_data/episodes", src.folder)
+		originals = append(originals, dir)
 		err := fs.WalkDir(os.DirFS(dir), ".", func(name string, entry fs.DirEntry, err error) error {
 			if err != nil || entry.IsDir() {
 				return err
@@ -28,7 +33,7 @@ func TestTrainingSDK(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			bodies["raw/"+prefix+"/"+name] = data
+			bodies["raw/"+src.prefix+"/"+name] = data
 			return nil
 		})
 		if err != nil {
@@ -79,7 +84,26 @@ func TestTrainingSDK(t *testing.T) {
 		}
 		if template == "lingbot" {
 			run("lingbot.py", "--convert")
+			checkPublication(t, filepath.Join(dir, "lingbot-data"), originals...)
 		}
 		dir = filepath.Dir(dir)
+	}
+}
+
+// checkPublication 对同一发布产物分别运行 SDK 校验和显式指定的离线官方加载器。
+func checkPublication(t *testing.T, root string, originals ...string) {
+	t.Helper()
+	args := []string{"testdata/verify_publication.py", root}
+	check := exec.CommandContext(t.Context(), "python", append(args, originals...)...)
+	if out, err := check.CombinedOutput(); err != nil {
+		t.Fatalf("交付核验失败 %v %s", err, out)
+	}
+	if python := os.Getenv("PILAS_TEST_LEROBOT_PYTHON"); python != "" {
+		cmd := exec.CommandContext(t.Context(), python, append(args, "--official")...)
+		cmd.Env = append(os.Environ(), "HF_HUB_OFFLINE=1", "HF_HOME="+t.TempDir())
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("官方读取失败 %v %s", err, out)
+		}
+		t.Log("官方 LeRobot 已读取发布数据首尾帧")
 	}
 }

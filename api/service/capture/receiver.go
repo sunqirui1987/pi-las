@@ -7,10 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/sunqirui1987/pi-las/api/auth"
+	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/logging"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/capture/ros2"
@@ -109,7 +111,8 @@ func (r *Receiver) run(ctx context.Context, row entity.Capture) {
 	}
 	settle, cancel := context.WithTimeout(context.WithoutCancel(ctx), 4*time.Second)
 	defer cancel()
-	changed, failErr := r.store.FailReceiver(settle, row, reason)
+	failure := receiverFailure(reason, err)
+	changed, failErr := r.store.FailReceiver(settle, row, failure)
 	if failErr != nil {
 		logger.LogAttrs(settle, slog.LevelError, "receiver.settlement_failed", logging.ErrorAttrs(failErr)...)
 		return
@@ -118,7 +121,30 @@ func (r *Receiver) run(ctx context.Context, row entity.Capture) {
 		logger.WarnContext(settle, "receiver.exited", "reason", reason, "updated", changed)
 		return
 	}
-	logger.With("reason", reason, "updated", changed).LogAttrs(settle, slog.LevelWarn, "receiver.exited", logging.ErrorAttrs(err)...)
+	code, _, _ := strings.Cut(failure, "|")
+	logger.With("reason", code, "updated", changed).LogAttrs(settle, slog.LevelWarn, "receiver.exited", logging.ErrorAttrs(err)...)
+}
+
+// receiverFailure 仅保留可向成员公开的业务诊断，禁止透传子进程、存储或网络错误原文。
+func receiverFailure(reason string, err error) string {
+	if reason != "REJECTED" {
+		return reason
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "SEAL_TIMEOUT"
+	}
+	var problem *domain.Error
+	if !errors.As(err, &problem) {
+		return reason
+	}
+	switch problem.Code {
+	case "INVALID_SAMPLE", "DATASET_LIMIT":
+		return problem.Code + "|" + problem.Message
+	case "STORAGE_UNAVAILABLE", "NO_ALLOWED_ROUTE", "PARTS_MISSING":
+		return problem.Code
+	default:
+		return reason
+	}
 }
 
 // receive 有限时运行。每次提交均复核设备身份与持久化状态，停止后允许排空已经接收的数据。

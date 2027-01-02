@@ -157,6 +157,12 @@ func (s *TrainingService) readSource(ctx context.Context, plan Plan, alias, part
 
 // attachLabels 只补充相同修订的其他版本标注，动作轨道按来源保留，不产生第二份监督样本。
 func (s *TrainingService) attachLabels(ctx context.Context, plan Plan, src Source, index *dataset.TrainingIndex) error {
+	for i := range index.Episodes {
+		row := &index.Episodes[i]
+		if len(row.Sample.Episode.ActionSegments) > 0 {
+			row.TimelineSource = src.Alias
+		}
+	}
 	related := make(map[string]bool)
 	for _, group := range plan.Overlaps {
 		if len(group.Aliases) > 0 && group.Aliases[0] == src.Alias {
@@ -189,8 +195,10 @@ func (s *TrainingService) attachLabels(ctx context.Context, plan Plan, src Sourc
 			if entry.Sample.Revision != row.Sample.Revision {
 				return domain.Problem("INPUT_REVISION_CHANGED", "revision", "标注来源修订发生了变化")
 			}
+			row.ReviewRequired = row.ReviewRequired || entry.ReviewRequired
 			row.Supplements = append(row.Supplements, dataset.TrainingLabel{Alias: other.Alias, Sample: entry.Sample})
-			if len(row.Sample.Episode.ActionSegments) == 0 {
+			if len(row.Sample.Episode.ActionSegments) == 0 && len(entry.Sample.Episode.ActionSegments) > 0 {
+				row.TimelineSource = other.Alias
 				row.Sample.Episode.ActionSegments = slices.Clone(entry.Sample.Episode.ActionSegments)
 			}
 		}

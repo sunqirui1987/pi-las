@@ -265,6 +265,7 @@ test("ROS 2 计划读取配置，允许调整话题并停止本人接收", async
   await click("启动 ROS 2 接收器");
   await until(() => element("dialog code").textContent === "ROS_DOMAIN_ID=5");
   fill('dialog input[name="name"]', "模拟采集");
+  fill('dialog input[name="task"]', "放下方块");
   fill('dialog input[name="device"]', "模拟机械臂");
   await click("移除话题 2");
   await click("添加话题");
@@ -276,11 +277,13 @@ test("ROS 2 计划读取配置，允许调整话题并停止本人接收", async
     (call) => call.key === "POST /internal/captures/ros2",
   );
   assert.deepEqual(start.body, {
+    task: "放下方块",
     name: "模拟采集",
     device: "模拟机械臂",
     seconds: 60,
     streams: [
       {
+        key: "joints",
         topic: "/pilas_sim/joint_states",
         message_type: "sensor_msgs/msg/JointState",
         hz: 20,
@@ -472,4 +475,43 @@ test("设备 API 生成 LeRobot，详情展示状态、动作和统一帧时钟"
   await click("存储与读取");
   screen.getByText("30.7 秒");
   screen.getByText("网关托管 · LeRobot");
+});
+
+/** 采集失败时显示网关提供的安全诊断和可查日志的录制编号。 */
+test("断流与存储故障提供不同的排查路径", async (t) => {
+  const detail = "第 2 路在录制第 1 至 2 秒缺少连续采样";
+  const failed = { managed: true, state: "FAILED", parts: 2, bytes: 512 };
+  mount(
+    t,
+    h(Page.default),
+    {
+      [session]: member,
+      "GET /internal/captures": [
+        {
+          ...failed,
+          id: "rec_gap",
+          name: "动作录制",
+          failure: "INVALID_SAMPLE",
+          failure_detail: detail,
+        },
+        {
+          ...failed,
+          id: "rec_store",
+          name: "相机录制",
+          failure: "STORAGE_UNAVAILABLE",
+        },
+        { ...failed, id: "rec_unknown", name: "异常录制", failure: "REJECTED" },
+      ],
+      "GET /internal/captures/ros2": {
+        domain_id: 5,
+        types: ["sensor_msgs/msg/JointState"],
+      },
+    },
+    path,
+  );
+  await screen.findByText(detail);
+  screen.getByText("rec_gap");
+  screen.getByText(/录制文件写入或回读失败/);
+  screen.getByText(/核对网关日志/);
+  assert.equal(screen.queryByRole("button", { name: "登记数据集" }), null);
 });

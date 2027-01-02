@@ -230,7 +230,9 @@
   align-items: end;
 }
 .receiver-topic {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) 6.5rem auto;
+  grid-template-columns:
+    minmax(0, 0.7fr) minmax(0, 1fr) minmax(0, 1.15fr)
+    5.5rem auto;
 }
 .receiver-topic label.receiver-action {
   grid-column: 1 / -1;

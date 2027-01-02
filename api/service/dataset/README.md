@@ -16,7 +16,7 @@
 | 读取录制索引，生成 Episode 标识和修订 | [recording.go](recording.go)、[LeRobot 解析](internal/formats/lerobot/index.go)                                                                                                                                                                                                                                                                         |
 | 浏览 Episode 或播放一个机位           | [preview.go](preview.go)、[preview_video.go](preview_video.go)；七牛直链见 [playback.go](../../storage/kodo/playback.go)，工作流裁剪见 [episode_clip.go](internal/media/episode_clip.go)                                                                                                                                                                                                                         |
 | 固定工作流输入或发布结果数据集        | [workflow_result.go](workflow_result.go)、[多来源映射](sources.go)                                                                                                                                                                                                                                                                                      |
-| 校对、检查覆盖、另存新版本            | [review.go](review.go)                                                                                                                                                                                                                                                                                                                                  |
+| 校对、检查覆盖、更新清单            | [review.go](review.go)                                                                                                                                                                                                                                                                                                                                  |
 | 导出到七牛、生成标注列                | [export.go](export.go)、[Parquet 重写](internal/formats/lerobot/export.go)、[写入与回读](../../storage/kodo/results.go)                                                                                                                                                                                                                                 |
 | 查看注入的仓储和存储能力              | [service.go](service.go)                                                                                                                                                                                                                                                                                                                                |
 
@@ -26,14 +26,16 @@
 
 ## 运行与交付契约
 
+[工作流结果与校对版](result_manifest.go)使用同一种七牛清单。按工作台和内容摘要隔离路径，保存全量标注、主轨、示范顺序与录制修订。数据库只登记清单引用和录制来源。清单读取失败时，禁止从运行回执恢复标注。原始媒体按修订复用，只有显式导出才生成下文的独立目录及 `_SUCCESS.json`。
+
 控制台按工作台共享播放，记录实际操作人。普通录制通过 `GET /internal/datasets/{id}/preview/video` 按机位取得七牛只读地址和时间窗，浏览器按需读取并自动续签。签名允许读取完整分片，播放器按 Episode 定位。托管文件经摘要校验后返回 MP4。
 
-控制台使用同源会话，下列操作均在 `/internal/datasets` 下。校对与导出只开放给能读取结果及其录制的工作台成员。
+控制台使用同源会话，下列操作均在 `/internal/datasets` 下。校对时要求当前成员能读取原录制和已有结果，并具备有效结果根。原始录制仅允许按当前示范修订创建人工主轨。导出只接受已登记的结果版本。
 
 | 方法和相对路径        | 数据与约束                                                                                                                                                                                                                 |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /{id}/quality`   | 返回总条数 `total`、含标注条数 `annotated`、动作段数 `actions`、空输出待检查编号 `inspect`。覆盖数不衡量语义准确性。                                                                                                       |
-| `POST /{id}/reviews`  | 传 `Idempotency-Key`，请求体为 `{"name":"复核版","changes":[{"episode":0,"id":"原标注 ID","text":"修正后的完整值"}]}`。删除改用 `"remove":true` 且省略 `text`。整批成功后返回新 `dataset_id`。最多 1000 项、请求体 4 MiB。 |
+| `GET /{id}/quality`   | 返回总条数 `total`、含标注条数 `annotated`、动作段数 `actions`、待复核编号 `inspect`。覆盖数不衡量语义准确性。                                                                                                       |
+| `POST /{id}/reviews` | 传 `Idempotency-Key` 和 `{"result_revision":"预览返回的摘要","changes":[{"episode":0,"id":"原标注 ID","text":"修正后的完整值"}]}`。原始录制使用空串和示范的 `input_revision`。成功返回同一 `dataset_id`，过期返回 409。另存时用 `name` 替代 `result_revision`。删除传 `"remove":true` 并省略 `text`。上限 1000 项、4 MiB。 |
 | `GET /result-targets` | 返回启用的结果存储根列表。                                                                                                                                                                                                 |
 | `PUT /{id}/export`    | 请求体 `{"connection_id":"所选结果存储编号"}`。同步回读核验后返回 `bucket`、`prefix`、`files`、`reused`、`bytes`。断线可再次提交同一目标，已确认文件不重写。                                                               |
 
@@ -43,7 +45,7 @@
 
 ### 使用导出文件
 
-单来源结果从 `<结果根>/<dataset_id>/` 读取。跨数据集追加后，每个来源分别生成一个 LeRobot 子目录。顶层清单的 `origins` 按输出序号保存原登记编号、来源键和原 Episode。读取第 3 条时，用 `sources[origins[2].source_key]` 定位目录，再读取 `origins[2].episode`。同一登记换绑前后的目录有各自的来源键。目录名的数字只用于区分来源，追加次序以 `origins` 为准。详见[工作流服务](../workflow/README.md)。
+单来源结果从 `<结果根>/<dataset_id>/<清单摘要>/` 读取。跨数据集追加后，每个来源分别生成一个 LeRobot 子目录。顶层清单的 `origins` 按输出序号保存原登记编号、来源键和原 Episode。读取第 3 条时，用 `sources[origins[2].source_key]` 定位目录，再读取 `origins[2].episode`。同一登记换绑前后的目录有各自的来源键。目录名的数字只用于区分来源，追加次序以 `origins` 为准。详见[工作流服务](../workflow/README.md)。
 
 先检查 `_SUCCESS.json` 中每一项的 `path`、`size`、`sha256`。用 LeRobot 读取原有数据、视频、任务和帧索引。标注可从 `meta/annotations.jsonl` 按行读取，也可从 `meta/episodes/` 下 Parquet 的 `pi_las/annotations` 和 `pi_las/action_segments` 两列解码 JSON。起止秒数相对当前 Episode。再次登记时管理员需单独授权录制读取目录。以下命令从已下载的目录运行。
 

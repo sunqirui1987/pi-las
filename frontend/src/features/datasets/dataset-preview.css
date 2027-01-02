@@ -282,8 +282,7 @@
   content: "·";
   color: var(--muted);
 }
-.dataset-episode-facts dt,
-.dataset-timeline > header {
+.dataset-episode-facts dt {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -648,26 +647,6 @@
   }
 }
 
-.dataset-action-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem 0.8rem;
-  max-height: 5.5rem;
-  margin: 0;
-  padding: 0;
-  overflow: auto;
-  list-style: none;
-  font-size: 0.8rem;
-}
-
-.dataset-action-legend li {
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
 .dataset-action-swatch {
   display: inline-grid;
   flex: none;
@@ -786,4 +765,144 @@
   .dataset-video-grid[data-multi="true"] {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
   }
+}
+
+/* 时间轴的查看与编辑共享同一轨道，拖柄和预选范围只在编辑中出现。 */
+.dataset-timeline > header {
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--border);
+  margin-top: 0.35rem;
+}
+.dataset-timeline > header button,
+.timeline-fields button {
+  display: inline-flex;
+  gap: 0.35rem;
+  align-items: center;
+  min-height: 2rem;
+  font-size: 0.84rem;
+}
+.dataset-timeline h3 .muted,
+.draft-indicator {
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+.draft-indicator {
+  color: var(--accent);
+}
+.track-empty {
+  display: grid;
+  place-items: center;
+  inset: 0;
+  position: absolute;
+  font-size: 0.8rem;
+  color: var(--muted);
+  pointer-events: none;
+}
+.dataset-action-track[data-editing="true"] {
+  touch-action: none;
+  cursor: crosshair;
+  height: 2.5rem;
+  background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+  border-color: var(--accent);
+}
+.dataset-action-track [data-edge] {
+  position: absolute;
+  inset-block: 0;
+  width: 0.85rem;
+  transform: translateX(-50%);
+  border: 2px solid var(--surface);
+  border-radius: 0.3rem;
+  background: var(--text);
+  cursor: ew-resize;
+  z-index: 4;
+}
+.dataset-action-track [data-edge]:before {
+  content: "";
+  position: absolute;
+  height: 42%;
+  width: 2px;
+  top: 29%;
+  left: calc(50% - 1px);
+  background: var(--surface);
+}
+.track-range {
+  position: absolute;
+  inset-block: 0;
+  background: color-mix(in srgb, var(--accent) 32%, transparent);
+  border: 1px solid var(--accent);
+  pointer-events: none;
+  z-index: 3;
+}
+.timeline-fields {
+  display: grid;
+  min-width: 0;
+  gap: 0.7rem;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--control-radius);
+  font-size: 0.85rem;
+  padding: 0.85rem;
+}
+.timeline-fields label {
+  display: grid;
+  min-width: 0;
+  gap: 0.3rem;
+}
+.timeline-fields input {
+  width: 100%;
+  min-width: 0;
+}
+.timeline-fields .danger {
+  margin-inline-start: auto;
+}
+.timeline-fields [role="alert"] {
+  color: var(--danger);
+}
+.timeline-fields summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.timeline-fields details label {
+  margin-top: 0.6rem;
+}
+.timeline-bounds {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 0.8rem;
+}
+.timeline-bounds > div {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.4rem;
+}
+.timeline-bounds label {
+  flex: 1;
+}
+.timeline-bounds button {
+  white-space: nowrap;
+}
+
+/* 弹窗只挂载当前示范的一组播放器。长轨道在窗口内滚动，保存操作保持可见。 */
+.modal.timeline-dialog {
+  width: min(82rem, calc(100% - 2rem));
+}
+.timeline-dialog .dataset-episode-view {
+  grid-template-areas: "player" "timeline";
+}
+.timeline-dialog .dataset-episode-heading {
+  display: none;
+}
+.timeline-dialog .dataset-media .dataset-video-stage,
+.timeline-dialog .episode-trajectory {
+  max-height: clamp(12rem, 33dvh, 26rem);
+}
+.timeline-dialog .episode-trajectory {
+  overflow: auto;
+}
+.timeline-dialog .dataset-timeline > header {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  padding-block: 0.5rem;
+  background: var(--surface-raised);
 }

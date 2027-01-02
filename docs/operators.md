@@ -17,7 +17,7 @@
 | 算子                                       | 专属输入                                                                                      | `final_summary` 解码结果                                                                                                             |
 | ------------------------------------------ | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | 交互物品识别 `embodied_object_recognition` | 必填 `view`：双腕水平拼接 `dual_wrist`、单路头戴 `head_mounted` 或单路固定机位 `fixed_camera` | `objects` 按类别分组；实例含 `id`、`name`、`description`、`interactions`；交互含 `start`、`end`、`arm`、`evidence`。同一实例复用编号 |
-| 动作时序标注 `embodied_action_timeline`    | 可选 `prompt_context`，提供实例编号或 skill 词表                                              | `task_description`、`segments`；每段含 `start`、`end`、`skill`、`description`，排序且不重叠                                          |
+| 动作时序标注 `embodied_action_timeline`    | 可选 `prompt_context`，提供实例编号或 skill 词表                                              | `task_description`、`segments`；每段含 `start`、`end`、`skill`、`description` 和根据视频自动生成的非空子任务指令 `subtask`，排序且不重叠                                          |
 | 候选 SOP 时序标注 `embodied_sop_timeline`  | 必填 `candidates`：非空且不重复的候选描述数组                                                 | `segments`；每段含 `start`、`end`、`description`，描述与候选逐字一致，无匹配时 `segments` 为 `[]`                                    |
 
 `data` 共用必填项为 `video_url` 和 `model_name`。可选项：

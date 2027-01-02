@@ -44,6 +44,16 @@ After starting the local gateway and configuring recording storage, run `make lo
 
 On a Linux AMD64 server, `bash install.sh` installs the published Docker images and CLI. Use `pi-las info` to check the deployment directory and login URL, then `pi-las test_data` to upload recordings to that instance’s configured bucket. You can [update the CLI](../deploy/README.md#命令行管理) on an existing instance. The CLI does not control processes started by `make run`.
 
+### Live pipeline verification
+
+Start the development gateway with `make run` on port 3000. Configure Qiniu recording storage, one active result root, the video model, LAS and the Docker ROS 2 runtime. Enable Docker host networking and have the `ros:jazzy-ros-core` image available locally. Run `make verify-e2e` in another interactive terminal. The default uses uv and Python 3.12. To use an existing environment with the [required packages](../scripts/e2e/requirements.txt), set `E2E_PYTHON=/path/to/python`.
+
+Enter `E2E` to permit workspace writes. Authenticate with the sample importer, then sign in as an administrator. The console login replaces that account’s browser session. Signing in again during the run invalidates the verification session. The command imports eight datasets and replays two real recordings over the device API and ROS 2 DDS without moving hardware. After preflight, enter `RUN` to authorize the 11 sample workflows and an additional merge of both recordings. This may incur charges for up to ten video model submissions and four LAS jobs. Cancelling at this point leaves imported data and recordings in place. The gateway receives all eligible sample runs before polling starts. The capture merge (number 0) waits for workflow 9, which shares its definition. One failure leaves the other jobs running but blocks publication.
+
+The SDK reads three new releases covering capture, subtasks and all 32 full episodes. The command checks language inputs for π0.7 and LingBot, then validates one CPU optimizer step and held-out loss with randomly initialized LeRobot ACT on each of the capture and subtask exports. ACT does not use the language input. This check does not evaluate VLA fine-tuning.
+
+Only a complete pass returns zero. Check `data/e2e/<run>/report.jsonl` before restarting. A new run creates new records and may incur new charges. The command attempts to revoke its temporary key and remove temporary exports on exit. If interrupted, check for a leftover key named after the run directory with the suffix `-capture` or `-training`. Retained releases need another key for later access. Use `make test-e2e` for offline tests of the verifier. Neither target runs in regular CI checks.
+
 ### Adding operators and workflow nodes
 
 Register an operator in [operator/builtin/tasks.go](../api/service/operator/builtin/tasks.go) and run `make migrate` to make its single-step node available. Connect operators on the canvas and select the upstream output for each input. See the [operator and workflow guide](../api/service/worknode/README.md).

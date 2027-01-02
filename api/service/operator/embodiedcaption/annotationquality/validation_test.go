@@ -151,3 +151,16 @@ func TestStatisticsLimits(t *testing.T) {
 		}
 	}
 }
+
+// TestAuditSubtask 确保质检可同时看到动作描述与训练指令，保留二者矛盾以供核查。
+func TestAuditSubtask(t *testing.T) {
+	raw := json.RawMessage(`[{"start":0,"end":1,"description":"夹住蓝瓶","subtask":"夹起红瓶","skill":"Pick"}]`)
+	projected, err := auditSegments(raw)
+	if err != nil || strings.Contains(string(projected), "skill") {
+		t.Fatal("质检分段投影错误")
+	}
+	p, err := prepare(sample(segmentTemplate, `{"annotation":`+string(projected)+`}`))
+	if err != nil || len(p.Segments) != 1 || p.Segments[0].Subtask != "夹起红瓶" || p.Segments[0].Description != "夹住蓝瓶" {
+		t.Fatal("质检丢失训练指令或原说明")
+	}
+}

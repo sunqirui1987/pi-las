@@ -162,10 +162,17 @@ func assembleBatchRoutes(t *testing.T, db *gorm.DB, objects dataset.Storage, cli
 	receipts := store.NewReceiptRepository(database)
 	captures := store.NewCaptureRepository(database)
 	repository := store.NewDatasetRepository(database)
-	// 只有显式实现交付接口的存储替身才接管结果写入。
+	// 模拟录制和发布根共享夹具生命周期，真实存储继续通过七牛适配器访问。
 	writer, ok := objects.(dataset.ResultWriter)
 	if !ok {
-		writer = kodo.NewResultWriter(grants)
+		if source, simulated := objects.(interface {
+			// resultStorage 返回模拟七牛结果根。
+			resultStorage() *deliveryBucket
+		}); simulated {
+			writer = source.resultStorage()
+		} else {
+			writer = kodo.NewResultWriter(grants)
+		}
 	}
 	recordings := capture.NewService(captures, writer, tokens, 0)
 	datasets := dataset.NewDatasetService(repository, objects, writer, recordings)

@@ -5,7 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { EpisodeTimeline } from "../src/features/datasets/episode-timeline.tsx";
 
-/** 相邻动作后留有两秒空档，重复的自定义动作应共享一个图例。 */
+/** 相邻动作后留有两秒空档，重复的自定义动作应共享颜色。 */
 const actions = [
   { start: 0, end: 2, skill: "approach", description: "接近瓶身" },
   { start: 2, end: 3, skill: "Pick", description: "夹起绿瓶" },
@@ -34,19 +34,40 @@ test("相邻动作在交界处切换，保留帧步长与真实区间", () => {
   assert.doesNotMatch(html, /<p>接近瓶身<\/p>/);
   assert.match(html, /left:25%;width:12\.5%/);
   assert.match(html, /0:00\.00–0:02\.00 · 接近 · 接近瓶身/);
-  assert.equal(html.match(/<\/span>Pick<\/li>/g)?.length, 1);
+  assert.doesNotMatch(html, /动作图例/);
 });
 
 /** 空档仍保留其他可跳转的区间，空白录制则只展示播放器刻度。 */
 test("区分片段结束、未覆盖时段与整条无标注", () => {
   for (const time of [3, 4, 6, 8]) {
     const html = timeline(time);
-    assert.match(html, /当前位置没有动作标注/);
+    assert.match(html, /此处无片段/);
     assert.doesNotMatch(html, /aria-current/);
     assert.match(html, /查看全部 3 段动作/);
   }
   assert.match(timeline(5), /<p>夹起蓝瓶<\/p>/);
   const empty = timeline(0, []);
-  assert.match(empty, /此 Episode 暂无动作标注/);
+  assert.match(empty, /暂无动作片段/);
   assert.doesNotMatch(empty, /动作图例/);
+});
+
+/** 原始动作和训练指令分别统计，不能把动作名或描述当成子任务。 */
+test("只有动作时说明如何补充子任务，含指令时展示该段的指令", () => {
+  const html = renderToStaticMarkup(
+    createElement(EpisodeTimeline, {
+      segments: actions,
+      source: "沿用原始录制的时间轴",
+      duration: 8,
+      fps: 25,
+      time: 2,
+      onEdit: assert.fail,
+      onSeek: assert.fail,
+    }),
+  );
+  assert.match(html, /3 段 · 0 段有子任务/);
+  assert.match(html, /这段只有动作标注，训练时使用总任务/);
+  assert.match(html, /动作时序标注/);
+  const withTask = timeline(1, [{ ...actions[0], subtask: "移到瓶口上方" }]);
+  assert.match(withTask, /1 段 · 1 段有子任务/);
+  assert.match(withTask, /子任务指令 · 移到瓶口上方/);
 });

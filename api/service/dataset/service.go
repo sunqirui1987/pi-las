@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 
+	"github.com/sunqirui1987/pi-las/api/model/entity"
 	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/formats/lerobot"
 	"github.com/sunqirui1987/pi-las/api/storage"
 )
@@ -13,10 +14,14 @@ import (
 type Repository interface {
 	// ConversionRepository 管理原始录制到标准文件的持久化状态。
 	ConversionRepository
-	// InsertWorkflowResult 登记固定结果与 Episode 标注。
-	InsertWorkflowResult(context.Context, string, Dataset, ResultSnapshot) error
+	// InsertWorkflowResult 登记固定来源与云端清单引用。
+	InsertWorkflowResult(context.Context, string, Dataset, ResultIndex) error
 	// CheckWorkflowBinding 事务内验证录制目录仍是受理时的位置。
-	CheckWorkflowBinding(context.Context, string, string, storage.Location) error
+	CheckWorkflowBinding(context.Context, string, InputRevision) error
+	// ReplaceResult 在同一事务保存旧清单引用并更新当前登记。
+	ReplaceResult(context.Context, string, InputRevision, ResultReplacement) error
+	// LabelRevision 查询指定数据集已被替换的标注引用。
+	LabelRevision(context.Context, string, string, string) (entity.CloudFile, bool, error)
 	// InsertDataset 在给定范围登记数据集引用，不创建或复制云对象。
 	InsertDataset(context.Context, string, Dataset) error
 	// UpdateDatasetMetadata 按范围和标识更新名称，不触碰目录绑定。

@@ -40,7 +40,7 @@ func TestMigrationConcurrency(t *testing.T) {
 	slices.Sort(tables)
 	want := []string{
 		"pilas_capture_files", "pilas_capture_parts", "pilas_captures",
-		"pilas_client_tokens", "pilas_dataset_version_sources", "pilas_dataset_versions", "pilas_datasets", "pilas_kodo_connections",
+		"pilas_client_tokens", "pilas_dataset_label_revisions", "pilas_dataset_version_sources", "pilas_dataset_versions", "pilas_datasets", "pilas_kodo_connections",
 		"pilas_las_connections", "pilas_model_connections", "pilas_operator_tasks", "pilas_operators", "pilas_receipts", "pilas_training_plans", "pilas_users",
 		"pilas_work_node_versions", "pilas_work_nodes", "pilas_workflow_definitions", "pilas_workflow_node_results", "pilas_workflow_releases", "pilas_workflow_run_inputs", "pilas_workflow_run_steps", "pilas_workflow_runs",
 	}
@@ -387,5 +387,37 @@ func TestCloudFileIndexes(t *testing.T) {
 		if m.HasColumn(model, "body") || m.HasColumn(model, "payload") || !m.HasColumn(model, "object_key") {
 			t.Fatal("文件表必须只保存云端引用")
 		}
+	}
+}
+
+// TestLabelRevisionUpgrade 验证已有登记和当前引用在增量迁移及重复执行后保持原值。
+func TestLabelRevisionUpgrade(t *testing.T) {
+	db := testdb.Open(t)
+	ctx := t.Context()
+	if err := migration.Apply(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrator().DropTable(&entity.DatasetLabelRevision{}); err != nil {
+		t.Fatal(err)
+	}
+	count := 1
+	row := entity.Dataset{WorkspaceID: "local", ID: "existing", Name: "现有录制", Source: "KODO", Format: entity.DatasetFormat, Episodes: &count}
+	if err := db.WithContext(ctx).Create(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	before := entity.DatasetVersion{WorkspaceID: row.WorkspaceID, DatasetID: row.ID, Snapshot: []byte(`{"reference": "original"}`)}
+	if err := db.WithContext(ctx).Create(&before).Error; err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := migration.Apply(ctx, db); err != nil {
+			t.Fatal(err)
+		}
+		var current entity.DatasetVersion
+		err := db.WithContext(ctx).Where("workspace_id = ? AND dataset_id = ?", row.WorkspaceID, row.ID).Take(&current).Error
+		if err != nil || string(current.Snapshot) != string(before.Snapshot) {
+			t.Fatal("升级修改了已有结果引用")
+		}
+		assertRowCount(t, db, &entity.DatasetLabelRevision{}, 0)
 	}
 }

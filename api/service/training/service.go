@@ -85,18 +85,20 @@ type Request struct {
 
 // Source 以输出序号划分完整 Episode，保留原始登记修订供 SDK 核对。
 type Source struct {
-	Excluded    []int                   `json:"excluded"`
-	Labels      string                  `json:"labels"`
-	IsResult    bool                    `json:"is_result"`
-	DisplayName string                  `json:"display_name"`
-	ID          string                  `json:"dataset_id"`
-	Alias       string                  `json:"alias"`
-	Revision    string                  `json:"revision"`
-	Profile     dataset.TrainingProfile `json:"profile"`
-	Lengths     []int64                 `json:"lengths"`
-	Train       []int                   `json:"train"`
-	Validation  []int                   `json:"validation"`
-	Bytes       int64                   `json:"bytes"`
+	ExportIssues []string                `json:"export_issues,omitempty"`
+	Groups       []int                   `json:"groups,omitempty"`
+	Excluded     []int                   `json:"excluded"`
+	Labels       string                  `json:"labels"`
+	IsResult     bool                    `json:"is_result"`
+	DisplayName  string                  `json:"display_name"`
+	ID           string                  `json:"dataset_id"`
+	Alias        string                  `json:"alias"`
+	Revision     string                  `json:"revision"`
+	Profile      dataset.TrainingProfile `json:"profile"`
+	Lengths      []int64                 `json:"lengths"`
+	Train        []int                   `json:"train"`
+	Validation   []int                   `json:"validation"`
+	Bytes        int64                   `json:"bytes"`
 }
 
 // Plan 仅保存用于重建训练输入的不可变业务参数。
@@ -151,7 +153,7 @@ func (s *TrainingService) Prepare(ctx context.Context, r Request) (Prepared, err
 	ids := make(map[string]bool)
 	unique := make(map[string]*observation)
 	var ordered []*observation
-	var trainWindows, hasValidation, validationWindows bool
+	layouts := make(map[string]int)
 	for i, id := range r.IDs {
 		if strings.TrimSpace(id) == "" || len(id) > 128 || ids[id] {
 			return Prepared{}, domain.Problem("INVALID_INPUT", "dataset_ids", "请检查重复或无效的数据集编号")
@@ -163,23 +165,24 @@ func (s *TrainingService) Prepare(ctx context.Context, r Request) (Prepared, err
 		}
 		prepared.bindings = append(prepared.bindings, input.Binding)
 		src := Source{
-			ID:          id,
-			Labels:      input.Labels,
-			Excluded:    []int{},
-			DisplayName: input.DisplayName,
-			IsResult:    input.IsResult,
-			Alias:       fmt.Sprintf("set-%02d", i+1),
-			Revision:    input.Revision,
-			Profile:     input.Profile,
-			Lengths:     input.Lengths,
-			Bytes:       input.Bytes,
-			Train:       []int{},
-			Validation:  []int{},
+			ID:           id,
+			Labels:       input.Labels,
+			Excluded:     []int{},
+			DisplayName:  input.DisplayName,
+			IsResult:     input.IsResult,
+			Alias:        fmt.Sprintf("set-%02d", i+1),
+			Revision:     input.Revision,
+			Profile:      input.Profile,
+			ExportIssues: input.ExportIssues,
+			Lengths:      input.Lengths,
+			Bytes:        input.Bytes,
+			Train:        []int{},
+			Validation:   []int{},
 		}
 		if input.Oversize {
 			plan.Issues = append(plan.Issues, src.Alias+" 存在超过 128 MiB 的文件，请先将录制重新分片")
 		}
-		var retained []int
+		src.Groups = make([]int, len(input.Samples))
 		for position, sample := range input.Samples {
 			bit := uint64(1) << i
 			obs := unique[sample]
@@ -187,7 +190,12 @@ func (s *TrainingService) Prepare(ctx context.Context, r Request) (Prepared, err
 				obs = &observation{revision: input.Binding.Revisions[position]}
 				unique[sample] = obs
 				ordered = append(ordered, obs)
-				retained = append(retained, position)
+				layout := input.Layouts[position]
+				if layouts[layout] == 0 {
+					layouts[layout] = len(layouts) + 1
+				}
+				src.Groups[position] = layouts[layout]
+				src.Train = append(src.Train, position)
 			} else {
 				if obs.mask&bit != 0 || obs.revision != input.Binding.Revisions[position] {
 					return Prepared{}, domain.Problem("INPUT_REVISION_CHANGED", "revision", "同一示范存在不一致的录制版本，请重新核对来源")
@@ -196,28 +204,6 @@ func (s *TrainingService) Prepare(ctx context.Context, r Request) (Prepared, err
 			}
 			obs.mask |= bit
 			obs.combine(input.Evidence[position])
-		}
-		n := len(retained)
-		holdout := (n*r.Validation + 50) / 100
-		if n > 1 && r.Validation > 0 {
-			holdout = max(1, holdout)
-		} else {
-			holdout = 0
-		}
-		for order, index := range retained {
-			length := src.Lengths[index]
-			if order < n-holdout {
-				src.Train = append(src.Train, index)
-				if length >= int64(r.Horizon) {
-					trainWindows = true
-				}
-			} else {
-				src.Validation = append(src.Validation, index)
-				hasValidation = true
-				if length >= int64(r.Horizon) {
-					validationWindows = true
-				}
-			}
 		}
 		if r.Template != "python" {
 			if len(src.Profile.Cameras) == 0 || len(src.Profile.Action) == 0 || len(src.Profile.State) == 0 {
@@ -240,12 +226,7 @@ func (s *TrainingService) Prepare(ctx context.Context, r Request) (Prepared, err
 	}
 	plan.Overlaps = overlaps(ordered, plan.Sources)
 	plan.Quality = score(ordered)
-	if !trainWindows && r.Template != "python" {
-		plan.Issues = append(plan.Issues, "没有足够长的训练示范，请减小动作步数")
-	}
-	if hasValidation && !validationWindows && r.Template != "python" {
-		plan.Issues = append(plan.Issues, "没有足够长的验证示范，请调整验证比例或动作步数")
-	}
+	plan.split(len(layouts))
 	payload, err := json.Marshal(plan)
 	if err != nil {
 		return Prepared{}, err

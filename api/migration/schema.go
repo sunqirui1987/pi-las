@@ -29,6 +29,7 @@ func schemaModels() []any {
 		&entity.WorkflowNodeResult{},
 		&entity.WorkflowRunStep{},
 		&entity.DatasetVersion{},
+		&entity.DatasetLabelRevision{},
 		&entity.WorkflowRunInput{},
 		&entity.DatasetVersionSource{},
 		&entity.DatasetBatch{},

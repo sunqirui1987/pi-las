@@ -5,29 +5,54 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"sort"
+	"strings"
 
 	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/review"
 )
 
 // TrainingEvidence 只包含索引与结构化标注可提供的事实，缺少模型评估时不猜测概率。
 type TrainingEvidence struct {
-	Camera     bool
-	State      bool
-	Action     bool
-	Annotated  bool
-	Timeline   bool
-	Confidence *float64
+	Frames         int64
+	SubtaskFrames  int64
+	Camera         bool
+	State          bool
+	Action         bool
+	ReviewRequired bool
+	Annotated      bool
+	Timeline       bool
+	Confidence     *float64
 }
 
 // trainingEvidence 仅识别范围为零至一的样本级训练置信度，避免混入物体或像素置信度。
 func trainingEvidence(sample PreviewSample, profile TrainingProfile) TrainingEvidence {
 	facts := TrainingEvidence{
+		Frames:   sample.Episode.Length,
 		Camera:   len(profile.Cameras) > 0,
 		State:    len(profile.State) > 0,
 		Action:   len(profile.Action) > 0,
 		Timeline: len(sample.Episode.ActionSegments) > 0,
 	}
+	// 与 SDK 一致，以帧号除以帧率比较半开区间，避免浮点乘法将边界错移一帧。
+	firstFrame := func(seconds float64) int {
+		return sort.Search(int(sample.Episode.Length), func(i int) bool {
+			return float64(i)/sample.Episode.FPS >= seconds
+		})
+	}
+	for _, segment := range sample.Episode.ActionSegments {
+		if segment.Subtask != "" {
+			facts.SubtaskFrames += int64(firstFrame(segment.End) - firstFrame(segment.Start))
+		}
+	}
 	for _, label := range sample.Annotations {
+		// 质检和深度产物清单既不替代动作标注，也不提高标注覆盖分。
+		switch label.OperatorID {
+		case "embodied_annotation_quality_check", "las_embodied_precheck":
+			facts.ReviewRequired = facts.ReviewRequired || review.TrainingAlert(label)
+			continue
+		case "las_video_depth":
+			continue
+		}
 		if label.Semantic != "training_confidence" && label.Field != "training_confidence" {
 			if !review.NeedsInspection(label.Text) {
 				facts.Annotated = true
@@ -52,4 +77,59 @@ func labelRevision(samples []PreviewSample) (string, error) {
 		}
 	}
 	return fmt.Sprintf("%x", digest.Sum(nil)), nil
+}
+
+// exportIssues 逐个物理来源检查训练目录的必要声明，不阻止通用读取或推断机器人型号。
+func (p TrainingProfile) exportIssues() []string {
+	var issues []string
+	if p.Robot == "" {
+		issues = append(issues, "未声明机型")
+	}
+	if p.FPS < 1 || p.FPS != float64(int(p.FPS)) {
+		issues = append(issues, "需要整数帧率")
+	}
+	if len(p.State) == 0 {
+		issues = append(issues, "缺少状态")
+	}
+	if len(p.Action) == 0 {
+		issues = append(issues, "缺少控制动作")
+	}
+	if duplicateAxis(p.State) || duplicateAxis(p.Action) {
+		issues = append(issues, "状态或动作轴名重复")
+	}
+	if len(p.Cameras) == 0 {
+		issues = append(issues, "缺少相机")
+	}
+	invalidName := false
+	invalidSize := len(p.CameraShapes) != len(p.Cameras)
+	for _, key := range p.Cameras {
+		suffix, ok := strings.CutPrefix(key, "observation.images.")
+		if !ok || suffix == "" {
+			invalidName = true
+		}
+	}
+	for _, shape := range p.CameraShapes {
+		if len(shape) != 3 || shape[0] < 1 || shape[1] < 1 || shape[2] != 3 {
+			invalidSize = true
+		}
+	}
+	if invalidName {
+		issues = append(issues, "机位字段须为 observation.images.<机位名>")
+	}
+	if invalidSize {
+		issues = append(issues, "缺少有效的 RGB 机位尺寸")
+	}
+	return issues
+}
+
+// duplicateAxis 检查单个向量内的重名，允许控制和反馈使用相同关节名。
+func duplicateAxis(names []string) bool {
+	seen := make(map[string]bool, len(names))
+	for _, name := range names {
+		if seen[name] {
+			return true
+		}
+		seen[name] = true
+	}
+	return false
 }

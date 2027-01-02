@@ -10,7 +10,10 @@ import {
   type TaskSummary,
 } from "../../adapters/task-center/tasks";
 import { useResource } from "../shared/use-resource";
-import { useTaskRefresh } from "../shared/use-task-refresh";
+import {
+  notifyTaskVisibility,
+  useTaskRefresh,
+} from "../shared/use-task-refresh";
 
 /** 任务清理后提供撤销的时长，单位为毫秒。 */
 const undoWindowMs = 10000;
@@ -63,6 +66,7 @@ export function useTaskList(showing: boolean) {
       }
       setCursors([""]);
       page.retry();
+      notifyTaskVisibility();
     } catch (reason) {
       setError(
         reason instanceof Error ? reason.message : "列表更新未确认，请重试。",
