@@ -128,7 +128,7 @@ PI-LAS 的控制台、Go 网关、执行队列和 PostgreSQL 可自托管。成�
 
 ```sh
 make testdata
-python -m pip install "./frontend/public/sdk/pilas_dataset-0.6.1-py3-none-any.whl[video]"
+python -m pip install "./frontend/public/sdk/pilas_dataset-0.7.0-py3-none-any.whl[video]"
 ```
 
 ```python

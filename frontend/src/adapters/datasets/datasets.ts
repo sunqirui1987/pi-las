@@ -80,6 +80,7 @@ export type EpisodeCamera = {
 /** 动作区间以当前 Episode 开头为零，单位为秒。 */
 export type ActionSegment = {
   subtask?: string;
+  subtask_start?: number;
   start: number;
   end: number;
   skill: string;

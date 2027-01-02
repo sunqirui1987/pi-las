@@ -41,6 +41,9 @@ func TestActionContract(t *testing.T) {
 		{strings.Replace(segment, "旋转", strings.Repeat("s", 129), 1), "action"},
 		{strings.Replace(segment, "转动旋钮", strings.Repeat("转", 342), 1), "action"},
 		{segment + "," + segment, "overlap"},
+		{strings.Replace(segment, `"start":0`, `"start":0,"subtask_start":0.1`, 1), "time"},
+		{strings.Replace(segment, `"start":0`, `"start":0,"subtask_start":-1`, 1), "time"},
+		{segment + "," + strings.Replace(segment, `"start":0,"end":1`, `"start":1.5,"end":2,"subtask_start":0.5`, 1), "time"},
 		{strings.Repeat(segment+",", 128) + segment, "size"},
 		{strings.Repeat(segment+",", 600) + segment, "size"},
 	} {

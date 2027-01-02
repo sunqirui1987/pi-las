@@ -10,6 +10,7 @@ import (
 	"github.com/sunqirui1987/pi-las/api/auth"
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/model/entity"
+	"github.com/sunqirui1987/pi-las/api/service/dataset/internal/formats/lerobot"
 	"github.com/sunqirui1987/pi-las/api/service/internal/cloudfile"
 	"github.com/sunqirui1987/pi-las/api/storage"
 )
@@ -33,6 +34,17 @@ type resultManifest struct {
 	Samples []PreviewSample `json:"samples"`
 }
 
+// SameTimeline 按生效时间比对主轨，独立解码的指针地址不参与比较。
+func SameTimeline(a, b []lerobot.ActionSegment) bool {
+	return slices.EqualFunc(a, b, func(left, right lerobot.ActionSegment) bool {
+		if left.InstructionStart() != right.InstructionStart() {
+			return false
+		}
+		left.SubtaskStart, right.SubtaskStart = nil, nil
+		return left == right
+	})
+}
+
 // validateTimelines 核对工作流或人工选定的主轨与预览、导出和训练共用的分段。
 // 原始录制可以只有动作区间。指定主轨后禁止猜测分支，空数组也必须覆盖原动作。
 func (manifest resultManifest) validateTimelines() error {
@@ -47,7 +59,7 @@ func (manifest resultManifest) validateTimelines() error {
 			}
 			projected := sample
 			if matched || projected.ApplyActionSummary(annotation.Text) != nil ||
-				!slices.Equal(projected.Episode.ActionSegments, sample.Episode.ActionSegments) {
+				!SameTimeline(projected.Episode.ActionSegments, sample.Episode.ActionSegments) {
 				return domain.Problem("OPERATOR_OUTPUT_INVALID", "primary_action", "动作主轨与示范时间轴不一致，请核对结果标注")
 			}
 			matched = true

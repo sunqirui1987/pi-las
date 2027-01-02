@@ -3,9 +3,11 @@ package lerobot
 
 import (
 	"bytes"
+	"math"
 	"testing"
 
 	"github.com/parquet-go/parquet-go"
+	"github.com/sunqirui1987/pi-las/api/storage"
 )
 
 // TestLanguageRoundTrip 同一示范广播完整指令，清空后不能从旧帧表复活指令。
@@ -13,18 +15,21 @@ func TestLanguageRoundTrip(t *testing.T) {
 	type frame struct {
 		Episode int64   `parquet:"episode_index"`
 		Frame   int64   `parquet:"frame_index"`
+		Time    float32 `parquet:"timestamp"`
 		Action  float32 `parquet:"action"`
 	}
 	var data bytes.Buffer
-	if err := parquet.Write(&data, []frame{{0, 0, 1}, {0, 1, 2}, {0, 2, 3}, {1, 0, 4}}); err != nil {
+	stamp := math.Nextafter32(0.1, 0)
+	if err := parquet.Write(&data, []frame{{0, 0, 0, 1}, {0, 1, stamp, 2}, {0, 2, 0.2, 3}, {1, 0, 0, 4}}); err != nil {
 		t.Fatal(err)
 	}
+	at := 0.1
 	steps := []ActionSegment{
 		{Start: 0, End: 0.1, Subtask: "接近"},
-		{Start: 0.2, End: 0.3, Subtask: "夹取"},
+		{Start: 0.2, SubtaskStart: &at, End: 0.3, Subtask: "夹取"},
 	}
 	body := data.Bytes()
-	for _, count := range []int{2, 0} {
+	for _, count := range []int{2, 2, 0} {
 		labels := map[int64]Labels{
 			0: {Actions: steps[:count], FPS: 10, Length: 3},
 			1: {FPS: 10, Length: 1},
@@ -47,6 +52,9 @@ func TestLanguageRoundTrip(t *testing.T) {
 			n++
 			if len(items) != want || cols.number(row, "action") != float64(n) {
 				t.Fatal("持续指令或数值动作与预期不符")
+			}
+			if want > 0 && items[1].start != float64(stamp) {
+				t.Fatal("未使用原帧时间")
 			}
 			ep := Episode{FPS: 10, Length: 3, ActionSegments: steps[:want]}
 			if err := reconcileSubtasks(&ep, items); err != nil {
@@ -112,5 +120,34 @@ func TestPreviewScores(t *testing.T) {
 	values := window.Scores[1]["demo"]
 	if len(window.Scores) != 1 || len(values) != 2 || values["quality"] != 0.875 || values["errors"] != 0 {
 		t.Fatal("评分未对齐", window.Scores)
+	}
+}
+
+// TestNativeInstructionClock 先导出再导入，真实起点比名义帧时刻晚一个 float32 单位也不推迟生效。
+func TestNativeInstructionClock(t *testing.T) {
+	type frame struct {
+		Episode int64   `parquet:"episode_index"`
+		Frame   int64   `parquet:"frame_index"`
+		Time    float32 `parquet:"timestamp"`
+	}
+	var raw bytes.Buffer
+	if err := parquet.Write(&raw, []frame{{0, 0, 0}, {0, 1, math.Nextafter32(0.1, 1)}, {0, 2, 0.2}}); err != nil {
+		t.Fatal(err)
+	}
+	at := 0.1
+	steps := []ActionSegment{{Start: 0.2, End: 0.3, SubtaskStart: &at, Subtask: "向右移动杯子"}}
+	body, err := AnnotatedFrames(t.Context(), raw.Bytes(), map[int64]Labels{0: {FPS: 10, Length: 3, Actions: steps}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, track := range [][]ActionSegment{nil, steps} {
+		records := []Record{{Episode: Episode{Length: 3, FPS: 10, ActionSegments: track}, shardLength: 3}}
+		if err := readLanguage(t.Context(), previewTable(body), "", storage.Location{}, records); err != nil {
+			t.Fatal(err)
+		}
+		got := records[0].Episode.ActionSegments
+		if len(got) != 1 || got[0].InstructionStart() != at || (track != nil && got[0].Start != 0.2) {
+			t.Fatal("生效帧漂移或改写了动作起点", got)
+		}
 	}
 }

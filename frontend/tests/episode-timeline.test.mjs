@@ -83,7 +83,37 @@ test("跨过动作空档仍沿用上一条子任务", () => {
     { ...actions[2], subtask: "放下瓶子" },
   ];
   const gap = timeline(4, segments);
-  assert.doesNotMatch(gap, /aria-current="true"/);
+  assert.doesNotMatch(
+    gap,
+    /class="dataset-action-segment"[^>]*aria-current="true"/,
+  );
+  assert.match(gap, /aria-current="true" aria-label="第 1–125 帧 · 拿起瓶子"/);
+  assert.match(gap, /动作结束后延续/);
   assert.match(gap, /子任务指令 · 拿起瓶子/);
   assert.match(timeline(5, segments), /子任务指令 · 放下瓶子/);
+});
+
+test("提前生效、无指令的观察段和尾帧共用连续指令轨", () => {
+  const segments = [
+    { ...actions[1], subtask: "夹起绿瓶", subtask_start: 0 },
+    { ...actions[2] },
+    {
+      start: 7,
+      end: 8,
+      skill: "放置",
+      description: "松开夹爪",
+      subtask: "放下绿瓶",
+      subtask_start: 6.5,
+    },
+  ];
+  const head = timeline(0, segments);
+  assert.match(head, /覆盖 100% · 200\/200 帧/);
+  assert.match(head, /提前生效 · 第 1–163 帧/);
+  assert.match(head, /1 段动作未写指令/);
+  assert.match(timeline(5, segments), /动作结束后延续 · 第 1–163 帧/);
+  assert.match(
+    timeline(6.52, segments),
+    /aria-current="true" aria-label="第 164–200 帧 · 放下绿瓶"/,
+  );
+  assert.match(timeline(8, segments), /子任务指令 · 放下绿瓶/);
 });

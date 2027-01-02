@@ -153,7 +153,8 @@ def episode_contents(episode):
         for key in ("observation.state", "action")
     )
     timeline = tuple(
-        (s["start"], s["end"], s.get("subtask") or "") for s in episode.segments
+        (s["start"], s["end"], s.get("subtask_start"), s.get("subtask") or "")
+        for s in episode.segments
     )
     return fingerprint(episode), axes, timeline
 

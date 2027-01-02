@@ -84,7 +84,7 @@ ros-publisher:
 training-sdk:
 	uv build --wheel sdk/python --out-dir sdk/python/dist
 	mkdir -p frontend/public/sdk
-	cp sdk/python/dist/pilas_dataset-0.6.1-py3-none-any.whl frontend/public/sdk/
+	cp sdk/python/dist/pilas_dataset-0.7.0-py3-none-any.whl frontend/public/sdk/
 
 # 使用本机测试库、已下载的 SO-101 公开样例与已安装 wheel 的 Python 环境。
 test-training-sdk: require-test-db

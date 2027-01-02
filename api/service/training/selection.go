@@ -2,8 +2,6 @@
 package training
 
 import (
-	"slices"
-
 	"github.com/sunqirui1987/pi-las/api/domain"
 	"github.com/sunqirui1987/pi-las/api/service/dataset"
 )
@@ -32,7 +30,7 @@ func (p *Plan) selectTimelines(items []*observation, choices map[string]string) 
 		first := o.options[0]
 		different := false
 		for _, opt := range o.options[1:] {
-			if !slices.Equal(opt.evidence.Track, first.evidence.Track) || opt.Cleared != first.Cleared {
+			if !dataset.SameTimeline(opt.evidence.Track, first.evidence.Track) || opt.Cleared != first.Cleared {
 				different = true
 			}
 		}

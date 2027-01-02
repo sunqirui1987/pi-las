@@ -85,7 +85,7 @@ func TestPrimaryReview(t *testing.T) {
 
 // TestManifestTimeline 核对工作流与校对共用的云清单，原始接触区间不能冒充选定主轨。
 func TestManifestTimeline(t *testing.T) {
-	const generated = `{"task_description":"打开盒子","segments":[{"start":3.7,"end":5.8,"skill":"掀起","description":"抬起盒盖","subtask":"掀起盒盖"}]}`
+	const generated = `{"task_description":"打开盒子","segments":[{"start":3.7,"subtask_start":0,"end":5.8,"skill":"掀起","description":"抬起盒盖","subtask":"掀起盒盖"}]}`
 	manifest := resultManifest{Samples: []PreviewSample{{}}}
 	sample := &manifest.Samples[0]
 	sample.Episode.Length = 240
@@ -110,6 +110,14 @@ func TestManifestTimeline(t *testing.T) {
 	if err := manifest.validateTimelines(); err != nil {
 		t.Fatal(err)
 	}
+	if facts := trainingEvidence(*sample, TrainingProfile{}); facts.SubtaskFrames != 240 || sample.Episode.ActionSegments[0].Start != 3.7 {
+		t.Fatal("首帧指令未覆盖整条示范或覆盖了观察时间")
+	}
+	*sample.Episode.ActionSegments[0].SubtaskStart = 0.1
+	if manifest.validateTimelines() == nil {
+		t.Fatal("主轨指令提前量不同仍允许发布")
+	}
+	*sample.Episode.ActionSegments[0].SubtaskStart = 0
 	edited := strings.Replace(generated, "掀起盒盖", "向左掀起盒盖", 1)
 	if err := correctSamples(manifest.Samples, []Correction{{ID: "chosen", Text: &edited}}); err != nil {
 		t.Fatal(err)

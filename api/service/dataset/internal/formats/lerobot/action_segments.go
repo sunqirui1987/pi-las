@@ -19,20 +19,30 @@ const (
 
 // ActionSegment 是 Episode 相对秒数构成的左闭右开区间。
 type ActionSegment struct {
-	Start       float64 `json:"start"`
-	End         float64 `json:"end"`
-	Subtask     string  `json:"subtask,omitempty"`
-	Skill       string  `json:"skill"`
-	Description string  `json:"description"`
+	Start        float64  `json:"start"`
+	End          float64  `json:"end"`
+	SubtaskStart *float64 `json:"subtask_start,omitempty"`
+	Subtask      string   `json:"subtask,omitempty"`
+	Skill        string   `json:"skill"`
+	Description  string   `json:"description"`
+}
+
+// InstructionStart 将指令生效时间与动作观察起点分开，兼容旧标注。
+func (s ActionSegment) InstructionStart() float64 {
+	if s.SubtaskStart != nil {
+		return *s.SubtaskStart
+	}
+	return s.Start
 }
 
 // indexedActionSegment 区分缺失的时间字段和合法的零秒起点。
 type indexedActionSegment struct {
-	Start       *float64 `json:"start"`
-	End         *float64 `json:"end"`
-	Subtask     string   `json:"subtask,omitempty"`
-	Skill       string   `json:"skill"`
-	Description string   `json:"description"`
+	Start        *float64 `json:"start"`
+	End          *float64 `json:"end"`
+	SubtaskStart *float64 `json:"subtask_start,omitempty"`
+	Subtask      string   `json:"subtask,omitempty"`
+	Skill        string   `json:"skill"`
+	Description  string   `json:"description"`
 }
 
 // readActionSegments 只接受一个可空字符串字段。格式错误不回显录制正文。
@@ -80,16 +90,20 @@ func DecodeActionSegments(body []byte, duration float64) ([]ActionSegment, error
 		skill := strings.TrimSpace(entry.Skill)
 		description := strings.TrimSpace(entry.Description)
 		subtask := strings.TrimSpace(entry.Subtask)
+		if at := entry.SubtaskStart; at != nil && (subtask == "" || !finite(*at) || *at < previousEnd || *at > *entry.Start) {
+			return nil, invalidDataset("子任务生效时间须在上一段结束与本段动作开始之间，且指令不能为空")
+		}
 		// 原生语言指令和人工指令可以没有技能名，纯动作仍需名称与说明。
 		if (subtask == "" && (skill == "" || description == "")) || len(skill) > maxActionSkillBytes || len(description) > maxActionDescriptionBytes {
 			return nil, invalidDataset("Episode 动作分段的动作名称或说明无效")
 		}
 		segments = append(segments, ActionSegment{
-			Start:       *entry.Start,
-			End:         *entry.End,
-			Skill:       skill,
-			Description: description,
-			Subtask:     subtask,
+			Start:        *entry.Start,
+			End:          *entry.End,
+			Skill:        skill,
+			Description:  description,
+			Subtask:      subtask,
+			SubtaskStart: entry.SubtaskStart,
 		})
 		previousEnd = *entry.End
 	}

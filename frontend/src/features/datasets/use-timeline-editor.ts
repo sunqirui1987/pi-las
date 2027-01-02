@@ -5,6 +5,7 @@ import type {
   PreviewSample,
 } from "../../adapters/datasets/datasets";
 import type { ReviewDraft } from "./use-result-review";
+import { activeInstruction, startFrame } from "./episode-time";
 import { actionValue, timelineEntry } from "./result-draft";
 
 /** 输入框保留正在输入的秒数，预览仅消费合法区间。 */
@@ -32,8 +33,12 @@ function rangeError(value: Selection, duration: number) {
   if (!list[index]) {
     return "";
   }
-  const min = list[index - 1]?.end ?? 0;
-  const max = list[index + 1]?.start ?? duration;
+  const min = Math.max(
+    list[index - 1]?.end ?? 0,
+    list[index].subtask_start ?? 0,
+  );
+  const max =
+    list[index + 1]?.subtask_start ?? list[index + 1]?.start ?? duration;
   if (
     !start.trim() ||
     !end.trim() ||
@@ -74,6 +79,7 @@ function segmentError(segment: ActionSegment) {
 
 /** 轨道、表单与列表共用同一个选段，定位播放不改变编辑对象。 */
 export type TimelineEditor = {
+  original: ActionSegment[];
   index: number;
   start: string;
   end: string;
@@ -117,15 +123,31 @@ export function useTimelineEditor(
   const list = session?.list ?? track;
   const index =
     session?.index ?? list.findIndex((s) => s.start <= time && time < s.end);
+  const fps = sample.episode.fps;
+  const current = list[index];
   const error = session
     ? rangeError(session, duration) ||
-      (list[index] && segmentError(list[index])) ||
+      (current && segmentError(current)) ||
+      (current?.subtask?.trim() &&
+        startFrame(current.start, fps) >= startFrame(current.end, fps) &&
+        "动作区间至少需要覆盖一帧") ||
       ""
     : "";
 
   /** 初始化独立的动作时间轴副本。 */
   function begin() {
-    setSession(selection(list, index));
+    const frame = Math.min(
+      sample.episode.length - 1,
+      Math.floor(time * fps + 1e-6),
+    );
+    const instruction = activeInstruction(list, frame, fps);
+    // 从提前或延续区间进入时直接打开生效指令，观察区间内仍优先校对当前动作。
+    setSession(
+      selection(
+        list,
+        index < 0 && instruction ? list.indexOf(instruction) : index,
+      ),
+    );
     setHistory([]);
     onEditing?.(true);
   }
@@ -153,6 +175,7 @@ export function useTimelineEditor(
     }
     const next = { ...s };
     delete next.subtask;
+    delete next.subtask_start;
     return next;
   });
   const modified =
@@ -178,6 +201,7 @@ export function useTimelineEditor(
   }
   const editor: TimelineEditor | undefined = session
     ? {
+        original: track,
         index,
         start: session.start,
         end: session.end,
@@ -194,6 +218,9 @@ export function useTimelineEditor(
           }
         },
         patch(fields) {
+          if (fields.subtask !== undefined && !fields.subtask.trim()) {
+            fields = { ...fields, subtask_start: undefined };
+          }
           replace({ ...session, list: updated(fields) });
         },
         bound(side, input) {
@@ -226,12 +253,17 @@ export function useTimelineEditor(
             list.length >= 128 ||
             start < 0 ||
             start >= duration ||
-            list.some((s) => s.start <= start && s.end > start)
+            list.some(
+              (s) => (s.subtask_start ?? s.start) <= start && s.end > start,
+            )
           ) {
             return;
           }
           const i = list.filter((s) => s.end <= start).length;
-          const stop = Math.min(end ?? duration, list[i]?.start ?? duration);
+          const stop = Math.min(
+            end ?? duration,
+            list[i]?.subtask_start ?? list[i]?.start ?? duration,
+          );
           if (stop <= start) {
             return;
           }

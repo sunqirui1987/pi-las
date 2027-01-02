@@ -26,7 +26,7 @@ func TestWindowDependencies(t *testing.T) {
 	if len(plan.Steps) != 4 || plan.Calls[4].Bindings[0].Position != 3 || plan.Calls[3].WindowEnd != 17 || plan.Calls[3].Partial {
 		t.Fatal("分窗依赖位置错误")
 	}
-	const value = `{"task_description":"取物","segments":[{"skill":"Pick","description":"拿起","subtask":"取杯子","start":0,"end":1}]}`
+	const value = `{"task_description":"取物","segments":[{"skill":"Pick","description":"拿起","subtask":"取杯子","start":0.5,"subtask_start":0,"end":1}]}`
 	plan.Steps[0].OutputText = value
 	plan.Steps[1].OutputText = value
 	output, err := Merge(plan.Steps, plan.Steps[2], plan.Calls, value)
@@ -34,7 +34,7 @@ func TestWindowDependencies(t *testing.T) {
 		t.Fatal(err)
 	}
 	var summary windowSummary
-	if json.Unmarshal([]byte(output), &summary) != nil || len(*summary.Segments) != 3 || (*summary.Segments)[2].Subtask != "取杯子" || (*summary.Segments)[2].Start != plan.Calls[3].WindowStart {
+	if json.Unmarshal([]byte(output), &summary) != nil || len(*summary.Segments) != 3 || (*summary.Segments)[2].Subtask != "取杯子" || (*summary.Segments)[2].Start != plan.Calls[3].WindowStart+0.5 || (*summary.Segments)[2].SubtaskStart == nil || *(*summary.Segments)[2].SubtaskStart != plan.Calls[3].WindowStart {
 		t.Fatal("动作未按相对秒合并")
 	}
 }

@@ -43,7 +43,7 @@ func trainingEvidence(sample PreviewSample, profile TrainingProfile) TrainingEvi
 	// 从首条持续指令起一直有效，动作观察区间的终点不清空指令。
 	for _, segment := range sample.Episode.ActionSegments {
 		if segment.Subtask != "" {
-			facts.SubtaskFrames = facts.Frames - int64(lerobot.StartFrame(segment.Start, sample.Episode.FPS, facts.Frames))
+			facts.SubtaskFrames = facts.Frames - int64(lerobot.StartFrame(segment.InstructionStart(), sample.Episode.FPS, facts.Frames))
 			break
 		}
 	}

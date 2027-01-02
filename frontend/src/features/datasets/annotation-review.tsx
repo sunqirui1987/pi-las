@@ -19,6 +19,7 @@ type Step = {
   description: string;
   skill?: string;
   subtask?: string;
+  subtask_start?: number;
 };
 
 function sopSteps(text: string): Step[] | undefined {
@@ -142,7 +143,23 @@ export function AnnotationReview({
                             </button>
                           )}
                       </div>
-                      {segment.subtask && <p>子任务指令 · {segment.subtask}</p>}
+                      {segment.subtask && (
+                        <p>
+                          子任务指令 · {segment.subtask}
+                          {segment.subtask_start != null &&
+                            segment.subtask_start < segment.start && (
+                              <button
+                                type="button"
+                                className="annotation-time"
+                                onClick={() =>
+                                  seek(segment.subtask_start ?? segment.start)
+                                }
+                              >
+                                {clock(segment.subtask_start, true)} 生效
+                              </button>
+                            )}
+                        </p>
+                      )}
                       {segment.description && <p>{segment.description}</p>}
                     </div>
                   ))}

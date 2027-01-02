@@ -172,7 +172,7 @@ Request 列给出提交时的 `data`。视频标注和质检示例的 `model_nam
 
 [视频标注参数](../docs/operators.md#三个视频标注算子) · [LAS 媒体与检查项](../docs/operators.md#las) · [标注质检模板](../docs/operators.md#annotation-quality)
 
-动作时序的成功回执中，解析 `data.final_summary` 后，每个动作段的 `segments[].subtask` 必须是非空指令，最多 1024 个 UTF-8 字节，不含空字符。缺失、空白或无效指令使整条任务以 `OPERATOR_OUTPUT_INVALID` 失败。没有可辨认动作时允许 `segments: []`。`description` 记录可见结果。片段质检会同时核对这两项。工作流保留允许共享的输出摘要，参见[算子如何参与训练](../docs/training.md#算子如何参与训练)。
+动作时序的成功回执中，解析 `data.final_summary` 后，每个动作段的 `segments[].subtask` 必须是非空指令，最多 1024 个 UTF-8 字节，不含空字符。可选 `segments[].subtask_start` 表示指令提前生效的原视频秒数，省略时跟随 `start`。取值下界为上一段 `end`，首段为分析窗口起点，上界为本段 `start`，两端均可取。只有准备阶段可确认操作目标时才提前。每条指令延续至下一条指令生效或示范结束，观察结束时间保持原值。缺失、空白或无效指令使整条任务以 `OPERATOR_OUTPUT_INVALID` 失败。没有可辨认动作时允许 `segments: []`。`description` 记录可见结果。片段质检会同时核对这两项。工作流保留允许共享的输出摘要，参见[算子如何参与训练](../docs/training.md#算子如何参与训练)。
 
 ## Python SDK
 
@@ -181,7 +181,7 @@ Request 列给出提交时的 `data`。视频标注和质检示例的 `model_nam
 在「发布训练 → 调用数据集」复制发布编号，设置为 `PILAS_PLAN`。训练机使用 Python 3.10+，安装工作台提供的 SDK。
 
 ```sh
-python -m pip install "pilas-dataset[video] @ $PILAS_BASE_URL/sdk/pilas_dataset-0.6.1-py3-none-any.whl"
+python -m pip install "pilas-dataset[video] @ $PILAS_BASE_URL/sdk/pilas_dataset-0.7.0-py3-none-any.whl"
 ```
 
 ```python

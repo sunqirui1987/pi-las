@@ -3,7 +3,8 @@ import type { ActionSegment } from "../../adapters/datasets/datasets";
 import { ChevronRight, ScanLine } from "lucide-react";
 import { useState, type PointerEvent } from "react";
 import type { TimelineEditor } from "./use-timeline-editor";
-import { activeInstruction, clock, startFrame } from "./episode-time";
+import { SubtaskTrack } from "./episode-subtask-track";
+import { activeInstruction, clock, instructionFrame } from "./episode-time";
 
 /** 动作轨道消费已由索引校验的区间和当前播放位置。 */
 type ActionTrackProps = {
@@ -98,7 +99,9 @@ export function EpisodeActionTrack({
   const available =
     frame < duration &&
     segments.length < 128 &&
-    !segments.some((s) => s.start <= frame && frame < s.end);
+    !segments.some(
+      (s) => (s.subtask_start ?? s.start) <= frame && frame < s.end,
+    );
   /** 按帧定位，拖动时不允许越过当前空档或相邻片段。 */
   function point(event: PointerEvent<HTMLDivElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -154,18 +157,23 @@ export function EpisodeActionTrack({
           min = s.end;
         }
         if (s.start >= drag.from) {
-          max = s.start;
+          max = s.subtask_start ?? s.start;
           break;
         }
       }
     } else if (current) {
       min =
         drag.side === "start"
-          ? (segments[editor.index - 1]?.end ?? 0)
+          ? Math.max(
+              segments[editor.index - 1]?.end ?? 0,
+              current.subtask_start ?? 0,
+            )
           : Math.min(current.end, current.start + 1 / fps);
       max =
         drag.side === "end"
-          ? (segments[editor.index + 1]?.start ?? duration)
+          ? (segments[editor.index + 1]?.subtask_start ??
+            segments[editor.index + 1]?.start ??
+            duration)
           : Math.max(current.start, current.end - 1 / fps);
     }
     const to = Math.min(max, Math.max(min, point(event)));
@@ -215,7 +223,9 @@ export function EpisodeActionTrack({
       >
         {!entries.length && (
           <span className="track-empty">
-            {editor ? "拖动空白区域新建片段" : "暂无动作片段 · 使用总任务"}
+            {editor
+              ? "拖动空白区域新建片段"
+              : "暂无动作片段 · 子任务覆盖 0% · 使用总任务"}
           </span>
         )}
         {drag && (
@@ -256,12 +266,22 @@ export function EpisodeActionTrack({
             <span className="dataset-action-segment-content" aria-hidden>
               <span className="dataset-action-number">{action.number}</span>
               <span className="dataset-action-segment-label">
-                {segment.subtask?.trim() || action.label}
+                {action.label || segment.subtask?.trim()}
               </span>
             </span>
           </button>
         ))}
       </div>
+      {(editor || entries.length > 0) && (
+        <SubtaskTrack
+          segments={segments}
+          length={Math.round(duration * fps)}
+          frame={frameNumber}
+          fps={fps}
+          editor={editor}
+          onSeek={onSeek}
+        />
+      )}
       {editor && (
         <div className="timeline-fields">
           <div className="review-row">
@@ -312,6 +332,47 @@ export function EpisodeActionTrack({
                   }
                 />
               </label>
+              {current.subtask?.trim() && (
+                <div className="review-row">
+                  <span>
+                    指令从第 {instructionFrame(current, fps) + 1} 帧生效
+                  </span>
+                  {editor.index === 0 && instructionFrame(current, fps) > 0 && (
+                    <button
+                      type="button"
+                      disabled={!!editor.error}
+                      onClick={() => {
+                        onSeek(0);
+                        editor.patch({ subtask_start: 0 });
+                      }}
+                    >
+                      从首帧生效
+                    </button>
+                  )}
+                  {current.start > (segments[editor.index - 1]?.end ?? 0) && (
+                    <button
+                      type="button"
+                      title="定位到上一段结束与本段动作开始之间"
+                      disabled={
+                        !!editor.error ||
+                        frame < (segments[editor.index - 1]?.end ?? 0) ||
+                        frame > current.start
+                      }
+                      onClick={() => editor.patch({ subtask_start: frame })}
+                    >
+                      从当前帧生效
+                    </button>
+                  )}
+                  {current.subtask_start !== undefined && (
+                    <button
+                      type="button"
+                      onClick={() => editor.patch({ subtask_start: undefined })}
+                    >
+                      跟随动作起点
+                    </button>
+                  )}
+                </div>
+              )}
               <div className="timeline-bounds">
                 {(["start", "end"] as const).map((side) => (
                   <div key={side}>
@@ -393,8 +454,8 @@ export function EpisodeActionTrack({
               {instruction ? (
                 <span>
                   子任务从{" "}
-                  {clock(startFrame(instruction.start, fps) / fps, true)} · 第{" "}
-                  {startFrame(instruction.start, fps) + 1} 帧生效
+                  {clock(instructionFrame(instruction, fps) / fps, true)} · 第{" "}
+                  {instructionFrame(instruction, fps) + 1} 帧生效
                 </span>
               ) : (
                 !instructions && (

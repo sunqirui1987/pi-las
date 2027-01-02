@@ -551,6 +551,20 @@ test("定位待复核示范、导出和弹窗校对", async (t) => {
   fireEvent.change(screen.getByLabelText("结束（秒）"), {
     target: { value: "3" },
   });
+  assert.match(
+    element(".subtask-track").textContent,
+    /覆盖 87\.5% · 70\/80 帧/,
+  );
+  await click("前 10 帧仅用总任务");
+  await click("从首帧生效");
+  assert.equal(screen.getByLabelText("开始（秒）").value, "1");
+  assert.match(element(".subtask-track").textContent, /覆盖 100% · 80\/80 帧/);
+  assert.match(element(".subtask-current").textContent, /提前生效/);
+  await click("撤销");
+  assert.match(element(".subtask-track").textContent, /前 10 帧仅用总任务/);
+  await click("从首帧生效");
+  await click("延续 50 帧");
+  assert.match(element(".subtask-current").textContent, /动作结束后延续/);
   fireEvent.change(screen.getByLabelText("动作说明"), {
     target: { value: "夹起绿瓶" },
   });
@@ -577,6 +591,8 @@ test("定位待复核示范、导出和弹窗校对", async (t) => {
   const segment = JSON.parse(writes[1].body.changes[0].text).segments[0];
   assert.equal(segment.end, 3);
   assert.equal(segment.subtask, "拿起绿瓶");
+  assert.equal(segment.start, 1);
+  assert.equal(segment.subtask_start, 0);
 });
 
 /** 分组仅筛选本次名称搜索结果，待绑定项可直接从列表选目录。 */
@@ -1062,7 +1078,7 @@ test("预检结果弹窗标明数据集和原始时间轴，保留空指令", as
 
 /** 刷新只用链接定位，子任务正文必须来自新版本返回的主轨。 */
 test("校对版刷新后恢复第二页示范和子任务", async (t) => {
-  const updated = [{ ...segments[0], subtask: "拿起绿瓶" }];
+  const updated = [{ ...segments[0], subtask: "拿起绿瓶", subtask_start: 0 }];
   const { calls } = mount(
     t,
     h(DatasetDetail, { id: "record" }),
@@ -1102,7 +1118,10 @@ test("校对版刷新后恢复第二页示范和子任务", async (t) => {
   );
   await screen.findByText(/子任务指令 · 拿起绿瓶/);
   assert.equal(element("input[type=range]").value, "1");
+  await click("第 1–80 帧 · 拿起绿瓶");
+  assert.equal(element("input[type=range]").value, "0");
   await click("编辑时间轴");
+  assert.equal(screen.getByLabelText("开始（秒）").value, "1");
   const dialog = screen.getByRole("dialog", { description: dataset.name });
   assert.match(dialog.textContent, /主轨来源 · 动作/);
   assert.doesNotMatch(dialog.textContent, /当前没有子任务指令/);
@@ -1416,8 +1435,9 @@ test("按原始帧读取任务、接触、事件与评分，观察结束后指�
     fields.textContent,
     /robot_typeso_follower.*observation.images.frontvideo \[480, 854, 3\]/,
   );
+  assert.equal(element(".dataset-action-segment-label").textContent, "移动");
   assert.equal(
-    element(".dataset-action-segment-label").textContent,
+    element(".subtask-strip [aria-current=true]").textContent,
     "靠近盒盖",
   );
   await click("下一帧");

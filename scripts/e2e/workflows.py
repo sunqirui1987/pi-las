@@ -109,6 +109,7 @@ def collect(api, prepared, run_id, report):
                 a.get("subtask")
                 and a["subtask"] == b["subtask"].strip()
                 and a["start"] == b["start"]
+                and a.get("subtask_start") == b.get("subtask_start")
                 and a["end"] == b["end"]
                 for a, b in zip(track, expected, strict=True)
             ),

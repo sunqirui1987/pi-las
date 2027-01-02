@@ -1,0 +1,9 @@
+messages:
+  - role: user
+    content: "${task}"
+    stream: high_level
+  - role: assistant
+    content: "${subtask}"
+    stream: low_level
+    if_present: subtask
+    target: true

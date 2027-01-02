@@ -41,6 +41,11 @@ export function startFrame(start: number, fps: number) {
     : Math.ceil(start * fps);
 }
 
+/** 指令可在准备阶段生效，旧标注跟随动作起点。 */
+export function instructionFrame(segment: ActionSegment, fps: number) {
+  return startFrame(segment.subtask_start ?? segment.start, fps);
+}
+
 /** 观察区间结束或遇到空指令时，继续使用上一条生效指令。 */
 export function activeInstruction(
   segments: ActionSegment[] | undefined,
@@ -49,6 +54,6 @@ export function activeInstruction(
 ) {
   return segments?.findLast(
     (segment) =>
-      segment.subtask?.trim() && startFrame(segment.start, fps) <= frame,
+      segment.subtask?.trim() && instructionFrame(segment, fps) <= frame,
   );
 }

@@ -135,9 +135,9 @@ func reconcileSubtasks(ep *Episode, items []instruction) error {
 		if action.Subtask == "" {
 			continue
 		}
-		start := StartFrame(action.Start, ep.FPS, ep.Length)
+		start := StartFrame(action.InstructionStart(), ep.FPS, ep.Length)
 		if n >= len(steps) || action.Subtask != steps[n].Subtask || start != StartFrame(steps[n].Start, ep.FPS, ep.Length) ||
-			start >= StartFrame(action.End, ep.FPS, ep.Length) {
+			StartFrame(action.Start, ep.FPS, ep.Length) >= StartFrame(action.End, ep.FPS, ep.Length) {
 			return invalidDataset("子任务与动作标注的指令或生效帧不一致")
 		}
 		n++
@@ -158,6 +158,7 @@ func readLanguage(ctx context.Context, reader ObjectReader, workspace string, lo
 		var pos int
 		var frame int64
 		var previous []instruction
+		var stamps []float64
 		err = visitParquet(ctx, body, group[0].shardLength, func(cols parquetColumns, row parquet.Row) error {
 			if pos >= len(group) || cols.integer(row, "episode_index") != group[pos].Episode.Index {
 				return invalidDataset("语言与示范编号不一致")
@@ -169,14 +170,27 @@ func readLanguage(ctx context.Context, reader ObjectReader, workspace string, lo
 			}
 			if frame == 0 {
 				previous = items
-				if err := reconcileSubtasks(ep, items); err != nil {
-					return err
-				}
+				stamps = stamps[:0]
 			} else if !reflect.DeepEqual(previous, items) {
 				return invalidDataset("同一示范的子任务列表不一致")
 			}
+			stamp := cols.number(row, "timestamp")
+			if !frameTimeMatches(stamp, frame, ep.FPS) || (frame > 0 && stamp <= stamps[frame-1]) {
+				return invalidDataset("语言帧时间戳无效")
+			}
+			stamps = append(stamps, stamp)
 			frame++
 			if frame == ep.Length {
+				// 官方 active_at 按帧表实际时间查找。把起点换回编辑器使用的帧网格，避免漂移一帧。
+				for i := range previous {
+					item := &previous[i]
+					if item.style != nil && *item.style == "subtask" {
+						item.start = float64(sort.SearchFloat64s(stamps, item.start)) / ep.FPS
+					}
+				}
+				if err := reconcileSubtasks(ep, previous); err != nil {
+					return err
+				}
 				frame = 0
 				pos++
 			}
@@ -258,6 +272,65 @@ func HasSubtasks(labels map[int64]Labels) bool {
 	return false
 }
 
+// instructionTimes 广播前只预读索引与时间三列，每段只保留一个原始时间戳。
+func instructionTimes(ctx context.Context, file *parquet.File, labels map[int64]Labels) (map[int64]map[int]float64, error) {
+	times := make(map[int64]map[int]float64)
+	if !HasSubtasks(labels) {
+		return times, nil
+	}
+	projected := parquet.Group{}
+	for _, field := range file.Schema().Fields() {
+		switch field.Name() {
+		case "episode_index", "frame_index", "timestamp":
+			projected[field.Name()] = field
+		}
+	}
+	if len(projected) != 3 {
+		return nil, invalidDataset("缺少语言帧索引或时间戳")
+	}
+	schema := parquet.NewSchema(file.Schema().Name(), projected)
+	conversion, err := parquet.Convert(schema, file.Schema())
+	if err != nil {
+		return nil, invalidDataset("无法读取语言帧时间")
+	}
+	cols := parquetColumns{}
+	for i, path := range schema.Columns() {
+		cols[path[0]] = i
+	}
+	for _, group := range file.RowGroups() {
+		err = visitGroup(ctx, parquet.ConvertRowGroup(group, conversion), cols, func(c parquetColumns, row parquet.Row) error {
+			id := c.integer(row, "episode_index")
+			label, ok := labels[id]
+			if !ok || label.FPS <= 0 {
+				return invalidDataset("缺少示范标注或帧率")
+			}
+			starts := times[id]
+			if starts == nil {
+				starts = map[int]float64{}
+				times[id] = starts
+				for _, step := range label.Actions {
+					if step.Subtask != "" {
+						starts[StartFrame(step.InstructionStart(), label.FPS, label.Length)] = -1
+					}
+				}
+			}
+			frame := c.integer(row, "frame_index")
+			if _, want := starts[int(frame)]; want {
+				stamp := c.number(row, "timestamp")
+				if stamp < 0 || !frameTimeMatches(stamp, frame, label.FPS) {
+					return invalidDataset("子任务生效帧时间戳无效")
+				}
+				starts[int(frame)] = stamp
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return times, nil
+}
+
 // AnnotatedFrames 按每条示范的实际帧时间重建持续子任务，其余列按原始嵌套层级复制。
 func AnnotatedFrames(ctx context.Context, body []byte, labels map[int64]Labels) ([]byte, error) {
 	file, err := openTable(body)
@@ -271,6 +344,10 @@ func AnnotatedFrames(ctx context.Context, body []byte, labels map[int64]Labels) 
 	_, hadLanguage := group[persistentKey]
 	if !hadLanguage && !HasSubtasks(labels) {
 		return body, nil
+	}
+	times, err := instructionTimes(ctx, file, labels)
+	if err != nil {
+		return nil, err
 	}
 	group[persistentKey] = languageNode(true)
 	_, hadEvents := group[eventsKey]
@@ -307,7 +384,8 @@ func AnnotatedFrames(ctx context.Context, body []byte, labels map[int64]Labels) 
 					}
 				}
 			}
-			label, ok := labels[cols.integer(row, "episode_index")]
+			id := cols.integer(row, "episode_index")
+			label, ok := labels[id]
 			if !ok || label.FPS <= 0 {
 				return invalidDataset("缺少示范标注或帧率")
 			}
@@ -317,12 +395,13 @@ func AnnotatedFrames(ctx context.Context, body []byte, labels map[int64]Labels) 
 				if step.Subtask == "" {
 					continue
 				}
-				start := StartFrame(step.Start, label.FPS, label.Length)
-				if start <= last || start >= StartFrame(step.End, label.FPS, label.Length) {
+				start := StartFrame(step.InstructionStart(), label.FPS, label.Length)
+				stamp, exists := times[id][start]
+				if !exists || stamp < 0 || start <= last || StartFrame(step.Start, label.FPS, label.Length) >= StartFrame(step.End, label.FPS, label.Length) {
 					return invalidDataset("子任务起点冲突或没有覆盖实际帧")
 				}
 				last = start
-				items = append(items, instruction{role: "assistant", style: &style, content: &step.Subtask, start: float64(start) / label.FPS})
+				items = append(items, instruction{role: "assistant", style: &style, content: &step.Subtask, start: stamp})
 			}
 			slices.SortStableFunc(items, compareInstructions)
 		}

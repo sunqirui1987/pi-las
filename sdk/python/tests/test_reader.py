@@ -367,6 +367,10 @@ def test_official_language(tmp_path):
     ]
     question = dict(role="user", style="vqa", content="抓稳了吗？")
     table = pq.read_table(path)
+    # 原始时间略晚于名义帧时刻，直接按 fps 向上取整会错误地晚一帧。
+    stamps = table["timestamp"].to_pylist()
+    stamps[2] = steps[1]["timestamp"] = 0.20000004
+    table = table.set_column(table.column_names.index("timestamp"), "timestamp", pa.array(stamps))
     table = table.append_column("language_persistent", pa.array([steps] * 4 + [[]] * 4))
     table = table.append_column("language_events", pa.array([[], [], [question]] + [[]] * 5))
     pq.write_table(table, path)
@@ -381,3 +385,50 @@ def test_official_language(tmp_path):
         assert second.frame(0).subtask == ""
         first.segments = []
         assert first.frame(3).subtask == ""
+
+
+def test_independent_instruction_start(tmp_path):
+    """提前发出指令不改变观测，空档延续且训练窗口不能穿过下一条指令。"""
+    from pilas_dataset.language import persistent_column
+
+    recording(tmp_path)
+    with Dataset.open_lerobot(tmp_path) as ds:
+        ep = ds.episodes[0]
+        ep.segments = [
+            dict(start=0.1, end=0.2, subtask_start=0, subtask="夹住杯子"),
+            dict(start=0.3, end=0.4, subtask_start=0.2, subtask="移动杯子"),
+        ]
+        assert ep.frame(0).segment is None
+        assert ep.frame(0).subtask == ep.frame(1).subtask == "夹住杯子"
+        assert ep.frame(2).segment is None
+        assert ep.frame(2).subtask == ep.frame(3).subtask == "移动杯子"
+        assert [s.frame for s in ds.windows(episodes=[0], horizon=2, use_subtasks=True)] == [0, 2]
+        rows = persistent_column(ep, [0, 0.1, 0.20000004, 0.3]).to_pylist()
+        assert rows[0] == rows[3]
+        assert rows[0][1]["timestamp"] == pa.scalar(0.20000004, pa.float32()).as_py()
+        for bad in (-1, 0.1, 0.31):
+            ep.segments[1]["subtask_start"] = bad
+            with pytest.raises(ValueError, match="子任务生效时间"):
+                ep.frame(3)
+
+
+def test_lerobot_subtask_recipe(tmp_path):
+    """官方渲染器使用当前版本主轨，跳过首条指令前的帧。"""
+    pytest.importorskip("lerobot.datasets.language_render")
+    from lerobot.utils.constants import MESSAGES_RENDERED
+
+    recording(tmp_path)
+    with Dataset.open_lerobot(tmp_path) as ds:
+        ep = ds.episodes[0]
+        ep.segments = [dict(start=0.2, end=0.3, subtask_start=0.1, subtask="夹住杯子")]
+        assert ep.render_subtask(0) is None
+        for i in (1, 2, 3):
+            sample = ep.render_subtask(i)
+            assert sample["message_streams"] == ["high_level", "low_level"]
+            assert sample["target_message_indices"] == [1]
+            assert sample[MESSAGES_RENDERED] == [
+                {"role": "user", "content": ep.frame(i).instruction},
+                {"role": "assistant", "content": "夹住杯子"},
+            ]
+        ep.segments = []
+        assert ep.render_subtask(3) is None

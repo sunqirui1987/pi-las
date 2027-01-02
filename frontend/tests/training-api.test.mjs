@@ -276,6 +276,11 @@ test("π0.7 版本可复制样本和组批代码，使用工作台 API Key", asy
   await click("关闭弹窗");
   await click("接入训练器");
   assert.match(element("pre").textContent, /action_mask/);
+  assert.ok(screen.getByText("LeRobot Recipe · 子任务预测"));
+  assert.match(
+    screen.getByText(/episode\.render_subtask/).textContent,
+    /PILAS_API_KEY/,
+  );
   const toggle = screen.getByLabelText("使用子任务指令");
   assert.equal(toggle.checked, false);
   fireEvent.click(toggle);

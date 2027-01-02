@@ -8,23 +8,24 @@ import (
 
 // annotationSegment 支持描述别名与嵌套列表。
 type annotationSegment struct {
-	ID          string              `json:"segment_id"`
-	Start       *float64            `json:"start"`
-	End         *float64            `json:"end"`
-	Description string              `json:"description"`
-	Action      string              `json:"action_text"`
-	Label       string              `json:"label"`
-	Fine        string              `json:"fine_label"`
-	Subtask     string              `json:"subtask"`
-	Caption     string              `json:"caption"`
-	Text        string              `json:"text"`
-	Segments    []annotationSegment `json:"segments"`
-	Children    []annotationSegment `json:"sub_segments_info"`
-	Annotations []annotationSegment `json:"segment_annotations"`
-	Info        []annotationSegment `json:"segments_info"`
-	Actions     []annotationSegment `json:"actions"`
-	Subtasks    []annotationSegment `json:"subtasks"`
-	Items       []annotationSegment `json:"items"`
+	ID           string              `json:"segment_id"`
+	Start        *float64            `json:"start"`
+	End          *float64            `json:"end"`
+	Description  string              `json:"description"`
+	Action       string              `json:"action_text"`
+	Label        string              `json:"label"`
+	Fine         string              `json:"fine_label"`
+	SubtaskStart *float64            `json:"subtask_start,omitempty"`
+	Subtask      string              `json:"subtask"`
+	Caption      string              `json:"caption"`
+	Text         string              `json:"text"`
+	Segments     []annotationSegment `json:"segments"`
+	Children     []annotationSegment `json:"sub_segments_info"`
+	Annotations  []annotationSegment `json:"segment_annotations"`
+	Info         []annotationSegment `json:"segments_info"`
+	Actions      []annotationSegment `json:"actions"`
+	Subtasks     []annotationSegment `json:"subtasks"`
+	Items        []annotationSegment `json:"items"`
 }
 
 // children 按模板顺序选取包装对象的片段列表。
@@ -39,12 +40,13 @@ func (s *annotationSegment) children() []annotationSegment {
 
 // Segment 使用全局顺序编号关联模型回复，嵌套不同父级可复用同一业务编号。
 type Segment struct {
-	Index       int     `json:"index"`
-	ID          string  `json:"segment_id,omitempty"`
-	Start       float64 `json:"start"`
-	End         float64 `json:"end"`
-	Description string  `json:"description"`
-	Subtask     string  `json:"subtask,omitempty"`
+	Index        int      `json:"index"`
+	ID           string   `json:"segment_id,omitempty"`
+	Start        float64  `json:"start"`
+	End          float64  `json:"end"`
+	Description  string   `json:"description"`
+	SubtaskStart *float64 `json:"subtask_start,omitempty"`
+	Subtask      string   `json:"subtask,omitempty"`
 }
 
 // description 按字段优先级读取第一项有效描述。
@@ -222,16 +224,20 @@ func (p *plan) flatten(entries []annotationSegment, depth int, start float64) er
 			if s.End == nil || *s.End <= start || s.description() == "" {
 				return invalid("叶子片段需要有效描述，结束时间必须晚于起点")
 			}
+			if at := s.SubtaskStart; at != nil && (*at < 0 || *at > start || strings.TrimSpace(s.Subtask) == "") {
+				return invalid("请检查子任务指令和生效起点")
+			}
 			if len(p.Segments) >= 600 {
 				return invalid("最多 600 个叶子片段")
 			}
 			p.Segments = append(p.Segments, Segment{
-				Index:       len(p.Segments) + 1,
-				ID:          s.ID,
-				Start:       start,
-				End:         *s.End,
-				Description: s.description(),
-				Subtask:     strings.TrimSpace(s.Subtask),
+				Index:        len(p.Segments) + 1,
+				ID:           s.ID,
+				Start:        start,
+				End:          *s.End,
+				Description:  s.description(),
+				Subtask:      strings.TrimSpace(s.Subtask),
+				SubtaskStart: s.SubtaskStart,
 			})
 		}
 		if s.End != nil {

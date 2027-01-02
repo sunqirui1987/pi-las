@@ -143,6 +143,8 @@
 | 3、**4**、5 | [0.75, 1.50) | **闭合夹爪，夹稳红块** |
 | 6、7 | [1.50, 2) | 向右移动红块 |
 
+在 PI-LAS 的 `pi_las/action_segments` 扩展中，`start`、`end` 只界定观察区间。比如以 4 fps 录制，夹爪在 0.75 秒开始闭合，0.50 秒已能确定夹取目标，可以保留 `start=0.75`，另设 `subtask_start=0.50`。此时官方语言列以帧号 2 的原始时间戳为起点。省略 `subtask_start` 时按动作起点定位。官方读取器只依赖持续语言列。
+
 帧号 4 对应 1.00 秒，读到第二条指令。[修改这条指令后](qiniu_lerobot.md#改一句子任务会写入什么)，已发布版本仍可读取原文。同一行的 `observation.state` 是实测状态，`action` 是控制命令。只发生在这一帧的问答放在 [`language_events`](https://huggingface.co/docs/lerobot/annotation_pipeline) 中。示范 1 没有语言标注，两列都是空列表。
 
 ## `videos/` 如何找到同一帧的 RGB 和深度图

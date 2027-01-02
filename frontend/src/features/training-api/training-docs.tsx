@@ -218,6 +218,46 @@ function ModelReader({ plan, id }: { plan: Plan; id: string }) {
                 />
               </>
             )}
+            {hasSubtasks && (
+              <details className="training-settings">
+                <summary>LeRobot Recipe · 子任务预测</summary>
+                <p className="muted">
+                  使用 SDK {sdkVersion} 和 LeRobot
+                  0.7.1。总任务作为用户输入，当前生效的子任务作为助手预测目标。下例读取训练集首个有指令的帧，跳过首条指令前的帧。控制动作仍从原始轨迹读取。
+                </p>
+                <CodeBlock
+                  language="Shell"
+                  label="复制 Recipe 依赖"
+                  code={
+                    'python3 -m pip install "lerobot[dataset]==0.7.1" PyYAML'
+                  }
+                />
+                <CodeBlock
+                  language="Python"
+                  label="复制子任务预测示例"
+                  code={[
+                    "import os",
+                    "from pilas_dataset import StreamingPlan",
+                    'url = os.getenv("PILAS_BASE_URL") or ' +
+                      JSON.stringify(window.location.origin),
+                    "plan = StreamingPlan(url, " +
+                      JSON.stringify(plan.plan_id) +
+                      ', api_key=os.environ["PILAS_API_KEY"])',
+                    "",
+                    "def samples():",
+                    '    for episode in plan.episodes(split="train"):',
+                    '        if not any(s.get("subtask") for s in episode.segments):',
+                    "            continue",
+                    "        for t in range(episode.length):",
+                    "            sample = episode.render_subtask(t)",
+                    "            if sample is not None:",
+                    "                yield sample",
+                    "",
+                    'print(next(samples(), "训练集没有生效的子任务"))',
+                  ].join("\n")}
+                />
+              </details>
+            )}
             {batch && <FieldMap template={plan.template} />}
             <p className="muted">{model.boundary}</p>
             {!batch && (

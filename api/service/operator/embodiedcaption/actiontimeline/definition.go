@@ -36,7 +36,7 @@ func Definition() operator.TaskDefinition {
 			}),
 		},
 		TaskOutput: operator.TaskOutput{
-			OutputHint:      "解析 final_summary 后读取 task_description 和 segments。任务描述、动作说明和子任务指令使用简体中文。每段包含 start、end、skill、description 和 subtask。技能名默认用中文，命中指定词表时保留原标签。没有可辨认动作时 segments 为空数组。",
+			OutputHint:      "解析 final_summary 后读取 task_description 和 segments。任务描述、动作说明和子任务指令使用简体中文。每段包含 start、end、skill、description 和 subtask。可选 subtask_start 表示指令提前生效的秒数，省略时使用 start。指令持续到下一条或示范结束。技能名默认用中文，命中指定词表时保留原标签。没有可辨认动作时 segments 为空数组。",
 			JSONResultField: "final_summary",
 		},
 		ExamplePair: operator.ExamplePair{
@@ -48,7 +48,7 @@ func Definition() operator.TaskDefinition {
 		TaskExecution: operator.TaskExecution{
 			Dependency: operator.Dependency{
 				Connection:     operator.ModelConnection,
-				ConfigRevision: embodiedcaption.PolicyRevision + "-all-views-required-subtask-zh-v2",
+				ConfigRevision: embodiedcaption.PolicyRevision + "-continuous-subtask-zh-v3",
 			},
 			ModelField:   "model_name",
 			EpisodeVideo: true,

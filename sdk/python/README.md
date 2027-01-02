@@ -1,4 +1,4 @@
-# PI-LAS Dataset SDK 0.6.1
+# PI-LAS Dataset SDK 0.7.0
 
 Python 3.10 及以上。直接访问工作台或本地 LeRobot V3 目录，无需第三方数据平台。训练由自己的机器运行。首次使用建议从工作台「发布训练 → 发布记录 → 调用数据集」复制包含真实发布编号的 Python 代码。「调用示例」可试读首条数据，「接入训练器」提供对应模型的 DataLoader 和字段映射。
 
@@ -9,11 +9,11 @@ Python 3.10 及以上。直接访问工作台或本地 LeRobot V3 目录，无�
 ```bash
 export PILAS_BASE_URL="http://127.0.0.1:3000"
 export PILAS_PLAN="train_替换成你的发布编号"
-python -m pip install "pilas-dataset[video] @ ${PILAS_BASE_URL}/sdk/pilas_dataset-0.6.1-py3-none-any.whl"
+python -m pip install "pilas-dataset[video] @ ${PILAS_BASE_URL}/sdk/pilas_dataset-0.7.0-py3-none-any.whl"
 python -m pilas_dataset --url "$PILAS_BASE_URL" --plan "$PILAS_PLAN" --cache-gib 4
 ```
 
-平台管理员可在工作台「通用 → API Keys」创建 Key 并设置有效期。工作台成员均可查看和复制完整 Key。将工作台任一有效 Key 注入训练机的 `PILAS_API_KEY`，或在命令行试读时按提示输入。发布版本无需绑定 Key。SDK 0.6.1 支持新的短 Key 和有效期内的客户 JWT。Key 到期或被撤销后，可改用另一把有效 Key。删除发布后不能继续取数，已缓存数据不会被远程删除。
+平台管理员可在工作台「通用 → API Keys」创建 Key 并设置有效期。工作台成员均可查看和复制完整 Key。将工作台任一有效 Key 注入训练机的 `PILAS_API_KEY`，或在命令行试读时按提示输入。发布版本无需绑定 Key。SDK 0.7.0 支持新的短 Key 和有效期内的客户 JWT。Key 到期或被撤销后，可改用另一把有效 Key。删除发布后不能继续取数，已缓存数据不会被远程删除。
 
 ## 2. 在自己的训练代码中读取
 
@@ -67,7 +67,7 @@ elif plan.manifest["template"] == "lingbot":
 
 ## 使用子任务和算子结果
 
-对同一个发布编号，默认使用总任务。打开子任务后，`sample.task` 和 `sample.subtask` 分别是原指令和当前步骤，`sample.instruction` 是传给分词器的组合文本。没有步骤时只用总任务。动作观察区间包含起点、排除终点。子任务持续到下一条指令或示范结束。普通动作说明不会自动变成指令。
+对同一个发布编号，默认使用总任务。打开子任务后，`sample.task` 和 `sample.subtask` 分别是原指令和当前步骤，`sample.instruction` 是传给分词器的组合文本。没有步骤时只用总任务。动作观察区间包含起点、排除终点。可选的 `subtask_start` 可以早于 `start`，最早为上一动作结束时，首段最早为 0。省略时跟随 `start`。子任务持续到下一条指令或示范结束。普通动作说明不会自动变成指令。
 
 ```python
 options = dict(group=1, horizon=16, use_subtasks=True, tail="pad")
@@ -90,6 +90,22 @@ for episode in plan.episodes("train", group=1):
 ```
 
 这里显式跳过待复核示范，默认加载器保留所有入选数据。`episode.timeline_source` 标明生效时间线的来源，`operator_outputs` 默认只查当前来源。查看[六个算子的训练用途和导出边界](../../docs/training.md#算子如何参与训练)。
+
+## 用 LeRobot Recipe 预测子任务
+
+在训练环境安装 `python -m pip install "lerobot[dataset]==0.7.1" PyYAML`。SDK 随包提供 [subtask.yaml](src/pilas_dataset/subtask.yaml)，使用 [LeRobot 官方 Recipe](https://huggingface.co/docs/lerobot/language_and_recipes) 的 `${task}` 和 `${subtask}` 绑定。下例复用上文的 `plan`，本地打开的 Episode 也可直接调用。
+
+```python
+for episode in plan.episodes("train"):
+    for t in range(episode.length):
+        rendered = episode.render_subtask(t)
+        if rendered is None:
+            continue
+        print(rendered["message_streams"], rendered["target_message_indices"])
+        break
+```
+
+`render_subtask(t)` 接收示范内零基帧号，按该帧真实时间和当前主轨解析指令。首条指令之前以及清空后返回 `None`。有指令时返回官方渲染结果，总任务在 `high_level`，助手的当前指令在 `low_level`，文本目标索引为 `[1]`。如需动作监督，用同一帧的 `episode.frame(t).action` 或动作窗口。这个方法只构建消息，不执行优化器更新。
 
 ## 从发布版本导出 LeRobot V3
 

@@ -8,7 +8,7 @@ import numpy as np
 import pyarrow.parquet as pq
 
 from .files import Recording, read_export
-from .language import source_segments, subtask_starts
+from .language import persistent_rows, source_segments, subtask_recipe, subtask_starts
 from .depth import decode_depth, depth_info
 
 
@@ -127,8 +127,15 @@ class Episode:
     def segments(self):
         """明确清空的主轨不从源帧复原。"""
         if self._segments is None:
-            self._segments = source_segments(
-                self.persistent, self.length / self.recording.fps
+            items = self.persistent
+            self._segments = (
+                source_segments(
+                    items,
+                    self.dataset._cache["current"]["timestamp"].to_numpy(),
+                    self.recording.fps,
+                )
+                if items
+                else []
             )
         return self._segments
 
@@ -183,6 +190,23 @@ class Episode:
     def trajectory(self):
         """核对局部帧号、全局帧号、指令索引和时间，返回当前示范的数值列。"""
         return self.dataset._trajectory(self)
+
+    def render_subtask(self, t):
+        """用 LeRobot 联合训练配方渲染一帧。首条指令前没有文本目标。"""
+        from lerobot.datasets.language_render import render_sample
+
+        frame = self.frame(t, cameras=[])
+        if not frame.subtask:
+            return None
+        stamps = self.dataset._cache["current"]["timestamp"].to_numpy()
+        return render_sample(
+            recipe=subtask_recipe(),
+            persistent=persistent_rows(self, stamps),
+            events=frame.language_events,
+            t=frame.timestamp,
+            sample_idx=self.row["dataset_from_index"] + t,
+            task=frame.instruction,
+        )
 
     def frame(self, t, cameras=None):
         """t 为示范内零基帧号，空机位列表只读数值与语言。"""

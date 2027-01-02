@@ -3,6 +3,7 @@
   "segments": [
     {
       "start": 2,
+      "subtask_start": 0,
       "end": 6,
       "skill": "移动",
       "subtask": "移动浅色圆柱垃圾桶",

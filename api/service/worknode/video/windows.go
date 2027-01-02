@@ -13,19 +13,24 @@ import (
 
 // timedMark 保存三种契约共有的时间范围及其各自专用字段。
 type timedMark struct {
-	Start       float64 `json:"start"`
-	End         float64 `json:"end"`
-	Subtask     string  `json:"subtask,omitempty"`
-	Skill       string  `json:"skill,omitempty"`
-	Description string  `json:"description,omitempty"`
-	Arm         string  `json:"arm,omitempty"`
-	Evidence    string  `json:"evidence,omitempty"`
+	Start        float64  `json:"start"`
+	End          float64  `json:"end"`
+	SubtaskStart *float64 `json:"subtask_start,omitempty"`
+	Subtask      string   `json:"subtask,omitempty"`
+	Skill        string   `json:"skill,omitempty"`
+	Description  string   `json:"description,omitempty"`
+	Arm          string   `json:"arm,omitempty"`
+	Evidence     string   `json:"evidence,omitempty"`
 }
 
 // offset 将片段内结果变换到 Episode 时间，限制末端的浮点误差。
 func offset(marks []timedMark, call operatortask.EpisodeCall) {
 	for i := range marks {
 		marks[i].Start += call.WindowStart
+		if at := marks[i].SubtaskStart; at != nil {
+			shifted := *at + call.WindowStart
+			marks[i].SubtaskStart = &shifted
+		}
 		marks[i].End = min(call.WindowEnd, marks[i].End+call.WindowStart)
 	}
 }
@@ -57,6 +62,10 @@ func localMarks(marks []timedMark, call operatortask.EpisodeCall) []timedMark {
 	for _, mark := range marks {
 		if mark.End <= call.WindowStart || mark.Start >= call.WindowEnd {
 			continue
+		}
+		if at := mark.SubtaskStart; at != nil {
+			shifted := max(*at, call.WindowStart) - call.WindowStart
+			mark.SubtaskStart = &shifted
 		}
 		mark.Start = max(mark.Start, call.WindowStart) - call.WindowStart
 		mark.End = min(mark.End, call.WindowEnd) - call.WindowStart

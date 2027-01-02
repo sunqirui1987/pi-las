@@ -126,7 +126,7 @@ Run from the repository root with Python 3.10+, uv and Make. The first download 
 
 ```sh
 make testdata
-python -m pip install "./frontend/public/sdk/pilas_dataset-0.6.1-py3-none-any.whl[video]"
+python -m pip install "./frontend/public/sdk/pilas_dataset-0.7.0-py3-none-any.whl[video]"
 ```
 
 ```python

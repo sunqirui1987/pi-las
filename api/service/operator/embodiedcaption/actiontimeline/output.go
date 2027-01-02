@@ -10,9 +10,10 @@ import (
 // actionSegment 描述原子动作、时间和技能标签。
 type actionSegment struct {
 	embodiedcaption.Span
-	Subtask     string `json:"subtask"`
-	Skill       string `json:"skill"`
-	Description string `json:"description"`
+	SubtaskStart *float64 `json:"subtask_start,omitempty"`
+	Subtask      string   `json:"subtask"`
+	Skill        string   `json:"skill"`
+	Description  string   `json:"description"`
 }
 
 // output 是 final_summary 解码后的场景结果。
@@ -41,6 +42,9 @@ func validateActions(raw []byte, data *input, duration *float64) string {
 	previousEnd := data.Start
 	for _, segment := range segments {
 		if !segment.ValidIn(data.Input, duration) {
+			return "invalid_annotation_time"
+		}
+		if at := segment.SubtaskStart; at != nil && (*at < previousEnd || *at > *segment.Start) {
 			return "invalid_annotation_time"
 		}
 		if *segment.Start < previousEnd {

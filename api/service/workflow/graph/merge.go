@@ -3,7 +3,6 @@ package graph
 
 import (
 	"fmt"
-	"reflect"
 	"slices"
 	"strings"
 
@@ -235,7 +234,7 @@ func (p *Plan) mergeRecord(id string, dst *record, src record, selected bool) er
 		if conflict && p.depends(dst.writer, src.writer, map[string]bool{}) {
 			conflict = false
 		}
-		previous := dst.writer == "" && (dst.sample.TimelineCleared != src.sample.TimelineCleared || !reflect.DeepEqual(dst.sample.Episode.ActionSegments, src.sample.Episode.ActionSegments))
+		previous := dst.writer == "" && (dst.sample.TimelineCleared != src.sample.TimelineCleared || !dataset.SameTimeline(dst.sample.Episode.ActionSegments, src.sample.Episode.ActionSegments))
 		if conflict || previous {
 			problem := domain.Problem("INVALID_GRAPH", "primary", "两路动作时间线不同，请选择主时间线来源")
 			problem.NodeID = id
