@@ -240,7 +240,7 @@ export function DatasetList() {
                   <th>名称</th>
                   <th>来源 / 格式</th>
                   <th>采集设备</th>
-                  <th>录制时间</th>
+                  <th aria-sort="descending">录制时间 ↓</th>
                   <th>Episode 数</th>
                   <th>状态</th>
                   <th>操作</th>

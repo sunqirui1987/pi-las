@@ -138,14 +138,24 @@ func TestDatasetBatchRecovery(t *testing.T) {
 	}
 }
 
-// TestCatalogPagination 验证按名称续读时不会跨页重复或遗漏，筛选覆盖全部登记。
+// TestCatalogPagination 验证录制时间倒序，同一时刻和未知时间跨页时按名称稳定续读。
 func TestCatalogPagination(t *testing.T) {
 	db := newMemberTestDatabase(t)
 	routes := assembleTestRoutes(t, db, nil)
 	var items []entity.Dataset
+	at := time.Date(2026, 1, 1, 3, 0, 0, 123456000, time.UTC)
 	for i := 101; i >= 0; i-- {
 		name := fmt.Sprintf("Sample-%03d", i)
+		// 101 最新，049 至 100 同时录制，000 至 048 没有录制时间。
+		var recorded *time.Time
+		if i == 101 {
+			latest := at.Add(time.Microsecond)
+			recorded = &latest
+		} else if i >= 49 {
+			recorded = &at
+		}
 		items = append(items, entity.Dataset{
+			RecordedAt:  recorded,
 			WorkspaceID: domain.WorkspaceID,
 			ID:          name,
 			Name:        name,
@@ -159,6 +169,7 @@ func TestCatalogPagination(t *testing.T) {
 	get := func(query string) dataset.CatalogPage {
 		return workflowResponse[dataset.CatalogPage](t, call(routes, "GET", consoleDatasets+"?"+query, consoleToken, "", "", ""), 200)
 	}
+	requireStatus(t, call(routes, "GET", consoleDatasets+"?after=bad~name", consoleToken, "", "", ""), 400)
 	cursor := ""
 	count := 0
 	for _, n := range []int{50, 50, 2} {
@@ -167,7 +178,13 @@ func TestCatalogPagination(t *testing.T) {
 			t.Fatal("分页长度异常", len(page.Items))
 		}
 		for _, item := range page.Items {
-			if item.Name != fmt.Sprintf("Sample-%03d", count) {
+			want := count - 53
+			if count == 0 {
+				want = 101
+			} else if count < 53 {
+				want = 48 + count
+			}
+			if item.Name != fmt.Sprintf("Sample-%03d", want) || (item.RecordedAt == nil) != (count >= 53) {
 				t.Fatal("顺序错误", item.Name)
 			}
 			count++

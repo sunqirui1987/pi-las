@@ -68,7 +68,7 @@ func TestDatasetCapacity(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, suffix := range []string{"", "?after=sample_0999950"} {
+	for _, suffix := range []string{"", "?after=~sample_0999950"} {
 		start := time.Now()
 		response := call(routes, "GET", consoleDatasets+suffix, consoleToken, "", "", "")
 		page := workflowResponse[dataset.CatalogPage](t, response, 200)
